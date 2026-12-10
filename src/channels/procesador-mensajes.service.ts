@@ -1,15 +1,23 @@
+import { createHash } from 'node:crypto';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { RedisService } from '../core/redis/redis.service';
-import { comandosParaUsuario } from '../conversacion/comandos';
+import { comandosDisponibles, comandosParaUsuario } from '../conversacion/comandos';
 import { RESOLVEDOR_USUARIO, type ResolvedorUsuario } from '../conversacion/resolvedor-usuario';
 import { Router } from '../conversacion/router.service';
 import { MembresiasService } from '../identidad/membresias.service';
 import type { ChannelAdapter } from './channel-adapter.interface';
 import { ChannelRegistry } from './channel.registry';
-import { claveReferencia, type Canal, type MensajeEntrante } from './channel.types';
+import {
+  claveReferencia,
+  type Canal,
+  type DestinoMensaje,
+  type MensajeEntrante,
+} from './channel.types';
 
 /** Cuánto se recuerda un update ya procesado, para descartar reentregas. */
 const TTL_DEDUP_UPDATE_SEGUNDOS = 300;
+/** Cuánto se recuerda con qué versión del catálogo se publicó el menú de un chat. */
+const TTL_MENU_PUBLICADO_SEGUNDOS = 90 * 24 * 60 * 60;
 
 /**
  * Une la capa de canal con el motor conversacional.
@@ -21,6 +29,8 @@ const TTL_DEDUP_UPDATE_SEGUNDOS = 300;
 @Injectable()
 export class ProcesadorMensajes {
   private readonly logger = new Logger(ProcesadorMensajes.name);
+  /** Huella del catálogo de comandos; se calcula la primera vez que hace falta. */
+  private huellaCatalogo?: string;
 
   constructor(
     private readonly canales: ChannelRegistry,
@@ -69,11 +79,13 @@ export class ProcesadorMensajes {
           await adaptador.enviar(destino, { ...extra, editarMensajeId: undefined });
         }
 
-        if (principal.actualizarMenu && adaptador.actualizarMenu && usuarioId) {
-          const equipos = await this.membresias.equiposDe(usuarioId);
-          const comandos = comandosParaUsuario(this.router.comandosRegistrados, equipos);
-
-          await adaptador.actualizarMenu(destino, comandos);
+        if (adaptador.actualizarMenu && usuarioId) {
+          await this.refrescarMenuSiHaceFalta(
+            adaptador,
+            destino,
+            usuarioId,
+            principal.actualizarMenu === true,
+          );
         }
       }
     } catch (error) {
@@ -112,6 +124,79 @@ export class ProcesadorMensajes {
 
     // Con el comando ejecutado, `null` sí es inequívoco: la clave ya existía.
     return resultado.valor === null;
+  }
+
+  /**
+   * El menú "/" de Telegram se guarda por chat y manda sobre el general que
+   * se publica al arrancar. Antes solo se refrescaba con `/ayuda`, `/start`
+   * y los cambios de rol, así que un despliegue que quitaba o agregaba un
+   * comando dejaba a cada chat con su lista vieja hasta que escribiera
+   * `/ayuda`.
+   *
+   * Ahora cada chat recuerda en Redis con qué versión del catálogo se
+   * publicó su menú, y la primera vez que escribe después de un despliegue
+   * que cambió los comandos se le republica. Cuesta un GET por mensaje; la
+   * consulta de equipos y la llamada a Telegram solo cuando hay que
+   * refrescar. Sin Redis no se refresca por esta vía (sería una consulta y
+   * una llamada por mensaje), pero `forzar` (la respuesta lo pidió) publica
+   * igual, como antes.
+   */
+  private async refrescarMenuSiHaceFalta(
+    adaptador: ChannelAdapter,
+    destino: DestinoMensaje,
+    usuarioId: string,
+    forzar: boolean,
+  ): Promise<void> {
+    const huella = this.huellaDelCatalogo();
+    const clave = `menu:${destino.canal}:${destino.chatId}`;
+
+    if (!forzar) {
+      const guardada = await this.redis.ejecutar((redis) => redis.get(clave));
+
+      if (!guardada.ok || guardada.valor === huella) return;
+    }
+
+    try {
+      const equipos = await this.membresias.equiposDe(usuarioId);
+
+      await adaptador.actualizarMenu?.(
+        destino,
+        comandosParaUsuario(this.router.comandosRegistrados, equipos),
+      );
+      await this.redis.ejecutar((redis) =>
+        redis.set(clave, huella, 'EX', TTL_MENU_PUBLICADO_SEGUNDOS),
+      );
+    } catch (error) {
+      // Un menú desactualizado no justifica que la respuesta real se pierda.
+      this.logger.debug(
+        `No se pudo refrescar el menú de ${destino.chatId}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+  }
+
+  /**
+   * Cambia solo si cambia lo que el menú muestra (nombre, descripción o rol
+   * de un comando): un despliegue que no toca comandos no refresca nada.
+   * Perezosa porque los comandos se registran en `onModuleInit` de cada
+   * módulo, después de construido este servicio.
+   */
+  private huellaDelCatalogo(): string {
+    this.huellaCatalogo ??= createHash('sha1')
+      .update(
+        JSON.stringify(
+          comandosDisponibles(this.router.comandosRegistrados).map((c) => [
+            c.nombre,
+            c.descripcion,
+            c.rolMinimo,
+          ]),
+        ),
+      )
+      .digest('hex')
+      .slice(0, 12);
+
+    return this.huellaCatalogo;
   }
 
   private async avisarDelError(adaptador: ChannelAdapter, mensaje: MensajeEntrante): Promise<void> {

@@ -274,3 +274,74 @@ describe('Conversación de punta a punta', () => {
     expect(adaptador.ultimo.destino.canal).toBe('whatsapp');
   });
 });
+
+/** Redis sano en memoria: lo justo para GET/SET de la huella del menú y el dedup. */
+function redisEnMemoria(inicial: Record<string, string> = {}) {
+  const datos = new Map(Object.entries(inicial));
+  const cliente = {
+    get: (clave: string) => Promise.resolve(datos.get(clave) ?? null),
+    set: (clave: string, valor: string, ...opciones: unknown[]) => {
+      if (opciones.includes('NX') && datos.has(clave)) return Promise.resolve(null);
+
+      datos.set(clave, valor);
+      return Promise.resolve('OK');
+    },
+  };
+  const redis = {
+    disponible: true,
+    intentar: () => Promise.resolve(null),
+    ejecutar: async (operacion: (c: typeof cliente) => Promise<unknown>) => ({
+      ok: true,
+      valor: await operacion(cliente),
+    }),
+  } as unknown as RedisService;
+
+  return { redis, datos };
+}
+
+describe('Menú "/" por chat tras un despliegue', () => {
+  const clave = (chatId: string) => `menu:telegram:${chatId}`;
+
+  it('un chat sin menú registrado recibe el menú en su primer mensaje, y no en el segundo', async () => {
+    const { redis, datos } = redisEnMemoria();
+    const { adaptador, procesador } = armar('telegram', redis);
+    const mensaje = textoDePrueba('hola');
+
+    await procesador.procesar(mensaje);
+    await procesador.procesar(textoDePrueba('hola otra vez', { chatId: mensaje.chatId }));
+
+    expect(adaptador.menusActualizados).toHaveLength(1);
+    expect(adaptador.menusActualizados[0].comandos.map((c) => c.nombre)).toContain('ayuda');
+    expect(datos.get(clave(mensaje.chatId))).toMatch(/^[0-9a-f]{12}$/);
+  });
+
+  it('un chat publicado con otro catálogo (un despliegue que cambió comandos) se refresca', async () => {
+    const mensaje = textoDePrueba('hola');
+    const { redis, datos } = redisEnMemoria({ [clave(mensaje.chatId)]: 'catalogo-viejo' });
+    const { adaptador, procesador } = armar('telegram', redis);
+
+    await procesador.procesar(mensaje);
+
+    expect(adaptador.menusActualizados).toHaveLength(1);
+    expect(datos.get(clave(mensaje.chatId))).not.toBe('catalogo-viejo');
+  });
+
+  it('una respuesta que pide actualizar el menú lo publica una sola vez', async () => {
+    const { redis } = redisEnMemoria();
+    const { adaptador, procesador } = armar('telegram', redis);
+
+    await procesador.procesar(textoDePrueba('/ayuda'));
+
+    expect(adaptador.menusActualizados).toHaveLength(1);
+  });
+
+  it('sin Redis no refresca por esta vía, pero /ayuda sigue publicando el menú', async () => {
+    const { adaptador, procesador } = armar('telegram', redisCaido);
+
+    await procesador.procesar(textoDePrueba('hola'));
+    expect(adaptador.menusActualizados).toHaveLength(0);
+
+    await procesador.procesar(textoDePrueba('/ayuda'));
+    expect(adaptador.menusActualizados).toHaveLength(1);
+  });
+});
