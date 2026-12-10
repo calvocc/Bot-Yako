@@ -15,8 +15,9 @@ import {
   pasoSelectorEquipo,
 } from '../conversacion/pasos-comunes/selector-equipo';
 import { MembresiasService } from '../identidad/membresias.service';
-import { describirJugador } from '../jugadores/jugadores.service';
-import { describirMarcador, type Partido } from '../partidos/partido.mapper';
+import { EntrenamientosService } from '../entrenamientos/entrenamientos.service';
+import { describirJugador, JugadoresService } from '../jugadores/jugadores.service';
+import { describirMarcador, marcadorDe, type Partido } from '../partidos/partido.mapper';
 import { ResumenService } from '../resumen/resumen.service';
 import { textos } from '../textos/estadisticas';
 import { AmbitoService, competenciasDe, type Ambito, type DatosAmbito } from './ambito';
@@ -24,11 +25,14 @@ import { temporadaActual } from './estadisticas.service';
 import {
   destacados,
   JUGADAS,
+  minutosPosibles,
   mvpDe,
   ordenarPorPromedio,
   rankingDe,
+  rankingMinutos,
   rendimientoDelAmbito,
   resultadosDe,
+  rivalesDe,
   totalDe,
   type FilaRendimiento,
 } from './rendimiento';
@@ -44,15 +48,20 @@ export const PASOS_STATS = {
   jugada: 'jugada',
   resultado: 'resultado',
   jugador: 'jugador',
+  rival: 'rival',
 } as const;
 
-type Opcion = 'equipo' | 'jugadores' | 'campeonatos' | 'jugada';
+type Opcion =
+  'equipo' | 'jugadores' | 'campeonatos' | 'jugada' | 'rivales' | 'minutos' | 'entrenamientos';
 
 const OPCIONES: readonly { id: Opcion; rotulo: string }[] = [
   { id: 'equipo', rotulo: '🏷️ Equipo' },
   { id: 'jugadores', rotulo: '👥 Jugadores' },
   { id: 'campeonatos', rotulo: '🏆 Campeonatos' },
   { id: 'jugada', rotulo: '🎯 Por jugada' },
+  { id: 'rivales', rotulo: '🆚 Rivales' },
+  { id: 'minutos', rotulo: '⏱️ Minutos' },
+  { id: 'entrenamientos', rotulo: '📅 Entrenamientos' },
 ];
 
 const CLAVE_OPCION = 'statsOpcion';
@@ -61,6 +70,11 @@ const CLAVE_COMPETENCIA = 'statsCompetencia';
 const CLAVE_PARTIDO = 'statsPartido';
 const CLAVE_JUGADA = 'statsJugada';
 const CLAVE_JUGADOR = 'statsJugador';
+/** Posición del rival en la lista de "🆚 Rivales" (un nombre no entra seguro en 64 bytes). */
+const CLAVE_RIVAL = 'statsRival';
+
+/** Solo estas opciones ofrecen "⚽ Un partido": rivales o minutos de un partido no dicen nada. */
+const CON_AMBITO_PARTIDO: readonly Opcion[] = ['equipo', 'jugadores', 'jugada'];
 
 /** El grupo de partidos sin competencia, en un botón (`null` no viaja en un id). */
 const SIN_COMPETENCIA = 'ninguna';
@@ -72,6 +86,7 @@ const PREFIJO_COMPETENCIA = 'st:c:';
 const PREFIJO_PARTIDO = 'st:p:';
 const PREFIJO_JUGADA = 'st:g:';
 const PREFIJO_JUGADOR = 'st:j:';
+const PREFIJO_RIVAL = 'st:r:';
 const ID_MENU = 'st:menu';
 const ID_VOLVER = 'st:volver';
 const ID_OTRA_JUGADA = 'st:otra';
@@ -86,6 +101,7 @@ const SIN_ELECCION: DatosFlujo = {
   [CLAVE_PARTIDO]: '',
   [CLAVE_JUGADA]: '',
   [CLAVE_JUGADOR]: '',
+  [CLAVE_RIVAL]: '',
 };
 
 /**
@@ -103,6 +119,8 @@ export class StatsFlujo {
     private readonly membresias: MembresiasService,
     private readonly ambitos: AmbitoService,
     private readonly resumen: ResumenService,
+    private readonly jugadores: JugadoresService,
+    private readonly entrenamientos: EntrenamientosService,
   ) {}
 
   construir(): Flujo {
@@ -122,6 +140,7 @@ export class StatsFlujo {
         this.pasoJugada(),
         this.pasoResultado(),
         this.pasoJugador(),
+        this.pasoRival(),
       ],
     };
   }
@@ -151,6 +170,13 @@ export class StatsFlujo {
             tipo: 'repetir' as const,
             respuesta: preguntar(ctx, textos.noReconocido()),
           });
+        }
+
+        // "Entrenamientos" no depende de partidos: es la temporada, directo.
+        if (opcion === 'entrenamientos') {
+          return Promise.resolve(
+            ir(PASOS_STATS.resultado, { ...SIN_ELECCION, [CLAVE_OPCION]: opcion }),
+          );
         }
 
         // "Campeonatos" ya sabe su ámbito: directo a elegir cuál.
@@ -190,7 +216,11 @@ export class StatsFlujo {
         botones.push({ id: `${PREFIJO_AMBITO}campeonato`, texto: '🏆 Un campeonato' });
       }
 
-      botones.push({ id: `${PREFIJO_AMBITO}partido`, texto: '⚽ Un partido' }, BOTON_MENU);
+      if (CON_AMBITO_PARTIDO.includes(leerTexto(ctx.datos, CLAVE_OPCION) as Opcion)) {
+        botones.push({ id: `${PREFIJO_AMBITO}partido`, texto: '⚽ Un partido' });
+      }
+
+      botones.push(BOTON_MENU);
 
       return { texto: textos.eligeAmbito(rotuloOpcion(ctx)), botones };
     };
@@ -371,6 +401,10 @@ export class StatsFlujo {
           return ir(PASOS_STATS.jugada, { [CLAVE_OPCION]: 'jugada' });
         }
 
+        if (seleccion.startsWith(PREFIJO_RIVAL)) {
+          return ir(PASOS_STATS.rival, { [CLAVE_RIVAL]: seleccion.slice(PREFIJO_RIVAL.length) });
+        }
+
         if (seleccion.startsWith(PREFIJO_JUGADOR)) {
           return ir(PASOS_STATS.jugador, {
             [CLAVE_JUGADOR]: seleccion.slice(PREFIJO_JUGADOR.length),
@@ -384,6 +418,9 @@ export class StatsFlujo {
 
   private async resultado(ctx: ContextoFlujo): Promise<RespuestaBot> {
     const opcion = leerTexto(ctx.datos, CLAVE_OPCION) as Opcion;
+
+    if (opcion === 'entrenamientos') return this.resultadoEntrenamientos(ctx);
+
     const ambito = ambitoDe(ctx);
     const datos = await this.datos(ctx);
     const etiqueta = this.etiquetaCon(ctx, ambito, datos.partidos);
@@ -400,6 +437,10 @@ export class StatsFlujo {
         return this.resultadoJugadores(ctx, datos, etiqueta);
       case 'jugada':
         return this.resultadoJugada(ctx, datos, etiqueta);
+      case 'rivales':
+        return this.resultadoRivales(ctx, datos, etiqueta);
+      case 'minutos':
+        return this.resultadoMinutos(ctx, datos, etiqueta);
       default:
         return this.resultadoEquipo(ctx, ambito, datos, etiqueta);
     }
@@ -546,6 +587,123 @@ export class StatsFlujo {
         })),
       }),
       botones: [{ id: ID_OTRA_JUGADA, texto: '🎯 Otra jugada' }, BOTON_MENU],
+    };
+  }
+
+  /** "🆚 Rivales": un renglón por rival y un botón por rival para ver sus partidos. */
+  private resultadoRivales(ctx: ContextoFlujo, datos: DatosAmbito, etiqueta: string): RespuestaBot {
+    const rivales = rivalesDe(datos.partidos);
+
+    return {
+      texto: textos.listaRivales({ equipoNombre: equipoNombre(ctx), ambito: etiqueta, rivales }),
+      botones: [
+        ...botonesDeOpciones(
+          rivales.map((rival, i) => ({ id: `${PREFIJO_RIVAL}${i}`, texto: rival.nombre })),
+        ),
+        BOTON_MENU,
+      ],
+    };
+  }
+
+  /** "⏱️ Minutos": ranking sobre los partidos con reloj del ámbito. */
+  private resultadoMinutos(ctx: ContextoFlujo, datos: DatosAmbito, etiqueta: string): RespuestaBot {
+    const posibles = minutosPosibles(datos.porPartido);
+
+    return {
+      texto: textos.rankingMinutos({
+        equipoNombre: equipoNombre(ctx),
+        ambito: etiqueta,
+        posibles: posibles.minutos,
+        conReloj: posibles.conReloj,
+        sinReloj: posibles.sinReloj,
+        filas: rankingMinutos(datos.filas, posibles.minutos).map(({ fila, porcentaje }) => ({
+          nombre: fila.nombre,
+          dorsal: fila.dorsal,
+          minutos: fila.minutos,
+          porcentaje,
+        })),
+      }),
+      botones: [BOTON_MENU],
+    };
+  }
+
+  /**
+   * "📅 Entrenamientos": asistencia de la temporada de la plantilla activa,
+   * de mayor a menor; empate, por dorsal.
+   */
+  private async resultadoEntrenamientos(ctx: ContextoFlujo): Promise<RespuestaBot> {
+    const temporada = temporadaActual();
+    const [asistencia, plantilla] = await Promise.all([
+      this.entrenamientos.asistenciaPorJugador(equipoId(ctx), temporada),
+      this.jugadores.listar(equipoId(ctx)),
+    ]);
+    const filas = plantilla
+      .map((j) => ({
+        nombre: j.nombre,
+        dorsal: j.dorsal ?? null,
+        presentes: asistencia.presentes.get(j.id) ?? 0,
+      }))
+      .sort(
+        (a, b) =>
+          b.presentes - a.presentes ||
+          (a.dorsal ?? Number.MAX_SAFE_INTEGER) - (b.dorsal ?? Number.MAX_SAFE_INTEGER) ||
+          a.nombre.localeCompare(b.nombre, 'es'),
+      );
+
+    return {
+      texto: textos.asistenciaEntrenamientos({
+        equipoNombre: equipoNombre(ctx),
+        temporada,
+        sesiones: asistencia.sesiones,
+        filas,
+      }),
+      botones: [BOTON_MENU],
+    };
+  }
+
+  // --- Partidos contra un rival ---------------------------------------------
+
+  private pasoRival(): Paso {
+    return {
+      id: PASOS_STATS.rival,
+
+      entrar: async (ctx) => {
+        const respuesta = await this.partidosDelRival(ctx);
+
+        // La lista cambió entre que se mostró y se tocó: se redibuja.
+        return respuesta ? { respuesta } : { transicion: ir(PASOS_STATS.resultado) };
+      },
+
+      recibir: async (ctx) => {
+        const seleccion = ctx.mensaje.seleccionId ?? '';
+
+        if (seleccion === ID_MENU) return ir(PASOS_STATS.menu, SIN_ELECCION);
+        if (seleccion === ID_VOLVER) return ir(PASOS_STATS.resultado);
+
+        const respuesta = await this.partidosDelRival(ctx);
+
+        return respuesta ? { tipo: 'repetir', respuesta } : ir(PASOS_STATS.resultado);
+      },
+    };
+  }
+
+  private async partidosDelRival(ctx: ContextoFlujo): Promise<RespuestaBot | null> {
+    const partidos = await this.ambitos.partidosDe(equipoId(ctx), temporadaActual(), ambitoDe(ctx));
+    const rival = rivalesDe(partidos)[Number(leerTexto(ctx.datos, CLAVE_RIVAL, '-1'))];
+
+    if (!rival) return null;
+
+    return {
+      texto: textos.partidosContraRival({
+        equipoNombre: equipoNombre(ctx),
+        rival: rival.nombre,
+        partidos: rival.lista.map((p) => ({
+          fecha: p.fecha,
+          ...marcadorDe(p),
+          competencia: p.competenciaNombre,
+        })),
+      }),
+      botones: [{ id: ID_VOLVER, texto: '◀ Volver' }, BOTON_MENU],
     };
   }
 

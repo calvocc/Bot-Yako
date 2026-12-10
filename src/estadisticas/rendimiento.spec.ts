@@ -8,7 +8,10 @@ import {
   mvpDe,
   rankingDe,
   rendimientoDelAmbito,
+  minutosPosibles,
+  rankingMinutos,
   resultadosDe,
+  rivalesDe,
   totalDe,
 } from './rendimiento';
 
@@ -200,5 +203,50 @@ describe('resultados y ámbitos', () => {
       'p4',
     ]);
     expect(ids(filtrarPorAmbito(partidos, { tipo: 'partido', partidoId: 'p3' }))).toEqual(['p3']);
+  });
+});
+
+describe('rivales y minutos', () => {
+  const contra = (id: string, rival: string, fecha: string, propio: number, enContra: number) => ({
+    ...partido(id, propio, enContra),
+    rival,
+    fecha,
+  });
+
+  it('junta al mismo rival escrito distinto y lo nombra como la última vez', () => {
+    const rivales = rivalesDe([
+      contra('p1', 'tigres ', '2026-03-01', 2, 0),
+      contra('p2', 'Leones', '2026-03-08', 0, 1),
+      contra('p3', 'Tigres  FC', '2026-03-10', 1, 1),
+      contra('p4', 'Tigres', '2026-03-15', 3, 2),
+    ]);
+
+    expect(rivales.map((r) => [r.nombre, r.partidos, r.ganados, r.golesFavor])).toEqual([
+      ['Tigres', 2, 2, 5],
+      ['Leones', 1, 0, 0],
+      ['Tigres  FC', 1, 0, 1],
+    ]);
+    expect(rivales[0].lista.map((p) => p.id)).toEqual(['p4', 'p1']);
+  });
+
+  it('el % de minutos es sobre los partidos con reloj, y quien no jugó no entra', () => {
+    const porPartido = [
+      rendimiento('p1', [nota('j', 'Jacob'), nota('a', 'Andrés')], { j: 50, a: 25 }, 50),
+      rendimiento('p2', [nota('j', 'Jacob')]),
+    ];
+    const filas = rendimientoDelAmbito([jugador('n', 'Nuevo', 20)], porPartido);
+    const posibles = minutosPosibles(porPartido);
+
+    expect(posibles).toEqual({ minutos: 50, conReloj: 1, sinReloj: 1 });
+    expect(
+      rankingMinutos(filas, posibles.minutos).map(({ fila, porcentaje }) => [
+        fila.nombre,
+        fila.minutos,
+        porcentaje,
+      ]),
+    ).toEqual([
+      ['Jacob', 50, 100],
+      ['Andrés', 25, 50],
+    ]);
   });
 });

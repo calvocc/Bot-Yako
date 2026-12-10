@@ -292,3 +292,62 @@ function desempate(a: FilaRendimiento, b: FilaRendimiento): number {
 
   return a.nombre.localeCompare(b.nombre, 'es');
 }
+
+/** Historial contra un rival en los partidos del ámbito. */
+export interface ResumenRival extends ResultadosEquipo {
+  /** Como se escribió en el partido más reciente contra ese rival. */
+  nombre: string;
+  /** Sus partidos, del más reciente al más viejo. */
+  lista: Partido[];
+}
+
+/**
+ * Un renglón por rival. "Tigres" y "tigres " son el mismo: se agrupa por el
+ * nombre sin espacios de más y en minúsculas, y se muestra como se escribió
+ * la última vez. De más partidos jugados a menos; empate, por nombre.
+ */
+export function rivalesDe(partidos: readonly Partido[]): ResumenRival[] {
+  const porClave = new Map<string, Partido[]>();
+  const recientes = [...partidos].sort((a, b) => b.fecha.localeCompare(a.fecha));
+
+  for (const partido of recientes) {
+    const clave = partido.rival.trim().replace(/\s+/g, ' ').toLocaleLowerCase('es');
+    const grupo = porClave.get(clave) ?? [];
+
+    grupo.push(partido);
+    porClave.set(clave, grupo);
+  }
+
+  return [...porClave.values()]
+    .map((lista) => ({ ...resultadosDe(lista), nombre: lista[0].rival.trim(), lista }))
+    .sort((a, b) => b.partidos - a.partidos || a.nombre.localeCompare(b.nombre, 'es'));
+}
+
+/** Los minutos que se pudieron jugar en el ámbito: solo cuentan partidos con reloj. */
+export function minutosPosibles(partidos: readonly RendimientoPartido[]): {
+  minutos: number;
+  conReloj: number;
+  sinReloj: number;
+} {
+  const conReloj = partidos.filter((p) => p.minutoFinal > 0);
+
+  return {
+    minutos: conReloj.reduce((suma, p) => suma + p.minutoFinal, 0),
+    conReloj: conReloj.length,
+    sinReloj: partidos.length - conReloj.length,
+  };
+}
+
+/** Ranking de minutos: solo quien jugó al menos uno, con su % de los posibles. */
+export function rankingMinutos(
+  filas: readonly FilaRendimiento[],
+  posibles: number,
+): { fila: FilaRendimiento; porcentaje: number }[] {
+  return filas
+    .filter((fila) => fila.minutos > 0)
+    .sort((a, b) => b.minutos - a.minutos || desempate(a, b))
+    .map((fila) => ({
+      fila,
+      porcentaje: posibles > 0 ? Math.round((fila.minutos / posibles) * 100) : 0,
+    }));
+}

@@ -7,6 +7,7 @@ import type { Jugador, JugadoresService } from '../jugadores/jugadores.service';
 import type { Partido } from '../partidos/partido.mapper';
 import type { PartidosService } from '../partidos/partidos.service';
 import type { RendimientoPartido, ResumenService } from '../resumen/resumen.service';
+import type { EntrenamientosService } from '../entrenamientos/entrenamientos.service';
 import { AmbitoService } from './ambito';
 import { temporadaActual } from './estadisticas.service';
 import { PASOS_STATS, StatsFlujo } from './stats.flujo';
@@ -99,19 +100,36 @@ function flujo(): { pasos: Map<string, Paso>; generar: jest.Mock } {
     rendimientoDe: (p: Partido) => Promise.resolve(RENDIMIENTOS[p.id]),
     generar,
   } as unknown as ResumenService;
+  const jugadores = {
+    listar: () =>
+      Promise.resolve([
+        jugador(JACOB, 'Jacob', 10),
+        jugador(ANDRES, 'Andrés', 7),
+        jugador(NUEVO, 'Nuevo', 20),
+      ]),
+  } as unknown as JugadoresService;
   const ambitos = new AmbitoService(
     { cerradosDeTemporada: () => Promise.resolve(PARTIDOS) } as unknown as PartidosService,
-    {
-      listar: () =>
-        Promise.resolve([
-          jugador(JACOB, 'Jacob', 10),
-          jugador(ANDRES, 'Andrés', 7),
-          jugador(NUEVO, 'Nuevo', 20),
-        ]),
-    } as unknown as JugadoresService,
+    jugadores,
     resumen,
   );
-  const construido = new StatsFlujo({} as MembresiasService, ambitos, resumen).construir();
+  const entrenamientos = {
+    asistenciaPorJugador: () =>
+      Promise.resolve({
+        sesiones: 4,
+        presentes: new Map([
+          [JACOB, 3],
+          [ANDRES, 4],
+        ]),
+      }),
+  } as unknown as EntrenamientosService;
+  const construido = new StatsFlujo(
+    {} as MembresiasService,
+    ambitos,
+    resumen,
+    jugadores,
+    entrenamientos,
+  ).construir();
 
   return { pasos: new Map(construido.pasos.map((p) => [p.id, p])), generar };
 }
@@ -141,11 +159,34 @@ async function tocar(pasoId: string, datos: DatosFlujo, seleccion: string): Prom
 const ids = (respuesta: RespuestaBot) => (respuesta.botones ?? []).map((b) => b.id);
 
 describe('StatsFlujo — navegación', () => {
-  it('el menú ofrece las cuatro opciones', async () => {
+  it('el menú ofrece las siete opciones', async () => {
     const menu = await entrar(PASOS_STATS.menu, {});
 
     expect(menu.texto).toContain(`📊 Estadísticas — Sub-11 · Temporada ${TEMPORADA}`);
-    expect(ids(menu)).toEqual(['st:o:equipo', 'st:o:jugadores', 'st:o:campeonatos', 'st:o:jugada']);
+    expect(ids(menu)).toEqual([
+      'st:o:equipo',
+      'st:o:jugadores',
+      'st:o:campeonatos',
+      'st:o:jugada',
+      'st:o:rivales',
+      'st:o:minutos',
+      'st:o:entrenamientos',
+    ]);
+  });
+
+  it('"Entrenamientos" no pide ámbito; Rivales y Minutos no ofrecen "Un partido"', async () => {
+    expect(await tocar(PASOS_STATS.menu, {}, 'st:o:entrenamientos')).toMatchObject({
+      pasoId: PASOS_STATS.resultado,
+      datos: { statsOpcion: 'entrenamientos' },
+    });
+
+    for (const opcion of ['rivales', 'minutos']) {
+      expect(ids(await entrar(PASOS_STATS.ambito, { statsOpcion: opcion }))).toEqual([
+        'st:a:temporada',
+        'st:a:campeonato',
+        'st:menu',
+      ]);
+    }
   });
 
   it('cada opción va a elegir ámbito; "Campeonatos" va directo a elegir cuál', async () => {
@@ -286,5 +327,63 @@ describe('StatsFlujo — resultados', () => {
     expect(enPartido.texto).toContain('⚽ 1 gol');
     expect(enPartido.texto).toContain('sin registro de minutos');
     expect(ids(enPartido)).toEqual(['st:volver', 'st:menu']);
+  });
+});
+
+describe('StatsFlujo — rivales, minutos y entrenamientos', () => {
+  it('Rivales: un renglón por rival y su detalle por índice', async () => {
+    const lista = await entrar(PASOS_STATS.resultado, {
+      statsOpcion: 'rivales',
+      statsAmbito: 'temporada',
+    });
+
+    expect(lista.texto).toContain(`🆚 Rivales — Sub-11 · Temporada ${TEMPORADA}`);
+    expect(lista.texto).toContain('Leones · 1 partido · 🟢0 🟡1 🔴0 · 1-1');
+    expect(lista.texto).toContain('Tigres · 1 partido · 🟢1 🟡0 🔴0 · 3-1');
+    expect(ids(lista)).toEqual(['st:r:0', 'st:r:1', 'st:menu']);
+    expect(await tocar(PASOS_STATS.resultado, {}, 'st:r:1')).toMatchObject({
+      pasoId: PASOS_STATS.rival,
+      datos: { statsRival: '1' },
+    });
+
+    const detalle = await entrar(PASOS_STATS.rival, {
+      statsOpcion: 'rivales',
+      statsAmbito: 'temporada',
+      statsRival: '1',
+    });
+
+    expect(detalle.texto).toContain('🆚 Sub-11 vs Tigres');
+    expect(detalle.texto).toContain(`🟢 01/03/${TEMPORADA} · 3-1 · Liga`);
+    expect(ids(detalle)).toEqual(['st:volver', 'st:menu']);
+  });
+
+  it('un rival que ya no está en la lista vuelve a dibujarla', async () => {
+    const entrada = await flujo()
+      .pasos.get(PASOS_STATS.rival)
+      ?.entrar(contexto({ statsOpcion: 'rivales', statsAmbito: 'temporada', statsRival: '9' }));
+
+    expect(entrada).toEqual({ transicion: { tipo: 'ir', pasoId: PASOS_STATS.resultado } });
+  });
+
+  it('Minutos: ranking sobre los partidos con reloj, avisando los que no tienen', async () => {
+    const r = await entrar(PASOS_STATS.resultado, {
+      statsOpcion: 'minutos',
+      statsAmbito: 'temporada',
+    });
+
+    expect(r.texto).toContain(`⏱️ Minutos — Sub-11 · Temporada ${TEMPORADA}`);
+    expect(r.texto).toContain('1 partido con reloj · 50 min posibles');
+    expect(r.texto).toContain('🥇 #10 Jacob · 50 min · 100%\n🥈 #7 Andrés · 30 min · 60%');
+    expect(r.texto).toContain('1 partido cargado post partido, sin reloj');
+  });
+
+  it('Entrenamientos: asistencia de la plantilla con porcentaje', async () => {
+    const r = await entrar(PASOS_STATS.resultado, { statsOpcion: 'entrenamientos' });
+
+    expect(r.texto).toContain(`📅 Entrenamientos — Sub-11 · Temporada ${TEMPORADA}`);
+    expect(r.texto).toContain('4 sesiones · asistencia promedio 58%');
+    expect(r.texto).toContain(
+      '🥇 #7 Andrés · 4/4 · 100%\n🥈 #10 Jacob · 3/4 · 75%\n🥉 #20 Nuevo · 0/4 · 0%',
+    );
   });
 });

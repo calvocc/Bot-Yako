@@ -22,6 +22,8 @@ import { OrganizacionModule } from './organizacion.module';
 @Module({
   imports: [ConversacionModule, OrganizacionModule],
   providers: [EntrenamientosService, NuevoEntrenamientoFlujo, AsistenciaFlujo, AsistenciaHandler],
+  // Lo usa `/stats` → 📅 Entrenamientos (asistencia de la temporada).
+  exports: [EntrenamientosService],
 })
 export class EntrenamientosModule implements OnModuleInit {
   constructor(
