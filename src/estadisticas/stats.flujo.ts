@@ -357,6 +357,8 @@ export class StatsFlujo {
         ...JUGADAS.map((j) => ({ id: `${PREFIJO_JUGADA}${j.id}`, texto: j.rotulo })),
         BOTON_MENU,
       ],
+      // Dos por fila, como el panel de carga en vivo y en su mismo orden.
+      columnas: 2,
     });
 
     return {

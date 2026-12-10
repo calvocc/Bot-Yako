@@ -42,6 +42,13 @@ export const EVENTOS: readonly DefinicionEvento[] = [
   { tipo: 'rechazo', emoji: '🧹', boton: '🧹 Rechazo', sustantivo: 'Rechazo', admiteRival: false },
   { tipo: 'regate', emoji: '🤹', boton: '🤹 Regate', sustantivo: 'Regate', admiteRival: false },
   {
+    tipo: 'pase',
+    emoji: '👟',
+    boton: '👟 Pase',
+    sustantivo: 'Pase',
+    admiteRival: false,
+  },
+  {
     tipo: 'tiro_al_arco',
     emoji: '🎯',
     boton: '🎯 Tiro al arco',
@@ -55,15 +62,14 @@ export const EVENTOS: readonly DefinicionEvento[] = [
     sustantivo: 'Tiro afuera',
     admiteRival: false,
   },
+  { tipo: 'atajada', emoji: '🧤', boton: '🧤 Atajada', sustantivo: 'Atajada', admiteRival: false },
   {
-    tipo: 'pase',
-    emoji: '👟',
-    boton: '👟 Pase',
-    sustantivo: 'Pase',
+    tipo: 'penal_atajado',
+    emoji: '🥅',
+    boton: '🥅 Penal atajado',
+    sustantivo: 'Penal atajado',
     admiteRival: false,
   },
-  { tipo: 'atajada', emoji: '🧤', boton: '🧤 Atajada', sustantivo: 'Atajada', admiteRival: false },
-  { tipo: 'cambio', emoji: '🔄', boton: '🔄 Cambio', sustantivo: 'Cambio', admiteRival: false },
   {
     tipo: 'falta_recibida',
     emoji: '🤕',
@@ -93,18 +99,12 @@ export const EVENTOS: readonly DefinicionEvento[] = [
     admiteRival: false,
   },
   { tipo: 'autogol', emoji: '🙃', boton: '🙃 Autogol', sustantivo: 'Autogol', admiteRival: true },
-  {
-    tipo: 'penal_atajado',
-    emoji: '🥅',
-    boton: '🥅 Penal atajado',
-    sustantivo: 'Penal atajado',
-    admiteRival: false,
-  },
+  { tipo: 'cambio', emoji: '🔄', boton: '🔄 Cambio', sustantivo: 'Cambio', admiteRival: false },
   // Variantes de gol con puntaje propio (ver PUNTOS_EVENTO en puntaje.ts):
   // admiten rival igual que "Gol", porque sin ellos el marcador no cuadra.
   // Van al final a propósito, no junto a "Gol": son mucho menos frecuentes
   // que un gol de juego, así que no se ganan el lugar preferencial del
-  // principio -- y quedan justo entre las últimas opciones de la página 2.
+  // principio -- y quedan juntas en la última fila de eventos del panel.
   {
     tipo: 'gol_penal',
     emoji: '⚽',

@@ -181,6 +181,29 @@ describe('botonesDeEvento', () => {
 });
 
 describe('orden de EVENTOS', () => {
+  it('arma la grilla de dos columnas en el orden acordado, por pares', () => {
+    expect(EVENTOS.map((e) => e.tipo)).toEqual([
+      'gol',
+      'asistencia',
+      'recuperacion',
+      'rechazo',
+      'regate',
+      'pase',
+      'tiro_al_arco',
+      'tiro_afuera',
+      'atajada',
+      'penal_atajado',
+      'falta_recibida',
+      'falta_cometida',
+      'tarjeta_amarilla',
+      'tarjeta_roja',
+      'autogol',
+      'cambio',
+      'gol_penal',
+      'gol_tiro_libre',
+    ]);
+  });
+
   it('deja "Gol de penal" y "Gol de tiro libre" al final', () => {
     const tipos = EVENTOS.map((e) => e.tipo);
 
