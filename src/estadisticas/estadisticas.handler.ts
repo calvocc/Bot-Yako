@@ -12,6 +12,7 @@ import { JugadoresService } from '../jugadores/jugadores.service';
 import { AlineacionService } from '../partidos/alineacion.service';
 import { PartidosService } from '../partidos/partidos.service';
 import { TiemposService } from '../partidos/tiempos.service';
+import { PdfService } from '../pdf/pdf.service';
 import { textos as textosComunes } from '../textos/comunes';
 import { textos } from '../textos/estadisticas';
 import {
@@ -19,6 +20,7 @@ import {
   temporadaActual,
   type EstadisticaJugador,
 } from './estadisticas.service';
+import { documentoFicha, documentoFichas } from './pdf';
 import { FLUJO_STATS, PASOS_STATS } from './stats.flujo';
 
 /**
@@ -49,6 +51,7 @@ export class EstadisticasHandler {
     private readonly partidos: PartidosService,
     private readonly tiempos: TiemposService,
     private readonly alineacion: AlineacionService,
+    private readonly pdf: PdfService,
   ) {}
 
   async stats(
@@ -120,6 +123,7 @@ export class EstadisticasHandler {
 
     const bloques: string[] = [];
     const encontrados: { stat: EstadisticaJugador; esArquero: boolean }[] = [];
+    let primerEquipo = '';
 
     for (const { equipo, stats, plantilla } of porEquipo) {
       for (const stat of stats) {
@@ -132,6 +136,7 @@ export class EstadisticasHandler {
 
         bloques.push(this.lineaJugador(equipo.equipoNombre, stat, { ...minutos, esArquero }));
         encontrados.push({ stat, esArquero });
+        primerEquipo ||= equipo.equipoNombre;
       }
     }
 
@@ -143,7 +148,10 @@ export class EstadisticasHandler {
 
     bloques.push(...this.totalesPorPersona(encontrados));
 
-    return { texto: bloques.join('\n\n') };
+    return this.pdf.conBoton(
+      { texto: bloques.join('\n\n') },
+      documentoFichas(bloques, primerEquipo),
+    );
   }
 
   /**
@@ -270,15 +278,20 @@ export class EstadisticasHandler {
 
       const minutos = await this.minutosDeTemporada(equipo.equipoId, jugador.id, fila.temporada);
 
-      return {
-        texto: this.lineaJugador(equipo.equipoNombre, fila, {
-          ...minutos,
-          esArquero: jugador.posicion === 'arquero',
-        }),
-        // `cmd:statspartidos:<jugadorId>` (56 bytes, límite 64): el flujo
-        // resuelve el equipo escaneando los del usuario.
-        botones: [botonComando('statspartidos', '📅 Partidos', jugador.id)],
-      };
+      const texto = this.lineaJugador(equipo.equipoNombre, fila, {
+        ...minutos,
+        esArquero: jugador.posicion === 'arquero',
+      });
+
+      return this.pdf.conBoton(
+        {
+          texto,
+          // `cmd:statspartidos:<jugadorId>` (56 bytes, límite 64): el flujo
+          // resuelve el equipo escaneando los del usuario.
+          botones: [botonComando('statspartidos', '📅 Partidos', jugador.id)],
+        },
+        documentoFicha(texto, equipo.equipoNombre),
+      );
     }
 
     return { texto: textosComunes.noEncontre('a ese jugador entre tus equipos') };

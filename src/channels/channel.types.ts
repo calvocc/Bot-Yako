@@ -88,6 +88,18 @@ export interface RespuestaBot {
    * canal sin grilla (WhatsApp) la ignora.
    */
   columnas?: 1 | 2;
+  /**
+   * Un archivo para mandar (el PDF de una estadística). `texto` va como
+   * leyenda y los botones debajo del archivo. Un canal que no sepa mandar
+   * archivos manda solo el texto.
+   */
+  documento?: DocumentoAdjunto;
+}
+
+export interface DocumentoAdjunto {
+  /** Con extensión: "Yako - Rendimiento Sub-11 - Temporada 2026.pdf". */
+  nombre: string;
+  contenido: Buffer;
 }
 
 /** Lo mínimo que un adaptador necesita para publicar un comando en su menú nativo. */

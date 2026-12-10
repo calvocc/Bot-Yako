@@ -18,10 +18,20 @@ import { MembresiasService } from '../identidad/membresias.service';
 import { EntrenamientosService } from '../entrenamientos/entrenamientos.service';
 import { describirJugador, JugadoresService } from '../jugadores/jugadores.service';
 import { describirMarcador, marcadorDe, type Partido } from '../partidos/partido.mapper';
+import { PdfService } from '../pdf/pdf.service';
 import { ResumenService } from '../resumen/resumen.service';
 import { textos } from '../textos/estadisticas';
 import { AmbitoService, competenciasDe, type Ambito, type DatosAmbito } from './ambito';
 import { temporadaActual } from './estadisticas.service';
+import {
+  documentoDeTexto,
+  documentoEntrenamientos,
+  documentoFicha,
+  documentoMinutos,
+  documentoRanking,
+  documentoRendimiento,
+  documentoRivales,
+} from './pdf';
 import {
   destacados,
   JUGADAS,
@@ -121,6 +131,7 @@ export class StatsFlujo {
     private readonly resumen: ResumenService,
     private readonly jugadores: JugadoresService,
     private readonly entrenamientos: EntrenamientosService,
+    private readonly pdf: PdfService,
   ) {}
 
   construir(): Flujo {
@@ -466,10 +477,12 @@ export class StatsFlujo {
     ];
 
     if (ambito.tipo === 'partido') {
-      return {
-        texto: await this.resumen.generar(datos.partidos[0], equipoNombre(ctx)),
-        botones,
-      };
+      const texto = await this.resumen.generar(datos.partidos[0], equipoNombre(ctx));
+
+      return this.pdf.conBoton(
+        { texto, botones },
+        documentoDeTexto(texto, equipoNombre(ctx), etiqueta),
+      );
     }
 
     const resultados = resultadosDe(datos.partidos);
@@ -541,7 +554,12 @@ export class StatsFlujo {
       }),
     );
 
-    return { texto: lineas.join('\n'), botones };
+    const texto = lineas.join('\n');
+
+    return this.pdf.conBoton(
+      { texto, botones },
+      documentoDeTexto(texto, equipoNombre(ctx), etiqueta),
+    );
   }
 
   /** "👥 Jugadores": destacados y listado con promedio, y un botón por quien jugó. */
@@ -549,17 +567,17 @@ export class StatsFlujo {
     ctx: ContextoFlujo,
     datos: DatosAmbito,
     etiqueta: string,
-  ): RespuestaBot {
+  ): Promise<RespuestaBot> {
     const ordenadas = ordenarPorPromedio(datos.filas);
-
-    return {
-      texto: textos.rendimientoEquipo({
-        equipoNombre: equipoNombre(ctx),
-        ambito: etiqueta,
-        golesContra: resultadosDe(datos.partidos).golesContra,
-        destacados: destacados(datos.filas),
-        filas: ordenadas,
-      }),
+    const texto = textos.rendimientoEquipo({
+      equipoNombre: equipoNombre(ctx),
+      ambito: etiqueta,
+      golesContra: resultadosDe(datos.partidos).golesContra,
+      destacados: destacados(datos.filas),
+      filas: ordenadas,
+    });
+    const respuesta: RespuestaBot = {
+      texto,
       botones: [
         ...botonesDeOpciones(
           ordenadas
@@ -572,31 +590,47 @@ export class StatsFlujo {
         BOTON_MENU,
       ],
     };
+
+    return this.pdf.conBoton(
+      respuesta,
+      documentoRendimiento(texto, equipoNombre(ctx), etiqueta, ordenadas),
+    );
   }
 
-  private resultadoJugada(ctx: ContextoFlujo, datos: DatosAmbito, etiqueta: string): RespuestaBot {
+  private resultadoJugada(
+    ctx: ContextoFlujo,
+    datos: DatosAmbito,
+    etiqueta: string,
+  ): Promise<RespuestaBot> {
     const jugada = JUGADAS.find((j) => j.id === leerTexto(ctx.datos, CLAVE_JUGADA)) ?? JUGADAS[0];
+    const filas = rankingDe(datos.filas, jugada).map(({ fila, valor }) => ({
+      nombre: fila.nombre,
+      dorsal: fila.dorsal,
+      valor,
+    }));
 
-    return {
-      texto: textos.rankingJugada({
-        rotulo: jugada.rotulo,
-        equipoNombre: equipoNombre(ctx),
-        ambito: etiqueta,
-        filas: rankingDe(datos.filas, jugada).map(({ fila, valor }) => ({
-          nombre: fila.nombre,
-          dorsal: fila.dorsal,
-          valor,
-        })),
-      }),
-      botones: [{ id: ID_OTRA_JUGADA, texto: '🎯 Otra jugada' }, BOTON_MENU],
-    };
+    return this.pdf.conBoton(
+      {
+        texto: textos.rankingJugada({
+          rotulo: jugada.rotulo,
+          equipoNombre: equipoNombre(ctx),
+          ambito: etiqueta,
+          filas,
+        }),
+        botones: [{ id: ID_OTRA_JUGADA, texto: '🎯 Otra jugada' }, BOTON_MENU],
+      },
+      documentoRanking(jugada.rotulo, equipoNombre(ctx), etiqueta, filas),
+    );
   }
 
   /** "🆚 Rivales": un renglón por rival y un botón por rival para ver sus partidos. */
-  private resultadoRivales(ctx: ContextoFlujo, datos: DatosAmbito, etiqueta: string): RespuestaBot {
+  private resultadoRivales(
+    ctx: ContextoFlujo,
+    datos: DatosAmbito,
+    etiqueta: string,
+  ): Promise<RespuestaBot> {
     const rivales = rivalesDe(datos.partidos);
-
-    return {
+    const respuesta: RespuestaBot = {
       texto: textos.listaRivales({ equipoNombre: equipoNombre(ctx), ambito: etiqueta, rivales }),
       botones: [
         ...botonesDeOpciones(
@@ -605,28 +639,44 @@ export class StatsFlujo {
         BOTON_MENU,
       ],
     };
+
+    return this.pdf.conBoton(respuesta, documentoRivales(equipoNombre(ctx), etiqueta, rivales));
   }
 
   /** "⏱️ Minutos": ranking sobre los partidos con reloj del ámbito. */
-  private resultadoMinutos(ctx: ContextoFlujo, datos: DatosAmbito, etiqueta: string): RespuestaBot {
+  private resultadoMinutos(
+    ctx: ContextoFlujo,
+    datos: DatosAmbito,
+    etiqueta: string,
+  ): Promise<RespuestaBot> {
     const posibles = minutosPosibles(datos.porPartido);
+    const filas =
+      posibles.conReloj === 0
+        ? []
+        : rankingMinutos(datos.filas, posibles.minutos).map(({ fila, porcentaje }) => ({
+            nombre: fila.nombre,
+            dorsal: fila.dorsal,
+            minutos: fila.minutos,
+            porcentaje,
+          }));
+    const texto = textos.rankingMinutos({
+      equipoNombre: equipoNombre(ctx),
+      ambito: etiqueta,
+      posibles: posibles.minutos,
+      conReloj: posibles.conReloj,
+      sinReloj: posibles.sinReloj,
+      filas,
+    });
+    // El PDF lleva el ranking en tabla: del texto quedan los avisos.
+    const resumen = texto
+      .split('\n')
+      .slice(1)
+      .filter((l) => l !== '' && !/ min · \d+%$/.test(l));
 
-    return {
-      texto: textos.rankingMinutos({
-        equipoNombre: equipoNombre(ctx),
-        ambito: etiqueta,
-        posibles: posibles.minutos,
-        conReloj: posibles.conReloj,
-        sinReloj: posibles.sinReloj,
-        filas: rankingMinutos(datos.filas, posibles.minutos).map(({ fila, porcentaje }) => ({
-          nombre: fila.nombre,
-          dorsal: fila.dorsal,
-          minutos: fila.minutos,
-          porcentaje,
-        })),
-      }),
-      botones: [BOTON_MENU],
-    };
+    return this.pdf.conBoton(
+      { texto, botones: [BOTON_MENU] },
+      documentoMinutos(equipoNombre(ctx), etiqueta, resumen, filas),
+    );
   }
 
   /**
@@ -652,15 +702,23 @@ export class StatsFlujo {
           a.nombre.localeCompare(b.nombre, 'es'),
       );
 
-    return {
-      texto: textos.asistenciaEntrenamientos({
-        equipoNombre: equipoNombre(ctx),
+    const texto = textos.asistenciaEntrenamientos({
+      equipoNombre: equipoNombre(ctx),
+      temporada,
+      sesiones: asistencia.sesiones,
+      filas,
+    });
+
+    return this.pdf.conBoton(
+      { texto, botones: [BOTON_MENU] },
+      documentoEntrenamientos(
+        equipoNombre(ctx),
         temporada,
-        sesiones: asistencia.sesiones,
+        asistencia.sesiones,
+        texto.split('\n')[2] ?? '',
         filas,
-      }),
-      botones: [BOTON_MENU],
-    };
+      ),
+    );
   }
 
   // --- Partidos contra un rival ---------------------------------------------
@@ -695,18 +753,20 @@ export class StatsFlujo {
 
     if (!rival) return null;
 
-    return {
-      texto: textos.partidosContraRival({
-        equipoNombre: equipoNombre(ctx),
-        rival: rival.nombre,
-        partidos: rival.lista.map((p) => ({
-          fecha: p.fecha,
-          ...marcadorDe(p),
-          competencia: p.competenciaNombre,
-        })),
-      }),
-      botones: [{ id: ID_VOLVER, texto: '◀ Volver' }, BOTON_MENU],
-    };
+    const texto = textos.partidosContraRival({
+      equipoNombre: equipoNombre(ctx),
+      rival: rival.nombre,
+      partidos: rival.lista.map((p) => ({
+        fecha: p.fecha,
+        ...marcadorDe(p),
+        competencia: p.competenciaNombre,
+      })),
+    });
+
+    return this.pdf.conBoton(
+      { texto, botones: [{ id: ID_VOLVER, texto: '◀ Volver' }, BOTON_MENU] },
+      documentoDeTexto(texto, equipoNombre(ctx), this.etiquetaCon(ctx, ambitoDe(ctx), partidos)),
+    );
   }
 
   // --- Ficha de un jugador en el ámbito -----------------------------------
@@ -742,33 +802,31 @@ export class StatsFlujo {
       const partido = datos.partidos[0];
       const deEsePartido = datos.porPartido[0];
 
-      return {
-        texto: textos.detallePartidoJugador({
-          ...camposFicha(fila),
-          nombre: fila.nombre,
-          dorsal: fila.dorsal,
-          fecha: partido.fecha,
-          rival: partido.rival,
-          minutos: deEsePartido.minutoFinal > 0 ? fila.minutos : null,
-        }),
-        botones,
-      };
-    }
-
-    return {
-      texto: textos.lineaJugador({
+      const texto = textos.detallePartidoJugador({
         ...camposFicha(fila),
         nombre: fila.nombre,
         dorsal: fila.dorsal,
-        equipoNombre: equipoNombre(ctx),
-        temporada: temporadaActual(),
-        ambito: this.etiquetaCon(ctx, ambito, datos.partidos),
-        partidosJugados: fila.partidos,
-        minutos: fila.minutos,
-        partidosConReloj: fila.partidosConReloj,
-      }),
-      botones,
-    };
+        fecha: partido.fecha,
+        rival: partido.rival,
+        minutos: deEsePartido.minutoFinal > 0 ? fila.minutos : null,
+      });
+
+      return this.pdf.conBoton({ texto, botones }, documentoFicha(texto, equipoNombre(ctx)));
+    }
+
+    const texto = textos.lineaJugador({
+      ...camposFicha(fila),
+      nombre: fila.nombre,
+      dorsal: fila.dorsal,
+      equipoNombre: equipoNombre(ctx),
+      temporada: temporadaActual(),
+      ambito: this.etiquetaCon(ctx, ambito, datos.partidos),
+      partidosJugados: fila.partidos,
+      minutos: fila.minutos,
+      partidosConReloj: fila.partidosConReloj,
+    });
+
+    return this.pdf.conBoton({ texto, botones }, documentoFicha(texto, equipoNombre(ctx)));
   }
 
   // --- Datos ----------------------------------------------------------------

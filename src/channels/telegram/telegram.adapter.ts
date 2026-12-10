@@ -94,6 +94,18 @@ export class TelegramAdapter implements ChannelAdapter {
 
   async enviar(destino: DestinoMensaje, respuesta: RespuestaBot): Promise<MensajeEnviado> {
     const teclado = this.construirTeclado(respuesta.botones, respuesta.columnas);
+
+    if (respuesta.documento) {
+      // La leyenda de un archivo admite 1024 caracteres, no 4096.
+      const enviado = await this.bot.telegram.sendDocument(
+        destino.chatId,
+        { source: respuesta.documento.contenido, filename: respuesta.documento.nombre },
+        { caption: partirTexto(respuesta.texto, 1024)[0], ...teclado },
+      );
+
+      return { mensajeId: String(enviado.message_id) };
+    }
+
     const trozos = partirTexto(respuesta.texto);
 
     // Un texto que no entra en un solo mensaje no se puede editar en el

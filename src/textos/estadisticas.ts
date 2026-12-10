@@ -537,12 +537,12 @@ export const textos = {
 const MEDALLAS = ['🥇', '🥈', '🥉'];
 
 /** `🥇`/`🥈`/`🥉` para el podio, `4.`, `5.`… para el resto. */
-function marcaDePuesto(puesto: number): string {
+export function marcaDePuesto(puesto: number): string {
   return MEDALLAS[puesto - 1] ?? `${puesto}.`;
 }
 
 /** `#10 Jacob` / `Jacob`: el dorsal primero, en todo el mensaje de rendimiento. */
-function nombreConDorsal(fila: { nombre: string; dorsal: number | null }): string {
+export function nombreConDorsal(fila: { nombre: string; dorsal: number | null }): string {
   return fila.dorsal !== null ? `#${fila.dorsal} ${fila.nombre}` : fila.nombre;
 }
 

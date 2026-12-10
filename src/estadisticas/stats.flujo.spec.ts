@@ -11,6 +11,8 @@ import type { EntrenamientosService } from '../entrenamientos/entrenamientos.ser
 import { AmbitoService } from './ambito';
 import { temporadaActual } from './estadisticas.service';
 import { PASOS_STATS, StatsFlujo } from './stats.flujo';
+import type { PdfService } from '../pdf/pdf.service';
+import { pdfDePrueba } from '../pdf/testing/pdf-de-prueba';
 
 const TEMPORADA = temporadaActual();
 const JACOB = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
@@ -96,7 +98,12 @@ const RENDIMIENTOS: Record<string, RendimientoPartido> = {
   },
 };
 
-function flujo(): { pasos: Map<string, Paso>; generar: jest.Mock } {
+function flujo(): {
+  pasos: Map<string, Paso>;
+  generar: jest.Mock;
+  pdf: PdfService;
+} {
+  const { pdf } = pdfDePrueba();
   const generar = jest.fn().mockResolvedValue('🏆 resumen del partido');
   const resumen = {
     rendimientoDe: (p: Partido) => Promise.resolve(RENDIMIENTOS[p.id]),
@@ -131,9 +138,10 @@ function flujo(): { pasos: Map<string, Paso>; generar: jest.Mock } {
     resumen,
     jugadores,
     entrenamientos,
+    pdf,
   ).construir();
 
-  return { pasos: new Map(construido.pasos.map((p) => [p.id, p])), generar };
+  return { pasos: new Map(construido.pasos.map((p) => [p.id, p])), generar, pdf };
 }
 
 const contexto = (datos: DatosFlujo, seleccion = ''): ContextoFlujo => ({
@@ -158,7 +166,9 @@ async function tocar(pasoId: string, datos: DatosFlujo, seleccion: string): Prom
   return paso.recibir(contexto(datos, seleccion));
 }
 
-const ids = (respuesta: RespuestaBot) => (respuesta.botones ?? []).map((b) => b.id);
+/** El id del botón "📄 PDF" es al azar: se compara solo `cmd:pdf`. */
+const ids = (respuesta: RespuestaBot) =>
+  (respuesta.botones ?? []).map((b) => (b.id.startsWith('cmd:pdf:') ? 'cmd:pdf' : b.id));
 
 describe('StatsFlujo — navegación', () => {
   it('el menú ofrece las siete opciones', async () => {
@@ -286,7 +296,7 @@ describe('StatsFlujo — resultados', () => {
     expect(r.texto).toContain('⭐ MVP: Andrés (7 pts)');
     expect(r.texto).toContain('🏆 Sin competencia');
     expect(r.texto).toContain('⚽ 4 goles · 🅰️ 2 asistencias');
-    expect(ids(r)).toEqual(['st:o:jugadores', 'st:o:jugada', 'st:menu']);
+    expect(ids(r)).toEqual(['st:o:jugadores', 'st:o:jugada', 'cmd:pdf', 'st:menu']);
   });
 
   it('Equipo en un campeonato: solo esos partidos, sin el título "POR CAMPEONATO"', async () => {
@@ -325,7 +335,7 @@ describe('StatsFlujo — resultados', () => {
     expect(r.texto).toContain('🥈 #10 Jacob · ⭐ 8.0');
     expect(r.texto).toContain('#20 Nuevo · ⭐ —');
     // Nuevo no jugó: no tiene ficha que abrir.
-    expect(ids(r)).toEqual([`st:j:${ANDRES}`, `st:j:${JACOB}`, 'st:menu']);
+    expect(ids(r)).toEqual([`st:j:${ANDRES}`, `st:j:${JACOB}`, 'cmd:pdf', 'st:menu']);
   });
 
   it('Por jugada: ranking con medallas en el ámbito', async () => {
@@ -337,7 +347,7 @@ describe('StatsFlujo — resultados', () => {
 
     expect(r.texto).toContain(`⚽ Goles — Sub-11 · Temporada ${TEMPORADA}`);
     expect(r.texto).toContain('🥇 #10 Jacob · 3\n🥈 #7 Andrés · 1');
-    expect(ids(r)).toEqual(['st:otra', 'st:menu']);
+    expect(ids(r)).toEqual(['st:otra', 'cmd:pdf', 'st:menu']);
   });
 
   it('la ficha de un jugador respeta el ámbito: campeonato y partido', async () => {
@@ -362,7 +372,7 @@ describe('StatsFlujo — resultados', () => {
     expect(enPartido.texto).toContain('vs Leones');
     expect(enPartido.texto).toContain('⚽ 1 gol');
     expect(enPartido.texto).toContain('sin registro de minutos');
-    expect(ids(enPartido)).toEqual(['st:volver', 'st:menu']);
+    expect(ids(enPartido)).toEqual(['st:volver', 'cmd:pdf', 'st:menu']);
   });
 });
 
@@ -376,7 +386,7 @@ describe('StatsFlujo — rivales, minutos y entrenamientos', () => {
     expect(lista.texto).toContain(`🆚 Rivales — Sub-11 · Temporada ${TEMPORADA}`);
     expect(lista.texto).toContain('Leones · 1 partido · 🟢0 🟡1 🔴0 · 1-1');
     expect(lista.texto).toContain('Tigres · 1 partido · 🟢1 🟡0 🔴0 · 3-1');
-    expect(ids(lista)).toEqual(['st:r:0', 'st:r:1', 'st:menu']);
+    expect(ids(lista)).toEqual(['st:r:0', 'st:r:1', 'cmd:pdf', 'st:menu']);
     expect(await tocar(PASOS_STATS.resultado, {}, 'st:r:1')).toMatchObject({
       pasoId: PASOS_STATS.rival,
       datos: { statsRival: '1' },
@@ -390,7 +400,7 @@ describe('StatsFlujo — rivales, minutos y entrenamientos', () => {
 
     expect(detalle.texto).toContain('🆚 Sub-11 vs Tigres');
     expect(detalle.texto).toContain(`🟢 01/03/${TEMPORADA} · 3-1 · Liga`);
-    expect(ids(detalle)).toEqual(['st:volver', 'st:menu']);
+    expect(ids(detalle)).toEqual(['st:volver', 'cmd:pdf', 'st:menu']);
   });
 
   it('un rival que ya no está en la lista vuelve a dibujarla', async () => {
@@ -421,5 +431,45 @@ describe('StatsFlujo — rivales, minutos y entrenamientos', () => {
     expect(r.texto).toContain(
       '🥇 #7 Andrés · 4/4 · 100%\n🥈 #10 Jacob · 3/4 · 75%\n🥉 #20 Nuevo · 0/4 · 0%',
     );
+  });
+});
+
+describe('StatsFlujo — 📄 PDF', () => {
+  const opciones = ['equipo', 'jugadores', 'jugada', 'rivales', 'minutos', 'entrenamientos'];
+
+  it.each(opciones)('"%s" ofrece el botón antes de "↩️ Menú"', async (opcion) => {
+    const r = await entrar(PASOS_STATS.resultado, {
+      statsOpcion: opcion,
+      statsAmbito: 'temporada',
+      statsJugada: 'goles',
+    });
+    const botones = ids(r);
+
+    expect(botones).toContain('cmd:pdf');
+    expect(botones.indexOf('cmd:pdf')).toBe(botones.indexOf('st:menu') - 1);
+  });
+
+  it('el botón manda el PDF con los mismos botones debajo', async () => {
+    const { pasos, pdf } = flujo();
+    const entrada = await pasos.get(PASOS_STATS.resultado)?.entrar(
+      contexto({
+        statsOpcion: 'jugadores',
+        statsAmbito: 'temporada',
+      }),
+    );
+    const r = entrada && 'respuesta' in entrada ? entrada.respuesta : undefined;
+    const boton = r?.botones?.find((b) => b.id.startsWith('cmd:pdf:'));
+
+    expect(boton?.texto).toBe('📄 PDF');
+
+    const archivo = await pdf.responder(boton?.id.slice('cmd:pdf:'.length));
+
+    expect(archivo.texto).toBe(`📄 📈 Rendimiento — Sub-11 · Temporada ${TEMPORADA}`);
+    expect(archivo.documento?.nombre).toBe(
+      `Yako - Rendimiento - Sub-11 - Temporada ${TEMPORADA}.pdf`,
+    );
+    expect(archivo.documento?.contenido.subarray(0, 4).toString()).toBe('%PDF');
+    // Los del mensaje, salvo el mismo "📄 PDF": ese archivo ya llegó.
+    expect(archivo.botones).toEqual(r?.botones?.filter((b) => b !== boton));
   });
 });

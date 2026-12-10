@@ -32,6 +32,12 @@ export type ManejadorComando =
   | {
       tipo: 'respuesta';
       ejecutar: (ctx: ContextoComando, usuarioId?: string) => Promise<RespuestaBot | DelegarAFlujo>;
+      /**
+       * No descarta la conversación en curso. Para un botón que agrega algo
+       * sin cambiar de tema —"📄 PDF" dentro de `/stats`—: sin esto, tocarlo
+       * cortaba el flujo y los demás botones del mensaje quedaban muertos.
+       */
+      conservaFlujo?: boolean;
     }
   | {
       tipo: 'flujo';
@@ -98,8 +104,11 @@ export class Router {
       }
 
       // Un comando nuevo descarta la conversación anterior: es una decisión
-      // explícita del usuario de cambiar de tema.
-      await this.motor.abandonar(mensaje);
+      // explícita del usuario de cambiar de tema (salvo los que solo agregan
+      // algo a la conversación, como "📄 PDF").
+      if (!(manejador.tipo === 'respuesta' && manejador.conservaFlujo)) {
+        await this.motor.abandonar(mensaje);
+      }
 
       const contexto: ContextoComando = { mensaje, argumento: comando.argumento };
 

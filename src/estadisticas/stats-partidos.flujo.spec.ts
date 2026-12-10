@@ -11,6 +11,7 @@ import type { TiemposService } from '../partidos/tiempos.service';
 import type { EventosService } from '../eventos/eventos.service';
 import type { EstadisticasHandler } from './estadisticas.handler';
 import { FLUJO_STATS_PARTIDOS, StatsPartidosFlujo } from './stats-partidos.flujo';
+import { pdfSinRedis } from '../pdf/testing/pdf-de-prueba';
 
 const EQUIPO_1 = '11111111-1111-1111-1111-111111111111';
 const JACOB_1 = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
@@ -95,6 +96,7 @@ function flujoDe(cerrados: Partido[] = [partido('p1')]): StatsPartidosFlujo {
     alineacion,
     eventos,
     ficha,
+    pdfSinRedis(),
   );
 }
 
