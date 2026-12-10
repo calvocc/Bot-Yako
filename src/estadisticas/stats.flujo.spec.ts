@@ -236,6 +236,40 @@ describe('StatsFlujo — navegación', () => {
   });
 });
 
+describe('StatsFlujo — elegir jugada', () => {
+  it('ofrece las jugadas en dos columnas y en el orden del panel de carga', async () => {
+    const r = await entrar(PASOS_STATS.jugada, {
+      statsOpcion: 'jugada',
+      statsAmbito: 'temporada',
+    });
+
+    expect(r.columnas).toBe(2);
+    expect(ids(r)).toEqual([
+      'st:g:goles',
+      'st:g:asistencias',
+      'st:g:recuperaciones',
+      'st:g:rechazos',
+      'st:g:regates',
+      'st:g:pases',
+      'st:g:tirosarco',
+      'st:g:tirosafuera',
+      'st:g:atajadas',
+      'st:g:penales',
+      'st:g:faltasrecibidas',
+      'st:g:faltascometidas',
+      'st:g:amarillas',
+      'st:g:rojas',
+      'st:g:autogoles',
+      'st:g:golesrecibidos',
+      'st:g:golespenal',
+      'st:g:golestirolibre',
+      'st:g:aportes',
+      'st:g:tiros',
+      'st:menu',
+    ]);
+  });
+});
+
 describe('StatsFlujo — resultados', () => {
   it('Equipo en la temporada: resultados, un bloque por campeonato y aportes', async () => {
     const r = await entrar(PASOS_STATS.resultado, {

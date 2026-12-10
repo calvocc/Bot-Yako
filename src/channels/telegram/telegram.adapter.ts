@@ -93,7 +93,7 @@ export class TelegramAdapter implements ChannelAdapter {
   }
 
   async enviar(destino: DestinoMensaje, respuesta: RespuestaBot): Promise<MensajeEnviado> {
-    const teclado = this.construirTeclado(respuesta.botones);
+    const teclado = this.construirTeclado(respuesta.botones, respuesta.columnas);
     const trozos = partirTexto(respuesta.texto);
 
     // Un texto que no entra en un solo mensaje no se puede editar en el
@@ -184,7 +184,7 @@ export class TelegramAdapter implements ChannelAdapter {
     }
   }
 
-  private construirTeclado(botones?: Boton[]) {
+  private construirTeclado(botones?: Boton[], columnas?: 1 | 2) {
     // Un teclado vacío también sirve para quitar los botones de un mensaje que
     // se está editando, así que no hace falta un caso aparte.
     if (!botones?.length) {
@@ -204,8 +204,9 @@ export class TelegramAdapter implements ChannelAdapter {
       }
     }
 
+    // Sin pedido explícito, una sola columna si algún rótulo es largo.
     const unaColumna = botones.some((boton) => boton.texto.length > LARGO_ROTULO_ANCHO);
-    const porFila = unaColumna ? 1 : BOTONES_POR_FILA;
+    const porFila = columnas ?? (unaColumna ? 1 : BOTONES_POR_FILA);
     const filas: { text: string; callback_data: string }[][] = [];
 
     for (let i = 0; i < botones.length; i += porFila) {

@@ -83,6 +83,26 @@ describe('TelegramAdapter', () => {
       reply_markup: { inline_keyboard: [[{ text: 'Uno', callback_data: 'b' }]] },
     });
   });
+
+  it('con rótulos largos arma una sola columna, salvo que la respuesta pida dos', async () => {
+    const { adaptador, enviar } = construir();
+    const botones = [
+      { id: 'a', texto: '🤕 Falta recibida' },
+      { id: 'b', texto: '⚽ Gol' },
+      { id: 'c', texto: '🧹 Rechazo' },
+    ];
+
+    await adaptador.enviar(destino, { texto: 'x', botones });
+    await adaptador.enviar(destino, { texto: 'x', botones, columnas: 2 });
+
+    const filas = (llamada: number) =>
+      (
+        enviar.mock.calls[llamada][2] as { reply_markup: { inline_keyboard: unknown[][] } }
+      ).reply_markup.inline_keyboard.map((fila) => fila.length);
+
+    expect(filas(0)).toEqual([1, 1, 1]);
+    expect(filas(1)).toEqual([2, 1]);
+  });
 });
 
 describe('partirTexto', () => {
