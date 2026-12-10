@@ -1,0 +1,290 @@
+import { seleccionDePrueba } from '../channels/testing/fake.adapter';
+import { LIMITE_BYTES_ID_BOTON, type RespuestaBot } from '../channels/channel.types';
+import type { ContextoFlujo, DatosFlujo, Paso, Transicion } from '../conversacion/flow.types';
+import type { NotaJugador } from '../eventos/puntaje';
+import type { MembresiasService } from '../identidad/membresias.service';
+import type { Jugador, JugadoresService } from '../jugadores/jugadores.service';
+import type { Partido } from '../partidos/partido.mapper';
+import type { PartidosService } from '../partidos/partidos.service';
+import type { RendimientoPartido, ResumenService } from '../resumen/resumen.service';
+import { AmbitoService } from './ambito';
+import { temporadaActual } from './estadisticas.service';
+import { PASOS_STATS, StatsFlujo } from './stats.flujo';
+
+const TEMPORADA = temporadaActual();
+const JACOB = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+const ANDRES = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+const NUEVO = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
+const LIGA = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
+
+const jugador = (id: string, nombre: string, dorsal: number): Jugador =>
+  ({ id, nombre, dorsal, activo: true, posicion: null }) as Jugador;
+
+const nota = (jugadorId: string, nombre: string, extra: Partial<NotaJugador>): NotaJugador => ({
+  jugadorId,
+  nombre,
+  dorsal: null,
+  posicion: null,
+  puntosBrutos: 0,
+  nota: 6,
+  goles: 0,
+  asistencias: 0,
+  amarillas: 0,
+  rojas: 0,
+  autogoles: 0,
+  recuperaciones: 0,
+  rechazos: 0,
+  regates: 0,
+  tirosAlArco: 0,
+  tirosAfuera: 0,
+  pases: 0,
+  faltasRecibidas: 0,
+  faltasCometidas: 0,
+  atajadas: 0,
+  penalesAtajados: 0,
+  ...extra,
+});
+
+const partido = (
+  id: string,
+  fecha: string,
+  propio: number,
+  rival: number,
+  competenciaId: string | null,
+): Partido =>
+  ({
+    id,
+    equipoId: 'eq1',
+    rival: id === 'p1' ? 'Tigres' : 'Leones',
+    fecha,
+    competenciaId,
+    competenciaNombre: competenciaId ? 'Liga' : null,
+    marcadorPropio: propio,
+    marcadorRival: rival,
+    marcadorPropioConfirmado: null,
+    marcadorRivalConfirmado: null,
+  }) as Partido;
+
+const PARTIDOS = [
+  partido('p2', `${TEMPORADA}-03-08`, 1, 1, null),
+  partido('p1', `${TEMPORADA}-03-01`, 3, 1, LIGA),
+];
+
+const RENDIMIENTOS: Record<string, RendimientoPartido> = {
+  p1: {
+    partidoId: 'p1',
+    notas: [
+      nota(JACOB, 'Jacob', { goles: 2, puntosBrutos: 6, nota: 9 }),
+      nota(ANDRES, 'Andrés', { goles: 1, asistencias: 2, puntosBrutos: 7, nota: 8 }),
+    ],
+    golesRecibidos: new Map(),
+    minutos: new Map([
+      [JACOB, 50],
+      [ANDRES, 30],
+    ]),
+    minutoFinal: 50,
+  },
+  p2: {
+    partidoId: 'p2',
+    notas: [nota(JACOB, 'Jacob', { goles: 1, amarillas: 1, puntosBrutos: 2, nota: 7 })],
+    golesRecibidos: new Map(),
+    minutos: new Map(),
+    minutoFinal: 0,
+  },
+};
+
+function flujo(): { pasos: Map<string, Paso>; generar: jest.Mock } {
+  const generar = jest.fn().mockResolvedValue('🏆 resumen del partido');
+  const resumen = {
+    rendimientoDe: (p: Partido) => Promise.resolve(RENDIMIENTOS[p.id]),
+    generar,
+  } as unknown as ResumenService;
+  const ambitos = new AmbitoService(
+    { cerradosDeTemporada: () => Promise.resolve(PARTIDOS) } as unknown as PartidosService,
+    {
+      listar: () =>
+        Promise.resolve([
+          jugador(JACOB, 'Jacob', 10),
+          jugador(ANDRES, 'Andrés', 7),
+          jugador(NUEVO, 'Nuevo', 20),
+        ]),
+    } as unknown as JugadoresService,
+    resumen,
+  );
+  const construido = new StatsFlujo({} as MembresiasService, ambitos, resumen).construir();
+
+  return { pasos: new Map(construido.pasos.map((p) => [p.id, p])), generar };
+}
+
+const contexto = (datos: DatosFlujo, seleccion = ''): ContextoFlujo => ({
+  mensaje: seleccionDePrueba(seleccion),
+  datos: { equipoId: 'eq1', equipoNombre: 'Sub-11', ...datos },
+  usuarioId: 'u1',
+});
+
+async function entrar(pasoId: string, datos: DatosFlujo): Promise<RespuestaBot> {
+  const entrada = await flujo().pasos.get(pasoId)?.entrar(contexto(datos));
+
+  if (!entrada || !('respuesta' in entrada)) throw new Error('esperaba una respuesta');
+
+  return entrada.respuesta;
+}
+
+async function tocar(pasoId: string, datos: DatosFlujo, seleccion: string): Promise<Transicion> {
+  const paso = flujo().pasos.get(pasoId);
+
+  if (!paso?.recibir) throw new Error(`el paso ${pasoId} no recibe`);
+
+  return paso.recibir(contexto(datos, seleccion));
+}
+
+const ids = (respuesta: RespuestaBot) => (respuesta.botones ?? []).map((b) => b.id);
+
+describe('StatsFlujo — navegación', () => {
+  it('el menú ofrece las cuatro opciones', async () => {
+    const menu = await entrar(PASOS_STATS.menu, {});
+
+    expect(menu.texto).toContain(`📊 Estadísticas — Sub-11 · Temporada ${TEMPORADA}`);
+    expect(ids(menu)).toEqual(['st:o:equipo', 'st:o:jugadores', 'st:o:campeonatos', 'st:o:jugada']);
+  });
+
+  it('cada opción va a elegir ámbito; "Campeonatos" va directo a elegir cuál', async () => {
+    expect(await tocar(PASOS_STATS.menu, {}, 'st:o:equipo')).toMatchObject({
+      tipo: 'ir',
+      pasoId: PASOS_STATS.ambito,
+      datos: { statsOpcion: 'equipo' },
+    });
+    expect(await tocar(PASOS_STATS.menu, {}, 'st:o:campeonatos')).toMatchObject({
+      tipo: 'ir',
+      pasoId: PASOS_STATS.competencia,
+      datos: { statsOpcion: 'campeonatos', statsAmbito: 'campeonato' },
+    });
+  });
+
+  it('el ámbito ofrece temporada, campeonato y partido; "Por jugada" pide la jugada', async () => {
+    const ambito = await entrar(PASOS_STATS.ambito, { statsOpcion: 'jugadores' });
+
+    expect(ids(ambito)).toEqual(['st:a:temporada', 'st:a:campeonato', 'st:a:partido', 'st:menu']);
+    expect(
+      await tocar(PASOS_STATS.ambito, { statsOpcion: 'jugada' }, 'st:a:temporada'),
+    ).toMatchObject({ pasoId: PASOS_STATS.jugada });
+    expect(
+      await tocar(PASOS_STATS.ambito, { statsOpcion: 'equipo' }, 'st:a:temporada'),
+    ).toMatchObject({ pasoId: PASOS_STATS.resultado });
+  });
+
+  it('ofrece los campeonatos y los partidos de la temporada, con ids que entran en Telegram', async () => {
+    const competencias = await entrar(PASOS_STATS.competencia, { statsOpcion: 'equipo' });
+    const partidos = await entrar(PASOS_STATS.partido, { statsOpcion: 'equipo' });
+
+    expect(ids(competencias)).toEqual([`st:c:${LIGA}`, 'st:c:ninguna', 'st:menu']);
+    expect(partidos.botones?.map((b) => b.texto)).toContain('01/03 Tigres 3-1');
+
+    for (const boton of [...(competencias.botones ?? []), ...(partidos.botones ?? [])]) {
+      expect(Buffer.byteLength(boton.id, 'utf8')).toBeLessThanOrEqual(LIMITE_BYTES_ID_BOTON);
+    }
+  });
+
+  it('"↩️ Menú" vuelve al menú y limpia la elección', async () => {
+    expect(await tocar(PASOS_STATS.resultado, { statsOpcion: 'equipo' }, 'st:menu')).toMatchObject({
+      pasoId: PASOS_STATS.menu,
+      datos: { statsOpcion: '', statsAmbito: '' },
+    });
+  });
+});
+
+describe('StatsFlujo — resultados', () => {
+  it('Equipo en la temporada: resultados, un bloque por campeonato y aportes', async () => {
+    const r = await entrar(PASOS_STATS.resultado, {
+      statsOpcion: 'equipo',
+      statsAmbito: 'temporada',
+    });
+
+    expect(r.texto).toContain(`📋 Sub-11 — Temporada ${TEMPORADA}`);
+    expect(r.texto).toContain('2 partidos · 🟢 1 ganado · 🟡 1 empate · 🔴 0 perdidos');
+    expect(r.texto).toContain('🏆 POR CAMPEONATO');
+    expect(r.texto).toContain('🏆 Liga');
+    expect(r.texto).toContain('🥇 Goleador: Jacob (2 goles)');
+    // Andrés suma 7 puntos en la Liga contra 6 de Jacob.
+    expect(r.texto).toContain('⭐ MVP: Andrés (7 pts)');
+    expect(r.texto).toContain('🏆 Sin competencia');
+    expect(r.texto).toContain('⚽ 4 goles · 🅰️ 2 asistencias');
+    expect(ids(r)).toEqual(['st:o:jugadores', 'st:o:jugada', 'st:menu']);
+  });
+
+  it('Equipo en un campeonato: solo esos partidos, sin el título "POR CAMPEONATO"', async () => {
+    const r = await entrar(PASOS_STATS.resultado, {
+      statsOpcion: 'campeonatos',
+      statsAmbito: 'campeonato',
+      statsCompetencia: LIGA,
+    });
+
+    expect(r.texto).toContain(`📋 Sub-11 — Liga · ${TEMPORADA}`);
+    expect(r.texto).toContain('1 partido · 🟢 1 ganado');
+    expect(r.texto).not.toContain('POR CAMPEONATO');
+    expect(r.texto).not.toContain('Sin competencia');
+  });
+
+  it('Equipo en un partido: el resumen de ese partido', async () => {
+    const { pasos, generar } = flujo();
+    const entrada = await pasos
+      .get(PASOS_STATS.resultado)
+      ?.entrar(contexto({ statsOpcion: 'equipo', statsAmbito: 'partido', statsPartido: 'p1' }));
+
+    if (!entrada || !('respuesta' in entrada)) throw new Error('esperaba una respuesta');
+    expect(entrada.respuesta.texto).toBe('🏆 resumen del partido');
+    expect(generar).toHaveBeenCalledWith(expect.objectContaining({ id: 'p1' }), 'Sub-11');
+  });
+
+  it('Jugadores: rendimiento del ámbito y un botón por quien jugó', async () => {
+    const r = await entrar(PASOS_STATS.resultado, {
+      statsOpcion: 'jugadores',
+      statsAmbito: 'temporada',
+    });
+
+    expect(r.texto).toContain(`📈 Rendimiento — Sub-11 · Temporada ${TEMPORADA}`);
+    // Empatan a 8.0: desempata el menor dorsal.
+    expect(r.texto).toContain('🥇 #7 Andrés · ⭐ 8.0');
+    expect(r.texto).toContain('🥈 #10 Jacob · ⭐ 8.0');
+    expect(r.texto).toContain('#20 Nuevo · ⭐ —');
+    // Nuevo no jugó: no tiene ficha que abrir.
+    expect(ids(r)).toEqual([`st:j:${ANDRES}`, `st:j:${JACOB}`, 'st:menu']);
+  });
+
+  it('Por jugada: ranking con medallas en el ámbito', async () => {
+    const r = await entrar(PASOS_STATS.resultado, {
+      statsOpcion: 'jugada',
+      statsAmbito: 'temporada',
+      statsJugada: 'goles',
+    });
+
+    expect(r.texto).toContain(`⚽ Goles — Sub-11 · Temporada ${TEMPORADA}`);
+    expect(r.texto).toContain('🥇 #10 Jacob · 3\n🥈 #7 Andrés · 1');
+    expect(ids(r)).toEqual(['st:otra', 'st:menu']);
+  });
+
+  it('la ficha de un jugador respeta el ámbito: campeonato y partido', async () => {
+    const enLiga = await entrar(PASOS_STATS.jugador, {
+      statsOpcion: 'jugadores',
+      statsAmbito: 'campeonato',
+      statsCompetencia: LIGA,
+      statsJugador: JACOB,
+    });
+
+    expect(enLiga.texto).toContain(`📊 Jacob #10 — Sub-11 · Liga · ${TEMPORADA}`);
+    expect(enLiga.texto).toContain('⚽ 2 goles');
+    expect(enLiga.texto).toContain('⏱️ 50 min registrados en 1 partido');
+
+    const enPartido = await entrar(PASOS_STATS.jugador, {
+      statsOpcion: 'jugadores',
+      statsAmbito: 'partido',
+      statsPartido: 'p2',
+      statsJugador: JACOB,
+    });
+
+    expect(enPartido.texto).toContain('vs Leones');
+    expect(enPartido.texto).toContain('⚽ 1 gol');
+    expect(enPartido.texto).toContain('sin registro de minutos');
+    expect(ids(enPartido)).toEqual(['st:volver', 'st:menu']);
+  });
+});

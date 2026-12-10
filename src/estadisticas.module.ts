@@ -4,13 +4,16 @@ import { FlowRegistry } from './conversacion/flow-registry.service';
 import { Router } from './conversacion/router.service';
 import { EstadisticasHandler } from './estadisticas/estadisticas.handler';
 import { EstadisticasService } from './estadisticas/estadisticas.service';
+import { AmbitoService } from './estadisticas/ambito';
 import { FLUJO_STATS_PARTIDOS, StatsPartidosFlujo } from './estadisticas/stats-partidos.flujo';
+import { StatsFlujo } from './estadisticas/stats.flujo';
 import { IdentidadModule } from './identidad/identidad.module';
 import { OrganizacionModule } from './organizacion.module';
 import { PartidosModule } from './partidos.module';
 
 /**
- * `/stats` y `/tabla` (RF-6).
+ * `/stats` (RF-6): el centro de estadísticas (`StatsFlujo`), la búsqueda
+ * por nombre y `📅 Partidos` de la ficha.
  *
  * Los eventos y el marcador se siguen consultando con SQL crudo contra las
  * vistas `estadisticas_*` en vez de pasar por `EventosService`, pero los
@@ -21,7 +24,13 @@ import { PartidosModule } from './partidos.module';
  */
 @Module({
   imports: [ConversacionModule, IdentidadModule, OrganizacionModule, PartidosModule],
-  providers: [EstadisticasService, EstadisticasHandler, StatsPartidosFlujo],
+  providers: [
+    EstadisticasService,
+    EstadisticasHandler,
+    StatsPartidosFlujo,
+    AmbitoService,
+    StatsFlujo,
+  ],
 })
 export class EstadisticasModule implements OnModuleInit {
   constructor(
@@ -29,19 +38,24 @@ export class EstadisticasModule implements OnModuleInit {
     private readonly router: Router,
     private readonly handler: EstadisticasHandler,
     private readonly partidosFlujo: StatsPartidosFlujo,
+    private readonly statsFlujo: StatsFlujo,
   ) {}
 
   onModuleInit(): void {
     this.registro.registrar(this.partidosFlujo.construir());
+    this.registro.registrar(this.statsFlujo.construir());
 
     this.router.registrarComando('stats', {
       tipo: 'respuesta',
       ejecutar: (ctx, usuarioId) => this.handler.stats(ctx.argumento, usuarioId),
     });
 
+    // Ya no está en el catálogo (ni en el menú ni en /ayuda): queda solo
+    // para quien lo escriba de memoria o toque un botón `cmd:tabla:` de un
+    // mensaje viejo, y abre `/stats`.
     this.router.registrarComando('tabla', {
       tipo: 'respuesta',
-      ejecutar: (ctx, usuarioId) => this.handler.tabla(ctx.argumento, usuarioId),
+      ejecutar: () => Promise.resolve(this.handler.tabla()),
     });
 
     // Atajo interno, solo alcanzable por el botón `📅 Partidos` de la ficha

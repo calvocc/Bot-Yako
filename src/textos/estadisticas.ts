@@ -1,4 +1,4 @@
-/** Textos de `/stats` y `/tabla`. */
+/** Textos de `/stats`. */
 
 import type { Destacados, FilaRendimiento } from '../estadisticas/rendimiento';
 
@@ -26,20 +26,8 @@ interface CamposFicha {
 }
 
 export const textos = {
-  /** `/stats` sin nombre con 2+ equipos: primero se elige el equipo con botones. */
+  /** `/stats` sin nombre con 2+ equipos: primero se elige el equipo. */
   eligeEquipo: () => '🏷️ ¿De qué equipo quieres ver estadísticas?\n\nToca uno 👇',
-  /**
-   * `/stats` sin nombre con un solo equipo, o tras elegir equipo con un
-   * botón: solo los botones, uno por jugador, sin repetir la lista en el
-   * texto —los botones ya son la lista y el texto queda alineado a la
-   * izquierda. Todavía se puede escribir `/stats seguido de un nombre`.
-   */
-  elegirJugador: (equipoNombre: string) =>
-    `📋 ${equipoNombre}:\n\nToca un jugador para ver sus estadísticas 👇`,
-  /** Plantilla vacía: sin jugadores no hay botones que ofrecer. */
-  listadoJugadores: (equipoNombre: string, cuerpo: string) =>
-    `📋 ${equipoNombre}:\n\n${cuerpo}\n\nEscribe /stats seguido de un nombre para ver sus estadísticas.`,
-  sinJugadores: () => 'Sin jugadores en este equipo todavía.',
   /** Jugador elegido con un botón pero sin fila en la vista de la temporada. */
   sinEstadisticas: (nombre: string, temporada: number) =>
     `📊 ${nombre} — temporada ${temporada}\nTodavía no tiene estadísticas cargadas.`,
@@ -117,6 +105,8 @@ export const textos = {
     dorsal: number | null;
     equipoNombre: string;
     temporada: number;
+    /** Reemplaza "Temporada N" en el encabezado: "Liga del Atlántico · 2026". */
+    ambito?: string;
     partidosJugados: number;
     minutos?: number;
     partidosConReloj?: number;
@@ -140,7 +130,7 @@ export const textos = {
     const dorsal = datos.dorsal !== null ? ` #${datos.dorsal}` : '';
 
     return [
-      `📊 ${datos.nombre}${dorsal} — ${datos.equipoNombre} · Temporada ${datos.temporada}`,
+      `📊 ${datos.nombre}${dorsal} — ${datos.equipoNombre} · ${datos.ambito ?? `Temporada ${datos.temporada}`}`,
       '',
       ...bloqueParticipacion(datos),
       ...bloqueAtaque(datos, 'en total'),
@@ -190,8 +180,59 @@ export const textos = {
   sinPartidosCerrados: (equipoNombre: string, temporada: number) =>
     `📋 ${equipoNombre} — temporada ${temporada}\nSin partidos cerrados todavía.`,
 
-  /** `/tabla` con 2+ equipos: primero se elige el equipo con botones. */
-  eligeEquipoTabla: () => '🏷️ ¿De qué equipo quieres ver la tabla?\n\nToca uno 👇',
+  /** Menú de `/stats`, ya con el equipo elegido. */
+  menu: (equipoNombre: string, temporada: number) =>
+    `📊 Estadísticas — ${equipoNombre} · Temporada ${temporada}\n\n¿Qué quieres ver?`,
+
+  eligeAmbito: (opcion: string) => `${opcion}\n\n¿De qué partidos?`,
+  eligeCompetencia: () => '🏆 ¿Qué campeonato?',
+  eligePartido: () => '⚽ ¿Qué partido?',
+  eligeJugada: (ambito: string) => `🎯 Por jugada — ${ambito}\n\n¿Qué jugada quieres ver?`,
+  noReconocido: () => 'No reconocí eso. Toca uno de los botones 👇',
+
+  /** "Temporada 2026", "Liga del Atlántico · 2026", "vs Tigres · 14/09/2026". */
+  etiquetaAmbito: (
+    ambito:
+      | { tipo: 'temporada'; temporada: number }
+      | { tipo: 'campeonato'; nombre: string; temporada: number }
+      | { tipo: 'partido'; rival: string; fecha: string },
+  ): string => {
+    switch (ambito.tipo) {
+      case 'temporada':
+        return `Temporada ${ambito.temporada}`;
+      case 'campeonato':
+        return `${ambito.nombre} · ${ambito.temporada}`;
+      case 'partido':
+        return `vs ${ambito.rival} · ${fechaLarga(ambito.fecha)}`;
+    }
+  },
+
+  /** Rótulo del botón de un partido para elegirlo: "14/09 Tigres 2-1". */
+  botonPartido: (fecha: string, rival: string, marcador: string): string => {
+    const [, mes, dia] = fecha.split('-');
+
+    return `${dia}/${mes} ${rival} ${marcador}`;
+  },
+
+  /** Ranking de una jugada: podio con medallas, el resto numerado. */
+  rankingJugada: (datos: {
+    rotulo: string;
+    equipoNombre: string;
+    ambito: string;
+    filas: { nombre: string; dorsal: number | null; valor: number }[];
+  }): string => {
+    const lineas = [`${datos.rotulo} — ${datos.equipoNombre} · ${datos.ambito}`, ''];
+
+    if (datos.filas.length === 0) {
+      lineas.push('Nadie tiene esta jugada cargada todavía.');
+    }
+
+    for (const [i, fila] of datos.filas.entries()) {
+      lineas.push(`${marcaDePuesto(i + 1)} ${nombreConDorsal(fila)} · ${fila.valor}`);
+    }
+
+    return lineas.join('\n');
+  },
 
   /**
    * Ficha del equipo: resultados y goles en lenguaje simple. Los bloques de
@@ -200,7 +241,8 @@ export const textos = {
    */
   fichaEquipo: (datos: {
     equipoNombre: string;
-    temporada: number;
+    /** "Temporada 2026" o el campeonato: ver `etiquetaAmbito`. */
+    ambito: string;
     partidosJugados: number;
     ganados: number;
     empatados: number;
@@ -213,7 +255,7 @@ export const textos = {
       datos.partidosJugados > 0 ? (datos.golesFavor / datos.partidosJugados).toFixed(1) : '—';
 
     return [
-      `📋 ${datos.equipoNombre} — Temporada ${datos.temporada}`,
+      `📋 ${datos.equipoNombre} — ${datos.ambito}`,
       '',
       '🏟️ RESULTADOS',
       `${plural(datos.partidosJugados, 'partido', 'partidos')} · 🟢 ${plural(datos.ganados, 'ganado', 'ganados')} · 🟡 ${plural(datos.empatados, 'empate', 'empates')} · 🔴 ${plural(datos.perdidos, 'perdido', 'perdidos')}`,
@@ -294,20 +336,21 @@ export const textos = {
   },
 
   /**
-   * Botón "📈 Rendimiento" de `/tabla`: destacados de la temporada, goles
+   * "👥 Jugadores" de `/stats`: destacados del ámbito, goles
    * recibidos por los arqueros y el listado de todo el equipo con su
    * promedio (0–10, el de la nota por partido) y un mini resumen.
    */
   rendimientoEquipo: (datos: {
     equipoNombre: string;
-    temporada: number;
+    /** "Temporada 2026", el campeonato o el partido: ver `etiquetaAmbito`. */
+    ambito: string;
     golesContra: number;
     destacados: Destacados;
     filas: FilaRendimiento[];
   }): string => {
     const { goleador, mejorPromedio, peorPromedio, masAmonestado, arqueros } = datos.destacados;
     const lineas = [
-      `📈 Rendimiento — ${datos.equipoNombre} · Temporada ${datos.temporada}`,
+      `📈 Rendimiento — ${datos.equipoNombre} · ${datos.ambito}`,
       '',
       '⭐ DESTACADOS',
       goleador

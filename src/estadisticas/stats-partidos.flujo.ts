@@ -205,8 +205,8 @@ export class StatsPartidosFlujo {
         }
 
         if (seleccion === ID_VOLVER_FICHA) {
-          const respuesta = await this.ficha.stats(
-            `jugador:${leerTexto(ctx.datos, CLAVE_JUGADOR_ID)}`,
+          const respuesta = await this.ficha.ficha(
+            leerTexto(ctx.datos, CLAVE_JUGADOR_ID),
             ctx.usuarioId,
           );
 
