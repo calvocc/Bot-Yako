@@ -92,6 +92,9 @@ export interface NotaJugador {
   faltasCometidas: number;
   atajadas: number;
   penalesAtajados: number;
+  /** De los `goles`, cuántos fueron de penal y de tiro libre (ya incluidos en `goles`). */
+  golesPenal: number;
+  golesTiroLibre: number;
 }
 
 /** Techo de puntos brutos que corresponde a la nota máxima (10). Ajustable sin tocar el resto. */
@@ -156,6 +159,8 @@ export function calcularNotas(
       faltasCometidas: 0,
       atajadas: 0,
       penalesAtajados: 0,
+      golesPenal: 0,
+      golesTiroLibre: 0,
     };
 
     acumulados.set(jugadorId, nuevo);
@@ -187,12 +192,18 @@ export function calcularNotas(
       evento.tipo === 'gol' ? puntosGol(evento.jugadorPosicion) : PUNTOS_EVENTO[evento.tipo];
 
     switch (evento.tipo) {
-      // Cualquier variante de gol cuenta para el mismo total: lo que las
-      // distingue es el puntaje (arriba), no el conteo que se muestra.
+      // Cualquier variante de gol cuenta para el mismo total; penal y tiro
+      // libre además se cuentan aparte, para el ranking "Por jugada".
       case 'gol':
+        actual.goles += 1;
+        break;
       case 'gol_penal':
+        actual.goles += 1;
+        actual.golesPenal += 1;
+        break;
       case 'gol_tiro_libre':
         actual.goles += 1;
+        actual.golesTiroLibre += 1;
         break;
       case 'asistencia':
         actual.asistencias += 1;
