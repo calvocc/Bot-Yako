@@ -20,7 +20,8 @@ import {
   temporadaActual,
   type EstadisticaJugador,
 } from './estadisticas.service';
-import { documentoFicha, documentoFichas } from './pdf';
+import type { CifraPdf, DocumentoPdf } from '../pdf/documento';
+import { documentoFicha, documentoFichas, type CamposFichaPdf } from './pdf';
 import { FLUJO_STATS, PASOS_STATS } from './stats.flujo';
 
 /**
@@ -122,8 +123,8 @@ export class EstadisticasHandler {
     );
 
     const bloques: string[] = [];
+    const fichas: DocumentoPdf[] = [];
     const encontrados: { stat: EstadisticaJugador; esArquero: boolean }[] = [];
-    let primerEquipo = '';
 
     for (const { equipo, stats, plantilla } of porEquipo) {
       for (const stat of stats) {
@@ -135,8 +136,8 @@ export class EstadisticasHandler {
         );
 
         bloques.push(this.lineaJugador(equipo.equipoNombre, stat, { ...minutos, esArquero }));
+        fichas.push(fichaPdf(equipo.equipoNombre, stat, { ...minutos, esArquero }));
         encontrados.push({ stat, esArquero });
-        primerEquipo ||= equipo.equipoNombre;
       }
     }
 
@@ -146,12 +147,12 @@ export class EstadisticasHandler {
       };
     }
 
-    bloques.push(...this.totalesPorPersona(encontrados));
+    for (const total of this.totalesPorPersona(encontrados)) {
+      bloques.push(total.texto);
+      fichas.push(total.documento);
+    }
 
-    return this.pdf.conBoton(
-      { texto: bloques.join('\n\n') },
-      documentoFichas(bloques, primerEquipo),
-    );
+    return this.pdf.conBoton({ texto: bloques.join('\n\n') }, documentoFichas(fichas));
   }
 
   /**
@@ -164,7 +165,7 @@ export class EstadisticasHandler {
    */
   private totalesPorPersona(
     encontrados: { stat: EstadisticaJugador; esArquero: boolean }[],
-  ): string[] {
+  ): { texto: string; documento: DocumentoPdf }[] {
     const porPersona = new Map<string, { stat: EstadisticaJugador; esArquero: boolean }[]>();
 
     for (const encontrado of encontrados) {
@@ -174,7 +175,7 @@ export class EstadisticasHandler {
       porPersona.set(encontrado.stat.personaId, grupo);
     }
 
-    const bloques: string[] = [];
+    const bloques: { texto: string; documento: DocumentoPdf }[] = [];
     const suma = (
       grupo: { stat: EstadisticaJugador; esArquero: boolean }[],
       campo: (s: EstadisticaJugador) => number,
@@ -183,30 +184,44 @@ export class EstadisticasHandler {
     for (const grupo of porPersona.values()) {
       if (grupo.length < 2) continue;
 
-      bloques.push(
-        textos.totalPersona({
-          nombre: grupo[0].stat.nombre,
-          temporada: grupo[0].stat.temporada,
+      const campos: CamposFichaPdf = {
+        goles: suma(grupo, (s) => s.goles),
+        asistencias: suma(grupo, (s) => s.asistencias),
+        tirosAlArco: suma(grupo, (s) => s.tirosAlArco),
+        tirosAfuera: suma(grupo, (s) => s.tirosAfuera),
+        regates: suma(grupo, (s) => s.regates),
+        faltasRecibidas: suma(grupo, (s) => s.faltasRecibidas),
+        pases: suma(grupo, (s) => s.pases),
+        recuperaciones: suma(grupo, (s) => s.recuperaciones),
+        rechazos: suma(grupo, (s) => s.rechazos),
+        atajadas: suma(grupo, (s) => s.atajadas),
+        penalesAtajados: suma(grupo, (s) => s.penalesAtajados),
+        amarillas: suma(grupo, (s) => s.amarillas),
+        rojas: suma(grupo, (s) => s.rojas),
+        autogoles: suma(grupo, (s) => s.autogoles),
+        faltasCometidas: suma(grupo, (s) => s.faltasCometidas),
+        esArquero: grupo.some((e) => e.esArquero),
+      };
+      const { nombre, temporada } = grupo[0].stat;
+      const partidosJugados = suma(grupo, (s) => s.partidosJugados);
+
+      bloques.push({
+        texto: textos.totalPersona({
+          nombre,
+          temporada,
           equipos: grupo.length,
-          partidosJugados: suma(grupo, (s) => s.partidosJugados),
-          goles: suma(grupo, (s) => s.goles),
-          asistencias: suma(grupo, (s) => s.asistencias),
-          tirosAlArco: suma(grupo, (s) => s.tirosAlArco),
-          tirosAfuera: suma(grupo, (s) => s.tirosAfuera),
-          regates: suma(grupo, (s) => s.regates),
-          faltasRecibidas: suma(grupo, (s) => s.faltasRecibidas),
-          pases: suma(grupo, (s) => s.pases),
-          recuperaciones: suma(grupo, (s) => s.recuperaciones),
-          rechazos: suma(grupo, (s) => s.rechazos),
-          atajadas: suma(grupo, (s) => s.atajadas),
-          penalesAtajados: suma(grupo, (s) => s.penalesAtajados),
-          amarillas: suma(grupo, (s) => s.amarillas),
-          rojas: suma(grupo, (s) => s.rojas),
-          autogoles: suma(grupo, (s) => s.autogoles),
-          faltasCometidas: suma(grupo, (s) => s.faltasCometidas),
-          esArquero: grupo.some((e) => e.esArquero),
+          partidosJugados,
+          ...campos,
         }),
-      );
+        documento: documentoFicha({
+          equipoNombre: `Total en ${grupo.length} equipos`,
+          ambito: `Temporada ${temporada}`,
+          nombre,
+          dorsal: null,
+          campos,
+          cifras: [{ valor: String(partidosJugados), rotulo: 'Partidos' }],
+        }),
+      });
     }
 
     return bloques;
@@ -290,7 +305,10 @@ export class EstadisticasHandler {
           // resuelve el equipo escaneando los del usuario.
           botones: [botonComando('statspartidos', '📅 Partidos', jugador.id)],
         },
-        documentoFicha(texto, equipo.equipoNombre),
+        fichaPdf(equipo.equipoNombre, fila, {
+          ...minutos,
+          esArquero: jugador.posicion === 'arquero',
+        }),
       );
     }
 
@@ -328,4 +346,42 @@ export class EstadisticasHandler {
       esArquero: extras.esArquero,
     });
   }
+}
+
+/** La ficha en PDF de una fila de la vista, con los minutos si hubo reloj. */
+function fichaPdf(
+  equipoNombre: string,
+  stat: EstadisticaJugador,
+  extras: { minutos: number; partidosConReloj: number; esArquero: boolean },
+): DocumentoPdf {
+  const cifras: CifraPdf[] = [{ valor: String(stat.partidosJugados), rotulo: 'Partidos' }];
+
+  if (extras.partidosConReloj > 0)
+    cifras.push({ valor: String(extras.minutos), rotulo: 'Minutos' });
+
+  return documentoFicha({
+    equipoNombre,
+    ambito: `Temporada ${stat.temporada}`,
+    nombre: stat.nombre,
+    dorsal: stat.dorsal,
+    campos: {
+      goles: stat.goles,
+      asistencias: stat.asistencias,
+      tirosAlArco: stat.tirosAlArco,
+      tirosAfuera: stat.tirosAfuera,
+      regates: stat.regates,
+      faltasRecibidas: stat.faltasRecibidas,
+      pases: stat.pases,
+      recuperaciones: stat.recuperaciones,
+      rechazos: stat.rechazos,
+      atajadas: stat.atajadas,
+      penalesAtajados: stat.penalesAtajados,
+      amarillas: stat.amarillas,
+      rojas: stat.rojas,
+      autogoles: stat.autogoles,
+      faltasCometidas: stat.faltasCometidas,
+      esArquero: extras.esArquero,
+    },
+    cifras,
+  });
 }

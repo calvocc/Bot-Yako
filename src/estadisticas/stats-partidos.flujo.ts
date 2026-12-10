@@ -167,12 +167,8 @@ export class StatsPartidosFlujo {
         const propios = cargados.filter((e) => e.jugadorId === resuelto.jugador.id);
         const cuenta = (tipo: string): number => propios.filter((e) => e.tipo === tipo).length;
 
-        const texto = textos.detallePartidoJugador({
-          nombre: resuelto.jugador.nombre,
-          dorsal: resuelto.jugador.dorsal,
-          fecha: partido.fecha,
-          rival: partido.rival,
-          minutos: minutos.size > 0 ? (minutos.get(resuelto.jugador.id) ?? 0) : null,
+        const jugados = minutos.size > 0 ? (minutos.get(resuelto.jugador.id) ?? 0) : null;
+        const campos = {
           goles: propios.filter((e) => esGol(e.tipo)).length,
           asistencias: cuenta('asistencia'),
           tirosAlArco: cuenta('tiro_al_arco'),
@@ -189,6 +185,14 @@ export class StatsPartidosFlujo {
           autogoles: cuenta('autogol'),
           faltasCometidas: cuenta('falta_cometida'),
           esArquero: resuelto.jugador.posicion === 'arquero',
+        };
+        const texto = textos.detallePartidoJugador({
+          nombre: resuelto.jugador.nombre,
+          dorsal: resuelto.jugador.dorsal,
+          fecha: partido.fecha,
+          rival: partido.rival,
+          minutos: jugados,
+          ...campos,
         });
 
         return {
@@ -200,7 +204,18 @@ export class StatsPartidosFlujo {
                 { id: ID_VOLVER_FICHA, texto: '◀ Ficha' },
               ],
             },
-            documentoFicha(texto, resuelto.equipo.equipoNombre),
+            documentoFicha({
+              equipoNombre: resuelto.equipo.equipoNombre,
+              ambito: textos.etiquetaAmbito({
+                tipo: 'partido',
+                rival: partido.rival,
+                fecha: partido.fecha,
+              }),
+              nombre: resuelto.jugador.nombre,
+              dorsal: resuelto.jugador.dorsal ?? null,
+              campos,
+              cifras: jugados === null ? [] : [{ valor: String(jugados), rotulo: 'Minutos' }],
+            }),
           ),
         };
       },

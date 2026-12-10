@@ -108,6 +108,8 @@ function flujo(): {
   const resumen = {
     rendimientoDe: (p: Partido) => Promise.resolve(RENDIMIENTOS[p.id]),
     generar,
+    datosDelPartido: () =>
+      Promise.resolve({ eventos: [], notas: [], minutoFinal: 0, minutos: new Map() }),
   } as unknown as ResumenService;
   const jugadores = {
     listar: () =>

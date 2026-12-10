@@ -63,6 +63,27 @@ export class ResumenService {
   }
 
   /**
+   * Lo que usa el PDF del partido: los eventos (con su minuto), las notas
+   * del resumen y la duración. Mismo `base()` que `generar`, así el PDF y el
+   * mensaje no pueden contar cosas distintas.
+   */
+  async datosDelPartido(partido: Partido): Promise<{
+    eventos: EventoCargado[];
+    notas: NotaJugador[];
+    minutoFinal: number;
+    minutos: Map<string, number>;
+  }> {
+    const { cargados, participantes, bonos, minutoFinal, minutos } = await this.base(partido);
+
+    return {
+      eventos: cargados,
+      notas: calcularNotas(cargados, participantes, bonos),
+      minutoFinal,
+      minutos,
+    };
+  }
+
+  /**
    * Notas del partido con el mismo cálculo del resumen (eventos, nota base
    * por participar y bonos de cierre): las usa el MVP por campeonato de
    * `/tabla`, que suma los puntos brutos partido por partido.

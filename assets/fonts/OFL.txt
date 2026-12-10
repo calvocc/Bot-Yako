@@ -1,5 +1,6 @@
 Noto Sans (NotoSans-Regular.woff, NotoSans-Bold.woff): Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic)
 Noto Emoji (NotoEmoji.ttf): Copyright 2013 Google LLC (https://github.com/googlefonts/noto-emoji)
+Bebas Neue (BebasNeue-Regular.woff): Copyright 2019 The Bebas Neue Project Authors (https://github.com/dharmatype/Bebas-Neue)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

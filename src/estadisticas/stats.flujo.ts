@@ -24,14 +24,18 @@ import { textos } from '../textos/estadisticas';
 import { AmbitoService, competenciasDe, type Ambito, type DatosAmbito } from './ambito';
 import { temporadaActual } from './estadisticas.service';
 import {
-  documentoDeTexto,
   documentoEntrenamientos,
+  documentoEquipo,
   documentoFicha,
   documentoMinutos,
+  documentoPartido,
+  documentoPartidosRival,
   documentoRanking,
   documentoRendimiento,
   documentoRivales,
+  type CampeonatoPdf,
 } from './pdf';
+import type { CifraPdf } from '../pdf/documento';
 import {
   destacados,
   JUGADAS,
@@ -477,11 +481,20 @@ export class StatsFlujo {
     ];
 
     if (ambito.tipo === 'partido') {
-      const texto = await this.resumen.generar(datos.partidos[0], equipoNombre(ctx));
+      const partido = datos.partidos[0];
+      const [texto, delPartido] = await Promise.all([
+        this.resumen.generar(partido, equipoNombre(ctx)),
+        this.resumen.datosDelPartido(partido),
+      ]);
 
       return this.pdf.conBoton(
         { texto, botones },
-        documentoDeTexto(texto, equipoNombre(ctx), etiqueta),
+        documentoPartido({
+          equipoNombre: equipoNombre(ctx),
+          partido,
+          ambito: etiqueta,
+          ...delPartido,
+        }),
       );
     }
 
@@ -504,6 +517,8 @@ export class StatsFlujo {
 
     if (ambito.tipo === 'temporada' && grupos.length > 0)
       lineas.push(textos.tituloCampeonatos(), '');
+
+    const campeonatos: CampeonatoPdf[] = [];
 
     for (const grupo of grupos) {
       const ids = new Set(
@@ -529,6 +544,12 @@ export class StatsFlujo {
           mvp: mvp ? { nombre: mvp.nombre, puntos: mvp.puntos } : null,
         }),
       );
+      campeonatos.push({
+        nombre: grupo.nombre,
+        resultados: delGrupo,
+        goleador: goleador ? { nombre: goleador.nombre, goles: goleador.goles } : null,
+        mvp: mvp ? { nombre: mvp.nombre } : null,
+      });
     }
 
     const total = (campo: Parameters<typeof totalDe>[1]) => totalDe(datos.filas, campo);
@@ -558,7 +579,27 @@ export class StatsFlujo {
 
     return this.pdf.conBoton(
       { texto, botones },
-      documentoDeTexto(texto, equipoNombre(ctx), etiqueta),
+      documentoEquipo({
+        equipoNombre: equipoNombre(ctx),
+        ambito: etiqueta,
+        titulo: leerTexto(ctx.datos, CLAVE_OPCION) === 'campeonatos' ? 'Campeonatos' : 'Equipo',
+        resultados,
+        campeonatos,
+        totales: {
+          goles: total('goles'),
+          asistencias: total('asistencias'),
+          tirosAlArco: total('tirosAlArco'),
+          tirosAfuera: total('tirosAfuera'),
+          regates: total('regates'),
+          recuperaciones: total('recuperaciones'),
+          rechazos: total('rechazos'),
+          atajadas: total('atajadas'),
+          penalesAtajados: total('penalesAtajados'),
+          amarillas: total('amarillas'),
+          rojas: total('rojas'),
+          autogoles: total('autogoles'),
+        },
+      }),
     );
   }
 
@@ -593,7 +634,12 @@ export class StatsFlujo {
 
     return this.pdf.conBoton(
       respuesta,
-      documentoRendimiento(texto, equipoNombre(ctx), etiqueta, ordenadas),
+      documentoRendimiento({
+        equipoNombre: equipoNombre(ctx),
+        ambito: etiqueta,
+        resultados: resultadosDe(datos.partidos),
+        filas: ordenadas,
+      }),
     );
   }
 
@@ -675,7 +721,13 @@ export class StatsFlujo {
 
     return this.pdf.conBoton(
       { texto, botones: [BOTON_MENU] },
-      documentoMinutos(equipoNombre(ctx), etiqueta, resumen, filas),
+      documentoMinutos({
+        equipoNombre: equipoNombre(ctx),
+        ambito: etiqueta,
+        posibles: posibles.minutos,
+        avisos: resumen,
+        filas,
+      }),
     );
   }
 
@@ -711,13 +763,12 @@ export class StatsFlujo {
 
     return this.pdf.conBoton(
       { texto, botones: [BOTON_MENU] },
-      documentoEntrenamientos(
-        equipoNombre(ctx),
+      documentoEntrenamientos({
+        equipoNombre: equipoNombre(ctx),
         temporada,
-        asistencia.sesiones,
-        texto.split('\n')[2] ?? '',
+        sesiones: asistencia.sesiones,
         filas,
-      ),
+      }),
     );
   }
 
@@ -753,19 +804,25 @@ export class StatsFlujo {
 
     if (!rival) return null;
 
+    const lista = rival.lista.map((p) => ({
+      fecha: p.fecha,
+      ...marcadorDe(p),
+      competencia: p.competenciaNombre,
+    }));
     const texto = textos.partidosContraRival({
       equipoNombre: equipoNombre(ctx),
       rival: rival.nombre,
-      partidos: rival.lista.map((p) => ({
-        fecha: p.fecha,
-        ...marcadorDe(p),
-        competencia: p.competenciaNombre,
-      })),
+      partidos: lista,
     });
 
     return this.pdf.conBoton(
       { texto, botones: [{ id: ID_VOLVER, texto: '◀ Volver' }, BOTON_MENU] },
-      documentoDeTexto(texto, equipoNombre(ctx), this.etiquetaCon(ctx, ambitoDe(ctx), partidos)),
+      documentoPartidosRival({
+        equipoNombre: equipoNombre(ctx),
+        ambito: this.etiquetaCon(ctx, ambitoDe(ctx), partidos),
+        rival: rival.nombre,
+        partidos: lista,
+      }),
     );
   }
 
@@ -802,31 +859,62 @@ export class StatsFlujo {
       const partido = datos.partidos[0];
       const deEsePartido = datos.porPartido[0];
 
+      const minutos = deEsePartido.minutoFinal > 0 ? fila.minutos : null;
       const texto = textos.detallePartidoJugador({
         ...camposFicha(fila),
         nombre: fila.nombre,
         dorsal: fila.dorsal,
         fecha: partido.fecha,
         rival: partido.rival,
-        minutos: deEsePartido.minutoFinal > 0 ? fila.minutos : null,
+        minutos,
       });
 
-      return this.pdf.conBoton({ texto, botones }, documentoFicha(texto, equipoNombre(ctx)));
+      return this.pdf.conBoton(
+        { texto, botones },
+        documentoFicha({
+          equipoNombre: equipoNombre(ctx),
+          ambito: textos.etiquetaAmbito({
+            tipo: 'partido',
+            rival: partido.rival,
+            fecha: partido.fecha,
+          }),
+          nombre: fila.nombre,
+          dorsal: fila.dorsal,
+          campos: camposFicha(fila),
+          cifras: minutos === null ? [] : [{ valor: String(minutos), rotulo: 'Minutos' }],
+        }),
+      );
     }
 
+    const etiqueta = this.etiquetaCon(ctx, ambito, datos.partidos);
     const texto = textos.lineaJugador({
       ...camposFicha(fila),
       nombre: fila.nombre,
       dorsal: fila.dorsal,
       equipoNombre: equipoNombre(ctx),
       temporada: temporadaActual(),
-      ambito: this.etiquetaCon(ctx, ambito, datos.partidos),
+      ambito: etiqueta,
       partidosJugados: fila.partidos,
       minutos: fila.minutos,
       partidosConReloj: fila.partidosConReloj,
     });
+    const cifras: CifraPdf[] = [{ valor: String(fila.partidos), rotulo: 'Partidos' }];
 
-    return this.pdf.conBoton({ texto, botones }, documentoFicha(texto, equipoNombre(ctx)));
+    if (fila.partidosConReloj > 0) cifras.push({ valor: String(fila.minutos), rotulo: 'Minutos' });
+    if (fila.promedio !== null)
+      cifras.push({ valor: fila.promedio.toFixed(1), rotulo: 'Nota promedio' });
+
+    return this.pdf.conBoton(
+      { texto, botones },
+      documentoFicha({
+        equipoNombre: equipoNombre(ctx),
+        ambito: etiqueta,
+        nombre: fila.nombre,
+        dorsal: fila.dorsal,
+        campos: camposFicha(fila),
+        cifras,
+      }),
+    );
   }
 
   // --- Datos ----------------------------------------------------------------

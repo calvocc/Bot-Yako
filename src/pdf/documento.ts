@@ -11,7 +11,42 @@ export interface DocumentoPdf {
   titulo: string;
   /** El ámbito: "Temporada 2026", "Liga del Atlántico · 2026", "vs Tigres · 14/09/2026". */
   subtitulo?: string;
+  /**
+   * La cabecera grande de la primera página. Sin ella se arma sola con el
+   * encabezado (el equipo va en el chip), el título y el subtítulo.
+   */
+  portada?: PortadaPdf;
   bloques: BloquePdf[];
+}
+
+/** Un número grande con su rótulo: "5-2-1 · GANADOS · EMPATES · PERDIDOS". */
+export interface CifraPdf {
+  valor: string;
+  rotulo: string;
+}
+
+export interface PortadaPdf {
+  /** El chip lima: "SUB-11", "SUB-11 · LIGA DEL ATLÁNTICO". */
+  etiqueta?: string;
+  /** El título gigante: "RENDIMIENTO", "JACOB". */
+  titulo: string;
+  /** Debajo del título: "TEMPORADA 2026 · 8 PARTIDOS CERRADOS". */
+  linea?: string;
+  /** A la derecha del título. */
+  destacado?: CifraPdf;
+  /** Una fila de cifras debajo del título (ficha: partidos, minutos, nota). */
+  cifras?: CifraPdf[];
+  /** El dorsal de fondo, en contorno (ficha). */
+  dorsal?: string;
+  /** Un partido: en vez del título va el marcador. */
+  marcador?: MarcadorPdf;
+}
+
+export interface MarcadorPdf {
+  propio: { nombre: string; goles: number };
+  rival: { nombre: string; goles: number };
+  /** Goles por tiempo, si los eventos cargados cuadran con el marcador. */
+  tiempos: { rotulo: string; propio: number; rival: number }[];
 }
 
 /** Columna de una tabla: el título y cuánto ocupa (proporción del ancho útil). */
@@ -20,14 +55,71 @@ export interface ColumnaPdf {
   /** Peso relativo del ancho; por defecto 1. */
   ancho?: number;
   alinear?: 'left' | 'center' | 'right';
+  /** El valor numérico de la celda se dibuja como barra sobre este máximo. */
+  barra?: number;
+}
+
+/** Un anillo de porcentaje con el número en el centro. */
+export interface AnilloPdf {
+  valor: string;
+  rotulo: string;
+  detalle?: string;
+  /** Cuánto del anillo se pinta, de 0 a 1. */
+  fraccion: number;
+}
+
+export interface LiderPdf {
+  categoria: string;
+  nombre: string;
+  dorsal: number | null;
+  valor: string;
+}
+
+export interface GrupoBarrasPdf {
+  titulo?: string;
+  items: { rotulo: string; valor: number }[];
+}
+
+export type TarjetaPdf = { tipo: 'amarilla' | 'roja' | 'autogol'; valor: string; rotulo: string };
+
+export interface GolPdf {
+  minuto: number;
+  texto: string;
+  propio: boolean;
 }
 
 export type BloquePdf =
-  /** Un título de sección en negrita y sus renglones debajo. */
+  /** Un título de sección y sus renglones debajo. */
   | { tipo: 'seccion'; titulo?: string; lineas: string[] }
   /** Varias secciones en dos columnas: una ficha entra en media página. */
   | { tipo: 'grilla'; secciones: { titulo?: string; lineas: string[] }[] }
-  | { tipo: 'tabla'; titulo?: string; columnas: ColumnaPdf[]; filas: string[][] };
+  | { tipo: 'tabla'; titulo?: string; columnas: ColumnaPdf[]; filas: string[][] }
+  /** Hasta tres paneles en fila: un anillo, dos barras comparadas y cifras sueltas. */
+  | {
+      tipo: 'tablero';
+      anillo?: AnilloPdf;
+      barras?: { items: { valor: number; resaltado?: boolean }[]; leyenda: string };
+      cifras?: CifraPdf[];
+    }
+  | { tipo: 'anillos'; titulo?: string; items: AnilloPdf[] }
+  /** Los líderes en círculos con el dorsal. */
+  | { tipo: 'lideres'; titulo?: string; items: LiderPdf[] }
+  /** El jugador destacado, con su nota entre corchetes. */
+  | {
+      tipo: 'figura';
+      titulo?: string;
+      etiqueta?: string;
+      nombre: string;
+      dorsal: number | null;
+      nota: string;
+      rotuloNota?: string;
+      datos: CifraPdf[];
+    }
+  /** Uno o dos grupos de barras horizontales, normalizadas al máximo de cada grupo. */
+  | { tipo: 'barras'; titulo?: string; grupos: GrupoBarrasPdf[] }
+  | { tipo: 'tarjetas'; titulo?: string; items: TarjetaPdf[] }
+  /** Los goles del partido sobre una línea de 0 a `duracion` minutos. */
+  | { tipo: 'lineaDeTiempo'; titulo?: string; duracion: number; cortes: number[]; goles: GolPdf[] };
 
 /**
  * El nombre del archivo, sin emojis ni caracteres que un sistema de archivos
