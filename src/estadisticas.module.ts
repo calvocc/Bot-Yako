@@ -11,6 +11,7 @@ import { StatsFlujo } from './estadisticas/stats.flujo';
 import { IdentidadModule } from './identidad/identidad.module';
 import { OrganizacionModule } from './organizacion.module';
 import { PartidosModule } from './partidos.module';
+import { AlmacenPdf, AlmacenPdfPostgres } from './pdf/almacen-pdf';
 import { COMANDO_PDF, PdfService } from './pdf/pdf.service';
 
 /**
@@ -39,6 +40,7 @@ import { COMANDO_PDF, PdfService } from './pdf/pdf.service';
     AmbitoService,
     StatsFlujo,
     PdfService,
+    { provide: AlmacenPdf, useClass: AlmacenPdfPostgres },
   ],
 })
 export class EstadisticasModule implements OnModuleInit {
