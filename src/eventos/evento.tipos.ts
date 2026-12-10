@@ -115,7 +115,7 @@ export const EVENTOS: readonly DefinicionEvento[] = [
   {
     tipo: 'gol_tiro_libre',
     emoji: '⚽',
-    boton: '⚽ Gol de tiro libre',
+    boton: '⚽ Gol tiro libre',
     sustantivo: 'Gol de tiro libre',
     admiteRival: true,
   },

@@ -41,7 +41,11 @@ export function esCorregible(partido: Partido): boolean {
  * interacción: durante un partido, veinte paneles apilados hacen que nadie
  * encuentre el de arriba.
  */
-export function panelEnVivo(estado: EstadoPanel): { texto: string; botones: Boton[] } {
+export function panelEnVivo(estado: EstadoPanel): {
+  texto: string;
+  botones: Boton[];
+  columnas: 2;
+} {
   const { partido, equipoNombre, minuto, aviso } = estado;
 
   const encabezado = `⚡ ${equipoNombre} vs ${partido.rival}`;
@@ -58,6 +62,9 @@ export function panelEnVivo(estado: EstadoPanel): { texto: string; botones: Boto
   return {
     texto: lineas.join('\n'),
     botones,
+    // Dos por fila aunque "Falta recibida" o "Fin del tiempo" pasen del
+    // corte de una columna: con 18 eventos es la mitad de desplazamiento.
+    columnas: 2,
   };
 }
 

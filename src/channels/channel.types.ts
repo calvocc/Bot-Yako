@@ -80,6 +80,14 @@ export interface RespuestaBot {
    * (o sin nada que refrescar) simplemente la ignora.
    */
   actualizarMenu?: boolean;
+  /**
+   * Pide una grilla de N columnas en vez de la que el canal elija por largo
+   * de rótulo. La usa el panel de carga en vivo: con 18 eventos, dos por
+   * fila es la mitad de desplazamiento, aunque algún rótulo ("Falta
+   * recibida") pase del corte que en general manda a una sola columna. Un
+   * canal sin grilla (WhatsApp) la ignora.
+   */
+  columnas?: 1 | 2;
 }
 
 /** Lo mínimo que un adaptador necesita para publicar un comando en su menú nativo. */

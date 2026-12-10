@@ -151,6 +151,16 @@ describe('panelEnVivo', () => {
     expect(ids(new Date()).slice(-2)).toEqual(['pa:corregir', 'pa:finpartido']);
   });
 
+  it('pide dos columnas: con 18 eventos es la mitad de desplazamiento', () => {
+    const panel = panelEnVivo({
+      partido: partido(),
+      equipoNombre: 'Ringo Amaya',
+      minuto: { minuto: 23, adicion: 0, baseMostrada: 23 },
+    });
+
+    expect(panel.columnas).toBe(2);
+  });
+
   it('respeta el límite de rótulo de los botones', () => {
     const panel = panelEnVivo({
       partido: partido(),
