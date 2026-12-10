@@ -11,6 +11,7 @@ import { StatsFlujo } from './estadisticas/stats.flujo';
 import { IdentidadModule } from './identidad/identidad.module';
 import { OrganizacionModule } from './organizacion.module';
 import { PartidosModule } from './partidos.module';
+import { COMANDO_PDF, PdfService } from './pdf/pdf.service';
 
 /**
  * `/stats` (RF-6): el centro de estadísticas (`StatsFlujo`), la búsqueda
@@ -37,6 +38,7 @@ import { PartidosModule } from './partidos.module';
     StatsPartidosFlujo,
     AmbitoService,
     StatsFlujo,
+    PdfService,
   ],
 })
 export class EstadisticasModule implements OnModuleInit {
@@ -46,6 +48,7 @@ export class EstadisticasModule implements OnModuleInit {
     private readonly handler: EstadisticasHandler,
     private readonly partidosFlujo: StatsPartidosFlujo,
     private readonly statsFlujo: StatsFlujo,
+    private readonly pdf: PdfService,
   ) {}
 
   onModuleInit(): void {
@@ -72,6 +75,14 @@ export class EstadisticasModule implements OnModuleInit {
       tipo: 'flujo',
       flujoId: FLUJO_STATS_PARTIDOS,
       datosIniciales: (ctx) => ({ statsJugadorId: ctx.argumento ?? '' }),
+    });
+
+    // Interno, solo por el botón "📄 PDF" (`cmd:pdf:<id>`): manda el archivo
+    // sin cortar el flujo en curso, así los botones de debajo siguen andando.
+    this.router.registrarComando(COMANDO_PDF, {
+      tipo: 'respuesta',
+      conservaFlujo: true,
+      ejecutar: (ctx) => this.pdf.responder(ctx.argumento),
     });
   }
 }

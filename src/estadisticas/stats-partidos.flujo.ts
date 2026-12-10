@@ -9,9 +9,11 @@ import { AlineacionService } from '../partidos/alineacion.service';
 import type { Partido } from '../partidos/partido.mapper';
 import { PartidosService } from '../partidos/partidos.service';
 import { TiemposService } from '../partidos/tiempos.service';
+import { PdfService } from '../pdf/pdf.service';
 import { textos as textosComunes } from '../textos/comunes';
 import { textos } from '../textos/estadisticas';
 import { EstadisticasHandler } from './estadisticas.handler';
+import { documentoFicha } from './pdf';
 import { esGol } from '../eventos/evento.tipos';
 import { EventosService } from '../eventos/eventos.service';
 
@@ -55,6 +57,7 @@ export class StatsPartidosFlujo {
     private readonly alineacion: AlineacionService,
     private readonly eventos: EventosService,
     private readonly ficha: EstadisticasHandler,
+    private readonly pdf: PdfService,
   ) {}
 
   construir(): Flujo {
@@ -164,36 +167,56 @@ export class StatsPartidosFlujo {
         const propios = cargados.filter((e) => e.jugadorId === resuelto.jugador.id);
         const cuenta = (tipo: string): number => propios.filter((e) => e.tipo === tipo).length;
 
+        const jugados = minutos.size > 0 ? (minutos.get(resuelto.jugador.id) ?? 0) : null;
+        const campos = {
+          goles: propios.filter((e) => esGol(e.tipo)).length,
+          asistencias: cuenta('asistencia'),
+          tirosAlArco: cuenta('tiro_al_arco'),
+          tirosAfuera: cuenta('tiro_afuera'),
+          regates: cuenta('regate'),
+          faltasRecibidas: cuenta('falta_recibida'),
+          pases: cuenta('pase'),
+          recuperaciones: cuenta('recuperacion'),
+          rechazos: cuenta('rechazo'),
+          atajadas: cuenta('atajada'),
+          penalesAtajados: cuenta('penal_atajado'),
+          amarillas: cuenta('tarjeta_amarilla'),
+          rojas: cuenta('tarjeta_roja'),
+          autogoles: cuenta('autogol'),
+          faltasCometidas: cuenta('falta_cometida'),
+          esArquero: resuelto.jugador.posicion === 'arquero',
+        };
+        const texto = textos.detallePartidoJugador({
+          nombre: resuelto.jugador.nombre,
+          dorsal: resuelto.jugador.dorsal,
+          fecha: partido.fecha,
+          rival: partido.rival,
+          minutos: jugados,
+          ...campos,
+        });
+
         return {
-          respuesta: {
-            texto: textos.detallePartidoJugador({
+          respuesta: await this.pdf.conBoton(
+            {
+              texto,
+              botones: [
+                { id: ID_VOLVER_LISTA, texto: '◀ Partidos' },
+                { id: ID_VOLVER_FICHA, texto: '◀ Ficha' },
+              ],
+            },
+            documentoFicha({
+              equipoNombre: resuelto.equipo.equipoNombre,
+              ambito: textos.etiquetaAmbito({
+                tipo: 'partido',
+                rival: partido.rival,
+                fecha: partido.fecha,
+              }),
               nombre: resuelto.jugador.nombre,
-              dorsal: resuelto.jugador.dorsal,
-              fecha: partido.fecha,
-              rival: partido.rival,
-              minutos: minutos.size > 0 ? (minutos.get(resuelto.jugador.id) ?? 0) : null,
-              goles: propios.filter((e) => esGol(e.tipo)).length,
-              asistencias: cuenta('asistencia'),
-              tirosAlArco: cuenta('tiro_al_arco'),
-              tirosAfuera: cuenta('tiro_afuera'),
-              regates: cuenta('regate'),
-              faltasRecibidas: cuenta('falta_recibida'),
-              pases: cuenta('pase'),
-              recuperaciones: cuenta('recuperacion'),
-              rechazos: cuenta('rechazo'),
-              atajadas: cuenta('atajada'),
-              penalesAtajados: cuenta('penal_atajado'),
-              amarillas: cuenta('tarjeta_amarilla'),
-              rojas: cuenta('tarjeta_roja'),
-              autogoles: cuenta('autogol'),
-              faltasCometidas: cuenta('falta_cometida'),
-              esArquero: resuelto.jugador.posicion === 'arquero',
+              dorsal: resuelto.jugador.dorsal ?? null,
+              campos,
+              cifras: jugados === null ? [] : [{ valor: String(jugados), rotulo: 'Minutos' }],
             }),
-            botones: [
-              { id: ID_VOLVER_LISTA, texto: '◀ Partidos' },
-              { id: ID_VOLVER_FICHA, texto: '◀ Ficha' },
-            ],
-          },
+          ),
         };
       },
 

@@ -16,6 +16,8 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 # tsx (devDependency) es necesario para `pnpm db:migrate` al arrancar.
 RUN pnpm install --frozen-lockfile
 COPY --from=build /app/dist ./dist
+# Fuentes de los PDF de /stats (Noto, OFL): `src/pdf/render.ts` las busca en assets/fonts.
+COPY assets ./assets
 COPY drizzle ./drizzle
 COPY src/db/migrate.ts ./src/db/migrate.ts
 EXPOSE 3000

@@ -315,6 +315,7 @@ describe('Estadísticas (e2e)', () => {
       expect(adaptador.ultimoTexto).toContain('📈 Rendimiento — Sub-13 · Temporada');
       expect(adaptador.ultimosBotones.map((b) => b.id)).toEqual([
         `st:j:${jacobSub13.id}`,
+        expect.stringMatching(/^cmd:pdf:/),
         'st:menu',
       ]);
 
@@ -390,6 +391,43 @@ describe('Estadísticas (e2e)', () => {
       expect(texto).toContain('📈 Mejor promedio: #10 Jacob — 10.0 en 1 partido');
       expect(texto).toContain('🧤 PORTERÍA — 0 goles recibidos');
       expect(texto).toContain('🥇 #10 Jacob · ⭐ 10.0');
+    });
+
+    it('📄 PDF manda el archivo y los botones de debajo siguen andando', async () => {
+      const { equipo, admin } = await escenario('PDF rendimiento');
+      const jacob = await jugadores.crear(equipo.id, 'Jacob', 10);
+
+      await partidoConGoles(equipo.id, admin, `${TEMPORADA}-07-01`, jacob.id, 2);
+
+      const canal = nuevoCanal();
+      const tocar = (id: string) => procesador.procesar(seleccionDePrueba(id, canal));
+
+      const usuarioId = await identidad.resolverUsuario(textoDePrueba('', canal));
+
+      await membresias.asignarRol(usuarioId, equipo.id, 'viewer');
+      await procesador.procesar(textoDePrueba('/stats', canal));
+      await tocar('st:o:jugadores');
+      await tocar('st:a:temporada');
+
+      const pdf = adaptador.ultimosBotones.find((b) => b.texto === '📄 PDF');
+      expect(pdf?.id).toMatch(/^cmd:pdf:/);
+
+      await tocar(pdf?.id ?? '');
+
+      const archivo = adaptador.ultimo.respuesta;
+      expect(archivo.texto).toBe(`📄 📈 Rendimiento — Sub-11 · Temporada ${TEMPORADA}`);
+      expect(archivo.documento?.nombre).toBe(
+        `Yako - Rendimiento - Sub-11 - Temporada ${TEMPORADA}.pdf`,
+      );
+      expect(archivo.documento?.contenido.subarray(0, 4).toString()).toBe('%PDF');
+      expect(archivo.botones?.map((b) => b.id)).toEqual([`st:j:${jacob.id}`, 'st:menu']);
+
+      // El flujo sigue vivo: la ficha y "↩️ Menú" responden desde el archivo.
+      await tocar(`st:j:${jacob.id}`);
+      expect(adaptador.ultimoTexto).toContain(`📊 Jacob #10 — Sub-11 · Temporada ${TEMPORADA}`);
+
+      await tocar('st:menu');
+      expect(adaptador.ultimoTexto).toContain('📊 Estadísticas — Sub-11');
     });
 
     it('Equipo con 2+ campeonatos: un bloque por campeonato, con goleador y MVP propios', async () => {
@@ -709,7 +747,11 @@ describe('Estadísticas (e2e)', () => {
 
       expect(adaptador.ultimoTexto).toContain('⚽ Jacob #10 — 01/07/2026 · vs Rival');
       expect(adaptador.ultimoTexto).toContain('⚽ 2 goles');
-      expect(adaptador.ultimosBotones.map((b) => b.id)).toEqual(['pp:volver', 'pp:ficha']);
+      expect(adaptador.ultimosBotones.map((b) => b.id)).toEqual([
+        'pp:volver',
+        'pp:ficha',
+        expect.stringMatching(/^cmd:pdf:/),
+      ]);
 
       // Volver a la ficha cierra el flujo con el resumen.
       const volver = adaptador.ultimosBotones.find((b) => b.id === 'pp:ficha');
