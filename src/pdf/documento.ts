@@ -2,7 +2,7 @@
  * Un PDF de estadísticas, descrito sin saber nada de PDF: título, subtítulo
  * y bloques. Lo arman las pantallas de `/stats` a partir de los mismos datos
  * con los que arman el mensaje de Telegram, y lo dibuja `renderizarPdf`.
- * Es serializable a JSON a propósito: se guarda en Redis detrás del botón
+ * Es serializable a JSON a propósito: se guarda en Postgres detrás del botón
  * "📄 PDF" y se dibuja recién cuando alguien lo toca.
  */
 export interface DocumentoPdf {

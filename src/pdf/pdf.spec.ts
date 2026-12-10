@@ -1,6 +1,6 @@
 import { documentoDesdeTexto, nombreDeArchivo, type DocumentoPdf } from './documento';
 import { renderizarPdf } from './render';
-import { pdfDePrueba, pdfSinRedis } from './testing/pdf-de-prueba';
+import { pdfDePrueba, pdfSinAlmacen } from './testing/pdf-de-prueba';
 
 const FICHA = [
   '📊 Jacob #10 — Sub-11 · Liga del Atlántico · 2026',
@@ -138,10 +138,10 @@ describe('PdfService', () => {
     expect(r.botones?.map((b) => b.texto)).toEqual(['📄 PDF']);
   });
 
-  it('sin Redis la pantalla sale tal cual, sin el botón', async () => {
+  it('si no se puede guardar, la pantalla sale tal cual, sin el botón', async () => {
     const respuesta = { texto: 'ranking', botones: [menu] };
 
-    expect(await pdfSinRedis().conBoton(respuesta, documento)).toBe(respuesta);
+    expect(await pdfSinAlmacen().conBoton(respuesta, documento)).toBe(respuesta);
   });
 
   it('un botón vencido avisa en vez de fallar', async () => {

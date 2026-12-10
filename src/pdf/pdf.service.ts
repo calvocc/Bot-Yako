@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import type { Boton, RespuestaBot } from '../channels/channel.types';
 import { botonComando } from '../conversacion/comandos';
-import { RedisService } from '../core/redis/redis.service';
+import { AlmacenPdf } from './almacen-pdf';
 import { nombreDeArchivo, type DocumentoPdf } from './documento';
 import { renderizarPdf } from './render';
 
@@ -20,19 +20,19 @@ interface Guardado {
 /**
  * El botón "📄 PDF" de las estadísticas.
  *
- * Al armar una pantalla se guarda en Redis su `DocumentoPdf` (JSON chico)
+ * Al armar una pantalla se guarda su `DocumentoPdf` (JSON chico, en Postgres)
  * bajo un id corto, y el botón lleva ese id (`cmd:pdf:<id>`, 18 bytes). El
  * PDF recién se dibuja cuando alguien lo toca: la mayoría de las pantallas
  * no se exporta nunca. Funciona igual para el flujo de `/stats` que para
  * respuestas sin estado (`/stats <nombre>`), porque no depende de la sesión.
  *
- * Sin Redis no hay dónde guardarlo: la pantalla sale sin el botón.
+ * Si no se pudo guardar, la pantalla sale igual, sin el botón.
  */
 @Injectable()
 export class PdfService {
   private readonly logger = new Logger(PdfService.name);
 
-  constructor(private readonly redis: RedisService) {}
+  constructor(private readonly almacen: AlmacenPdf) {}
 
   /**
    * La respuesta con el botón "📄 PDF" antes de "↩️ Menú" (o al final), o
@@ -42,11 +42,16 @@ export class PdfService {
     const botones = respuesta.botones ?? [];
     const id = randomBytes(6).toString('base64url');
     const guardado: Guardado = { documento, botones };
-    const resultado = await this.redis.ejecutar((redis) =>
-      redis.set(clave(id), JSON.stringify(guardado), 'EX', TTL_DOCUMENTO_SEGUNDOS),
-    );
 
-    if (!resultado.ok) return respuesta;
+    try {
+      await this.almacen.guardar(id, guardado, TTL_DOCUMENTO_SEGUNDOS);
+    } catch (error) {
+      this.logger.warn(
+        `No se pudo guardar el PDF ${id}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+
+      return respuesta;
+    }
 
     const boton = botonComando(COMANDO_PDF, '📄 PDF', id);
     const menu = botones.findIndex((b) => b.texto === '↩️ Menú');
@@ -62,8 +67,7 @@ export class PdfService {
 
   /** `cmd:pdf:<id>`: dibuja el documento guardado y lo manda como archivo. */
   async responder(id: string | undefined): Promise<RespuestaBot> {
-    const leido = id ? await this.redis.ejecutar((redis) => redis.get(clave(id))) : null;
-    const guardado = leido?.ok && leido.valor ? (JSON.parse(leido.valor) as Guardado) : null;
+    const guardado = id ? ((await this.almacen.leer(id)) as Guardado | null) : null;
 
     if (!guardado) {
       return {
@@ -91,8 +95,4 @@ export class PdfService {
       return { texto: 'No pude generar el PDF. Inténtalo de nuevo en un momento.' };
     }
   }
-}
-
-function clave(id: string): string {
-  return `pdf:${id}`;
 }
