@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, lte, sql } from 'drizzle-orm';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import {
   entrenamientoPresentes,
@@ -39,6 +39,14 @@ export interface ResumenAsistenciaEquipo {
   totalEntrenamientos: number;
   /** `null` si todavía no hay ningún entrenamiento registrado. */
   promedioAsistencia: number | null;
+}
+
+/** Asistencia de la temporada para `/stats` → 📅 Entrenamientos. */
+export interface AsistenciaTemporada {
+  /** Sesiones de la temporada hasta hoy: una futura ya materializada no cuenta. */
+  sesiones: number;
+  /** Presentes por jugador (`jugadorId -> sesiones a las que fue`). */
+  presentes: Map<string, number>;
 }
 
 function mapearEntrenamiento(fila: typeof entrenamientos.$inferSelect): Entrenamiento {
@@ -298,6 +306,44 @@ export class EntrenamientosService {
       .orderBy(desc(entrenamientos.fecha));
 
     return filas.map((f) => ({ fecha: f.fecha, presente: f.presenteId !== null }));
+  }
+
+  /**
+   * Sesiones de la temporada (año de la fecha, hasta hoy) y a cuántas fue
+   * cada jugador: el ranking de asistencia de `/stats`. Dos consultas, sin
+   * una por jugador.
+   */
+  async asistenciaPorJugador(
+    equipoId: string,
+    temporada: number,
+    hoy: string = hoyLocal(),
+  ): Promise<AsistenciaTemporada> {
+    const delPeriodo = and(
+      eq(entrenamientos.equipoId, equipoId),
+      gte(entrenamientos.fecha, `${temporada}-01-01`),
+      lte(entrenamientos.fecha, hoy < `${temporada}-12-31` ? hoy : `${temporada}-12-31`),
+    );
+
+    const [[{ total } = { total: 0 }], filas] = await Promise.all([
+      this.db.db
+        .select({ total: sql<number>`count(*)::int` })
+        .from(entrenamientos)
+        .where(delPeriodo),
+      this.db.db
+        .select({
+          jugadorId: entrenamientoPresentes.jugadorId,
+          presentes: sql<number>`count(*)::int`,
+        })
+        .from(entrenamientoPresentes)
+        .innerJoin(entrenamientos, eq(entrenamientos.id, entrenamientoPresentes.entrenamientoId))
+        .where(delPeriodo)
+        .groupBy(entrenamientoPresentes.jugadorId),
+    ]);
+
+    return {
+      sesiones: total,
+      presentes: new Map(filas.map((f) => [f.jugadorId, f.presentes])),
+    };
   }
 
   /** Cuántos entrenamientos lleva un equipo y su % de asistencia promedio, para `/asistencias` sin argumento. */

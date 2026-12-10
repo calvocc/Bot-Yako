@@ -1,5 +1,6 @@
 import { Module, type OnModuleInit } from '@nestjs/common';
 import { ConversacionModule } from './conversacion/conversacion.module';
+import { EntrenamientosModule } from './entrenamientos.module';
 import { FlowRegistry } from './conversacion/flow-registry.service';
 import { Router } from './conversacion/router.service';
 import { EstadisticasHandler } from './estadisticas/estadisticas.handler';
@@ -23,7 +24,13 @@ import { PartidosModule } from './partidos.module';
  * (`MembresiasService`, para resolver los equipos del usuario).
  */
 @Module({
-  imports: [ConversacionModule, IdentidadModule, OrganizacionModule, PartidosModule],
+  imports: [
+    ConversacionModule,
+    IdentidadModule,
+    OrganizacionModule,
+    PartidosModule,
+    EntrenamientosModule,
+  ],
   providers: [
     EstadisticasService,
     EstadisticasHandler,

@@ -214,6 +214,120 @@ export const textos = {
     return `${dia}/${mes} ${rival} ${marcador}`;
   },
 
+  /** "🆚 Rivales": un renglón por rival, de más a menos partidos. */
+  listaRivales: (datos: {
+    equipoNombre: string;
+    ambito: string;
+    rivales: {
+      nombre: string;
+      partidos: number;
+      ganados: number;
+      empatados: number;
+      perdidos: number;
+      golesFavor: number;
+      golesContra: number;
+    }[];
+  }): string =>
+    [
+      `🆚 Rivales — ${datos.equipoNombre} · ${datos.ambito}`,
+      '',
+      ...datos.rivales.map(
+        (r) =>
+          `${r.nombre} · ${plural(r.partidos, 'partido', 'partidos')} · 🟢${r.ganados} 🟡${r.empatados} 🔴${r.perdidos} · ${r.golesFavor}-${r.golesContra}`,
+      ),
+      '',
+      'Toca un rival para ver sus partidos 👇',
+    ].join('\n'),
+
+  /** Los partidos contra un rival, del más reciente al más viejo. */
+  partidosContraRival: (datos: {
+    equipoNombre: string;
+    rival: string;
+    partidos: { fecha: string; propio: number; rival: number; competencia: string | null }[];
+  }): string =>
+    [
+      `🆚 ${datos.equipoNombre} vs ${datos.rival}`,
+      '',
+      ...datos.partidos.map((p) => {
+        const icono = p.propio > p.rival ? '🟢' : p.propio === p.rival ? '🟡' : '🔴';
+        const competencia = p.competencia ? ` · ${p.competencia}` : '';
+
+        return `${icono} ${fechaLarga(p.fecha)} · ${p.propio}-${p.rival}${competencia}`;
+      }),
+    ].join('\n'),
+
+  /**
+   * "⏱️ Minutos": ranking con el % de los minutos posibles. Los partidos sin
+   * reloj (post partido) no tienen minutos: se avisa cuántos quedaron afuera.
+   */
+  rankingMinutos: (datos: {
+    equipoNombre: string;
+    ambito: string;
+    posibles: number;
+    conReloj: number;
+    sinReloj: number;
+    filas: { nombre: string; dorsal: number | null; minutos: number; porcentaje: number }[];
+  }): string => {
+    const lineas = [`⏱️ Minutos — ${datos.equipoNombre} · ${datos.ambito}`, ''];
+
+    if (datos.conReloj === 0) {
+      lineas.push('Ningún partido de este periodo tuvo reloj: no hay minutos registrados.');
+    } else {
+      lineas.push(
+        `${plural(datos.conReloj, 'partido', 'partidos')} con reloj · ${datos.posibles} min posibles`,
+        '',
+        ...datos.filas.map(
+          (f, i) =>
+            `${marcaDePuesto(i + 1)} ${nombreConDorsal(f)} · ${f.minutos} min · ${f.porcentaje}%`,
+        ),
+      );
+    }
+
+    if (datos.sinReloj > 0) {
+      lineas.push(
+        '',
+        `ℹ️ ${plural(datos.sinReloj, 'partido cargado', 'partidos cargados')} post partido, sin reloj: no suman minutos.`,
+      );
+    }
+
+    return lineas.join('\n');
+  },
+
+  /** "📅 Entrenamientos": asistencia de la temporada por jugador. */
+  asistenciaEntrenamientos: (datos: {
+    equipoNombre: string;
+    temporada: number;
+    sesiones: number;
+    filas: { nombre: string; dorsal: number | null; presentes: number }[];
+  }): string => {
+    const lineas = [`📅 Entrenamientos — ${datos.equipoNombre} · Temporada ${datos.temporada}`, ''];
+
+    if (datos.sesiones === 0) {
+      lineas.push('Todavía no hay entrenamientos registrados esta temporada.');
+
+      return lineas.join('\n');
+    }
+
+    const porcentaje = (presentes: number) => Math.round((presentes / datos.sesiones) * 100);
+    const promedio =
+      datos.filas.length > 0
+        ? Math.round(
+            datos.filas.reduce((suma, f) => suma + porcentaje(f.presentes), 0) / datos.filas.length,
+          )
+        : 0;
+
+    lineas.push(
+      `${plural(datos.sesiones, 'sesión', 'sesiones')} · asistencia promedio ${promedio}%`,
+      '',
+      ...datos.filas.map(
+        (f, i) =>
+          `${marcaDePuesto(i + 1)} ${nombreConDorsal(f)} · ${f.presentes}/${datos.sesiones} · ${porcentaje(f.presentes)}%`,
+      ),
+    );
+
+    return lineas.join('\n');
+  },
+
   /** Ranking de una jugada: podio con medallas, el resto numerado. */
   rankingJugada: (datos: {
     rotulo: string;

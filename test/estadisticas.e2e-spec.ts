@@ -29,6 +29,8 @@ import { AlineacionService } from '../src/partidos/alineacion.service';
 import { PartidosModule } from '../src/partidos.module';
 import { PartidosService } from '../src/partidos/partidos.service';
 import { TiemposService } from '../src/partidos/tiempos.service';
+import { EntrenamientosService } from '../src/entrenamientos/entrenamientos.service';
+import { hoyLocal, sumarDias } from '../src/partidos/fechas';
 
 /**
  * `/stats` y `/tabla` (RF-6) contra las vistas reales de Postgres
@@ -277,6 +279,9 @@ describe('Estadísticas (e2e)', () => {
         'st:o:jugadores',
         'st:o:campeonatos',
         'st:o:jugada',
+        'st:o:rivales',
+        'st:o:minutos',
+        'st:o:entrenamientos',
       ]);
     });
 
@@ -413,6 +418,85 @@ describe('Estadísticas (e2e)', () => {
       expect(texto).toContain('🏆 Sin competencia');
       expect(texto).toContain('🥇 Goleador: Andrés (5 goles)');
       expect(texto).toContain('⭐ MVP: Andrés (15 pts)');
+    });
+
+    it('Rivales junta al mismo rival escrito distinto y abre sus partidos', async () => {
+      const { equipo, admin } = await escenario('Rivales');
+      const jacob = await jugadores.crear(equipo.id, 'Jacob', 10);
+
+      for (const [fecha, rival, goles] of [
+        [`${TEMPORADA}-05-01`, 'Tigres', 2],
+        [`${TEMPORADA}-05-08`, 'tigres ', 1],
+        [`${TEMPORADA}-05-15`, 'Leones', 3],
+      ] as const) {
+        const partido = await partidoConGoles(equipo.id, admin, fecha, jacob.id, goles);
+
+        await db.db.execute(sql`update partidos set rival = ${rival} where id = ${partido.id}`);
+      }
+
+      const lista = await recorrer(admin, ['st:o:rivales', 'st:a:temporada']);
+
+      expect(lista).toContain(`🆚 Rivales — Sub-11 · Temporada ${TEMPORADA}`);
+      // El nombre que se muestra es el del partido más reciente contra ese rival.
+      expect(lista).toContain('tigres · 2 partidos · 🟢2 🟡0 🔴0 · 3-0');
+      expect(lista).toContain('Leones · 1 partido · 🟢1 🟡0 🔴0 · 3-0');
+
+      const detalle = await recorrer(admin, ['st:o:rivales', 'st:a:temporada', 'st:r:0']);
+
+      expect(detalle).toContain('🆚 Sub-11 vs tigres');
+      expect(detalle).toContain(`🟢 08/05/${TEMPORADA} · 1-0`);
+      expect(detalle).toContain(`🟢 01/05/${TEMPORADA} · 2-0`);
+    });
+
+    it('Minutos usa el reloj real del partido', async () => {
+      const { equipo, admin } = await escenario('Minutos');
+      const jacob = await jugadores.crear(equipo.id, 'Jacob', 10);
+      const andres = await jugadores.crear(equipo.id, 'Andrés', 7);
+      const partido = await partidos.crear({
+        equipoId: equipo.id,
+        rival: 'Rival',
+        fecha: `${TEMPORADA}-06-01`,
+        formato: { cantidadTiempos: 2, minutosPorTiempo: 25 },
+        creadoPor: admin,
+      });
+
+      await tiempos.iniciarEnVivo(partido.id, admin, [jacob.id, andres.id]);
+      // Un primer tiempo de 20 minutos.
+      await db.db.execute(
+        sql`update partido_tiempos set iniciado_en = now() - interval '20 minutes'
+            where partido_id = ${partido.id} and numero = 1`,
+      );
+      await tiempos.finalizarTiempo(partido.id, admin);
+      await partidos.cerrar(partido.id, admin, { propio: 0, rival: 0 });
+
+      const texto = await recorrer(admin, ['st:o:minutos', 'st:a:temporada']);
+
+      expect(texto).toContain(`⏱️ Minutos — Sub-11 · Temporada ${TEMPORADA}`);
+      expect(texto).toContain('1 partido con reloj · 20 min posibles');
+      expect(texto).toContain('🥇 #7 Andrés · 20 min · 100%');
+      expect(texto).toContain('🥈 #10 Jacob · 20 min · 100%');
+    });
+
+    it('Entrenamientos cuenta solo las sesiones hasta hoy', async () => {
+      const { equipo, admin } = await escenario('Entrenamientos');
+      const jacob = await jugadores.crear(equipo.id, 'Jacob', 10);
+      const andres = await jugadores.crear(equipo.id, 'Andrés', 7);
+      const entrenamientos = app.get(EntrenamientosService);
+      const hoy = hoyLocal();
+
+      const uno = await entrenamientos.crearPuntual(equipo.id, `${TEMPORADA}-01-01`, admin);
+      const dos = await entrenamientos.crearPuntual(equipo.id, hoy, admin);
+      // Una sesión futura ya creada no cuenta todavía.
+      await entrenamientos.crearPuntual(equipo.id, sumarDias(hoy, 3), admin);
+
+      await entrenamientos.guardarPresentes(uno.id, admin, [jacob.id, andres.id]);
+      await entrenamientos.guardarPresentes(dos.id, admin, [jacob.id]);
+
+      const texto = await recorrer(admin, ['st:o:entrenamientos']);
+
+      expect(texto).toContain(`📅 Entrenamientos — Sub-11 · Temporada ${TEMPORADA}`);
+      expect(texto).toContain('2 sesiones · asistencia promedio 75%');
+      expect(texto).toContain('🥇 #10 Jacob · 2/2 · 100%\n🥈 #7 Andrés · 1/2 · 50%');
     });
 
     it('Campeonatos, Por jugada y un partido puntual filtran sus partidos', async () => {
