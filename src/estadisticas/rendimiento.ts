@@ -5,6 +5,8 @@ import type { RendimientoPartido } from '../resumen/resumen.service';
 /** Los conteos por jugada que se suman partido a partido (salen de `NotaJugador`). */
 const CAMPOS_SUMABLES = [
   'goles',
+  'golesPenal',
+  'golesTiroLibre',
   'asistencias',
   'amarillas',
   'rojas',
@@ -197,22 +199,32 @@ export interface Jugada {
   valor: (fila: FilaRendimiento) => number;
 }
 
+/**
+ * Una por cada evento del panel (`EVENTOS`) más las combinadas (aportes,
+ * tiros) y los goles recibidos de los arqueros. "Cambio" no está: no es una
+ * jugada del jugador, y lo que dice (cuánto jugó) ya está en ⏱️ Minutos.
+ */
 export const JUGADAS: readonly Jugada[] = [
   { id: 'goles', rotulo: '⚽ Goles', valor: (f) => f.goles },
+  { id: 'golespenal', rotulo: '⚽ Goles de penal', valor: (f) => f.golesPenal },
+  { id: 'golestirolibre', rotulo: '⚽ Goles de tiro libre', valor: (f) => f.golesTiroLibre },
   { id: 'asistencias', rotulo: '🅰️ Asistencias', valor: (f) => f.asistencias },
   { id: 'aportes', rotulo: '🔥 Aportes de gol', valor: (f) => f.goles + f.asistencias },
   { id: 'tiros', rotulo: '🎯 Tiros', valor: (f) => f.tirosAlArco + f.tirosAfuera },
-  { id: 'tirosarco', rotulo: '🥅 Tiros al arco', valor: (f) => f.tirosAlArco },
+  { id: 'tirosarco', rotulo: '🎯 Tiros al arco', valor: (f) => f.tirosAlArco },
+  { id: 'tirosafuera', rotulo: '🎯 Tiros afuera', valor: (f) => f.tirosAfuera },
   { id: 'regates', rotulo: '🤹 Regates', valor: (f) => f.regates },
   { id: 'pases', rotulo: '👟 Pases', valor: (f) => f.pases },
-  { id: 'recuperaciones', rotulo: '🔄 Recuperaciones', valor: (f) => f.recuperaciones },
+  { id: 'recuperaciones', rotulo: '🛡️ Recuperaciones', valor: (f) => f.recuperaciones },
   { id: 'rechazos', rotulo: '🧹 Rechazos', valor: (f) => f.rechazos },
   { id: 'atajadas', rotulo: '🧤 Atajadas', valor: (f) => f.atajadas },
   { id: 'penales', rotulo: '🥅 Penales atajados', valor: (f) => f.penalesAtajados },
+  { id: 'golesrecibidos', rotulo: '📉 Goles recibidos', valor: (f) => f.golesRecibidos ?? 0 },
   { id: 'faltasrecibidas', rotulo: '🤕 Faltas recibidas', valor: (f) => f.faltasRecibidas },
-  { id: 'faltascometidas', rotulo: '⚠️ Faltas cometidas', valor: (f) => f.faltasCometidas },
+  { id: 'faltascometidas', rotulo: '🚫 Faltas cometidas', valor: (f) => f.faltasCometidas },
   { id: 'amarillas', rotulo: '🟨 Amarillas', valor: (f) => f.amarillas },
   { id: 'rojas', rotulo: '🟥 Rojas', valor: (f) => f.rojas },
+  { id: 'autogoles', rotulo: '🙃 Autogoles', valor: (f) => f.autogoles },
 ];
 
 /** Ranking de una jugada: solo quien tiene al menos una, de mayor a menor. */

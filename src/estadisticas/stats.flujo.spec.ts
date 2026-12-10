@@ -43,6 +43,8 @@ const nota = (jugadorId: string, nombre: string, extra: Partial<NotaJugador>): N
   faltasCometidas: 0,
   atajadas: 0,
   penalesAtajados: 0,
+  golesPenal: 0,
+  golesTiroLibre: 0,
   ...extra,
 });
 

@@ -1,4 +1,6 @@
-import type { NotaJugador } from '../eventos/puntaje';
+import { EVENTOS } from '../eventos/evento.tipos';
+import type { EventoCargado } from '../eventos/eventos.service';
+import { calcularNotas, type NotaJugador } from '../eventos/puntaje';
 import type { Jugador } from '../jugadores/jugadores.service';
 import type { Partido } from '../partidos/partido.mapper';
 import type { RendimientoPartido } from '../resumen/resumen.service';
@@ -44,6 +46,8 @@ const nota = (
   faltasCometidas: 0,
   atajadas: 0,
   penalesAtajados: 0,
+  golesPenal: 0,
+  golesTiroLibre: 0,
   ...extra,
 });
 
@@ -248,5 +252,49 @@ describe('rivales y minutos', () => {
       ['Jacob', 50, 100],
       ['Andrés', 25, 50],
     ]);
+  });
+});
+
+describe('JUGADAS cubre los eventos', () => {
+  const evento = (tipo: EventoCargado['tipo']): EventoCargado =>
+    ({
+      id: `ev-${tipo}`,
+      tipo,
+      equipoOrigen: 'propio',
+      jugadorId: 'j',
+      jugadorNombre: 'Jacob',
+      jugadorDorsal: 10,
+      jugadorPosicion: null,
+      jugadorEntraId: null,
+      minutoCalculado: null,
+    }) as EventoCargado;
+
+  it('cada evento del panel (menos Cambio) suma en su propia jugada del ranking', () => {
+    // Las combinadas suman varios eventos; acá interesa que cada evento tenga
+    // una jugada propia que lo cuente.
+    const combinadas = new Set(['aportes', 'tiros', 'goles']);
+
+    for (const { tipo } of EVENTOS.filter((e) => e.tipo !== 'cambio')) {
+      const filas = rendimientoDelAmbito(
+        [jugador('j', 'Jacob', 10)],
+        [rendimiento('p1', calcularNotas([evento(tipo)]))],
+      );
+      const cuentan = JUGADAS.filter((j) => !combinadas.has(j.id) && j.valor(filas[0]) > 0);
+
+      // El gol simple solo lo cuenta "Goles": es la excepción a "una propia".
+      expect({ tipo, cuentan: cuentan.length > 0 || tipo === 'gol' }).toEqual({
+        tipo,
+        cuentan: true,
+      });
+    }
+  });
+
+  it('los goles de penal y de tiro libre cuentan en Goles y además aparte', () => {
+    const filas = rendimientoDelAmbito(
+      [jugador('j', 'Jacob', 10)],
+      [rendimiento('p1', calcularNotas([evento('gol_penal'), evento('gol_tiro_libre')]))],
+    );
+
+    expect(filas[0]).toMatchObject({ goles: 2, golesPenal: 1, golesTiroLibre: 1 });
   });
 });
