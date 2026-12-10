@@ -108,7 +108,8 @@ describe('Menú según el rol (e2e)', () => {
     await procesador.procesar(textoDePrueba('/ayuda', viewer));
 
     expect(adaptador.ultimoTexto).toContain('/stats');
-    expect(adaptador.ultimoTexto).toContain('/tabla');
+    // /tabla ya no es una opción aparte: todo está en /stats.
+    expect(adaptador.ultimoTexto).not.toContain('/tabla');
     expect(adaptador.ultimoTexto).not.toContain('/nuevopartido');
     expect(adaptador.ultimoTexto).not.toContain('/permisos');
   });

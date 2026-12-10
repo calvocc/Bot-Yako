@@ -17,7 +17,7 @@ export const textos = {
   botonEmpezar: () => 'Empezar',
   botonAyuda: () => 'Ver qué puedo hacer',
 
-  /** `/equipos`, `/partidos`, `/stats`, `/tabla`: mismo aviso, mismo botón (`botonEmpezar`). */
+  /** `/equipos`, `/partidos`, `/stats`: mismo aviso, mismo botón (`botonEmpezar`). */
   sinEquipos: () => 'Todavía no perteneces a ningún equipo.',
 
   /** "No encontré el partido.", "No encontré a ese jugador." */

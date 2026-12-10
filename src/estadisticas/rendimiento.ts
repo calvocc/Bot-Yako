@@ -1,62 +1,87 @@
 import type { Jugador } from '../jugadores/jugadores.service';
+import { marcadorDe, type Partido } from '../partidos/partido.mapper';
 import type { RendimientoPartido } from '../resumen/resumen.service';
 
+/** Los conteos por jugada que se suman partido a partido (salen de `NotaJugador`). */
+const CAMPOS_SUMABLES = [
+  'goles',
+  'asistencias',
+  'amarillas',
+  'rojas',
+  'autogoles',
+  'atajadas',
+  'penalesAtajados',
+  'recuperaciones',
+  'rechazos',
+  'regates',
+  'tirosAlArco',
+  'tirosAfuera',
+  'pases',
+  'faltasRecibidas',
+  'faltasCometidas',
+] as const;
+
+export type CampoSumable = (typeof CAMPOS_SUMABLES)[number];
+
 /**
- * Un renglón del listado de rendimiento de `/tabla`: lo que el jugador hizo
- * en los partidos cerrados de la temporada, más su promedio.
+ * Un renglón del listado de rendimiento de `/stats`: lo que el jugador hizo
+ * en los partidos cerrados del ámbito (temporada, campeonato o partido),
+ * más su promedio, minutos y puntos.
  */
-export interface FilaRendimiento {
+export interface FilaRendimiento extends Record<CampoSumable, number> {
   jugadorId: string;
   nombre: string;
   dorsal: number | null;
+  esArquero: boolean;
   /** Media de la nota (0–10) por partido; `null` si todavía no jugó ninguno. */
   promedio: number | null;
   partidos: number;
-  goles: number;
-  asistencias: number;
-  amarillas: number;
-  rojas: number;
-  atajadas: number;
-  penalesAtajados: number;
-  recuperaciones: number;
+  /** Suma de puntos brutos (MVP): desempata mejor que la nota acotada. */
+  puntos: number;
+  /** Minutos jugados, solo de los partidos con reloj (`partidosConReloj`). */
+  minutos: number;
+  partidosConReloj: number;
   /** Solo para quien atajó algún partido; `null` en el resto. */
   golesRecibidos: number | null;
   partidosAtajados: number;
 }
 
 /**
- * Junta el rendimiento partido por partido en el de la temporada.
+ * Junta el rendimiento partido por partido en el del ámbito.
  *
- * Todo sale de los mismos partidos (los cerrados de la temporada, con la
- * nota del resumen): goles, tarjetas y promedio no pueden contar partidos
- * distintos —un partido en curso no suma goles que el promedio no ve—.
- * Puro y sin base de datos.
+ * Todo sale de los mismos partidos (los cerrados del ámbito, con la nota
+ * del resumen): goles, tarjetas, minutos y promedio no pueden contar
+ * partidos distintos —un partido en curso no suma goles que el promedio no
+ * ve—. Puro y sin base de datos.
  *
  * El listado trae a toda la plantilla activa y, además, a quien ya no está
- * en ella pero jugó esta temporada: nadie que sumó queda afuera.
+ * en ella pero jugó en el ámbito: nadie que sumó queda afuera.
  */
-export function rendimientoDeTemporada(
+export function rendimientoDelAmbito(
   plantilla: readonly Jugador[],
   partidos: readonly RendimientoPartido[],
 ): FilaRendimiento[] {
   const filas = new Map<string, FilaRendimiento & { sumaNotas: number }>();
+  const porId = new Map(plantilla.map((j) => [j.id, j]));
 
   const asegurar = (jugador: { jugadorId: string; nombre: string; dorsal: number | null }) => {
     const existente = filas.get(jugador.jugadorId);
 
     if (existente) return existente;
 
+    const ceros = Object.fromEntries(CAMPOS_SUMABLES.map((campo) => [campo, 0])) as Record<
+      CampoSumable,
+      number
+    >;
     const nueva = {
       ...jugador,
+      ...ceros,
+      esArquero: porId.get(jugador.jugadorId)?.posicion === 'arquero',
       promedio: null,
       partidos: 0,
-      goles: 0,
-      asistencias: 0,
-      amarillas: 0,
-      rojas: 0,
-      atajadas: 0,
-      penalesAtajados: 0,
-      recuperaciones: 0,
+      puntos: 0,
+      minutos: 0,
+      partidosConReloj: 0,
       golesRecibidos: null,
       partidosAtajados: 0,
       sumaNotas: 0,
@@ -79,13 +104,16 @@ export function rendimientoDeTemporada(
 
       fila.sumaNotas += nota.nota;
       fila.partidos += 1;
-      fila.goles += nota.goles;
-      fila.asistencias += nota.asistencias;
-      fila.amarillas += nota.amarillas;
-      fila.rojas += nota.rojas;
-      fila.atajadas += nota.atajadas;
-      fila.penalesAtajados += nota.penalesAtajados;
-      fila.recuperaciones += nota.recuperaciones;
+      fila.puntos += nota.puntosBrutos;
+
+      for (const campo of CAMPOS_SUMABLES) fila[campo] += nota[campo];
+
+      // Con reloj, quien tuvo nota sin estar en cancha (un evento suelto)
+      // suma 0 minutos en ese partido, no un partido "sin reloj".
+      if (partido.minutoFinal > 0) {
+        fila.minutos += partido.minutos.get(nota.jugadorId) ?? 0;
+        fila.partidosConReloj += 1;
+      }
     }
 
     for (const [jugadorId, goles] of partido.golesRecibidos) {
@@ -102,6 +130,100 @@ export function rendimientoDeTemporada(
     ...fila,
     promedio: fila.partidos > 0 ? sumaNotas / fila.partidos : null,
   }));
+}
+
+/** Resultados y goles del equipo en un conjunto de partidos cerrados. */
+export interface ResultadosEquipo {
+  partidos: number;
+  ganados: number;
+  empatados: number;
+  perdidos: number;
+  golesFavor: number;
+  golesContra: number;
+}
+
+/** Desde los marcadores (el confirmado al cerrar, si lo hay): no hace falta ninguna vista. */
+export function resultadosDe(partidos: readonly Partido[]): ResultadosEquipo {
+  const resultado: ResultadosEquipo = {
+    partidos: partidos.length,
+    ganados: 0,
+    empatados: 0,
+    perdidos: 0,
+    golesFavor: 0,
+    golesContra: 0,
+  };
+
+  for (const partido of partidos) {
+    const { propio, rival } = marcadorDe(partido);
+
+    resultado.golesFavor += propio;
+    resultado.golesContra += rival;
+
+    if (propio > rival) resultado.ganados += 1;
+    else if (propio === rival) resultado.empatados += 1;
+    else resultado.perdidos += 1;
+  }
+
+  return resultado;
+}
+
+/** Suma de un campo entre todas las filas: los totales del equipo (aportes, portería, disciplina). */
+export function totalDe(filas: readonly FilaRendimiento[], campo: CampoSumable): number {
+  return filas.reduce((suma, fila) => suma + fila[campo], 0);
+}
+
+/**
+ * El MVP de un conjunto de partidos: más puntos brutos, y si empatan, más
+ * aportes de gol. Sin puntaje positivo no hay a quién destacar.
+ */
+export function mvpDe(filas: readonly FilaRendimiento[]): FilaRendimiento | null {
+  return (
+    [...filas]
+      .filter((fila) => fila.puntos > 0)
+      .sort(
+        (a, b) =>
+          b.puntos - a.puntos ||
+          b.goles + b.asistencias - (a.goles + a.asistencias) ||
+          desempate(a, b),
+      )[0] ?? null
+  );
+}
+
+/** Una jugada de "🎯 Por jugada": cómo se rotula y qué número la mide. */
+export interface Jugada {
+  id: string;
+  /** Rótulo del botón y del ranking ("⚽ Goles"). */
+  rotulo: string;
+  valor: (fila: FilaRendimiento) => number;
+}
+
+export const JUGADAS: readonly Jugada[] = [
+  { id: 'goles', rotulo: '⚽ Goles', valor: (f) => f.goles },
+  { id: 'asistencias', rotulo: '🅰️ Asistencias', valor: (f) => f.asistencias },
+  { id: 'aportes', rotulo: '🔥 Aportes de gol', valor: (f) => f.goles + f.asistencias },
+  { id: 'tiros', rotulo: '🎯 Tiros', valor: (f) => f.tirosAlArco + f.tirosAfuera },
+  { id: 'tirosarco', rotulo: '🥅 Tiros al arco', valor: (f) => f.tirosAlArco },
+  { id: 'regates', rotulo: '🤹 Regates', valor: (f) => f.regates },
+  { id: 'pases', rotulo: '👟 Pases', valor: (f) => f.pases },
+  { id: 'recuperaciones', rotulo: '🔄 Recuperaciones', valor: (f) => f.recuperaciones },
+  { id: 'rechazos', rotulo: '🧹 Rechazos', valor: (f) => f.rechazos },
+  { id: 'atajadas', rotulo: '🧤 Atajadas', valor: (f) => f.atajadas },
+  { id: 'penales', rotulo: '🥅 Penales atajados', valor: (f) => f.penalesAtajados },
+  { id: 'faltasrecibidas', rotulo: '🤕 Faltas recibidas', valor: (f) => f.faltasRecibidas },
+  { id: 'faltascometidas', rotulo: '⚠️ Faltas cometidas', valor: (f) => f.faltasCometidas },
+  { id: 'amarillas', rotulo: '🟨 Amarillas', valor: (f) => f.amarillas },
+  { id: 'rojas', rotulo: '🟥 Rojas', valor: (f) => f.rojas },
+];
+
+/** Ranking de una jugada: solo quien tiene al menos una, de mayor a menor. */
+export function rankingDe(
+  filas: readonly FilaRendimiento[],
+  jugada: Jugada,
+): { fila: FilaRendimiento; valor: number }[] {
+  return filas
+    .map((fila) => ({ fila, valor: jugada.valor(fila) }))
+    .filter(({ valor }) => valor > 0)
+    .sort((a, b) => b.valor - a.valor || desempate(a.fila, b.fila));
 }
 
 export interface Destacados {

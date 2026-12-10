@@ -1,3 +1,4 @@
+import type { RespuestaBot } from '../src/channels/channel.types';
 import { sql } from 'drizzle-orm';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { AcademiasService } from '../src/academias/academias.service';
@@ -34,6 +35,8 @@ import { TiemposService } from '../src/partidos/tiempos.service';
  * (`estadisticas_jugador`, `estadisticas_equipo`): lo que se prueba acá es
  * justamente el SQL, que no se puede fingir en memoria.
  */
+const TEMPORADA = new Date().getFullYear();
+
 describe('Estadísticas (e2e)', () => {
   let app: TestingModule;
   let db: DbService;
@@ -256,284 +259,203 @@ describe('Estadísticas (e2e)', () => {
       expect(stats).toHaveLength(1);
       expect(stats[0].nombre).toBe('Jacob Restrepo');
     });
-
-    it('la tabla usa el marcador confirmado, no el derivado (C5)', async () => {
-      const { equipo, admin } = await escenario('Tabla confirmado');
-      const jacob = await jugadores.crear(equipo.id, 'Jacob', 10);
-
-      // Solo se cargó un gol, pero quien cerró declaró que fueron 3.
-      await partidoConGoles(equipo.id, admin, '2026-05-01', jacob.id, 1, {
-        propio: 3,
-        rival: 1,
-      });
-
-      const tabla = await estadisticas.deEquipo(equipo.id, 2026);
-
-      expect(tabla).toMatchObject({
-        partidosJugados: 1,
-        ganados: 1,
-        golesFavor: 3,
-        golesContra: 1,
-      });
-    });
-
-    it('sin partidos cerrados en la temporada, no hay tabla', async () => {
-      const { equipo } = await escenario('Tabla vacía');
-
-      expect(await estadisticas.deEquipo(equipo.id, 2026)).toBeNull();
-    });
-
-    it('el goleador empata por menor dorsal', async () => {
-      const { equipo, admin } = await escenario('Goleador empate');
-      const jacob = await jugadores.crear(equipo.id, 'Jacob', 10);
-      const andres = await jugadores.crear(equipo.id, 'Andrés', 7);
-
-      await partidoConGoles(equipo.id, admin, '2026-06-01', jacob.id, 2);
-      await partidoConGoles(equipo.id, admin, '2026-06-08', andres.id, 2);
-
-      const goleador = await estadisticas.goleadorDe(equipo.id, 2026);
-
-      expect(goleador).toMatchObject({ nombre: 'Andrés', dorsal: 7, goles: 2 });
-    });
-
-    it('porCompetencia desglosa por campeonato, agrupando lo sin competencia aparte', async () => {
-      const { academia, equipo, admin } = await escenario('Por competencia');
-      const jacob = await jugadores.crear(equipo.id, 'Jacob', 10);
-      const liga = await competencias.obtenerOCrear(academia.id, 'Liga del Atlántico', admin);
-
-      await partidoConGoles(equipo.id, admin, '2026-03-01', jacob.id, 2, undefined, liga.id);
-      await partidoConGoles(equipo.id, admin, '2026-03-08', jacob.id, 1, undefined, liga.id);
-      await partidoConGoles(equipo.id, admin, '2026-03-15', jacob.id, 0, { propio: 0, rival: 1 });
-
-      const desglose = await estadisticas.porCompetencia(equipo.id, 2026);
-
-      expect(desglose).toHaveLength(2);
-      expect(desglose).toContainEqual(
-        expect.objectContaining({
-          competenciaId: liga.id,
-          competenciaNombre: 'Liga del Atlántico',
-          partidosJugados: 2,
-          ganados: 2,
-        }),
-      );
-      expect(desglose).toContainEqual(
-        expect.objectContaining({
-          competenciaId: null,
-          competenciaNombre: null,
-          partidosJugados: 1,
-          perdidos: 1,
-        }),
-      );
-    });
-
-    it('goleadorDeCompetencia trae el goleador de ese campeonato puntual', async () => {
-      const { academia, equipo, admin } = await escenario('Goleador por competencia');
-      const jacob = await jugadores.crear(equipo.id, 'Jacob', 10);
-      const andres = await jugadores.crear(equipo.id, 'Andrés', 7);
-      const liga = await competencias.obtenerOCrear(academia.id, 'Liga', admin);
-      const copa = await competencias.obtenerOCrear(academia.id, 'Copa', admin);
-
-      await partidoConGoles(equipo.id, admin, '2026-04-01', jacob.id, 3, undefined, liga.id);
-      await partidoConGoles(equipo.id, admin, '2026-04-08', andres.id, 5, undefined, copa.id);
-
-      expect(await estadisticas.goleadorDeCompetencia(equipo.id, liga.id, 2026)).toMatchObject({
-        nombre: 'Jacob',
-        goles: 3,
-      });
-      expect(await estadisticas.goleadorDeCompetencia(equipo.id, copa.id, 2026)).toMatchObject({
-        nombre: 'Andrés',
-        goles: 5,
-      });
-      expect(await estadisticas.goleadorDeCompetencia(equipo.id, null, 2026)).toBeNull();
-    });
-
-    it('goleadorDeCompetencia y porCompetencia ignoran goles de un partido no cerrado', async () => {
-      const { academia, equipo, admin } = await escenario('Sin cerrar');
-      const jacob = await jugadores.crear(equipo.id, 'Jacob', 10);
-      const liga = await competencias.obtenerOCrear(academia.id, 'Liga', admin);
-
-      // Mismo gol que en el resto de estos tests, pero el partido se queda
-      // en_progreso: no se llama a partidos.cerrar().
-      const partido = await partidos.crear({
-        equipoId: equipo.id,
-        rival: 'Rival',
-        fecha: '2026-04-15',
-        competenciaId: liga.id,
-        formato: { cantidadTiempos: 2, minutosPorTiempo: 25 },
-        creadoPor: admin,
-      });
-
-      await tiempos.iniciarEnVivo(partido.id, admin, [jacob.id]);
-      await eventos.registrar({
-        partidoId: partido.id,
-        tipo: 'gol',
-        equipoOrigen: 'propio',
-        jugadorId: jacob.id,
-        reportadoPor: admin,
-      });
-
-      expect(await estadisticas.goleadorDeCompetencia(equipo.id, liga.id, 2026)).toBeNull();
-      expect(await estadisticas.porCompetencia(equipo.id, 2026)).toEqual([]);
-    });
   });
 
   describe('EstadisticasHandler', () => {
-    it('/stats sin nombre con un solo equipo lista la plantilla con botones', async () => {
-      const { equipo, admin } = await escenario('Sin nombre');
-      const jacob = await jugadores.crear(equipo.id, 'Jacob', 10);
-      const andres = await jugadores.crear(equipo.id, 'Andrés', 7);
+    it('/stats sin nombre con un solo equipo va directo al menú', async () => {
+      const { equipo } = await escenario('Sin nombre');
+      const canal = nuevoCanal();
+      const usuarioId = await identidad.resolverUsuario(textoDePrueba('', canal));
 
-      const respuesta = await handler.stats(undefined, admin);
+      await membresias.asignarRol(usuarioId, equipo.id, 'viewer');
 
-      expect(respuesta.texto).toContain('📋 Sub-11:');
-      // Sin lista duplicada en el texto: los nombres viven solo en los botones.
-      expect(respuesta.texto).not.toContain('Jacob');
-      expect(respuesta.texto).not.toContain('Andrés');
-      expect(respuesta.texto).toContain('Toca un jugador');
-      // `listar` ordena por dorsal: Andrés (#7) va antes que Jacob (#10).
-      expect(respuesta.botones?.map((b) => b.texto)).toEqual(['#7 Andrés', '#10 Jacob']);
-      expect(respuesta.botones?.map((b) => b.id)).toEqual([
-        `cmd:stats:jugador:${andres.id}`,
-        `cmd:stats:jugador:${jacob.id}`,
+      await procesador.procesar(textoDePrueba('/stats', canal));
+
+      expect(adaptador.ultimoTexto).toContain('📊 Estadísticas — Sub-11 · Temporada');
+      expect(adaptador.ultimosBotones.map((b) => b.id)).toEqual([
+        'st:o:equipo',
+        'st:o:jugadores',
+        'st:o:campeonatos',
+        'st:o:jugada',
       ]);
     });
 
-    it('/stats sin nombre con varios equipos ofrece los equipos y resuelve por botones', async () => {
+    it('/stats con varios equipos: equipo → jugadores → temporada → ficha', async () => {
       const { equipo, admin, academia } = await escenario('Varios equipos botones');
-      const jacobSub11 = await jugadores.crear(equipo.id, 'Jacob', 10);
+      await jugadores.crear(equipo.id, 'Jacob', 10);
 
-      const equiposSvc = app.get(EquiposService);
-      const sub13 = await equiposSvc.crear(
-        academia.id,
-        'Sub-13',
-        { cantidadTiempos: 2, minutosPorTiempo: 25 },
-        admin,
-      );
+      const sub13 = await app
+        .get(EquiposService)
+        .crear(academia.id, 'Sub-13', { cantidadTiempos: 2, minutosPorTiempo: 25 }, admin);
       const jacobSub13 = await jugadores.crear(sub13.id, 'Jacob Restrepo', 9);
 
-      await partidoConGoles(sub13.id, admin, '2026-09-10', jacobSub13.id, 2);
+      await partidoConGoles(sub13.id, admin, `${TEMPORADA}-09-10`, jacobSub13.id, 2);
 
-      const equipos = await handler.stats(undefined, admin);
+      const canal = nuevoCanal();
+      const usuarioId = await identidad.resolverUsuario(textoDePrueba('', canal));
 
-      expect(equipos.texto).toContain('¿De qué equipo quieres ver estadísticas?');
-      expect(equipos.texto).not.toContain('Jacob');
-      expect(equipos.botones?.map((b) => b.id)).toEqual(
-        expect.arrayContaining([`cmd:stats:equipo:${sub13.id}`]),
-      );
+      await membresias.asignarRol(usuarioId, equipo.id, 'viewer');
+      await membresias.asignarRol(usuarioId, sub13.id, 'viewer');
 
-      const plantilla = await handler.stats(`equipo:${sub13.id}`, admin);
+      const tocar = (id: string) => procesador.procesar(seleccionDePrueba(id, canal));
 
-      expect(plantilla.texto).toContain('📋 Sub-13:');
-      expect(plantilla.botones?.map((b) => b.id)).toEqual([`cmd:stats:jugador:${jacobSub13.id}`]);
+      await procesador.procesar(textoDePrueba('/stats', canal));
+      expect(adaptador.ultimoTexto).toContain('¿De qué equipo quieres ver estadísticas?');
 
-      const detalle = await handler.stats(`jugador:${jacobSub13.id}`, admin);
+      await tocar(`eq:${sub13.id}`);
+      expect(adaptador.ultimoTexto).toContain('📊 Estadísticas — Sub-13');
 
-      expect(detalle.texto).toContain('📊 Jacob Restrepo #9 — Sub-13');
-      expect(detalle.texto).toContain('⚽ 2 goles');
+      await tocar('st:o:jugadores');
+      await tocar('st:a:temporada');
+      expect(adaptador.ultimoTexto).toContain('📈 Rendimiento — Sub-13 · Temporada');
+      expect(adaptador.ultimosBotones.map((b) => b.id)).toEqual([
+        `st:j:${jacobSub13.id}`,
+        'st:menu',
+      ]);
 
-      // La ficha del otro equipo no se mezcla: eligiendo su botón sale su bloque.
-      await partidoConGoles(equipo.id, admin, '2026-09-11', jacobSub11.id, 1);
+      await tocar(`st:j:${jacobSub13.id}`);
+      expect(adaptador.ultimoTexto).toContain('📊 Jacob Restrepo #9 — Sub-13 · Temporada');
+      expect(adaptador.ultimoTexto).toContain('⚽ 2 goles');
 
-      const otro = await handler.stats(`jugador:${jacobSub11.id}`, admin);
-
-      expect(otro.texto).toContain('📊 Jacob #10 — Sub-11');
-      expect(otro.texto).toContain('⚽ 1 gol');
+      // "↩️ Menú" vuelve al menú del mismo equipo.
+      await tocar('st:menu');
+      expect(adaptador.ultimoTexto).toContain('📊 Estadísticas — Sub-13');
     });
 
-    it('/stats sin nombre y sin plantilla cargada lo dice, sin romper', async () => {
+    it('/stats sin nombre delega al centro de estadísticas', async () => {
       const { admin } = await escenario('Sin nombre sin plantilla');
 
-      const respuesta = await handler.stats(undefined, admin);
+      const r = await handler.stats(undefined, admin);
 
-      expect(respuesta.texto).toContain('Sin jugadores en este equipo todavía.');
+      expect(r).toEqual({ tipo: 'delegar', flujoId: 'stats' });
     });
 
     it('/stats de alguien sin estadísticas lo dice', async () => {
       const { admin } = await escenario('Sin stats');
 
-      const respuesta = await handler.stats('Nadie', admin);
+      const respuesta = (await handler.stats('Nadie', admin)) as RespuestaBot;
 
       expect(respuesta.texto).toContain('No encontré a nadie llamado "Nadie"');
     });
 
-    it('/tabla con un solo equipo muestra su ficha ampliada directo', async () => {
-      const { equipo, admin } = await escenario('Tabla handler');
+    /** `/stats` de un admin del equipo, tocando botones en orden; devuelve el último texto. */
+    const recorrer = async (admin: string, botones: string[]): Promise<string> => {
+      const canal = nuevoCanal();
+      const usuarioId = await identidad.resolverUsuario(textoDePrueba('', canal));
+      const equipoId = (await membresias.equiposDe(admin))[0].equipoId;
+
+      await membresias.asignarRol(usuarioId, equipoId, 'viewer');
+      await procesador.procesar(textoDePrueba('/stats', canal));
+
+      for (const id of botones) {
+        await procesador.procesar(seleccionDePrueba(id, canal));
+      }
+
+      return adaptador.ultimoTexto;
+    };
+
+    it('Equipo en la temporada: ficha con resultados, goles y aportes', async () => {
+      const { equipo, admin } = await escenario('Equipo temporada');
       const jacob = await jugadores.crear(equipo.id, 'Jacob', 10);
 
-      await partidoConGoles(equipo.id, admin, '2026-07-01', jacob.id, 4);
+      await partidoConGoles(equipo.id, admin, `${TEMPORADA}-07-01`, jacob.id, 4);
 
-      const respuesta = await handler.tabla(undefined, admin);
+      const texto = await recorrer(admin, ['st:o:equipo', 'st:a:temporada']);
 
-      expect(respuesta.texto).toContain('📋 Sub-11 — Temporada 2026');
-      expect(respuesta.texto).toContain('🏟️ RESULTADOS');
-      expect(respuesta.texto).toContain('1 partido · 🟢 1 ganado · 🟡 0 empates · 🔴 0 perdidos');
-      expect(respuesta.texto).toContain('⚽ GOLES');
-      expect(respuesta.texto).toContain('4 goles a favor · 0 en contra · 📊 Diferencia: +4');
-      expect(respuesta.texto).toContain('📈 Promedio: 4.0 goles por partido');
-      expect(respuesta.texto).toContain('👥 APORTES DEL EQUIPO');
-      expect(respuesta.texto).toContain('⚽ 4 goles · 🅰️ 0 asistencias');
-      expect(respuesta.texto).toContain('🟨 0 amarillas · 🟥 0 rojas · 🙃 0 autogoles');
-      // Sin atajadas no hay grupo portería.
-      expect(respuesta.texto).not.toContain('🧤 PORTERÍA');
+      expect(texto).toContain(`📋 Sub-11 — Temporada ${TEMPORADA}`);
+      expect(texto).toContain('1 partido · 🟢 1 ganado · 🟡 0 empates · 🔴 0 perdidos');
+      expect(texto).toContain('4 goles a favor · 0 en contra · 📊 Diferencia: +4');
+      expect(texto).toContain('📈 Promedio: 4.0 goles por partido');
+      expect(texto).toContain('⚽ 4 goles · 🅰️ 0 asistencias');
+      expect(texto).toContain('🟨 0 amarillas · 🟥 0 rojas · 🙃 0 autogoles');
+      expect(texto).not.toContain('🧤 PORTERÍA');
+    });
 
-      // Un botón lleva al listado seleccionable de jugadores del equipo y el
-      // otro al rendimiento de todo el plantel.
-      expect(respuesta.botones?.map((b) => b.id)).toEqual([
-        `cmd:stats:equipo:${equipo.id}`,
-        `cmd:tabla:rendimiento:${equipo.id}`,
-      ]);
+    it('Jugadores en la temporada: el rendimiento de todo el plantel', async () => {
+      const { equipo, admin } = await escenario('Jugadores temporada');
+      const jacob = await jugadores.crear(equipo.id, 'Jacob', 10);
 
-      const plantilla = await handler.stats(`equipo:${equipo.id}`, admin);
+      await partidoConGoles(equipo.id, admin, `${TEMPORADA}-07-01`, jacob.id, 4);
 
-      expect(plantilla.texto).toContain('Toca un jugador');
-      expect(plantilla.botones?.map((b) => b.id)).toEqual([`cmd:stats:jugador:${jacob.id}`]);
+      const texto = await recorrer(admin, ['st:o:jugadores', 'st:a:temporada']);
 
-      const rendimiento = await handler.tabla(`rendimiento:${equipo.id}`, admin);
-
-      expect(rendimiento.texto).toContain('📈 Rendimiento — Sub-11 · Temporada 2026');
-      expect(rendimiento.texto).toContain('🥇 Goleador: #10 Jacob (4 goles)');
+      expect(texto).toContain(`📈 Rendimiento — Sub-11 · Temporada ${TEMPORADA}`);
+      expect(texto).toContain('🥇 Goleador: #10 Jacob (4 goles)');
       // 4 goles sin posición cargada = 12 puntos: la nota queda en el tope.
-      expect(rendimiento.texto).toContain('📈 Mejor promedio: #10 Jacob — 10.0 en 1 partido');
-      expect(rendimiento.texto).not.toContain('📉 Promedio más bajo');
-      expect(rendimiento.texto).toContain('🧤 PORTERÍA — 0 goles recibidos');
-      expect(rendimiento.texto).toContain('🥇 #10 Jacob · ⭐ 10.0');
+      expect(texto).toContain('📈 Mejor promedio: #10 Jacob — 10.0 en 1 partido');
+      expect(texto).toContain('🧤 PORTERÍA — 0 goles recibidos');
+      expect(texto).toContain('🥇 #10 Jacob · ⭐ 10.0');
     });
 
-    it('/tabla con un solo campeonato muestra su bloque con goleador y MVP', async () => {
-      const { academia, equipo, admin } = await escenario('Tabla un campeonato');
-      const jacob = await jugadores.crear(equipo.id, 'Jacob', 10);
-      const liga = await competencias.obtenerOCrear(academia.id, 'Liga', admin);
-
-      await partidoConGoles(equipo.id, admin, '2026-07-08', jacob.id, 2, undefined, liga.id);
-      await partidoConGoles(equipo.id, admin, '2026-07-15', jacob.id, 1, undefined, liga.id);
-
-      const respuesta = await handler.tabla(undefined, admin);
-
-      expect(respuesta.texto).toContain('🏆 POR CAMPEONATO');
-      expect(respuesta.texto).toContain('🏆 Liga');
-      expect(respuesta.texto).toContain('🥇 Goleador: Jacob (3 goles)');
-      // 2 + 1 goles a 3 puntos cada uno (sin posición): 9 puntos.
-      expect(respuesta.texto).toContain('⭐ MVP: Jacob (9 pts)');
-    });
-
-    it('/tabla con 2+ campeonatos trae un bloque por campeonato, con goleador y MVP propios', async () => {
-      const { academia, equipo, admin } = await escenario('Tabla desglose');
+    it('Equipo con 2+ campeonatos: un bloque por campeonato, con goleador y MVP propios', async () => {
+      const { academia, equipo, admin } = await escenario('Equipo desglose');
       const jacob = await jugadores.crear(equipo.id, 'Jacob', 10);
       const andres = await jugadores.crear(equipo.id, 'Andrés', 7);
       const liga = await competencias.obtenerOCrear(academia.id, 'Liga', admin);
 
-      await partidoConGoles(equipo.id, admin, '2026-07-01', jacob.id, 3, undefined, liga.id);
-      await partidoConGoles(equipo.id, admin, '2026-07-08', andres.id, 5);
+      await partidoConGoles(
+        equipo.id,
+        admin,
+        `${TEMPORADA}-07-01`,
+        jacob.id,
+        3,
+        undefined,
+        liga.id,
+      );
+      await partidoConGoles(equipo.id, admin, `${TEMPORADA}-07-08`, andres.id, 5);
 
-      const respuesta = await handler.tabla(undefined, admin);
+      const texto = await recorrer(admin, ['st:o:equipo', 'st:a:temporada']);
 
-      expect(respuesta.texto).toContain('🏆 POR CAMPEONATO');
-      expect(respuesta.texto).toContain('🏆 Liga');
-      expect(respuesta.texto).toContain('🥇 Goleador: Jacob (3 goles)');
-      expect(respuesta.texto).toContain('⭐ MVP: Jacob (9 pts)');
-      expect(respuesta.texto).toContain('🏆 Sin competencia');
-      expect(respuesta.texto).toContain('🥇 Goleador: Andrés (5 goles)');
-      expect(respuesta.texto).toContain('⭐ MVP: Andrés (15 pts)');
+      expect(texto).toContain('🏆 POR CAMPEONATO');
+      expect(texto).toContain('🏆 Liga');
+      expect(texto).toContain('🥇 Goleador: Jacob (3 goles)');
+      expect(texto).toContain('⭐ MVP: Jacob (9 pts)');
+      expect(texto).toContain('🏆 Sin competencia');
+      expect(texto).toContain('🥇 Goleador: Andrés (5 goles)');
+      expect(texto).toContain('⭐ MVP: Andrés (15 pts)');
+    });
+
+    it('Campeonatos, Por jugada y un partido puntual filtran sus partidos', async () => {
+      const { academia, equipo, admin } = await escenario('Ambitos');
+      const jacob = await jugadores.crear(equipo.id, 'Jacob', 10);
+      const andres = await jugadores.crear(equipo.id, 'Andrés', 7);
+      const liga = await competencias.obtenerOCrear(academia.id, 'Liga', admin);
+
+      const enLiga = await partidoConGoles(
+        equipo.id,
+        admin,
+        `${TEMPORADA}-07-01`,
+        jacob.id,
+        3,
+        undefined,
+        liga.id,
+      );
+      await partidoConGoles(equipo.id, admin, `${TEMPORADA}-07-08`, andres.id, 5);
+
+      // Campeonatos → Liga: solo el partido de la Liga.
+      const campeonato = await recorrer(admin, ['st:o:campeonatos', `st:c:${liga.id}`]);
+
+      expect(campeonato).toContain(`📋 Sub-11 — Liga · ${TEMPORADA}`);
+      expect(campeonato).toContain('3 goles a favor');
+      expect(campeonato).not.toContain('Andrés');
+
+      // Por jugada → Temporada → Goles: ranking de toda la temporada.
+      const goles = await recorrer(admin, ['st:o:jugada', 'st:a:temporada', 'st:g:goles']);
+
+      expect(goles).toContain(`⚽ Goles — Sub-11 · Temporada ${TEMPORADA}`);
+      expect(goles).toContain('🥇 #7 Andrés · 5\n🥈 #10 Jacob · 3');
+
+      // Por jugada → un partido: solo ese partido.
+      const delPartido = await recorrer(admin, [
+        'st:o:jugada',
+        'st:a:partido',
+        `st:p:${enLiga.id}`,
+        'st:g:goles',
+      ]);
+
+      expect(delPartido).toContain('⚽ Goles — Sub-11 · vs Rival');
+      expect(delPartido).toContain('🥇 #10 Jacob · 3');
+      expect(delPartido).not.toContain('Andrés');
     });
 
     it('/stats de una persona vinculada a dos equipos suma un bloque "Total"', async () => {
@@ -556,7 +478,7 @@ describe('Estadísticas (e2e)', () => {
       await partidoConGoles(equipo.id, admin, '2026-09-01', jacobSub11.id, 2);
       await partidoConGoles(sub13.id, admin, '2026-09-02', jacobSub13.id, 1);
 
-      const respuesta = await handler.stats('Jacob Restrepo', admin);
+      const respuesta = (await handler.stats('Jacob Restrepo', admin)) as RespuestaBot;
 
       // Un bloque por equipo, sin sumar nada entre ellos...
       expect(respuesta.texto).toContain('Sub-11');
@@ -604,7 +526,7 @@ describe('Estadísticas (e2e)', () => {
       expect(fila.pases).toBe(1);
       expect(fila.faltasCometidas).toBe(1);
 
-      const respuesta = await handler.stats('Jacob', admin);
+      const respuesta = (await handler.stats('Jacob', admin)) as RespuestaBot;
 
       expect(respuesta.texto).toContain('🎯 2 tiros');
       expect(respuesta.texto).not.toContain('Pases');
@@ -617,7 +539,7 @@ describe('Estadísticas (e2e)', () => {
 
       await partidoConGoles(equipo.id, admin, '2026-09-03', jacob.id, 1);
 
-      const respuesta = await handler.stats('Jacob', admin);
+      const respuesta = (await handler.stats('Jacob', admin)) as RespuestaBot;
 
       expect(respuesta.texto).not.toContain('Total en la academia');
     });
@@ -630,7 +552,7 @@ describe('Estadísticas (e2e)', () => {
    * Telegram.
    */
   describe('conversación completa (criterios de aceptación #4 y #6)', () => {
-    it('un Viewer sin permiso de carga consulta /stats y /tabla', async () => {
+    it('un Viewer sin permiso de carga consulta /stats, y /tabla abre el mismo menú', async () => {
       const { equipo, admin } = await escenario('Viewer conversación');
       const jacob = await jugadores.crear(equipo.id, 'Jacob', 10);
 
@@ -648,12 +570,15 @@ describe('Estadísticas (e2e)', () => {
 
       adaptador.limpiar();
       await procesador.procesar(textoDePrueba('/tabla', canalViewer));
-      expect(adaptador.ultimoTexto).toContain('📋 Sub-11');
+      expect(adaptador.ultimoTexto).toContain('📊 Estadísticas — Sub-11');
+
+      await procesador.procesar(seleccionDePrueba('st:o:equipo', canalViewer));
+      await procesador.procesar(seleccionDePrueba('st:a:temporada', canalViewer));
       expect(adaptador.ultimoTexto).toContain('🥇 Goleador: Jacob (3 goles)');
       expect(adaptador.ultimoTexto).toContain('⭐ MVP: Jacob (9 pts)');
 
-      // Ni /stats ni /tabla escribieron nada: un Viewer no tiene permiso de
-      // carga y estas consultas no deberían necesitarlo tampoco.
+      // Ninguna consulta escribió nada: un Viewer no tiene permiso de carga y
+      // estas consultas no deberían necesitarlo tampoco.
       expect(await eventos.delPartido((await partidos.recientesDe(equipo.id))[0].id)).toHaveLength(
         3,
       );
@@ -670,17 +595,9 @@ describe('Estadísticas (e2e)', () => {
 
       await membresias.asignarRol(usuarioId, equipo.id, 'viewer');
 
-      // Un solo equipo: /stats va directo a la plantilla con botones.
-      await procesador.procesar(textoDePrueba('/stats', canal));
-
-      const botonJugador = adaptador.ultimosBotones.find(
-        (b) => b.id === `cmd:stats:jugador:${jacob.id}`,
-      );
-
-      expect(botonJugador).toBeDefined();
-
-      // La ficha trae el botón 📅 Partidos.
-      await procesador.procesar(seleccionDePrueba(botonJugador!.id, canal));
+      // Un botón de ficha de un mensaje anterior sigue abriendo la ficha, que
+      // trae el botón 📅 Partidos.
+      await procesador.procesar(seleccionDePrueba(`cmd:stats:jugador:${jacob.id}`, canal));
 
       expect(adaptador.ultimoTexto).toContain('📊 Jacob #10 — Sub-11');
 
@@ -723,10 +640,6 @@ describe('Estadísticas (e2e)', () => {
       await identidad.resolverUsuario(textoDePrueba('', canal));
 
       await procesador.procesar(textoDePrueba('/stats Jacob', canal));
-      expect(adaptador.ultimoTexto).toContain('Todavía no perteneces a ningún equipo');
-
-      adaptador.limpiar();
-      await procesador.procesar(textoDePrueba('/tabla', canal));
       expect(adaptador.ultimoTexto).toContain('Todavía no perteneces a ningún equipo');
 
       // /stats SIN nombre reordenó el chequeo de equipos antes que el de

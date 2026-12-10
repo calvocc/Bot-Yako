@@ -33,10 +33,18 @@ const PUNTOS_VALLA_INVICTA = 3;
 /** Se resta 1 por cada 2 goles recibidos (redondeando hacia abajo: 1 gol no cuesta nada). */
 const GOLES_POR_PUNTO_PENALIZADO = 2;
 
-/** Notas del partido más los goles en contra de cada arquero que jugó. */
+/** Notas del partido, goles en contra de cada arquero que jugó y minutos jugados. */
 export interface RendimientoPartido {
+  partidoId: string;
   notas: NotaJugador[];
   golesRecibidos: Map<string, number>;
+  /**
+   * Minutos jugados por jugador; vacío sin reloj (post partido, o sin
+   * titular registrada): ahí no hay forma honesta de saberlos.
+   */
+  minutos: Map<string, number>;
+  /** Duración del partido en minutos; 0 sin reloj. */
+  minutoFinal: number;
 }
 
 @Injectable()
@@ -75,14 +83,15 @@ export class ResumenService {
     partido: Partido,
     plantilla?: readonly Jugador[],
   ): Promise<RendimientoPartido> {
-    const { cargados, participantes, bonos, titulares, cambios } = await this.base(
-      partido,
-      plantilla,
-    );
+    const { cargados, participantes, bonos, titulares, cambios, minutos, minutoFinal } =
+      await this.base(partido, plantilla);
     const notas = calcularNotas(cargados, participantes, bonos);
 
     return {
+      partidoId: partido.id,
       notas,
+      minutos,
+      minutoFinal: minutos.size > 0 ? minutoFinal : 0,
       golesRecibidos: golesRecibidosPorArquero(
         arquerosDelPartido(participantes, notas, titulares),
         titulares,
@@ -102,6 +111,8 @@ export class ResumenService {
     bonos: Bono[];
     titulares: string[];
     cambios: CambioJugado[];
+    minutos: Map<string, number>;
+    minutoFinal: number;
   }> {
     // La plantilla y el minuto final se piden una sola vez acá, en paralelo
     // con los eventos -- son independientes entre sí, y el minuto final hace
@@ -131,6 +142,8 @@ export class ResumenService {
       bonos: this.bonosDesde(partido, minutoFinal, minutos, porId),
       titulares,
       cambios,
+      minutos,
+      minutoFinal,
     };
   }
 

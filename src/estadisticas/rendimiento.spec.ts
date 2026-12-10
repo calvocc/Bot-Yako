@@ -1,0 +1,204 @@
+import type { NotaJugador } from '../eventos/puntaje';
+import type { Jugador } from '../jugadores/jugadores.service';
+import type { Partido } from '../partidos/partido.mapper';
+import type { RendimientoPartido } from '../resumen/resumen.service';
+import { competenciasDe, filtrarPorAmbito } from './ambito';
+import {
+  JUGADAS,
+  mvpDe,
+  rankingDe,
+  rendimientoDelAmbito,
+  resultadosDe,
+  totalDe,
+} from './rendimiento';
+
+const jugador = (id: string, nombre: string, dorsal: number, extra: Partial<Jugador> = {}) =>
+  ({ id, nombre, dorsal, activo: true, posicion: null, ...extra }) as Jugador;
+
+const nota = (
+  jugadorId: string,
+  nombre: string,
+  extra: Partial<NotaJugador> = {},
+): NotaJugador => ({
+  jugadorId,
+  nombre,
+  dorsal: null,
+  posicion: null,
+  puntosBrutos: 0,
+  nota: 6,
+  goles: 0,
+  asistencias: 0,
+  amarillas: 0,
+  rojas: 0,
+  autogoles: 0,
+  recuperaciones: 0,
+  rechazos: 0,
+  regates: 0,
+  tirosAlArco: 0,
+  tirosAfuera: 0,
+  pases: 0,
+  faltasRecibidas: 0,
+  faltasCometidas: 0,
+  atajadas: 0,
+  penalesAtajados: 0,
+  ...extra,
+});
+
+const partido = (
+  id: string,
+  propio: number,
+  rival: number,
+  competencia: { id: string | null; nombre: string | null } = { id: null, nombre: null },
+): Partido =>
+  ({
+    id,
+    competenciaId: competencia.id,
+    competenciaNombre: competencia.nombre,
+    marcadorPropio: propio,
+    marcadorRival: rival,
+    marcadorPropioConfirmado: null,
+    marcadorRivalConfirmado: null,
+  }) as Partido;
+
+const rendimiento = (
+  partidoId: string,
+  notas: NotaJugador[],
+  minutos: Record<string, number> = {},
+  minutoFinal = 0,
+): RendimientoPartido => ({
+  partidoId,
+  notas,
+  golesRecibidos: new Map(),
+  minutos: new Map(Object.entries(minutos)),
+  minutoFinal,
+});
+
+describe('rendimientoDelAmbito', () => {
+  const plantilla = [
+    jugador('j', 'Jacob', 10),
+    jugador('a', 'Andrés', 7),
+    jugador('t', 'Tomás', 1, { posicion: 'arquero' }),
+  ];
+
+  it('suma todas las jugadas, puntos y minutos solo de partidos con reloj', () => {
+    const filas = rendimientoDelAmbito(plantilla, [
+      rendimiento(
+        'p1',
+        [nota('j', 'Jacob', { goles: 2, tirosAlArco: 3, pases: 4, puntosBrutos: 6, nota: 9 })],
+        { j: 40 },
+        50,
+      ),
+      // Post partido: sin reloj, el partido cuenta pero sus minutos no.
+      rendimiento('p2', [nota('j', 'Jacob', { goles: 1, regates: 2, puntosBrutos: 3, nota: 7 })]),
+    ]);
+    const jacob = filas.find((f) => f.jugadorId === 'j');
+
+    expect(jacob).toMatchObject({
+      partidos: 2,
+      goles: 3,
+      tirosAlArco: 3,
+      pases: 4,
+      regates: 2,
+      puntos: 9,
+      promedio: 8,
+      minutos: 40,
+      partidosConReloj: 1,
+    });
+    expect(filas.find((f) => f.jugadorId === 't')?.esArquero).toBe(true);
+    // Sin partidos: está en la lista, sin promedio.
+    expect(filas.find((f) => f.jugadorId === 'a')?.promedio).toBeNull();
+  });
+
+  it('el ranking de una jugada deja afuera a quien no la tiene', () => {
+    const filas = rendimientoDelAmbito(plantilla, [
+      rendimiento('p1', [
+        nota('j', 'Jacob', { tirosAlArco: 1, tirosAfuera: 1 }),
+        nota('a', 'Andrés', { tirosAlArco: 3 }),
+      ]),
+    ]);
+    const tiros = JUGADAS.find((j) => j.id === 'tiros');
+
+    if (!tiros) throw new Error('falta la jugada tiros');
+
+    expect(rankingDe(filas, tiros).map(({ fila, valor }) => [fila.nombre, valor])).toEqual([
+      ['Andrés', 3],
+      ['Jacob', 2],
+    ]);
+    expect(totalDe(filas, 'tirosAlArco')).toBe(4);
+  });
+
+  it('el MVP es quien más puntos sumó, y no hay MVP sin puntaje positivo', () => {
+    const filas = rendimientoDelAmbito(plantilla, [
+      rendimiento('p1', [
+        nota('j', 'Jacob', { puntosBrutos: 4 }),
+        nota('a', 'Andrés', { puntosBrutos: 5 }),
+      ]),
+    ]);
+
+    expect(mvpDe(filas)?.nombre).toBe('Andrés');
+    expect(mvpDe(rendimientoDelAmbito(plantilla, []))).toBeNull();
+  });
+});
+
+describe('resultados y ámbitos', () => {
+  const liga = { id: 'c1', nombre: 'Liga' };
+  const copa = { id: 'c2', nombre: 'Copa' };
+  const partidos = [
+    partido('p1', 2, 1, liga),
+    partido('p2', 1, 1, liga),
+    partido('p3', 0, 3, copa),
+    partido('p4', 4, 0),
+  ];
+
+  it('cuenta G-E-P y goles desde los marcadores', () => {
+    expect(resultadosDe(partidos)).toEqual({
+      partidos: 4,
+      ganados: 2,
+      empatados: 1,
+      perdidos: 1,
+      golesFavor: 7,
+      golesContra: 5,
+    });
+  });
+
+  it('usa el marcador confirmado al cerrar, no el derivado de los eventos (C5)', () => {
+    const confirmado = {
+      ...partido('p9', 1, 0),
+      marcadorPropioConfirmado: 2,
+      marcadorRivalConfirmado: 2,
+    } as Partido;
+
+    expect(resultadosDe([confirmado])).toMatchObject({
+      empatados: 1,
+      golesFavor: 2,
+      golesContra: 2,
+    });
+  });
+
+  it('agrupa por campeonato, con los sin competencia aparte', () => {
+    expect(competenciasDe(partidos)).toEqual([
+      { id: 'c1', nombre: 'Liga', partidos: 2 },
+      { id: 'c2', nombre: 'Copa', partidos: 1 },
+      { id: null, nombre: 'Sin competencia', partidos: 1 },
+    ]);
+  });
+
+  it('filtra por campeonato (también el grupo sin competencia) y por partido', () => {
+    const ids = (lista: Partido[]) => lista.map((p) => p.id);
+
+    expect(ids(filtrarPorAmbito(partidos, { tipo: 'temporada' }))).toEqual([
+      'p1',
+      'p2',
+      'p3',
+      'p4',
+    ]);
+    expect(ids(filtrarPorAmbito(partidos, { tipo: 'campeonato', competenciaId: 'c1' }))).toEqual([
+      'p1',
+      'p2',
+    ]);
+    expect(ids(filtrarPorAmbito(partidos, { tipo: 'campeonato', competenciaId: null }))).toEqual([
+      'p4',
+    ]);
+    expect(ids(filtrarPorAmbito(partidos, { tipo: 'partido', partidoId: 'p3' }))).toEqual(['p3']);
+  });
+});

@@ -1,48 +1,44 @@
 import { Injectable } from '@nestjs/common';
 import type { RespuestaBot } from '../channels/channel.types';
 import { botonComando, respuestaSinEquipos } from '../conversacion/comandos';
+import {
+  CLAVE_EQUIPO_ID,
+  CLAVE_EQUIPO_NOMBRE,
+} from '../conversacion/pasos-comunes/selector-equipo';
+import type { DelegarAFlujo } from '../conversacion/router.service';
 import type { EquipoDelUsuario } from '../identidad/membresias.service';
 import { MembresiasService } from '../identidad/membresias.service';
-import { describirJugador, JugadoresService } from '../jugadores/jugadores.service';
+import { JugadoresService } from '../jugadores/jugadores.service';
 import { AlineacionService } from '../partidos/alineacion.service';
-import { marcadorDe, type Partido } from '../partidos/partido.mapper';
 import { PartidosService } from '../partidos/partidos.service';
 import { TiemposService } from '../partidos/tiempos.service';
-import { ResumenService, type RendimientoPartido } from '../resumen/resumen.service';
 import { textos as textosComunes } from '../textos/comunes';
 import { textos } from '../textos/estadisticas';
 import {
   EstadisticasService,
   temporadaActual,
-  type EstadisticaEquipoCompetencia,
   type EstadisticaJugador,
 } from './estadisticas.service';
-import { destacados, ordenarPorPromedio, rendimientoDeTemporada } from './rendimiento';
+import { FLUJO_STATS, PASOS_STATS } from './stats.flujo';
 
 /**
  * Selección interna que viaja en el argumento de los botones `cmd:stats:...`
- * (ver `botonComando` en `conversacion/comandos`): `equipo:<equipoId>` lista
- * la plantilla de ese equipo con un botón por jugador, y `jugador:<jugadorId>`
- * muestra las estadísticas de esa ficha. Llevan prefijo para no confundirlas
- * con un nombre escrito a mano —un nombre nunca empieza así— y el id real
- * (no un índice posicional) para que la lista no se corra entre la pregunta
- * y la respuesta. Los dos ids caben en el `callback_data` de Telegram
- * (`cmd:stats:jugador:` + uuid = 54 bytes, límite 64).
+ * de mensajes ya enviados (ver `botonComando` en `conversacion/comandos`):
+ * `equipo:<equipoId>` abre el menú de `/stats` en ese equipo, y
+ * `jugador:<jugadorId>` muestra la ficha de temporada (lo usa todavía
+ * "◀ Ficha" de `📅 Partidos`). Llevan prefijo para no confundirlas con un
+ * nombre escrito a mano —un nombre nunca empieza así—.
  */
 const PREFIJO_EQUIPO = 'equipo:';
 const PREFIJO_JUGADOR = 'jugador:';
-/** `/tabla rendimiento:<equipoId>` (`cmd:tabla:rendimiento:` + uuid = 58 bytes, límite 64). */
-const PREFIJO_RENDIMIENTO = 'rendimiento:';
-/** Partidos cuyo rendimiento se calcula a la vez (cada uno hace varias consultas). */
-const PARTIDOS_EN_PARALELO = 4;
 
 /**
- * `/stats [jugador]` y `/tabla` (RF-6). Cualquier rol puede usarlos —Viewer
- * incluido (RF-6.3)—, así que `/stats <nombre>` y `/tabla` resuelven el
- * equipo igual que `/partidos`: sin `rolMinimo` y un bloque por cada equipo
- * del usuario. En cambio `/stats` sin nombre sí pregunta: con botones, sin
- * estado —primero el equipo (si hay más de uno) y después un botón por
- * jugador— para no obligar a escribir el nombre.
+ * `/stats` (RF-6). Cualquier rol puede usarlo —Viewer incluido (RF-6.3)—.
+ * Sin nombre abre el centro de estadísticas (`StatsFlujo`); con un nombre,
+ * `/stats <nombre>` busca directo esa ficha en cada equipo del usuario.
+ * `/tabla` ya no existe como opción aparte: lo que mostraba está en el
+ * flujo ("🏷️ Equipo" y "👥 Jugadores"), y el comando, si alguien lo
+ * escribe o toca un botón viejo, abre el mismo flujo.
  */
 @Injectable()
 export class EstadisticasHandler {
@@ -53,10 +49,12 @@ export class EstadisticasHandler {
     private readonly partidos: PartidosService,
     private readonly tiempos: TiemposService,
     private readonly alineacion: AlineacionService,
-    private readonly resumen: ResumenService,
   ) {}
 
-  async stats(argumento: string | undefined, usuarioId?: string): Promise<RespuestaBot> {
+  async stats(
+    argumento: string | undefined,
+    usuarioId?: string,
+  ): Promise<RespuestaBot | DelegarAFlujo> {
     if (!usuarioId) return { texto: textosComunes.primeroUsaStart() };
 
     const equipos = await this.membresias.equiposDe(usuarioId);
@@ -65,15 +63,46 @@ export class EstadisticasHandler {
 
     const nombre = argumento?.trim();
 
-    if (!nombre) return this.elegirEquipoOJugadores(equipos);
+    if (!nombre) return { tipo: 'delegar', flujoId: FLUJO_STATS };
+
     if (nombre.startsWith(PREFIJO_EQUIPO)) {
-      return this.listarJugadoresDeEquipo(equipos, nombre.slice(PREFIJO_EQUIPO.length));
+      const equipo = equipos.find((e) => e.equipoId === nombre.slice(PREFIJO_EQUIPO.length));
+
+      // Un equipo que ya no es suyo cae al selector normal del flujo.
+      return equipo
+        ? {
+            tipo: 'delegar',
+            flujoId: FLUJO_STATS,
+            pasoInicial: PASOS_STATS.menu,
+            datos: {
+              [CLAVE_EQUIPO_ID]: equipo.equipoId,
+              [CLAVE_EQUIPO_NOMBRE]: equipo.equipoNombre,
+            },
+          }
+        : { tipo: 'delegar', flujoId: FLUJO_STATS };
     }
+
     if (nombre.startsWith(PREFIJO_JUGADOR)) {
       return this.mostrarJugador(equipos, nombre.slice(PREFIJO_JUGADOR.length));
     }
 
     return this.buscarJugador(equipos, nombre);
+  }
+
+  /** La ficha de temporada de un jugador de los equipos del usuario: "◀ Ficha" de `📅 Partidos`. */
+  async ficha(jugadorId: string, usuarioId?: string): Promise<RespuestaBot> {
+    if (!usuarioId) return { texto: textosComunes.primeroUsaStart() };
+
+    const equipos = await this.membresias.equiposDe(usuarioId);
+
+    if (equipos.length === 0) return respuestaSinEquipos();
+
+    return this.mostrarJugador(equipos, jugadorId);
+  }
+
+  /** `/tabla`, ya sin opción propia: abre `/stats`. */
+  tabla(): DelegarAFlujo {
+    return { tipo: 'delegar', flujoId: FLUJO_STATS };
   }
 
   /** `/stats <nombre>`: búsqueda directa de estadísticas, sin cambios de comportamiento. */
@@ -211,59 +240,6 @@ export class EstadisticasHandler {
   }
 
   /**
-   * `/stats` sin argumento: con un solo equipo va directo a su plantilla
-   * (con un botón por jugador); con varios, primero ofrece los equipos con
-   * botones, sin adelantar ninguna plantilla.
-   */
-  private async elegirEquipoOJugadores(equipos: EquipoDelUsuario[]): Promise<RespuestaBot> {
-    if (equipos.length === 1) {
-      return this.listarJugadoresDeEquipo(equipos, equipos[0].equipoId);
-    }
-
-    return {
-      texto: textos.eligeEquipo(),
-      botones: equipos.map((equipo) =>
-        botonComando('stats', recortar(equipo.equipoNombre), `${PREFIJO_EQUIPO}${equipo.equipoId}`),
-      ),
-    };
-  }
-
-  /**
-   * Plantilla de un equipo con un botón por jugador. El equipo tiene que ser
-   * de los del usuario: un botón viejo (o un `equipo:<id>` escrito a mano)
-   * de un equipo al que ya no tiene acceso no muestra nada ajeno.
-   */
-  private async listarJugadoresDeEquipo(
-    equipos: EquipoDelUsuario[],
-    equipoId: string,
-  ): Promise<RespuestaBot> {
-    const equipo = equipos.find((e) => e.equipoId === equipoId);
-
-    if (!equipo) {
-      return { texto: textosComunes.noEncontre('ese equipo entre los tuyos') };
-    }
-
-    const plantilla = await this.jugadores.listar(equipo.equipoId);
-
-    if (plantilla.length === 0) {
-      return {
-        texto: textos.listadoJugadores(equipo.equipoNombre, textos.sinJugadores()),
-      };
-    }
-
-    return {
-      texto: textos.elegirJugador(equipo.equipoNombre),
-      botones: plantilla.map((jugador) =>
-        botonComando(
-          'stats',
-          recortar(describirJugador(jugador)),
-          `${PREFIJO_JUGADOR}${jugador.id}`,
-        ),
-      ),
-    };
-  }
-
-  /**
    * Estadísticas de la ficha elegida con un botón. La ficha se busca solo en
    * los equipos del usuario —un `jugador:<id>` de otro equipo no resuelve— y
    * se muestra solo su bloque, sin el "Total" de `/stats <nombre>`: acá se
@@ -308,243 +284,6 @@ export class EstadisticasHandler {
     return { texto: textosComunes.noEncontre('a ese jugador entre tus equipos') };
   }
 
-  /**
-   * `/tabla [equipo:<id>]`: igual que `/stats` sin nombre —con un solo
-   * equipo muestra su ficha directo; con varios, primero ofrece los equipos
-   * con botones y enseña solo el elegido. El texto libre no busca por
-   * nombre: cae al selector (o a la ficha si hay un solo equipo).
-   */
-  async tabla(argumento: string | undefined, usuarioId?: string): Promise<RespuestaBot> {
-    if (!usuarioId) return { texto: textosComunes.primeroUsaStart() };
-
-    const equipos = await this.membresias.equiposDe(usuarioId);
-
-    if (equipos.length === 0) return respuestaSinEquipos();
-
-    const nombre = argumento?.trim();
-
-    if (nombre?.startsWith(PREFIJO_RENDIMIENTO)) {
-      const equipo = equipos.find((e) => e.equipoId === nombre.slice(PREFIJO_RENDIMIENTO.length));
-
-      if (!equipo) {
-        return { texto: textosComunes.noEncontre('ese equipo entre los tuyos') };
-      }
-
-      return this.rendimientoDeEquipo(equipo);
-    }
-
-    if (nombre?.startsWith(PREFIJO_EQUIPO)) {
-      const equipo = equipos.find((e) => e.equipoId === nombre.slice(PREFIJO_EQUIPO.length));
-
-      if (!equipo) {
-        return { texto: textosComunes.noEncontre('ese equipo entre los tuyos') };
-      }
-
-      return this.fichaDeEquipo(equipo);
-    }
-
-    return this.elegirEquipoTabla(equipos);
-  }
-
-  /**
-   * `/tabla` sin equipo elegido: con un solo equipo va directo a su ficha;
-   * con varios, primero los ofrece con botones, sin adelantar ningún dato.
-   */
-  private async elegirEquipoTabla(equipos: EquipoDelUsuario[]): Promise<RespuestaBot> {
-    if (equipos.length === 1) {
-      return this.fichaDeEquipo(equipos[0]);
-    }
-
-    return {
-      texto: textos.eligeEquipoTabla(),
-      botones: equipos.map((equipo) =>
-        botonComando('tabla', recortar(equipo.equipoNombre), `${PREFIJO_EQUIPO}${equipo.equipoId}`),
-      ),
-    };
-  }
-
-  /**
-   * Ficha ampliada del equipo: resultados, goles, un bloque por campeonato
-   * (con goleador y MVP) y los agregados de la temporada. El MVP suma los
-   * puntos brutos del puntaje partido por partido, con el mismo cálculo del
-   * resumen (incluye bonos de cierre).
-   */
-  private async fichaDeEquipo(equipo: EquipoDelUsuario): Promise<RespuestaBot> {
-    const [stat, filas, agregado] = await Promise.all([
-      this.estadisticas.deEquipo(equipo.equipoId),
-      this.estadisticas.porCompetencia(equipo.equipoId),
-      this.estadisticas.agregadoEquipo(equipo.equipoId),
-    ]);
-
-    if (!stat) {
-      return { texto: textos.sinPartidosCerrados(equipo.equipoNombre, temporadaActual()) };
-    }
-
-    const mvps = await this.mvpsPorCompetencia(equipo.equipoId, stat.temporada, filas);
-
-    const bloques = [
-      ...textos.fichaEquipo({
-        equipoNombre: equipo.equipoNombre,
-        temporada: stat.temporada,
-        partidosJugados: stat.partidosJugados,
-        ganados: stat.ganados,
-        empatados: stat.empatados,
-        perdidos: stat.perdidos,
-        golesFavor: stat.golesFavor,
-        golesContra: stat.golesContra,
-      }),
-    ];
-
-    if (filas.length > 0) {
-      bloques.push(textos.tituloCampeonatos(), '');
-
-      for (const fila of filas) {
-        bloques.push(
-          ...textos.bloqueCampeonato({
-            nombre: fila.competenciaNombre ?? 'Sin competencia',
-            partidosJugados: fila.partidosJugados,
-            ganados: fila.ganados,
-            empatados: fila.empatados,
-            perdidos: fila.perdidos,
-            golesFavor: fila.golesFavor,
-            goleador: fila.goleador,
-            mvp: mvps.get(fila.competenciaId) ?? null,
-          }),
-        );
-      }
-    }
-
-    bloques.push(
-      ...textos.aportesEquipo(agregado),
-      ...textos.porteriaEquipo(agregado),
-      ...textos.disciplinaEquipo(agregado),
-    );
-
-    return {
-      texto: bloques.join('\n'),
-      // "Ver jugadores" lleva al listado seleccionable de este equipo (el
-      // mismo `equipo:<id>` de `/stats`): la ficha individual ya existe y no
-      // se duplica nada acá. "Rendimiento" resume a todo el plantel.
-      botones: [
-        botonComando('stats', '👥 Ver jugadores', `${PREFIJO_EQUIPO}${equipo.equipoId}`),
-        botonComando('tabla', '📈 Rendimiento', `${PREFIJO_RENDIMIENTO}${equipo.equipoId}`),
-      ],
-    };
-  }
-
-  /**
-   * Rendimiento de la temporada del equipo: goleador, mejor y peor
-   * promedio, más amonestado, goles recibidos por cada arquero y el listado
-   * de todo el plantel con su promedio y un mini resumen.
-   *
-   * Todo sale de los partidos cerrados de la temporada, sin tope —el
-   * promedio es la media de la nota por partido, la misma del resumen con
-   * bonos de cierre—, así que un partido en curso no aparece en ningún
-   * número. Se calculan de a `PARTIDOS_EN_PARALELO` para no acaparar el
-   * pool de conexiones con una temporada larga, y la plantilla se pide una
-   * sola vez para todos.
-   */
-  private async rendimientoDeEquipo(equipo: EquipoDelUsuario): Promise<RespuestaBot> {
-    const temporada = temporadaActual();
-    const [plantilla, cerrados] = await Promise.all([
-      this.jugadores.listar(equipo.equipoId, true),
-      this.partidos.cerradosDeTemporada(equipo.equipoId, temporada),
-    ]);
-
-    if (cerrados.length === 0) {
-      return { texto: textos.sinPartidosCerrados(equipo.equipoNombre, temporada) };
-    }
-
-    const porPartido: RendimientoPartido[] = [];
-
-    for (let i = 0; i < cerrados.length; i += PARTIDOS_EN_PARALELO) {
-      porPartido.push(
-        ...(await Promise.all(
-          cerrados
-            .slice(i, i + PARTIDOS_EN_PARALELO)
-            .map((partido) => this.resumen.rendimientoDe(partido, plantilla)),
-        )),
-      );
-    }
-
-    const filas = rendimientoDeTemporada(plantilla, porPartido);
-
-    return {
-      texto: textos.rendimientoEquipo({
-        equipoNombre: equipo.equipoNombre,
-        temporada,
-        golesContra: cerrados.reduce((suma, partido) => suma + marcadorDe(partido).rival, 0),
-        destacados: destacados(filas),
-        filas: ordenarPorPromedio(filas),
-      }),
-      botones: [botonComando('stats', '👥 Ver jugadores', `${PREFIJO_EQUIPO}${equipo.equipoId}`)],
-    };
-  }
-
-  /**
-   * MVP por campeonato: suma de puntos brutos en los cerrados de la
-   * temporada de cada competencia (mismo criterio de la vista, por año de
-   * la fecha). Se acota a los últimos 60 cerrados como los minutos de la
-   * ficha: una temporada real no los supera. Sin puntaje positivo no hay a
-   * quién destacar y ese campeonato sale sin línea MVP.
-   */
-  private async mvpsPorCompetencia(
-    equipoId: string,
-    temporada: number,
-    filas: EstadisticaEquipoCompetencia[],
-  ): Promise<Map<string | null, { nombre: string; puntos: number }>> {
-    const competencias = new Set(filas.map((fila) => fila.competenciaId));
-
-    if (competencias.size === 0) return new Map();
-
-    const cerrados = await this.partidos.cerradosDe(equipoId, 60);
-    const porCompetencia = new Map<string | null, Partido[]>();
-
-    for (const partido of cerrados) {
-      if (!partido.fecha.startsWith(String(temporada))) continue;
-      if (!competencias.has(partido.competenciaId)) continue;
-
-      const grupo = porCompetencia.get(partido.competenciaId) ?? [];
-      grupo.push(partido);
-      porCompetencia.set(partido.competenciaId, grupo);
-    }
-
-    const mvps = new Map<string | null, { nombre: string; puntos: number }>();
-
-    for (const [competenciaId, partidos] of porCompetencia) {
-      const puntos = new Map<string, { nombre: string; puntos: number; aporte: number }>();
-
-      // Los partidos de un campeonato son independientes: en paralelo.
-      const notasPorPartido = await Promise.all(
-        partidos.map((partido) => this.resumen.notasDe(partido)),
-      );
-
-      for (const notas of notasPorPartido) {
-        for (const nota of notas) {
-          const acumulado = puntos.get(nota.jugadorId) ?? {
-            nombre: nota.nombre,
-            puntos: 0,
-            aporte: 0,
-          };
-          acumulado.puntos += nota.puntosBrutos;
-          acumulado.aporte += nota.goles + nota.asistencias;
-          puntos.set(nota.jugadorId, acumulado);
-        }
-      }
-
-      const [ganador] = [...puntos.values()]
-        .filter((candidato) => candidato.puntos > 0)
-        .sort(
-          (a, b) =>
-            b.puntos - a.puntos || b.aporte - a.aporte || a.nombre.localeCompare(b.nombre, 'es'),
-        );
-
-      if (ganador) mvps.set(competenciaId, { nombre: ganador.nombre, puntos: ganador.puntos });
-    }
-
-    return mvps;
-  }
-
   private lineaJugador(
     equipoNombre: string,
     stat: EstadisticaJugador,
@@ -576,14 +315,4 @@ export class EstadisticasHandler {
       esArquero: extras.esArquero,
     });
   }
-}
-
-/**
- * El rótulo se recorta a 20 caracteres porque es lo que aceptan los botones
- * de WhatsApp (ver `LIMITE_CARACTERES_TEXTO_BOTON`): el mismo criterio que ya
- * usa el selector de equipo. Con el dorsal primero (`describirJugador`), lo
- * que se pierde al recortar es cola del nombre, no el número.
- */
-function recortar(texto: string, maximo = 20): string {
-  return texto.length <= maximo ? texto : `${texto.slice(0, maximo - 1)}…`;
 }

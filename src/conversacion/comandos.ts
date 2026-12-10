@@ -66,8 +66,11 @@ export const COMANDOS: readonly DefinicionComando[] = [
     descripcion: '↩️ Borrar el último evento que cargaste',
     rolMinimo: 'editor',
   },
-  { nombre: 'stats', descripcion: '📊 Estadísticas de un jugador', rolMinimo: 'viewer' },
-  { nombre: 'tabla', descripcion: '📋 Resumen del equipo en la temporada', rolMinimo: 'viewer' },
+  {
+    nombre: 'stats',
+    descripcion: '📊 Estadísticas: equipo, jugadores, campeonatos y más',
+    rolMinimo: 'viewer',
+  },
   {
     nombre: 'nuevoentrenamiento',
     descripcion: '🏃 Crear un entrenamiento (o hacerlo recurrente)',
@@ -150,7 +153,7 @@ export function botonComando(
 }
 
 /**
- * `/equipos`, `/partidos`, `/stats`, `/tabla`: mismo aviso, mismo botón,
+ * `/equipos`, `/partidos`, `/stats`: mismo aviso, mismo botón,
  * cuando el usuario todavía no pertenece a ningún equipo.
  *
  * Vive acá (no en `textos/comunes.ts`) porque ese catálogo no puede traer un

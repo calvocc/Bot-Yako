@@ -1,30 +1,10 @@
 import { textos } from './estadisticas';
 
-describe('estadisticas.listadoJugadores', () => {
-  it('incluye el equipo, el cuerpo y la invitación a pedir el detalle', () => {
-    const texto = textos.listadoJugadores('Sub-11', '• Jacob #10\n• Andrés #7');
-
-    expect(texto).toContain('📋 Sub-11:');
-    expect(texto).toContain('• Jacob #10');
-    expect(texto).toContain('/stats seguido de un nombre');
-  });
-});
-
 describe('estadisticas.eligeEquipo', () => {
   it('pide tocar un equipo', () => {
     const texto = textos.eligeEquipo();
 
     expect(texto).toContain('¿De qué equipo quieres ver estadísticas?');
-  });
-});
-
-describe('estadisticas.elegirJugador', () => {
-  it('solo invita a tocar un botón: la lista vive en los botones, no en el texto', () => {
-    const texto = textos.elegirJugador('Sub-11');
-
-    expect(texto).toContain('📋 Sub-11:');
-    expect(texto).toContain('Toca un jugador');
-    expect(texto).not.toContain('•');
   });
 });
 
@@ -86,12 +66,6 @@ describe('estadisticas.sinEstadisticas', () => {
     expect(texto).toContain('Jacob');
     expect(texto).toContain('2026');
     expect(texto).toContain('Todavía no tiene estadísticas cargadas');
-  });
-});
-
-describe('estadisticas.sinJugadores', () => {
-  it('avisa que el equipo no tiene plantilla cargada', () => {
-    expect(textos.sinJugadores()).toBe('Sin jugadores en este equipo todavía.');
   });
 });
 
@@ -218,17 +192,49 @@ describe('estadisticas.lineaJugador', () => {
   });
 });
 
-describe('estadisticas.eligeEquipoTabla', () => {
-  it('pide tocar un equipo para ver su tabla', () => {
-    const texto = textos.eligeEquipoTabla();
+describe('estadisticas: menú y ámbito de /stats', () => {
+  it('el menú nombra el equipo y la temporada', () => {
+    expect(textos.menu('Sub-11', 2026)).toContain('📊 Estadísticas — Sub-11 · Temporada 2026');
+  });
 
-    expect(texto).toContain('¿De qué equipo quieres ver la tabla?');
+  it('etiqueta cada ámbito', () => {
+    expect(textos.etiquetaAmbito({ tipo: 'temporada', temporada: 2026 })).toBe('Temporada 2026');
+    expect(textos.etiquetaAmbito({ tipo: 'campeonato', nombre: 'Liga', temporada: 2026 })).toBe(
+      'Liga · 2026',
+    );
+    expect(textos.etiquetaAmbito({ tipo: 'partido', rival: 'Tigres', fecha: '2026-09-14' })).toBe(
+      'vs Tigres · 14/09/2026',
+    );
+  });
+
+  it('el botón de un partido lleva día/mes, rival y marcador', () => {
+    expect(textos.botonPartido('2026-09-14', 'Tigres', '2-1')).toBe('14/09 Tigres 2-1');
+  });
+
+  it('el ranking por jugada usa medallas y avisa si nadie la tiene', () => {
+    const texto = textos.rankingJugada({
+      rotulo: '⚽ Goles',
+      equipoNombre: 'Sub-11',
+      ambito: 'Temporada 2026',
+      filas: [
+        { nombre: 'Jacob', dorsal: 10, valor: 5 },
+        { nombre: 'Andrés', dorsal: 7, valor: 3 },
+        { nombre: 'Luis', dorsal: null, valor: 2 },
+        { nombre: 'Pedro', dorsal: 4, valor: 1 },
+      ],
+    });
+
+    expect(texto).toContain('⚽ Goles — Sub-11 · Temporada 2026');
+    expect(texto).toContain('🥇 #10 Jacob · 5\n🥈 #7 Andrés · 3\n🥉 Luis · 2\n4. #4 Pedro · 1');
+    expect(
+      textos.rankingJugada({ rotulo: '🟥 Rojas', equipoNombre: 'Sub-11', ambito: 'x', filas: [] }),
+    ).toContain('Nadie tiene esta jugada cargada todavía.');
   });
 });
 
 const equipoBase = {
   equipoNombre: '2015 Azul',
-  temporada: 2026,
+  ambito: 'Temporada 2026',
   partidosJugados: 9,
   ganados: 2,
   empatados: 3,
