@@ -121,7 +121,6 @@ export function documentoRendimiento(datos: {
 }): DocumentoPdf {
   const { equipoNombre, ambito, resultados, filas } = datos;
   const { mejorPromedio, arqueros } = destacados(filas);
-  let puesto = 0;
 
   return {
     encabezado: encabezado(equipoNombre),
@@ -161,40 +160,51 @@ export function documentoRendimiento(datos: {
             ),
           }
         : null,
-      {
-        tipo: 'tabla',
-        titulo: 'Plantel',
-        columnas: [
-          { titulo: 'Pto', ancho: 0.7 },
-          { titulo: 'Jugador', ancho: 3, alinear: 'left' },
-          { titulo: 'PJ' },
-          { titulo: 'Gol' },
-          { titulo: 'Asi' },
-          { titulo: 'Rec' },
-          { titulo: 'Ata' },
-          { titulo: '🟨' },
-          { titulo: '🟥' },
-          { titulo: 'Nota', ancho: 2.6, alinear: 'left', barra: 10 },
-        ],
-        filas: filas.map((f) => {
-          const jugo = f.partidos > 0;
-          const valor = (n: number) => (jugo ? String(n) : '–');
-
-          return [
-            f.promedio !== null ? marcaDePuesto(++puesto) : '',
-            nombreConDorsal(f),
-            String(f.partidos),
-            valor(f.goles),
-            valor(f.asistencias),
-            valor(f.recuperaciones),
-            valor(f.atajadas),
-            valor(f.amarillas),
-            valor(f.rojas),
-            f.promedio !== null ? f.promedio.toFixed(1) : '–',
-          ];
-        }),
-      },
+      tablaDePlantel(filas),
     ),
+  };
+}
+
+/**
+ * El plantel de mejor a peor (las filas ya vienen ordenadas, ver
+ * `ordenarPorPromedio`) con lo que más dice de cada uno; quien no jugó,
+ * al final y sin números.
+ */
+function tablaDePlantel(filas: readonly FilaRendimiento[]): BloquePdf {
+  let puesto = 0;
+
+  return {
+    tipo: 'tabla',
+    titulo: 'Plantel',
+    columnas: [
+      { titulo: 'Pto', ancho: 0.7 },
+      { titulo: 'Jugador', ancho: 3, alinear: 'left' },
+      { titulo: 'PJ' },
+      { titulo: 'Gol' },
+      { titulo: 'Asi' },
+      { titulo: 'Rec' },
+      { titulo: 'Ata' },
+      { titulo: '🟨' },
+      { titulo: '🟥' },
+      { titulo: 'Nota', ancho: 2.6, alinear: 'left', barra: 10 },
+    ],
+    filas: filas.map((f) => {
+      const jugo = f.partidos > 0;
+      const valor = (n: number) => (jugo ? String(n) : '–');
+
+      return [
+        f.promedio !== null ? marcaDePuesto(++puesto) : '',
+        nombreConDorsal(f),
+        String(f.partidos),
+        valor(f.goles),
+        valor(f.asistencias),
+        valor(f.recuperaciones),
+        valor(f.atajadas),
+        valor(f.amarillas),
+        valor(f.rojas),
+        f.promedio !== null ? f.promedio.toFixed(1) : '–',
+      ];
+    }),
   };
 }
 
@@ -242,6 +252,8 @@ export function documentoEquipo(datos: {
   resultados: ResultadosEquipo;
   campeonatos: CampeonatoPdf[];
   totales: TotalesEquipo;
+  /** De mejor a peor (`ordenarPorPromedio`). */
+  filas: readonly FilaRendimiento[];
 }): DocumentoPdf {
   const { equipoNombre, ambito, resultados, totales } = datos;
 
@@ -309,6 +321,7 @@ export function documentoEquipo(datos: {
         ],
       },
       tarjetasDe(totales),
+      datos.filas.length > 0 ? tablaDePlantel(datos.filas) : null,
     ),
   };
 }
@@ -382,6 +395,7 @@ export function documentoPartido(datos: {
     (e) => e.tipo === 'tarjeta_amarilla' || e.tipo === 'tarjeta_roja',
   );
   const anillos: AnilloPdf[] = [];
+  const conReloj = datos.minutos.size > 0;
 
   if (tiros > 0) {
     anillos.push({
@@ -437,7 +451,7 @@ export function documentoPartido(datos: {
             datos: [
               { rotulo: 'Goles', valor: String(figura.goles) },
               { rotulo: 'Asistencias', valor: String(figura.asistencias) },
-              datos.minutos.size > 0
+              conReloj
                 ? { rotulo: 'Minutos', valor: String(datos.minutos.get(figura.jugadorId) ?? 0) }
                 : { rotulo: 'Recuperaciones', valor: String(figura.recuperaciones) },
             ],
@@ -480,21 +494,29 @@ export function documentoPartido(datos: {
       notas.length > 0
         ? {
             tipo: 'tabla',
-            titulo: 'Notas',
+            titulo: 'Plantel',
             columnas: [
               { titulo: 'Pto', ancho: 0.7 },
               { titulo: 'Jugador', ancho: 3, alinear: 'left' },
+              ...(conReloj ? [{ titulo: 'Min' }] : []),
               { titulo: 'Gol' },
               { titulo: 'Asi' },
               { titulo: 'Rec' },
+              { titulo: 'Ata' },
+              { titulo: '🟨' },
+              { titulo: '🟥' },
               { titulo: 'Nota', ancho: 2.6, alinear: 'left', barra: 10 },
             ],
             filas: notas.map((n, i) => [
               marcaDePuesto(i + 1),
               nombreConDorsal(n),
+              ...(conReloj ? [String(datos.minutos.get(n.jugadorId) ?? 0)] : []),
               String(n.goles),
               String(n.asistencias),
               String(n.recuperaciones),
+              String(n.atajadas + n.penalesAtajados),
+              String(n.amarillas),
+              String(n.rojas),
               n.nota.toFixed(1),
             ]),
           }

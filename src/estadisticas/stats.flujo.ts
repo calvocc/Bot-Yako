@@ -591,6 +591,7 @@ export class StatsFlujo {
         titulo: leerTexto(ctx.datos, CLAVE_OPCION) === 'campeonatos' ? 'Campeonatos' : 'Equipo',
         resultados,
         campeonatos,
+        filas: ordenarPorPromedio(datos.filas),
         totales: {
           goles: total('goles'),
           asistencias: total('asistencias'),

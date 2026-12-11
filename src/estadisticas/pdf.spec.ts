@@ -100,6 +100,7 @@ describe('PDF de estadísticas', () => {
           mvp: { nombre: 'Andrés Muñoz' },
         },
       ],
+      filas: PLANTEL,
       totales: {
         goles: 24,
         asistencias: 10,
@@ -121,6 +122,9 @@ describe('PDF de estadísticas', () => {
     expect(texto).toContain('Liga del Atlántico');
     expect(texto).toContain('Jacob');
     expect(tipos(documento)).toContain('tarjetas');
+    // Cierra con el plantel de mejor a peor, como en Rendimiento.
+    expect(documento.bloques.at(-1)).toMatchObject({ tipo: 'tabla', titulo: 'Plantel' });
+    expect(bloque(documento, 'tabla').filas.length).toBeGreaterThan(0);
     await seRenderiza(documento);
   });
 
@@ -151,6 +155,15 @@ describe('PDF de estadísticas', () => {
       [44, true],
     ]);
     expect(bloque(documento, 'figura')).toMatchObject({ nombre: 'Jacob', nota: '8.5' });
+    // El plantel del partido, con minutos porque hubo reloj.
+    expect(documento.bloques.at(-1)).toMatchObject({
+      tipo: 'tabla',
+      titulo: 'Plantel',
+      filas: [
+        ['🥇', '#10 Jacob', '50', '2', '0', '0', '0', '0', '0', '8.5'],
+        ['🥈', '#7 Andrés Muñoz', '0', '1', '1', '1', '0', '0', '0', '7.4'],
+      ],
+    });
     expect(bloque(documento, 'tarjetas').items).toEqual([
       { tipo: 'amarilla', valor: "31'", rotulo: '#7 Andrés' },
     ]);
