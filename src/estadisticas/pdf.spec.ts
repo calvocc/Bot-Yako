@@ -100,6 +100,7 @@ describe('PDF de estadísticas', () => {
           mvp: { nombre: 'Andrés Muñoz' },
         },
       ],
+      filas: PLANTEL,
       totales: {
         goles: 24,
         asistencias: 10,
@@ -121,6 +122,9 @@ describe('PDF de estadísticas', () => {
     expect(texto).toContain('Liga del Atlántico');
     expect(texto).toContain('Jacob');
     expect(tipos(documento)).toContain('tarjetas');
+    // Cierra con el plantel de mejor a peor, como en Rendimiento.
+    expect(documento.bloques.at(-1)).toMatchObject({ tipo: 'tabla', titulo: 'Plantel' });
+    expect(bloque(documento, 'tabla').filas.length).toBeGreaterThan(0);
     await seRenderiza(documento);
   });
 
@@ -151,6 +155,15 @@ describe('PDF de estadísticas', () => {
       [44, true],
     ]);
     expect(bloque(documento, 'figura')).toMatchObject({ nombre: 'Jacob', nota: '8.5' });
+    // El plantel del partido, con minutos porque hubo reloj.
+    expect(documento.bloques.at(-1)).toMatchObject({
+      tipo: 'tabla',
+      titulo: 'Plantel',
+      filas: [
+        ['🥇', '#10 Jacob', '50', '2', '0', '0', '0', '0', '0', '8.5'],
+        ['🥈', '#7 Andrés Muñoz', '0', '1', '1', '1', '0', '0', '0', '7.4'],
+      ],
+    });
     expect(bloque(documento, 'tarjetas').items).toEqual([
       { tipo: 'amarilla', valor: "31'", rotulo: '#7 Andrés' },
     ]);
@@ -187,6 +200,42 @@ describe('PDF de estadísticas', () => {
     expect(documento.portada).toMatchObject({ titulo: 'Jacob', dorsal: '10' });
     expect(bloque(documento, 'anillos').items.map((a) => a.valor)).toEqual(['9', '3', '12', '70%']);
     await seRenderiza(documento);
+  });
+
+  it('Ficha de temporada: "de N" junto a los partidos y la tabla por torneo', async () => {
+    const torneo = {
+      partidos: 5,
+      total: 6,
+      minutos: 210,
+      goles: 6,
+      asistencias: 2,
+      recuperaciones: 1,
+      promedio: 8.1,
+    };
+    const ficha = (torneos: { nombre: string }[]) =>
+      documentoFicha({
+        equipoNombre: 'Sub-11',
+        ambito: 'Temporada 2026',
+        nombre: 'Jacob',
+        dorsal: 10,
+        campos: CAMPOS,
+        cifras: [{ valor: '8', rotulo: 'Partidos', detalle: 'de 10' }],
+        torneos: torneos.map((t) => ({ ...torneo, ...t })),
+      });
+
+    const dos = ficha([{ nombre: 'Liga del Atlántico' }, { nombre: 'Copa Verano' }]);
+
+    expect(dos.bloques.at(-1)).toMatchObject({
+      tipo: 'tabla',
+      titulo: 'Por torneo',
+      filas: [
+        ['Liga del Atlántico', '5 de 6', '210', '6', '2', '1', '8.1'],
+        ['Copa Verano', '5 de 6', '210', '6', '2', '1', '8.1'],
+      ],
+    });
+    // Con un solo torneo repetiría la ficha: no va.
+    expect(tipos(ficha([{ nombre: 'Liga del Atlántico' }]))).not.toContain('tabla');
+    await seRenderiza(dos);
   });
 
   it('Varias fichas: la primera da la portada y las siguientes van como secciones', () => {

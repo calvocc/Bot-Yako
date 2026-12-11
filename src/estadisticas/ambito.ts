@@ -109,3 +109,52 @@ export function competenciasDe(partidos: readonly Partido[]): CompetenciaJugada[
     (a, b) => b.partidos - a.partidos || a.nombre.localeCompare(b.nombre, 'es'),
   );
 }
+
+/** Cómo le fue a un jugador en uno de los campeonatos del ámbito. */
+export interface TorneoJugador {
+  nombre: string;
+  /** Partidos que jugó en ese campeonato, de `total` cerrados del equipo. */
+  partidos: number;
+  total: number;
+  /** Solo si alguno de sus partidos tuvo reloj. */
+  minutos: number | null;
+  goles: number;
+  asistencias: number;
+  recuperaciones: number;
+  promedio: number | null;
+}
+
+/**
+ * El desglose por campeonato de un jugador, con las mismas cuentas que el
+ * resto de `/stats` (cada campeonato es un ámbito propio). Solo los
+ * campeonatos donde jugó, en el orden de `competenciasDe`.
+ */
+export function torneosDeJugador(
+  datos: Pick<DatosAmbito, 'partidos' | 'plantilla' | 'porPartido'>,
+  jugadorId: string,
+): TorneoJugador[] {
+  return competenciasDe(datos.partidos).flatMap((competencia) => {
+    const ids = new Set(
+      datos.partidos.filter((p) => p.competenciaId === competencia.id).map((p) => p.id),
+    );
+    const fila = rendimientoDelAmbito(
+      datos.plantilla,
+      datos.porPartido.filter((p) => ids.has(p.partidoId)),
+    ).find((f) => f.jugadorId === jugadorId);
+
+    if (!fila || fila.partidos === 0) return [];
+
+    return [
+      {
+        nombre: competencia.nombre,
+        partidos: fila.partidos,
+        total: competencia.partidos,
+        minutos: fila.partidosConReloj > 0 ? fila.minutos : null,
+        goles: fila.goles,
+        asistencias: fila.asistencias,
+        recuperaciones: fila.recuperaciones,
+        promedio: fila.promedio,
+      },
+    ];
+  });
+}

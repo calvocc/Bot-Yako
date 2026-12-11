@@ -23,6 +23,8 @@ export interface DocumentoPdf {
 export interface CifraPdf {
   valor: string;
   rotulo: string;
+  /** En chico, junto al valor: "de 10". */
+  detalle?: string;
 }
 
 export interface PortadaPdf {
