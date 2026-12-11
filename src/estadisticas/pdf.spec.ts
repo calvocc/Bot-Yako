@@ -189,6 +189,42 @@ describe('PDF de estadísticas', () => {
     await seRenderiza(documento);
   });
 
+  it('Ficha de temporada: "de N" junto a los partidos y la tabla por torneo', async () => {
+    const torneo = {
+      partidos: 5,
+      total: 6,
+      minutos: 210,
+      goles: 6,
+      asistencias: 2,
+      recuperaciones: 1,
+      promedio: 8.1,
+    };
+    const ficha = (torneos: { nombre: string }[]) =>
+      documentoFicha({
+        equipoNombre: 'Sub-11',
+        ambito: 'Temporada 2026',
+        nombre: 'Jacob',
+        dorsal: 10,
+        campos: CAMPOS,
+        cifras: [{ valor: '8', rotulo: 'Partidos', detalle: 'de 10' }],
+        torneos: torneos.map((t) => ({ ...torneo, ...t })),
+      });
+
+    const dos = ficha([{ nombre: 'Liga del Atlántico' }, { nombre: 'Copa Verano' }]);
+
+    expect(dos.bloques.at(-1)).toMatchObject({
+      tipo: 'tabla',
+      titulo: 'Por torneo',
+      filas: [
+        ['Liga del Atlántico', '5 de 6', '210', '6', '2', '1', '8.1'],
+        ['Copa Verano', '5 de 6', '210', '6', '2', '1', '8.1'],
+      ],
+    });
+    // Con un solo torneo repetiría la ficha: no va.
+    expect(tipos(ficha([{ nombre: 'Liga del Atlántico' }]))).not.toContain('tabla');
+    await seRenderiza(dos);
+  });
+
   it('Varias fichas: la primera da la portada y las siguientes van como secciones', () => {
     const una = documentoFicha({
       equipoNombre: 'Sub-11',

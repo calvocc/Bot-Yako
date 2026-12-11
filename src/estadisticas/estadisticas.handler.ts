@@ -21,6 +21,7 @@ import {
   type EstadisticaJugador,
 } from './estadisticas.service';
 import type { CifraPdf, DocumentoPdf } from '../pdf/documento';
+import { AmbitoService, torneosDeJugador, type TorneoJugador } from './ambito';
 import { documentoFicha, documentoFichas, type CamposFichaPdf } from './pdf';
 import { FLUJO_STATS, PASOS_STATS } from './stats.flujo';
 
@@ -53,6 +54,7 @@ export class EstadisticasHandler {
     private readonly tiempos: TiemposService,
     private readonly alineacion: AlineacionService,
     private readonly pdf: PdfService,
+    private readonly ambitos: AmbitoService,
   ) {}
 
   async stats(
@@ -136,7 +138,13 @@ export class EstadisticasHandler {
         );
 
         bloques.push(this.lineaJugador(equipo.equipoNombre, stat, { ...minutos, esArquero }));
-        fichas.push(fichaPdf(equipo.equipoNombre, stat, { ...minutos, esArquero }));
+        fichas.push(
+          fichaPdf(equipo.equipoNombre, stat, {
+            ...minutos,
+            ...(await this.temporadaDe(equipo.equipoId, stat.jugadorId, stat.temporada)),
+            esArquero,
+          }),
+        );
         encontrados.push({ stat, esArquero });
       }
     }
@@ -307,12 +315,28 @@ export class EstadisticasHandler {
         },
         fichaPdf(equipo.equipoNombre, fila, {
           ...minutos,
+          ...(await this.temporadaDe(equipo.equipoId, jugador.id, fila.temporada)),
           esArquero: jugador.posicion === 'arquero',
         }),
       );
     }
 
     return { texto: textosComunes.noEncontre('a ese jugador entre tus equipos') };
+  }
+
+  /**
+   * Para el PDF: cuántos partidos cerró el equipo en la temporada (el "de N"
+   * de la ficha) y el desglose del jugador por campeonato, con el mismo
+   * cálculo que `/stats` (`AmbitoService`).
+   */
+  private async temporadaDe(
+    equipoId: string,
+    jugadorId: string,
+    temporada: number,
+  ): Promise<{ cerrados: number; torneos: TorneoJugador[] }> {
+    const datos = await this.ambitos.datosDe(equipoId, temporada, { tipo: 'temporada' });
+
+    return { cerrados: datos.partidos.length, torneos: torneosDeJugador(datos, jugadorId) };
   }
 
   private lineaJugador(
@@ -352,9 +376,22 @@ export class EstadisticasHandler {
 function fichaPdf(
   equipoNombre: string,
   stat: EstadisticaJugador,
-  extras: { minutos: number; partidosConReloj: number; esArquero: boolean },
+  extras: {
+    minutos: number;
+    partidosConReloj: number;
+    esArquero: boolean;
+    cerrados: number;
+    torneos: TorneoJugador[];
+  },
 ): DocumentoPdf {
-  const cifras: CifraPdf[] = [{ valor: String(stat.partidosJugados), rotulo: 'Partidos' }];
+  const cifras: CifraPdf[] = [
+    {
+      valor: String(stat.partidosJugados),
+      rotulo: 'Partidos',
+      // La vista también cuenta partidos todavía abiertos: ahí el total no cuadra.
+      detalle: stat.partidosJugados <= extras.cerrados ? `de ${extras.cerrados}` : undefined,
+    },
+  ];
 
   if (extras.partidosConReloj > 0)
     cifras.push({ valor: String(extras.minutos), rotulo: 'Minutos' });
@@ -383,5 +420,6 @@ function fichaPdf(
       esArquero: extras.esArquero,
     },
     cifras,
+    torneos: extras.torneos,
   });
 }

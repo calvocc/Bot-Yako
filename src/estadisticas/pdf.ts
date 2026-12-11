@@ -12,6 +12,7 @@ import type {
   MarcadorPdf,
 } from '../pdf/documento';
 import { marcaDePuesto, nombreConDorsal } from '../textos/estadisticas';
+import type { TorneoJugador } from './ambito';
 import {
   destacados,
   type FilaRendimiento,
@@ -524,7 +525,8 @@ export interface CamposFichaPdf {
 
 /**
  * La ficha de un jugador: nombre gigante con el dorsal de fondo, anillos de
- * ataque, barras de juego y defensa y la disciplina.
+ * ataque, barras de juego y defensa, la disciplina y, si jugó más de un
+ * campeonato, cómo le fue en cada uno.
  */
 export function documentoFicha(datos: {
   equipoNombre: string;
@@ -534,8 +536,11 @@ export function documentoFicha(datos: {
   dorsal: number | null;
   campos: CamposFichaPdf;
   cifras: CifraPdf[];
+  /** Solo en la temporada: con uno solo repetiría la ficha, y no se muestra. */
+  torneos?: readonly TorneoJugador[];
 }): DocumentoPdf {
   const { campos } = datos;
+  const torneos = datos.torneos ?? [];
   const aportes = campos.goles + campos.asistencias;
   const tiros = campos.tirosAlArco + campos.tirosAfuera;
   const escala = Math.max(aportes, 1);
@@ -599,7 +604,33 @@ export function documentoFicha(datos: {
         ],
       },
       tarjetasDe(campos),
+      ...(torneos.length > 1 ? [tablaDeTorneos(torneos)] : []),
     ],
+  };
+}
+
+function tablaDeTorneos(torneos: readonly TorneoJugador[]): BloquePdf {
+  return {
+    tipo: 'tabla',
+    titulo: 'Por torneo',
+    columnas: [
+      { titulo: 'Torneo', ancho: 3, alinear: 'left' },
+      { titulo: 'PJ', ancho: 1.2 },
+      { titulo: 'Min' },
+      { titulo: 'Gol' },
+      { titulo: 'Asi' },
+      { titulo: 'Rec' },
+      { titulo: 'Nota', ancho: 2.6, alinear: 'left', barra: 10 },
+    ],
+    filas: torneos.map((t) => [
+      t.nombre,
+      `${t.partidos} de ${t.total}`,
+      t.minutos !== null ? String(t.minutos) : '–',
+      String(t.goles),
+      String(t.asistencias),
+      String(t.recuperaciones),
+      t.promedio !== null ? t.promedio.toFixed(1) : '–',
+    ]),
   };
 }
 

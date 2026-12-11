@@ -8,6 +8,7 @@ import type { AlineacionService } from '../partidos/alineacion.service';
 import type { PartidosService } from '../partidos/partidos.service';
 import type { Partido } from '../partidos/partido.mapper';
 import type { TiemposService } from '../partidos/tiempos.service';
+import type { AmbitoService } from './ambito';
 import { EstadisticasHandler } from './estadisticas.handler';
 import { temporadaActual } from './estadisticas.service';
 import type { EstadisticaJugador } from './estadisticas.service';
@@ -146,6 +147,9 @@ function handlerDe(mundo: Mundo): EstadisticasHandler {
     tiempos,
     alineacion,
     pdfSinAlmacen(),
+    {
+      datosDe: () => Promise.resolve({ partidos: [], plantilla: [], porPartido: [], filas: [] }),
+    } as unknown as AmbitoService,
   );
 }
 

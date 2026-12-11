@@ -541,13 +541,21 @@ function dibujarPortada(lienzo: Lienzo, portada: PortadaPdf, fecha: string): num
     let x = MARGEN;
 
     for (const cifra of portada.cifras) {
+      const anchoValor = lienzo.medir(cifra.valor, { tamano: 30, display: true });
+      let anchoNumero = anchoValor;
+
       lienzo.escribir(cifra.valor, x, y, 140, { tamano: 30, display: true, color: COLOR.lima });
+
+      if (cifra.detalle) {
+        // Alineado a la base del número grande, en el tono de los rótulos.
+        const detalle: EstiloTexto = { tamano: 10, negrita: true, color: COLOR.apagado };
+
+        lienzo.escribir(cifra.detalle, x + anchoValor + 5, y + 15, 80, detalle);
+        anchoNumero += 5 + lienzo.medir(cifra.detalle, detalle);
+      }
+
       lienzo.escribir(cifra.rotulo, x, y + 30, 140, ROTULO);
-      x +=
-        Math.max(
-          lienzo.medir(cifra.rotulo, ROTULO),
-          lienzo.medir(cifra.valor, { tamano: 30, display: true }),
-        ) + 24;
+      x += Math.max(lienzo.medir(cifra.rotulo, ROTULO), anchoNumero) + 24;
     }
   }
 

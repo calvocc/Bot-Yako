@@ -4,7 +4,7 @@ import { calcularNotas, type NotaJugador } from '../eventos/puntaje';
 import type { Jugador } from '../jugadores/jugadores.service';
 import type { Partido } from '../partidos/partido.mapper';
 import type { RendimientoPartido } from '../resumen/resumen.service';
-import { competenciasDe, filtrarPorAmbito } from './ambito';
+import { competenciasDe, filtrarPorAmbito, torneosDeJugador } from './ambito';
 import {
   JUGADAS,
   mvpDe,
@@ -207,6 +207,39 @@ describe('resultados y ámbitos', () => {
       'p4',
     ]);
     expect(ids(filtrarPorAmbito(partidos, { tipo: 'partido', partidoId: 'p3' }))).toEqual(['p3']);
+  });
+
+  it('desglosa a un jugador por campeonato, solo donde jugó', () => {
+    const plantilla = [jugador('j1', 'Jacob', 10), jugador('j2', 'Tomás', 1)];
+    const porPartido = [
+      rendimiento('p1', [nota('j1', 'Jacob', { goles: 2, nota: 8 })], { j1: 40 }, 50),
+      rendimiento('p2', [nota('j1', 'Jacob', { asistencias: 1, nota: 7 })]),
+      rendimiento('p3', [nota('j2', 'Tomás')]),
+      rendimiento('p4', [nota('j1', 'Jacob', { recuperaciones: 3, nota: 6 })]),
+    ];
+
+    expect(torneosDeJugador({ partidos, plantilla, porPartido }, 'j1')).toEqual([
+      {
+        nombre: 'Liga',
+        partidos: 2,
+        total: 2,
+        minutos: 40,
+        goles: 2,
+        asistencias: 1,
+        recuperaciones: 0,
+        promedio: 7.5,
+      },
+      {
+        nombre: 'Sin competencia',
+        partidos: 1,
+        total: 1,
+        minutos: null,
+        goles: 0,
+        asistencias: 0,
+        recuperaciones: 3,
+        promedio: 6,
+      },
+    ]);
   });
 });
 

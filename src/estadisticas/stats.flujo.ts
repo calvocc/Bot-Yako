@@ -21,7 +21,13 @@ import { describirMarcador, marcadorDe, type Partido } from '../partidos/partido
 import { PdfService } from '../pdf/pdf.service';
 import { ResumenService } from '../resumen/resumen.service';
 import { textos } from '../textos/estadisticas';
-import { AmbitoService, competenciasDe, type Ambito, type DatosAmbito } from './ambito';
+import {
+  AmbitoService,
+  competenciasDe,
+  torneosDeJugador,
+  type Ambito,
+  type DatosAmbito,
+} from './ambito';
 import { temporadaActual } from './estadisticas.service';
 import {
   documentoEntrenamientos,
@@ -898,7 +904,13 @@ export class StatsFlujo {
       minutos: fila.minutos,
       partidosConReloj: fila.partidosConReloj,
     });
-    const cifras: CifraPdf[] = [{ valor: String(fila.partidos), rotulo: 'Partidos' }];
+    const cifras: CifraPdf[] = [
+      {
+        valor: String(fila.partidos),
+        rotulo: 'Partidos',
+        detalle: `de ${datos.partidos.length}`,
+      },
+    ];
 
     if (fila.partidosConReloj > 0) cifras.push({ valor: String(fila.minutos), rotulo: 'Minutos' });
     if (fila.promedio !== null)
@@ -913,6 +925,7 @@ export class StatsFlujo {
         dorsal: fila.dorsal,
         campos: camposFicha(fila),
         cifras,
+        torneos: ambito.tipo === 'temporada' ? torneosDeJugador(datos, fila.jugadorId) : [],
       }),
     );
   }
