@@ -2,6 +2,7 @@ import { textos as comunes } from './comunes';
 import { textos as entrenamientos } from './entrenamientos';
 import { textos as equipos } from './equipos';
 import { textos as estadisticas } from './estadisticas';
+import { textos as ia } from './ia';
 import { textos as invitaciones } from './invitaciones';
 import { textos as jugadores } from './jugadores';
 import { textos as onboarding } from './onboarding';
@@ -39,5 +40,6 @@ export const textos = {
   resumen,
   estadisticas,
   entrenamientos,
+  ia,
   router,
 };

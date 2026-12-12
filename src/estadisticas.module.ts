@@ -42,6 +42,8 @@ import { COMANDO_PDF, PdfService } from './pdf/pdf.service';
     PdfService,
     { provide: AlmacenPdf, useClass: AlmacenPdfPostgres },
   ],
+  // La IA (`src/ia`) lee los mismos datos que `/stats`.
+  exports: [AmbitoService],
 })
 export class EstadisticasModule implements OnModuleInit {
   constructor(

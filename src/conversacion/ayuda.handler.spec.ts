@@ -45,3 +45,21 @@ describe('AyudaHandler', () => {
     expect(texto).toContain('/permisos');
   });
 });
+
+describe('AyudaHandler y la IA', () => {
+  const conIa = { ...routerFalso, aceptaTextoLibre: true } as unknown as Router;
+
+  it('con la IA activa, al staff le cuenta que puede preguntar sin comando', async () => {
+    const { texto } = await new AyudaHandler(conIa, membresiasCon('editor')).ejecutar('u');
+
+    expect(texto).toContain('escríbeme una pregunta');
+  });
+
+  it('a un Viewer no se lo ofrece, ni a nadie si la IA está apagada', async () => {
+    const viewer = await new AyudaHandler(conIa, membresiasCon('viewer')).ejecutar('u');
+    const apagada = await new AyudaHandler(routerFalso, membresiasCon('admin')).ejecutar('u');
+
+    expect(viewer.texto).not.toContain('escríbeme una pregunta');
+    expect(apagada.texto).not.toContain('escríbeme una pregunta');
+  });
+});

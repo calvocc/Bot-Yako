@@ -1,0 +1,377 @@
+import type { Jugador } from '../../jugadores/jugadores.service';
+import { marcadorDe, type Partido } from '../../partidos/partido.mapper';
+import type { RendimientoPartido } from '../../resumen/resumen.service';
+import { competenciasDe, torneosDeJugador, type DatosAmbito } from '../../estadisticas/ambito';
+import {
+  calidadDeTiro,
+  calidadRegistro,
+  cifrasPorSesenta,
+  confianzaPorMuestra,
+  golesPorTramo,
+  masMenos,
+} from '../../estadisticas/analitica';
+import {
+  minutosPosibles,
+  rendimientoDelAmbito,
+  resultadosDe,
+  rivalesDe,
+  totalDe,
+  type FilaRendimiento,
+} from '../../estadisticas/rendimiento';
+import type { HerramientaIa } from '../proveedor-ia';
+import type { Seudonimos } from '../seudonimos';
+
+/**
+ * Las herramientas que puede pedir la IA en `/pregunta`. Todas de solo
+ * lectura y sobre los datos de la temporada ya cargados (`DatosAmbito`): la
+ * IA no ve la base y no elige equipo ni temporada —eso lo fija el bot con
+ * la sesión de quien pregunta—, así que no puede pedir datos de otro equipo
+ * aunque quisiera.
+ *
+ * Puras a propósito: se prueban con datos armados a mano, sin red ni base.
+ */
+
+const AMBITO = {
+  type: 'string',
+  description:
+    'Sobre qué partidos: "temporada", "ultimo_partido", o el nombre de un torneo (tal como aparece en la lista de torneos).',
+};
+
+export const DEFINICIONES: HerramientaIa[] = [
+  {
+    nombre: 'resumen_equipo',
+    descripcion:
+      'Resultados del equipo (PG/PE/PP, goles a favor y en contra) y totales de jugadas (tiros, atajadas, recuperaciones…), con qué jugadas no se registran bien.',
+    parametros: { type: 'object', properties: { ambito: AMBITO }, required: ['ambito'] },
+  },
+  {
+    nombre: 'ficha_jugador',
+    descripcion:
+      'Todo sobre un jugador: partidos y minutos, totales, cifras cada 60 minutos, precisión de tiro, nota media, +/- (goles con él en cancha y sin él) y desglose por torneo.',
+    parametros: {
+      type: 'object',
+      properties: {
+        jugador: { type: 'string', description: 'Alias del jugador, por ejemplo "J19".' },
+        ambito: AMBITO,
+      },
+      required: ['jugador', 'ambito'],
+    },
+  },
+  {
+    nombre: 'goles_por_tramo',
+    descripcion:
+      'En qué minutos el equipo marca y recibe goles: por tramos de 10 minutos, por tiempo, y cuántos goles recibió justo después de anotar.',
+    parametros: { type: 'object', properties: { ambito: AMBITO }, required: ['ambito'] },
+  },
+  {
+    nombre: 'minutos_plantel',
+    descripcion:
+      'Reparto de minutos y partidos jugados de cada jugador: quién juega mucho, quién poco y quién no jugó.',
+    parametros: { type: 'object', properties: { ambito: AMBITO }, required: ['ambito'] },
+  },
+  {
+    nombre: 'lista_partidos',
+    descripcion:
+      'Los partidos jugados: fecha, rival, torneo y marcador, del más reciente al más viejo.',
+    parametros: { type: 'object', properties: { ambito: AMBITO }, required: ['ambito'] },
+  },
+  {
+    nombre: 'historial_rival',
+    descripcion: 'Los partidos de la temporada contra un rival y cómo salieron.',
+    parametros: {
+      type: 'object',
+      properties: { rival: { type: 'string', description: 'Nombre del rival.' } },
+      required: ['rival'],
+    },
+  },
+];
+
+/** Cuando algo no se puede resolver: la IA lo lee y se lo explica al usuario. */
+interface ErrorHerramienta {
+  error: string;
+}
+
+/** Los datos de un ámbito ya filtrados de los de la temporada. */
+interface Recorte {
+  descripcion: string;
+  partidos: Partido[];
+  porPartido: RendimientoPartido[];
+  filas: FilaRendimiento[];
+}
+
+function normalizar(texto: string): string {
+  return texto
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .trim()
+    .toLocaleLowerCase('es');
+}
+
+export class HerramientasEquipo {
+  readonly definiciones = DEFINICIONES;
+
+  constructor(
+    private readonly temporada: Pick<
+      DatosAmbito,
+      'partidos' | 'plantilla' | 'porPartido' | 'filas'
+    >,
+    private readonly seudonimos: Seudonimos,
+  ) {}
+
+  /** Los torneos de la temporada, para el prompt (así la IA sabe qué nombres existen). */
+  torneos(): string[] {
+    return competenciasDe(this.temporada.partidos).map((c) => c.nombre);
+  }
+
+  /** Plantel con alias, dorsal y posición, para el prompt. Sin nombres. */
+  plantel(): { alias: string; dorsal: number | null; posicion: string | null }[] {
+    const posicion = new Map(this.temporada.plantilla.map((j: Jugador) => [j.id, j.posicion]));
+
+    return this.temporada.filas.map((f) => ({
+      alias: this.seudonimos.alias(f.jugadorId),
+      dorsal: f.dorsal,
+      posicion: posicion.get(f.jugadorId) ?? null,
+    }));
+  }
+
+  ejecutar(nombre: string, argumentos: Record<string, unknown>): unknown {
+    const texto = (clave: string): string =>
+      typeof argumentos[clave] === 'string' ? argumentos[clave] : '';
+
+    switch (nombre) {
+      case 'resumen_equipo':
+        return this.conRecorte(texto('ambito'), (r) => this.resumenEquipo(r));
+      case 'ficha_jugador':
+        return this.conRecorte(texto('ambito'), (r) => this.fichaJugador(r, texto('jugador')));
+      case 'goles_por_tramo':
+        return this.conRecorte(texto('ambito'), (r) => ({
+          ambito: r.descripcion,
+          ...golesPorTramo(r.porPartido),
+        }));
+      case 'minutos_plantel':
+        return this.conRecorte(texto('ambito'), (r) => this.minutosPlantel(r));
+      case 'lista_partidos':
+        return this.conRecorte(texto('ambito'), (r) => ({
+          ambito: r.descripcion,
+          partidos: r.partidos.map(describirPartido),
+        }));
+      case 'historial_rival':
+        return this.historialRival(texto('rival'));
+      default:
+        return { error: `No existe la herramienta "${nombre}".` } satisfies ErrorHerramienta;
+    }
+  }
+
+  private conRecorte(ambito: string, hacer: (recorte: Recorte) => unknown): unknown {
+    const recorte = this.recortar(ambito);
+
+    if ('error' in recorte) return recorte;
+
+    if (recorte.partidos.length === 0) {
+      return { ambito: recorte.descripcion, error: 'No hay partidos cerrados en este ámbito.' };
+    }
+
+    return hacer(recorte);
+  }
+
+  private recortar(ambito: string): Recorte | ErrorHerramienta {
+    const { partidos, porPartido, plantilla } = this.temporada;
+    const buscado = normalizar(ambito || 'temporada');
+    const armar = (descripcion: string, elegidos: Partido[]): Recorte => {
+      const ids = new Set(elegidos.map((p) => p.id));
+      const deEstos = porPartido.filter((p) => ids.has(p.partidoId));
+
+      return {
+        descripcion,
+        partidos: elegidos,
+        porPartido: deEstos,
+        filas: rendimientoDelAmbito(plantilla, deEstos),
+      };
+    };
+
+    if (buscado === 'temporada') return armar('temporada', partidos);
+
+    if (buscado === 'ultimo_partido' || buscado === 'ultimo partido') {
+      // `partidos` llega del más reciente al más viejo.
+      return armar('último partido', partidos.slice(0, 1));
+    }
+
+    const competencia = competenciasDe(partidos).find((c) => {
+      const nombre = normalizar(c.nombre);
+
+      return nombre === buscado || nombre.includes(buscado) || buscado.includes(nombre);
+    });
+
+    if (!competencia) {
+      return {
+        error: `No hay un torneo "${ambito}". Torneos de la temporada: ${this.torneos().join(', ') || 'ninguno'}.`,
+      };
+    }
+
+    return armar(
+      competencia.nombre,
+      partidos.filter((p) => p.competenciaId === competencia.id),
+    );
+  }
+
+  private noConfiables(porPartido: readonly RendimientoPartido[]): string[] {
+    return calidadRegistro(porPartido)
+      .filter((c) => c.estado !== 'ok')
+      .map((c) =>
+        c.estado === 'sin_registro'
+          ? `${c.jugada}: no se registró ninguna (seguramente no se anotan)`
+          : `${c.jugada}: se registró solo en ${c.partidosConRegistro} de ${porPartido.length} partidos`,
+      );
+  }
+
+  private resumenEquipo(r: Recorte): unknown {
+    const total = (campo: Parameters<typeof totalDe>[1]): number => totalDe(r.filas, campo);
+    const goles = total('goles');
+
+    return {
+      ambito: r.descripcion,
+      ...resultadosDe(r.partidos),
+      jugadas: {
+        goles,
+        asistencias: total('asistencias'),
+        tirosAlArco: total('tirosAlArco'),
+        tirosAfuera: total('tirosAfuera'),
+        ...calidadDeTiro({
+          goles,
+          tirosAlArco: total('tirosAlArco'),
+          tirosAfuera: total('tirosAfuera'),
+        }),
+        atajadas: total('atajadas'),
+        recuperaciones: total('recuperaciones'),
+        rechazos: total('rechazos'),
+        regates: total('regates'),
+        pases: total('pases'),
+        faltasCometidas: total('faltasCometidas'),
+        amarillas: total('amarillas'),
+        rojas: total('rojas'),
+      },
+      datosNoConfiables: this.noConfiables(r.porPartido),
+      confianza: confianzaPorMuestra(r.partidos.length, { media: 3, alta: 8 }),
+    };
+  }
+
+  private fichaJugador(r: Recorte, alias: string): unknown {
+    const jugadorId = this.seudonimos.idDe(alias);
+    const fila = jugadorId ? r.filas.find((f) => f.jugadorId === jugadorId) : undefined;
+
+    if (!jugadorId || !fila) {
+      return { error: `No hay ningún jugador "${alias}" en el plantel. Usa un alias de la lista.` };
+    }
+
+    const { conReloj } = minutosPosibles(r.porPartido);
+
+    return {
+      jugador: alias,
+      ambito: r.descripcion,
+      partidos: { jugados: fila.partidos, delEquipo: r.partidos.length },
+      minutos: fila.partidosConReloj > 0 ? fila.minutos : null,
+      partidosConReloj: { jugados: fila.partidosConReloj, delEquipo: conReloj },
+      notaMedia: unDecimal(fila.promedio),
+      totales: {
+        goles: fila.goles,
+        asistencias: fila.asistencias,
+        tirosAlArco: fila.tirosAlArco,
+        tirosAfuera: fila.tirosAfuera,
+        recuperaciones: fila.recuperaciones,
+        rechazos: fila.rechazos,
+        regates: fila.regates,
+        pases: fila.pases,
+        faltasCometidas: fila.faltasCometidas,
+        faltasRecibidas: fila.faltasRecibidas,
+        amarillas: fila.amarillas,
+        rojas: fila.rojas,
+        ...(fila.esArquero
+          ? {
+              atajadas: fila.atajadas,
+              penalesAtajados: fila.penalesAtajados,
+              golesRecibidos: fila.golesRecibidos,
+            }
+          : {}),
+      },
+      tiro: calidadDeTiro(fila),
+      cadaSesentaMinutos: cifrasPorSesenta(r.porPartido, jugadorId),
+      masMenos: masMenos(r.porPartido, jugadorId),
+      ...(r.descripcion === 'temporada'
+        ? {
+            porTorneo: torneosDeJugador(
+              {
+                partidos: r.partidos,
+                plantilla: this.temporada.plantilla,
+                porPartido: r.porPartido,
+              },
+              jugadorId,
+            ).map((t) => ({ ...t, promedio: unDecimal(t.promedio) })),
+          }
+        : {}),
+      datosNoConfiables: this.noConfiables(r.porPartido),
+      confianza: confianzaPorMuestra(fila.partidos, { media: 3, alta: 8 }),
+    };
+  }
+
+  private minutosPlantel(r: Recorte): unknown {
+    const posibles = minutosPosibles(r.porPartido);
+    const jugadores = r.filas.map((f) => ({
+      jugador: this.seudonimos.alias(f.jugadorId),
+      partidos: f.partidos,
+      minutos: f.partidosConReloj > 0 ? f.minutos : null,
+    }));
+    const conMinutos = r.filas.filter((f) => f.partidosConReloj > 0);
+
+    return {
+      ambito: r.descripcion,
+      partidosDelEquipo: r.partidos.length,
+      partidosConReloj: posibles.conReloj,
+      minutosPosiblesPorJugador: posibles.minutos,
+      promedioMinutos:
+        conMinutos.length > 0
+          ? Math.round(conMinutos.reduce((s, f) => s + f.minutos, 0) / conMinutos.length)
+          : null,
+      sinJugar: jugadores.filter((j) => j.partidos === 0).map((j) => j.jugador),
+      jugadores: jugadores.sort(
+        (a, b) => (a.minutos ?? 0) - (b.minutos ?? 0) || a.partidos - b.partidos,
+      ),
+      nota:
+        posibles.sinReloj > 0
+          ? `${posibles.sinReloj} partidos se cargaron sin reloj: sus minutos no se conocen.`
+          : undefined,
+    };
+  }
+
+  private historialRival(rival: string): unknown {
+    const buscado = normalizar(rival);
+    const resumen = rivalesDe(this.temporada.partidos).find((r) => {
+      const nombre = normalizar(r.nombre);
+
+      return nombre === buscado || nombre.includes(buscado) || buscado.includes(nombre);
+    });
+
+    if (!buscado || !resumen) {
+      return { rival, partidos: 0, nota: 'No hay partidos contra ese rival en la temporada.' };
+    }
+
+    const { lista, ...resultados } = resumen;
+
+    return { ...resultados, partidosJugados: lista.map(describirPartido) };
+  }
+}
+
+function unDecimal(valor: number | null): number | null {
+  return valor === null ? null : Math.round(valor * 10) / 10;
+}
+
+function describirPartido(p: Partido): Record<string, unknown> {
+  const { propio, rival } = marcadorDe(p);
+
+  return {
+    fecha: p.fecha,
+    rival: p.rival,
+    torneo: p.competenciaNombre ?? 'Sin competencia',
+    marcador: `${propio}-${rival}`,
+    resultado: propio > rival ? 'ganado' : propio === rival ? 'empatado' : 'perdido',
+  };
+}

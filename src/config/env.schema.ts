@@ -43,6 +43,17 @@ export const envSchema = z
     WHATSAPP_ACCESS_TOKEN: z.string().optional(),
     WHATSAPP_VERIFY_TOKEN: z.string().optional(),
     WHATSAPP_APP_SECRET: z.string().optional(),
+
+    /**
+     * IA (preguntas por texto libre). Todo opcional: sin la clave del proveedor elegido el
+     * comando no se registra y el resto del bot sigue igual. Cambiar de
+     * proveedor o de modelo es solo cambiar estas variables (ver `src/ia`).
+     */
+    IA_PROVEEDOR: z.enum(['openai']).default('openai'),
+    IA_MODELO: z.string().min(1).default('gpt-4o-mini'),
+    OPENAI_API_KEY: z.string().min(1).optional(),
+    /** Preguntas por equipo y por día: tope de costo. */
+    IA_PREGUNTAS_POR_DIA: z.coerce.number().int().positive().default(30),
   })
   // Si alguien enciende WhatsApp, exigimos la config completa en el arranque
   // en vez de fallar en el primer mensaje entrante.
