@@ -162,6 +162,13 @@
       "when": 1797115627404,
       "tag": "0022_consultas_ia",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797117326585,
+      "tag": "0023_consultas_ia_familias",
+      "breakpoints": true
     }
   ]
 }

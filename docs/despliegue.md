@@ -30,21 +30,22 @@ Dokploy sigue la rama `main` del repo (`customGitBranch: main`, `autoDeploy` ant
 
 ## Variables de entorno
 
-| Variable                  | Obligatoria | De dónde sale                                                                             |
-| ------------------------- | :---------: | ----------------------------------------------------------------------------------------- |
-| `NODE_ENV`                |      —      | `production`                                                                              |
-| `PORT`                    |      —      | El contenedor escucha 3000; Dokploy publica el dominio hacia ese puerto                   |
-| `APP_VERSION`             |      —      | Opcional: si se define, `/health` la reporta en vez de la de `package.json`               |
-| `DATABASE_URL`            |     ✅      | Supabase → Settings → Database → Connection string → **Transaction pooler** (puerto 6543) |
-| `DATABASE_MIGRATION_URL`  |     ✅      | La misma pantalla → **Direct connection** (puerto 5432)                                   |
-| `TELEGRAM_BOT_TOKEN`      |     ✅      | BotFather                                                                                 |
-| `TELEGRAM_WEBHOOK_SECRET` |     ✅      | Cadena aleatoria: `openssl rand -hex 32`                                                  |
-| `TELEGRAM_WEBHOOK_URL`    |      —      | El dominio público de Dokploy                                                             |
-| `REDIS_URL`               |      —      | Upstash → la URL `rediss://…`                                                             |
-| `OPENAI_API_KEY`          |      —      | platform.openai.com → API keys. Sin ella, la IA queda apagada                             |
-| `IA_PROVEEDOR`            |      —      | `openai` (por defecto)                                                                    |
-| `IA_MODELO`               |      —      | `gpt-4o-mini` (por defecto). Cambiar de modelo es solo cambiar esto                       |
-| `IA_PREGUNTAS_POR_DIA`    |      —      | Tope de preguntas por equipo y por día (por defecto 30)                                   |
+| Variable                       | Obligatoria | De dónde sale                                                                             |
+| ------------------------------ | :---------: | ----------------------------------------------------------------------------------------- |
+| `NODE_ENV`                     |      —      | `production`                                                                              |
+| `PORT`                         |      —      | El contenedor escucha 3000; Dokploy publica el dominio hacia ese puerto                   |
+| `APP_VERSION`                  |      —      | Opcional: si se define, `/health` la reporta en vez de la de `package.json`               |
+| `DATABASE_URL`                 |     ✅      | Supabase → Settings → Database → Connection string → **Transaction pooler** (puerto 6543) |
+| `DATABASE_MIGRATION_URL`       |     ✅      | La misma pantalla → **Direct connection** (puerto 5432)                                   |
+| `TELEGRAM_BOT_TOKEN`           |     ✅      | BotFather                                                                                 |
+| `TELEGRAM_WEBHOOK_SECRET`      |     ✅      | Cadena aleatoria: `openssl rand -hex 32`                                                  |
+| `TELEGRAM_WEBHOOK_URL`         |      —      | El dominio público de Dokploy                                                             |
+| `REDIS_URL`                    |      —      | Upstash → la URL `rediss://…`                                                             |
+| `OPENAI_API_KEY`               |      —      | platform.openai.com → API keys. Sin ella, la IA queda apagada                             |
+| `IA_PROVEEDOR`                 |      —      | `openai` (por defecto)                                                                    |
+| `IA_MODELO`                    |      —      | `gpt-4o-mini` (por defecto). Cambiar de modelo es solo cambiar esto                       |
+| `IA_PREGUNTAS_POR_DIA`         |      —      | Tope de preguntas del staff por equipo y por día (por defecto 30)                         |
+| `IA_PREGUNTAS_FAMILIA_POR_DIA` |      —      | Tope de preguntas de cada familia por día, aparte del staff (por defecto 5)               |
 
 Las cuatro obligatorias se validan al arrancar: si falta alguna, el proceso no levanta y el log dice
 cuál. Es deliberado — es preferible un despliegue que falla claro a un bot a medio configurar
@@ -52,8 +53,10 @@ respondiéndole mal a la gente en mitad de un partido.
 
 ### La IA es opcional
 
-No hay comando: lo que el staff (Editor o Admin) escribe sin `/` y fuera de otra conversación es
-una pregunta para la IA. Necesita la clave del proveedor (`OPENAI_API_KEY` para
+No hay comando: lo que se escribe sin `/` y fuera de otra conversación es una pregunta para la IA.
+El staff (Editor o Admin) pregunta sobre todo el equipo; una familia vinculada a un jugador, solo
+sobre su hijo (las herramientas de plantel no se le ofrecen ni se ejecutan, y la ficha de otro
+chico vuelve como error). Necesita la clave del proveedor (`OPENAI_API_KEY` para
 `IA_PROVEEDOR=openai`). Sin ella el texto suelto se responde como siempre, `/ayuda` no la menciona
 y el log de arranque dice `IA apagada`. Con ella dice `IA activa: openai / gpt-4o-mini`. A la IA nunca le llegan nombres de
 chicos (van como alias, `J19`), y cada respuesta queda en `consultas_ia`, también con alias, para

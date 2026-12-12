@@ -5,19 +5,28 @@ import { AgenteService } from './agente.service';
 import type { ConsultasIaRepo } from './consultas-ia.repo';
 import { temporadaDePrueba } from './testing/temporada-de-prueba';
 
-function armar(guion: ConstructorParameters<typeof ProveedorIaFalso>[0], yaHechas = 0) {
+const TOPES: Record<string, number> = { IA_PREGUNTAS_POR_DIA: 30, IA_PREGUNTAS_FAMILIA_POR_DIA: 5 };
+
+function armar(
+  guion: ConstructorParameters<typeof ProveedorIaFalso>[0],
+  yaHechas = 0,
+  yaHechasFamilia = 0,
+) {
   const proveedor = new ProveedorIaFalso(guion);
   const registrar = jest.fn().mockResolvedValue('consulta-1');
-  const contarDesde = jest.fn().mockResolvedValue(yaHechas);
+  const contarDelStaffDesde = jest.fn().mockResolvedValue(yaHechas);
+  const contarDeFamiliaDesde = jest.fn().mockResolvedValue(yaHechasFamilia);
   const agente = new AgenteService(
     proveedor,
     { datosDe: jest.fn().mockResolvedValue(temporadaDePrueba()) } as unknown as AmbitoService,
-    { registrar, contarDesde } as unknown as ConsultasIaRepo,
-    { get: () => 30 } as unknown as TypedConfigService,
+    { registrar, contarDelStaffDesde, contarDeFamiliaDesde } as unknown as ConsultasIaRepo,
+    { get: (clave: string) => TOPES[clave] } as unknown as TypedConfigService,
   );
 
-  return { agente, proveedor, registrar };
+  return { agente, proveedor, registrar, contarDeFamiliaDesde };
 }
+
+const hernanId = temporadaDePrueba().plantilla.find((j) => j.dorsal === 19)!.id;
 
 const entrada = { equipoId: 'e1', equipoNombre: 'Sub-11', ahora: new Date('2026-10-10T12:00:00Z') };
 
@@ -125,5 +134,61 @@ describe('AgenteService', () => {
     expect(sistema.startsWith('Eres el asistente de estadísticas de Yako')).toBe(true);
     expect(sistema).toContain('Plantel: J19, J10, J4.');
     expect(sistema).toContain('Torneos de la temporada: Liga del Atlántico, Copa Verano.');
+  });
+});
+
+describe('AgenteService para una familia', () => {
+  const deFamilia = { ...entrada, usuarioId: 'papa-1', familia: { jugadorId: hernanId } };
+
+  it('el prompt habla solo de su hijo y la ficha de otro chico no sale', async () => {
+    const { agente, proveedor, registrar } = armar([
+      { llamadas: [{ id: 'c1', nombre: 'ficha_jugador', argumentos: { jugador: 'J10' } }] },
+      { texto: 'Solo puedo contarte sobre J19.' },
+    ]);
+
+    const resultado = await agente.preguntar({ ...deFamilia, pregunta: '¿Y Jacob?' });
+
+    const sistema = proveedor.pedidos[0].sistema;
+
+    expect(sistema).toContain('Te pregunta la familia de J19');
+    expect(sistema).toContain('Jugador: J19.');
+    expect(sistema).not.toContain('J10');
+    expect(proveedor.pedidos[0].herramientas.map((h) => h.nombre)).not.toContain('minutos_plantel');
+    expect(proveedor.pedidos[1].mensajes.at(-1)).toMatchObject({
+      rol: 'herramienta',
+      resultado: expect.stringContaining('Solo puedes consultar a J19') as unknown,
+    });
+    expect(resultado).toMatchObject({ texto: 'Solo puedo contarte sobre Hernán Rosas.' });
+    expect(registrar).toHaveBeenCalledWith(
+      expect.objectContaining({ audiencia: 'familia', usuarioId: 'papa-1' }),
+    );
+  });
+
+  it('tiene su propio tope por persona, aparte del staff', async () => {
+    const { agente, proveedor, contarDeFamiliaDesde } = armar([], 30, 5);
+
+    expect(await agente.preguntar({ ...deFamilia, pregunta: 'x' })).toEqual({
+      tipo: 'cuota',
+      limite: 5,
+    });
+    expect(contarDeFamiliaDesde).toHaveBeenCalledWith('papa-1', expect.any(Date));
+    expect(proveedor.pedidos).toHaveLength(0);
+  });
+
+  it('un tope de staff agotado no frena a la familia', async () => {
+    const { agente } = armar([{ texto: 'ok' }], 30, 0);
+
+    expect(await agente.preguntar({ ...deFamilia, pregunta: 'x' })).toMatchObject({
+      tipo: 'respuesta',
+    });
+  });
+
+  it('un jugador que no es del equipo no se responde', async () => {
+    const { agente, proveedor } = armar([{ texto: 'ok' }]);
+
+    expect(
+      await agente.preguntar({ ...deFamilia, familia: { jugadorId: 'otro' }, pregunta: 'x' }),
+    ).toEqual({ tipo: 'error' });
+    expect(proveedor.pedidos).toHaveLength(0);
   });
 });

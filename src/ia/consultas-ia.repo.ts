@@ -2,9 +2,12 @@ import { Injectable } from '@nestjs/common';
 import { and, count, eq, gte } from 'drizzle-orm';
 import { DbService } from '../db/db.service';
 import { consultasIa } from '../db/schema';
+import type { AudienciaIa } from '../db/schema/consultas-ia';
 
 export interface NuevaConsultaIa {
   equipoId: string;
+  usuarioId?: string;
+  audiencia: AudienciaIa;
   proveedor: string;
   modelo: string;
   preguntaAnonima: string;
@@ -29,12 +32,38 @@ export class ConsultasIaRepo {
     return fila.id;
   }
 
-  /** Cuántas respondió el equipo desde `desde`: para el tope diario. */
-  async contarDesde(equipoId: string, desde: Date): Promise<number> {
+  /**
+   * Cuántas respondió el staff del equipo desde `desde`: para el tope diario.
+   * Las de las familias no cuentan acá —tienen su propio tope por persona—,
+   * así veinte papás preguntando no le dejan al entrenador sin preguntas.
+   */
+  async contarDelStaffDesde(equipoId: string, desde: Date): Promise<number> {
     const [fila] = await this.db.db
       .select({ total: count() })
       .from(consultasIa)
-      .where(and(eq(consultasIa.equipoId, equipoId), gte(consultasIa.creadoEn, desde)));
+      .where(
+        and(
+          eq(consultasIa.equipoId, equipoId),
+          eq(consultasIa.audiencia, 'staff'),
+          gte(consultasIa.creadoEn, desde),
+        ),
+      );
+
+    return fila?.total ?? 0;
+  }
+
+  /** Cuántas hizo esta persona como familia desde `desde`: su tope diario. */
+  async contarDeFamiliaDesde(usuarioId: string, desde: Date): Promise<number> {
+    const [fila] = await this.db.db
+      .select({ total: count() })
+      .from(consultasIa)
+      .where(
+        and(
+          eq(consultasIa.usuarioId, usuarioId),
+          eq(consultasIa.audiencia, 'familia'),
+          gte(consultasIa.creadoEn, desde),
+        ),
+      );
 
     return fila?.total ?? 0;
   }

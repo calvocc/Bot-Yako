@@ -19,6 +19,13 @@ export interface EquipoDelUsuario {
   rol: Rol;
 }
 
+export interface HijoDelUsuario {
+  jugadorId: string;
+  jugadorNombre: string;
+  equipoId: string;
+  equipoNombre: string;
+}
+
 export interface MiembroDelEquipo {
   usuarioId: string;
   nombre: string;
@@ -195,13 +202,12 @@ export class MembresiasService {
    * `/mishijos`. Solo los activos: uno dado de baja ya no le da acceso al
    * equipo (ver `equiposDe`), así que tampoco tiene sentido listarlo acá.
    */
-  async hijosDe(
-    usuarioId: string,
-  ): Promise<{ jugadorId: string; jugadorNombre: string; equipoNombre: string }[]> {
+  async hijosDe(usuarioId: string): Promise<HijoDelUsuario[]> {
     return this.db.db
       .select({
         jugadorId: jugadores.id,
         jugadorNombre: jugadores.nombre,
+        equipoId: equipos.id,
         equipoNombre: equipos.nombre,
       })
       .from(usuariosJugadores)

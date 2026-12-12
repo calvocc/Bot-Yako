@@ -24,11 +24,16 @@ const MAX_TOKENS = 900;
 /** Cuántos intercambios anteriores se le recuerdan, para preguntas de seguimiento. */
 const INTERCAMBIOS_RECORDADOS = 2;
 
+/** Una familia pregunta sobre su hijo: el bot ya verificó el vínculo. */
+export interface PreguntaDeFamilia {
+  jugadorId: string;
+}
+
 /**
  * Las reglas no cambian entre preguntas ni entre equipos: van primero, así
  * los proveedores que cachean el comienzo del prompt lo reaprovechan.
  */
-export const REGLAS = `Eres el asistente de estadísticas de Yako, un bot que registra los partidos de equipos de fútbol infantil (niños de 8 a 12 años). Respondes preguntas de entrenadores sobre su equipo.
+export const REGLAS = `Eres el asistente de estadísticas de Yako, un bot que registra los partidos de equipos de fútbol infantil (niños de 8 a 12 años). Respondes preguntas sobre un equipo: del staff (entrenadores) o de la familia de un jugador. Quién pregunta va al final, con el plantel.
 
 Reglas:
 - Responde en español, breve y claro, para leer en Telegram: pocas líneas y viñetas con "•" si ayudan. Texto plano: sin markdown, sin asteriscos, sin tablas ni títulos.
@@ -37,7 +42,7 @@ Reglas:
 - Los jugadores aparecen con alias (por ejemplo J19). Escribe siempre el alias tal cual, sin cambiarlo ni explicarlo: el bot lo reemplaza por el nombre.
 - Si en la pregunta aparecen varios alias separados por "/" (por ejemplo "J8/J11"), el nombre es ambiguo: pregunta a cuál se refiere antes de consultar.
 - Son niños: tono positivo y formativo. Compara a cada niño consigo mismo (torneo a torneo), no armes rankings de quién es mejor o peor. Lo que haya que trabajar, dilo como un objetivo concreto.
-- Cuando sea útil, cierra con una sugerencia práctica para el entrenador (1 línea).
+- Cuando sea útil, cierra con una sugerencia práctica para quien pregunta (1 línea).
 - Si la pregunta no es sobre el equipo o sus partidos, responde amablemente que solo puedes ayudar con las estadísticas del equipo.`;
 
 /**
@@ -64,18 +69,29 @@ export class AgenteService {
     equipoId: string;
     equipoNombre: string;
     pregunta: string;
+    /** Quién pregunta: para el tope de cada familia y el registro. */
+    usuarioId?: string;
+    /** Si viene, pregunta una familia y la IA solo ve a ese chico. */
+    familia?: PreguntaDeFamilia;
     anteriores?: readonly IntercambioIa[];
     ahora?: Date;
   }): Promise<ResultadoPregunta & { preguntaAnonima?: string; respuestaAnonima?: string }> {
     const ahora = entrada.ahora ?? new Date();
-    const limite = this.config.get('IA_PREGUNTAS_POR_DIA');
+    const { familia } = entrada;
     const inicioDelDia = new Date(ahora);
 
     inicioDelDia.setHours(0, 0, 0, 0);
 
-    if ((await this.consultas.contarDesde(entrada.equipoId, inicioDelDia)) >= limite) {
-      return { tipo: 'cuota', limite };
-    }
+    const limite = this.config.get(
+      familia ? 'IA_PREGUNTAS_FAMILIA_POR_DIA' : 'IA_PREGUNTAS_POR_DIA',
+    );
+    const hechas = familia
+      ? entrada.usuarioId
+        ? await this.consultas.contarDeFamiliaDesde(entrada.usuarioId, inicioDelDia)
+        : limite
+      : await this.consultas.contarDelStaffDesde(entrada.equipoId, inicioDelDia);
+
+    if (hechas >= limite) return { tipo: 'cuota', limite };
 
     const inicio = Date.now();
 
@@ -89,11 +105,19 @@ export class AgenteService {
           .filter((f) => !datos.plantilla.some((j) => j.id === f.jugadorId))
           .map((f) => ({ id: f.jugadorId, nombre: f.nombre, dorsal: f.dorsal })),
       ]);
-      const herramientas = new HerramientasEquipo(datos, seudonimos);
+      if (familia && !datos.plantilla.some((j) => j.id === familia.jugadorId)) {
+        throw new Error('El jugador de la familia no está en el plantel del equipo');
+      }
+
+      const herramientas = new HerramientasEquipo(datos, seudonimos, familia?.jugadorId);
       const preguntaAnonima = seudonimos.anonimizar(entrada.pregunta);
       const { texto, usadas, uso } = await this.conversar(
         herramientas,
-        contextoDelEquipo(herramientas, ahora),
+        contextoDelEquipo(
+          herramientas,
+          ahora,
+          familia ? seudonimos.alias(familia.jugadorId) : null,
+        ),
         [
           ...(entrada.anteriores ?? [])
             .slice(-INTERCAMBIOS_RECORDADOS)
@@ -106,6 +130,8 @@ export class AgenteService {
       );
       const consultaId = await this.consultas.registrar({
         equipoId: entrada.equipoId,
+        usuarioId: entrada.usuarioId,
+        audiencia: familia ? 'familia' : 'staff',
         proveedor: this.proveedor.proveedor,
         modelo: this.proveedor.modelo,
         preguntaAnonima,
@@ -175,17 +201,33 @@ export class AgenteService {
   }
 }
 
-/** Lo que cambia por equipo: plantel con alias y torneos. Va después de las reglas. */
-export function contextoDelEquipo(herramientas: HerramientasEquipo, ahora: Date): string {
+/**
+ * Lo que cambia por pregunta: quién pregunta, plantel con alias y torneos.
+ * Va después de las reglas. Para una familia, el "plantel" es solo su hijo.
+ */
+export function contextoDelEquipo(
+  herramientas: HerramientasEquipo,
+  ahora: Date,
+  aliasDelHijo: string | null = null,
+): string {
   const plantel = herramientas
     .plantel()
     .map((j) => `${j.alias}${j.posicion ? ` (${j.posicion})` : ''}`)
     .join(', ');
   const torneos = herramientas.torneos();
 
+  const quien = aliasDelHijo
+    ? [
+        `Te pregunta la familia de ${aliasDelHijo}. Habla solo de ${aliasDelHijo} y de los resultados del equipo: no des datos de otros chicos ni compares a ${aliasDelHijo} con sus compañeros.`,
+        `Si preguntan por otro chico, explica con amabilidad que solo puedes contarles sobre ${aliasDelHijo}.`,
+        'La sugerencia final es para la familia: algo para animar o practicar en casa, nunca una crítica al entrenador ni a las decisiones de quién juega.',
+      ]
+    : ['Te pregunta el staff del equipo.'];
+
   return [
+    ...quien,
     `Fecha de hoy: ${ahora.toISOString().slice(0, 10)}. Temporada ${temporadaActual(ahora)}.`,
-    `Plantel: ${plantel || 'sin jugadores'}.`,
+    `${aliasDelHijo ? 'Jugador' : 'Plantel'}: ${plantel || 'sin jugadores'}.`,
     `Torneos de la temporada: ${torneos.length > 0 ? torneos.join(', ') : 'todavía no hay partidos cerrados'}.`,
   ].join('\n');
 }

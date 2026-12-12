@@ -42,9 +42,12 @@ describe('Preguntas a la IA por texto libre (e2e)', () => {
   const guion: ConstructorParameters<typeof ProveedorIaFalso>[0] = [];
   const proveedor = new ProveedorIaFalso(guion);
 
-  let siguiente = 1;
+  // Ids de chat distintos en cada corrida: sin Redis las sesiones quedan en
+  // Postgres, y un chat repetido arrancaría en la conversación de la corrida
+  // anterior (con un jugador que ya se borró).
+  let siguiente = 900_000_000 + (Date.now() % 1_000_000) * 100;
   const nuevoCanal = () => {
-    const id = String(980000 + siguiente++);
+    const id = String(siguiente++);
     return { canalUserId: id, chatId: id };
   };
 
@@ -100,12 +103,13 @@ describe('Preguntas a la IA por texto libre (e2e)', () => {
       usuarioId,
     );
 
-    await jugadores.crear(equipo.id, 'Hernán Rosas', 19);
+    const hernan = await jugadores.crear(equipo.id, 'Hernán Rosas', 19);
+    const jacob = await jugadores.crear(equipo.id, 'Jacob Díaz', 10);
 
     const decir = (texto: string) => procesador.procesar(textoDePrueba(texto, canal));
     const tocar = (id: string) => procesador.procesar(seleccionDePrueba(id, canal));
 
-    return { canal, usuarioId, equipo, decir, tocar };
+    return { canal, usuarioId, equipo, hernan, jacob, decir, tocar };
   };
 
   it('responde con datos del bot, sin mandar nombres a la IA, y se puede calificar', async () => {
@@ -197,5 +201,64 @@ describe('Preguntas a la IA por texto libre (e2e)', () => {
 
     expect(adaptador.ultimo.respuesta.texto).toContain('No estoy seguro');
     expect(proveedor.pedidos).toHaveLength(0);
+  });
+
+  describe('una familia', () => {
+    const papaDe = async (...jugadorIds: string[]) => {
+      const canal = nuevoCanal();
+      const usuarioId = await identidad.resolverUsuario(textoDePrueba('', canal));
+
+      for (const id of jugadorIds) await membresias.vincularAJugador(usuarioId, id);
+
+      return {
+        usuarioId,
+        decir: (texto: string) => procesador.procesar(textoDePrueba(texto, canal)),
+        tocar: (id: string) => procesador.procesar(seleccionDePrueba(id, canal)),
+      };
+    };
+
+    it('pregunta sin comando y la IA solo ve a su hijo', async () => {
+      const { equipo, hernan } = await escenario('Familia');
+      const papa = await papaDe(hernan.id);
+
+      guion.push({ texto: 'J19 todavía no jugó partidos cerrados.' });
+      await papa.decir('¿Cómo le va a Hernán?');
+
+      expect(adaptador.ultimo.respuesta.texto).toContain('Hernán Rosas todavía no jugó');
+
+      const pedido = proveedor.pedidos[0];
+
+      expect(pedido.sistema).toContain('Te pregunta la familia de J19');
+      expect(pedido.sistema).not.toContain('J10');
+      expect(pedido.herramientas.map((h) => h.nombre)).not.toContain('minutos_plantel');
+
+      const filas = await db.db.execute<{ audiencia: string; usuario_id: string }>(
+        sql`select audiencia, usuario_id from consultas_ia where equipo_id = ${equipo.id}`,
+      );
+
+      expect([...filas]).toEqual([{ audiencia: 'familia', usuario_id: papa.usuarioId }]);
+    });
+
+    it('con dos hijos, primero elige de quién es la pregunta', async () => {
+      const { hernan, jacob } = await escenario('DosHijos');
+      const papa = await papaDe(hernan.id, jacob.id);
+
+      await papa.decir('¿Cómo le fue en la Copa?');
+
+      const botones = adaptador.ultimo.respuesta.botones ?? [];
+
+      expect(adaptador.ultimo.respuesta.texto).toContain('¿Sobre quién es la pregunta?');
+      expect(botones.map((b) => b.texto)).toEqual(['Hernán · Sub-11', 'Jacob · Sub-11']);
+      expect(proveedor.pedidos).toHaveLength(0);
+
+      guion.push({ texto: 'J10 viene bien.' });
+      await papa.tocar(botones[1].id);
+
+      expect(adaptador.ultimo.respuesta.texto).toContain('Jacob Díaz viene bien.');
+      expect(proveedor.pedidos[0].sistema).toContain('Te pregunta la familia de J10');
+      expect(proveedor.pedidos[0].mensajes.at(-1)).toMatchObject({
+        texto: '¿Cómo le fue en la Copa?',
+      });
+    });
   });
 });
