@@ -298,4 +298,36 @@ describe('ResumenService.rendimientoDe', () => {
     expect(golesRecibidos.get('del-arco')).toBe(1);
     expect(golesRecibidos.get('de-campo')).toBe(0);
   });
+
+  it('trae la cronología de goles: a favor, en contra y autogoles de cada lado', async () => {
+    const golRival: EventoCargado = {
+      ...gol('rival', 20),
+      equipoOrigen: 'rival',
+      jugadorId: null,
+      tiempo: 2,
+    };
+    const autogolPropio: EventoCargado = { ...gol('jacob', 30), tipo: 'autogol' };
+    const autogolRival: EventoCargado = {
+      ...gol('rival', 40),
+      tipo: 'autogol',
+      equipoOrigen: 'rival',
+      minutoCalculado: null,
+    };
+
+    const { cronologia } = await servicio(
+      [gol('jacob', 5), golRival, autogolPropio, autogolRival],
+      ['jacob'],
+    ).rendimientoDe(partido(), [campo('jacob')]);
+
+    expect(cronologia).toEqual({
+      titulares: ['jacob'],
+      cambios: [],
+      goles: [
+        { minuto: 5, tiempo: 1, aFavor: true },
+        { minuto: 20, tiempo: 2, aFavor: false },
+        { minuto: 30, tiempo: 1, aFavor: false },
+        { minuto: null, tiempo: 1, aFavor: true },
+      ],
+    });
+  });
 });
