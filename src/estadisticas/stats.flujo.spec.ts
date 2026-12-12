@@ -9,6 +9,7 @@ import type { PartidosService } from '../partidos/partidos.service';
 import type { RendimientoPartido, ResumenService } from '../resumen/resumen.service';
 import type { EntrenamientosService } from '../entrenamientos/entrenamientos.service';
 import { AmbitoService } from './ambito';
+import { RegistroAnalisis, type PedidoAnalisis } from './analisis';
 import { temporadaActual } from './estadisticas.service';
 import { PASOS_STATS, StatsFlujo } from './stats.flujo';
 import type { PdfService } from '../pdf/pdf.service';
@@ -98,7 +99,12 @@ const RENDIMIENTOS: Record<string, RendimientoPartido> = {
   },
 };
 
-function flujo(): {
+interface Opciones {
+  membresias?: MembresiasService;
+  analisis?: RegistroAnalisis;
+}
+
+function flujo(opciones: Opciones = {}): {
   pasos: Map<string, Paso>;
   generar: jest.Mock;
   pdf: PdfService;
@@ -135,12 +141,13 @@ function flujo(): {
       }),
   } as unknown as EntrenamientosService;
   const construido = new StatsFlujo(
-    {} as MembresiasService,
+    opciones.membresias ?? ({} as MembresiasService),
     ambitos,
     resumen,
     jugadores,
     entrenamientos,
     pdf,
+    opciones.analisis ?? new RegistroAnalisis(),
   ).construir();
 
   return { pasos: new Map(construido.pasos.map((p) => [p.id, p])), generar, pdf };
@@ -152,16 +159,25 @@ const contexto = (datos: DatosFlujo, seleccion = ''): ContextoFlujo => ({
   usuarioId: 'u1',
 });
 
-async function entrar(pasoId: string, datos: DatosFlujo): Promise<RespuestaBot> {
-  const entrada = await flujo().pasos.get(pasoId)?.entrar(contexto(datos));
+async function entrar(
+  pasoId: string,
+  datos: DatosFlujo,
+  opciones: Opciones = {},
+): Promise<RespuestaBot> {
+  const entrada = await flujo(opciones).pasos.get(pasoId)?.entrar(contexto(datos));
 
   if (!entrada || !('respuesta' in entrada)) throw new Error('esperaba una respuesta');
 
   return entrada.respuesta;
 }
 
-async function tocar(pasoId: string, datos: DatosFlujo, seleccion: string): Promise<Transicion> {
-  const paso = flujo().pasos.get(pasoId);
+async function tocar(
+  pasoId: string,
+  datos: DatosFlujo,
+  seleccion: string,
+  opciones: Opciones = {},
+): Promise<Transicion> {
+  const paso = flujo(opciones).pasos.get(pasoId);
 
   if (!paso?.recibir) throw new Error(`el paso ${pasoId} no recibe`);
 
@@ -375,6 +391,122 @@ describe('StatsFlujo — resultados', () => {
     expect(enPartido.texto).toContain('⚽ 1 gol');
     expect(enPartido.texto).toContain('sin registro de minutos');
     expect(ids(enPartido)).toEqual(['st:volver', 'cmd:pdf', 'st:menu']);
+  });
+});
+
+describe('StatsFlujo — 🧠 Análisis de la ficha', () => {
+  const FICHA = {
+    statsOpcion: 'jugadores',
+    statsAmbito: 'campeonato',
+    statsCompetencia: LIGA,
+    statsJugador: JACOB,
+  };
+  const membresias = (rol: 'staff' | 'familia' | 'viewer') =>
+    ({
+      equiposDe: () =>
+        Promise.resolve(rol === 'staff' ? [{ equipoId: 'eq1', equipoNombre: 'Sub-11' }] : []),
+      hijosDe: () =>
+        Promise.resolve(
+          rol === 'familia' ? [{ jugadorId: JACOB, equipoId: 'eq1', equipoNombre: 'Sub-11' }] : [],
+        ),
+    }) as unknown as MembresiasService;
+  const registro = () => {
+    const analisis = new RegistroAnalisis();
+    const pedidos: PedidoAnalisis[] = [];
+
+    analisis.registrar((pedido) => {
+      pedidos.push(pedido);
+
+      return Promise.resolve({
+        tipo: 'analisis',
+        analisis: {
+          resumen: 'Jacob jugó en la Liga y marcó 2 goles.',
+          fortalezas: [{ cifra: '2', unidad: 'GOLES', texto: 'Definió bien.' }],
+          mejorar: 'Probar más tiros desde afuera.',
+          meta: 'Llegar a 3 tiros al arco cada 60 minutos.',
+        },
+        comparacion: { anterior: 'Resto de la temporada', actual: 'Liga', filas: [] },
+      });
+    });
+
+    return { analisis, pedidos };
+  };
+
+  it('sin IA no aparece el botón', async () => {
+    const ficha = await entrar(PASOS_STATS.jugador, FICHA, { membresias: membresias('staff') });
+
+    expect(ids(ficha)).toEqual(['st:volver', 'cmd:pdf', 'st:menu']);
+  });
+
+  it('el staff y la familia del chico lo ven; un viewer cualquiera, no', async () => {
+    for (const rol of ['staff', 'familia'] as const) {
+      const ficha = await entrar(PASOS_STATS.jugador, FICHA, {
+        membresias: membresias(rol),
+        analisis: registro().analisis,
+      });
+
+      expect(ids(ficha)).toEqual(['st:analisis', 'st:volver', 'cmd:pdf', 'st:menu']);
+    }
+
+    const deOtro = await entrar(PASOS_STATS.jugador, FICHA, {
+      membresias: membresias('viewer'),
+      analisis: registro().analisis,
+    });
+
+    expect(ids(deOtro)).toEqual(['st:volver', 'cmd:pdf', 'st:menu']);
+  });
+
+  it('en un partido suelto no hay análisis', async () => {
+    const enPartido = await entrar(
+      PASOS_STATS.jugador,
+      { ...FICHA, statsAmbito: 'partido', statsPartido: 'p2' },
+      { membresias: membresias('staff'), analisis: registro().analisis },
+    );
+
+    expect(ids(enPartido)).not.toContain('st:analisis');
+  });
+
+  it('tocarlo manda el análisis con su PDF, y la familia pide como familia', async () => {
+    const { analisis, pedidos } = registro();
+    const transicion = await tocar(PASOS_STATS.jugador, FICHA, 'st:analisis', {
+      membresias: membresias('familia'),
+      analisis,
+    });
+
+    if (transicion.tipo !== 'repetir') throw new Error('esperaba repetir');
+
+    // Primero la ficha como la ve el entrenador, después el análisis.
+    expect(transicion.respuesta.texto).toMatch(/^📊 Jacob #10 — Sub-11 · Liga/);
+    expect(transicion.respuesta.texto).toContain('⚽ 2 goles');
+    expect(transicion.respuesta.texto).toContain(`🧠 Análisis de Jacob — Liga · ${TEMPORADA}`);
+    expect(transicion.respuesta.texto).toContain('• 2 goles: Definió bien.');
+    expect(transicion.respuesta.texto).toContain('🎯 META: Llegar a 3 tiros');
+    expect(transicion.respuesta.texto).toContain('Generado con IA');
+    expect(ids(transicion.respuesta)).toEqual(['st:ficha', 'cmd:pdf', 'st:menu']);
+    expect(pedidos).toEqual([
+      expect.objectContaining({
+        jugadorId: JACOB,
+        audiencia: 'familia',
+        ambito: { tipo: 'campeonato', competenciaId: LIGA },
+      }),
+    ]);
+  });
+
+  it('un viewer que no es familia no puede pedirlo aunque toque un botón viejo', async () => {
+    const { analisis, pedidos } = registro();
+    const transicion = await tocar(PASOS_STATS.jugador, FICHA, 'st:analisis', {
+      membresias: membresias('viewer'),
+      analisis,
+    });
+
+    expect(transicion.tipo === 'repetir' && transicion.respuesta.texto).toContain('🔒');
+    expect(pedidos).toHaveLength(0);
+  });
+
+  it('"◀ Ficha" vuelve a la ficha', async () => {
+    const transicion = await tocar(PASOS_STATS.jugador, FICHA, 'st:ficha');
+
+    expect(transicion.tipo === 'repetir' && transicion.respuesta.texto).toContain('📊 Jacob #10');
   });
 });
 

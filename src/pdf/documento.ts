@@ -59,6 +59,8 @@ export interface ColumnaPdf {
   alinear?: 'left' | 'center' | 'right';
   /** El valor numérico de la celda se dibuja como barra sobre este máximo. */
   barra?: number;
+  /** Un cambio ("+0.9", "−0.4"): lima si sube, amarillo si baja. */
+  cambio?: boolean;
 }
 
 /** Un anillo de porcentaje con el número en el centro. */
@@ -88,6 +90,13 @@ export interface GolPdf {
   minuto: number;
   texto: string;
   propio: boolean;
+}
+
+/** Una cifra destacada con su explicación: las fortalezas del análisis. */
+export interface FortalezaPdf {
+  cifra: string;
+  unidad: string;
+  texto: string;
 }
 
 export type BloquePdf =
@@ -121,7 +130,24 @@ export type BloquePdf =
   | { tipo: 'barras'; titulo?: string; grupos: GrupoBarrasPdf[] }
   | { tipo: 'tarjetas'; titulo?: string; items: TarjetaPdf[] }
   /** Los goles del partido sobre una línea de 0 a `duracion` minutos. */
-  | { tipo: 'lineaDeTiempo'; titulo?: string; duracion: number; cortes: number[]; goles: GolPdf[] };
+  | { tipo: 'lineaDeTiempo'; titulo?: string; duracion: number; cortes: number[]; goles: GolPdf[] }
+  /**
+   * Arranca una página nueva con su propia cabecera (el análisis de la
+   * ficha, pág. 2). Con `pieIa`, desde esa página el pie dice "Generado con
+   * IA desde los datos de Yako".
+   */
+  | { tipo: 'pagina'; rotulo: string; etiqueta?: string; titulo: string; pieIa?: boolean }
+  | { tipo: 'parrafo'; titulo?: string; texto: string }
+  /** Hasta tres tarjetas: la cifra grande en lima, qué es y por qué importa. */
+  | { tipo: 'fortalezas'; titulo?: string; items: FortalezaPdf[] }
+  /** Dos columnas: algo para seguir creciendo y la meta, en un recuadro lima. */
+  | {
+      tipo: 'crecer';
+      mejorar: { titulo: string; texto: string };
+      meta: { titulo: string; texto: string };
+    }
+  /** Texto chico en gris, en un panel: aclaraciones bajo una tabla. */
+  | { tipo: 'nota'; texto: string };
 
 /**
  * El nombre del archivo, sin emojis ni caracteres que un sistema de archivos

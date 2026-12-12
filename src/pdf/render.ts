@@ -6,6 +6,7 @@ import type {
   BloquePdf,
   ColumnaPdf,
   DocumentoPdf,
+  FortalezaPdf,
   GrupoBarrasPdf,
   MarcadorPdf,
   PortadaPdf,
@@ -341,6 +342,8 @@ export async function renderizarPdf(
 
   pdf.rect(0, 0, ANCHO_PAGINA, ALTO_PAGINA).fill(COLOR.fondo);
 
+  /** Desde qué página (base 0) el pie dice que lo redactó la IA. */
+  let pieIaDesde = Number.POSITIVE_INFINITY;
   const cursor = {
     y: dibujarPortada(lienzo, portada, fecha) + 20,
     /** Si lo que sigue no entra, pasa a una página nueva con una franja chica. */
@@ -354,6 +357,16 @@ export async function renderizarPdf(
   };
 
   for (const bloque of documento.bloques) {
+    if (bloque.tipo === 'pagina') {
+      pdf.addPage({ size: 'A4', margin: 0 });
+      pdf.rect(0, 0, ANCHO_PAGINA, ALTO_PAGINA).fill(COLOR.fondo);
+      cursor.y = dibujarCabeceraDePagina(lienzo, bloque, fecha) + 20;
+
+      if (bloque.pieIa) pieIaDesde = Math.min(pieIaDesde, pdf.bufferedPageRange().count - 1);
+
+      continue;
+    }
+
     dibujarBloque(lienzo, bloque, cursor);
     cursor.y += SEPARACION;
   }
@@ -371,7 +384,7 @@ export async function renderizarPdf(
       .lineWidth(0.75)
       .strokeColor(COLOR.linea)
       .stroke();
-    const generadoCon = 'GENERADO CON ';
+    const generadoCon = i >= pieIaDesde ? 'GENERADO CON IA DESDE LOS DATOS DE ' : 'GENERADO CON ';
 
     lienzo.escribir(generadoCon, MARGEN, yPie, ANCHO / 2, ROTULO);
     lienzo.escribir('YAKO', MARGEN + lienzo.medir(generadoCon, ROTULO), yPie, 60, {
@@ -448,6 +461,45 @@ function dibujarFranjaChica(lienzo: Lienzo, portada: PortadaPdf, fecha: string):
   return alto + 3;
 }
 
+/** La cabecera de una página que arranca un tema propio (el análisis): marca, chip y título. */
+function dibujarCabeceraDePagina(
+  lienzo: Lienzo,
+  pagina: Extract<BloquePdf, { tipo: 'pagina' }>,
+  fecha: string,
+): number {
+  const alto = 56 + (pagina.etiqueta ? 30 : 0) + 48 + 14;
+
+  dibujarFranja(lienzo, alto);
+  dibujarMarca(lienzo, 16, sinEmojis(pagina.rotulo).toLocaleUpperCase('es'), fecha);
+
+  let y = 56;
+
+  if (pagina.etiqueta) y = dibujarChip(lienzo, pagina.etiqueta, y);
+
+  lienzo.escribir(
+    pagina.titulo,
+    MARGEN,
+    y,
+    ANCHO,
+    lienzo.ajustar(pagina.titulo, ANCHO, { tamano: 48, display: true, color: COLOR.texto }, 24),
+  );
+
+  return alto + 3;
+}
+
+/** El chip lima en trapecio ("SUB-11 · COPA VERANO"); devuelve dónde sigue. */
+function dibujarChip(lienzo: Lienzo, texto: string, y: number): number {
+  const estilo: EstiloTexto = { tamano: 18, display: true, color: COLOR.oscuro, espaciado: 0.5 };
+  const ancho = Math.min(lienzo.medir(texto, estilo) + 30, ANCHO);
+
+  lienzo.pdf
+    .polygon([MARGEN, y], [MARGEN + ancho, y], [MARGEN + ancho - 10, y + 22], [MARGEN, y + 22])
+    .fill(COLOR.lima);
+  lienzo.escribir(texto, MARGEN + 10, y + 3, ancho - 20, estilo);
+
+  return y + 30;
+}
+
 /** La portada de la primera página; devuelve dónde termina. */
 function dibujarPortada(lienzo: Lienzo, portada: PortadaPdf, fecha: string): number {
   const pdf = lienzo.pdf;
@@ -482,16 +534,7 @@ function dibujarPortada(lienzo: Lienzo, portada: PortadaPdf, fecha: string): num
     return alto + 3;
   }
 
-  if (portada.etiqueta) {
-    const estilo: EstiloTexto = { tamano: 18, display: true, color: COLOR.oscuro, espaciado: 0.5 };
-    const ancho = Math.min(lienzo.medir(portada.etiqueta, estilo) + 30, ANCHO);
-
-    pdf
-      .polygon([MARGEN, y], [MARGEN + ancho, y], [MARGEN + ancho - 10, y + 22], [MARGEN, y + 22])
-      .fill(COLOR.lima);
-    lienzo.escribir(portada.etiqueta, MARGEN + 10, y + 3, ancho - 20, estilo);
-    y += 30;
-  }
+  if (portada.etiqueta) y = dibujarChip(lienzo, portada.etiqueta, y);
 
   const anchoDestacado = portada.destacado ? 170 : 0;
   const titulo = lienzo.ajustar(
@@ -716,7 +759,147 @@ function dibujarBloque(lienzo: Lienzo, bloque: BloquePdf, cursor: Cursor): void 
       return conTitulo(lienzo, bloque.titulo, 72, cursor, () =>
         dibujarLineaDeTiempo(lienzo, bloque, cursor),
       );
+    case 'parrafo':
+      return conTitulo(
+        lienzo,
+        bloque.titulo,
+        lienzo.renglones(bloque.texto, ANCHO, PARRAFO).length * lienzo.altoDeRenglon(PARRAFO),
+        cursor,
+        () => {
+          cursor.y += lienzo.escribir(bloque.texto, MARGEN, cursor.y, ANCHO, PARRAFO);
+        },
+      );
+    case 'fortalezas':
+      return conTitulo(lienzo, bloque.titulo, altoDeFortalezas(lienzo, bloque.items), cursor, () =>
+        dibujarFortalezas(lienzo, bloque.items, cursor),
+      );
+    case 'crecer':
+      return dibujarCrecer(lienzo, bloque, cursor);
+    case 'nota':
+      return dibujarNota(lienzo, bloque.texto, cursor);
+    case 'pagina':
+      // La dibuja `renderizarPdf`: necesita la fecha y abrir la página.
+      return;
   }
+}
+
+const PARRAFO: EstiloTexto = { tamano: 11, color: COLOR.texto };
+const TEXTO_CHICO: EstiloTexto = { tamano: 9, color: COLOR.apagado };
+const SEPARACION_TARJETAS = 12;
+
+function anchoDeFortaleza(cantidad: number): number {
+  const n = Math.max(cantidad, 1);
+
+  return (ANCHO - SEPARACION_TARJETAS * (n - 1)) / n;
+}
+
+function altoDeFortalezas(lienzo: Lienzo, items: FortalezaPdf[]): number {
+  const interior = anchoDeFortaleza(items.length) - 24;
+  const renglones = Math.max(
+    1,
+    ...items.map((f) => lienzo.renglones(f.texto, interior, TEXTO_CHICO).length),
+  );
+
+  return 14 + 40 + 16 + renglones * lienzo.altoDeRenglon(TEXTO_CHICO) + 14;
+}
+
+/** Tarjetas en fila con borde lima a la izquierda: cifra, unidad y texto. */
+function dibujarFortalezas(lienzo: Lienzo, items: FortalezaPdf[], cursor: Cursor): void {
+  const pdf = lienzo.pdf;
+  const ancho = anchoDeFortaleza(items.length);
+  const alto = altoDeFortalezas(lienzo, items);
+
+  items.forEach((fortaleza, i) => {
+    const x = MARGEN + i * (ancho + SEPARACION_TARJETAS);
+    const y = cursor.y;
+
+    pdf.rect(x, y, ancho, alto).fill(COLOR.panel);
+    pdf.rect(x, y, 3, alto).fill(COLOR.lima);
+    lienzo.escribir(
+      fortaleza.cifra,
+      x + 14,
+      y + 14,
+      ancho - 24,
+      lienzo.ajustar(
+        fortaleza.cifra,
+        ancho - 24,
+        { tamano: 40, display: true, color: COLOR.lima },
+        20,
+      ),
+    );
+    lienzo.escribir(fortaleza.unidad, x + 14, y + 56, ancho - 24, {
+      ...ROTULO,
+      color: COLOR.texto,
+    });
+    lienzo.escribir(fortaleza.texto, x + 14, y + 70, ancho - 24, TEXTO_CHICO);
+  });
+
+  cursor.y += alto;
+}
+
+/** "Para seguir creciendo" a la izquierda y la meta en un recuadro lima a la derecha. */
+function dibujarCrecer(
+  lienzo: Lienzo,
+  bloque: Extract<BloquePdf, { tipo: 'crecer' }>,
+  cursor: Cursor,
+): void {
+  const pdf = lienzo.pdf;
+  const mitad = (ANCHO - 20) / 2;
+  const tituloChico: EstiloTexto = { tamano: 15, display: true, color: COLOR.lima, espaciado: 1.5 };
+  const metaTexto: EstiloTexto = { tamano: 12, negrita: true, color: COLOR.oscuro };
+  const altoMejorar =
+    22 + lienzo.renglones(bloque.mejorar.texto, mitad, LINEA).length * lienzo.altoDeRenglon(LINEA);
+  const altoMeta =
+    14 +
+    20 +
+    lienzo.renglones(bloque.meta.texto, mitad - 56, metaTexto).length *
+      lienzo.altoDeRenglon(metaTexto) +
+    14;
+  const alto = Math.max(altoMejorar, altoMeta);
+
+  cursor.asegurar(alto);
+
+  const y = cursor.y;
+
+  lienzo.escribir(sinEmojis(bloque.mejorar.titulo), MARGEN, y, mitad, tituloChico);
+  pdf
+    .moveTo(MARGEN, y + 16)
+    .lineTo(MARGEN + mitad, y + 16)
+    .lineWidth(1)
+    .strokeColor(COLOR.linea)
+    .stroke();
+  lienzo.escribir(bloque.mejorar.texto, MARGEN, y + 22, mitad, LINEA);
+
+  const x = MARGEN + mitad + 20;
+
+  pdf.roundedRect(x, y, mitad, alto, 4).fill(COLOR.lima);
+
+  // La diana: dos anillos y el centro.
+  const cx = x + 26;
+  const cy = y + alto / 2;
+
+  for (const radio of [14, 9])
+    pdf.circle(cx, cy, radio).lineWidth(2).strokeColor(COLOR.oscuro).stroke();
+  pdf.circle(cx, cy, 4).fill(COLOR.oscuro);
+
+  lienzo.escribir(sinEmojis(bloque.meta.titulo), x + 50, y + 14, mitad - 60, {
+    ...ROTULO,
+    color: COLOR.oscuro,
+  });
+  lienzo.escribir(bloque.meta.texto, x + 50, y + 30, mitad - 60, metaTexto);
+
+  cursor.y += alto;
+}
+
+function dibujarNota(lienzo: Lienzo, texto: string, cursor: Cursor): void {
+  const alto =
+    lienzo.renglones(texto, ANCHO - 24, TEXTO_CHICO).length * lienzo.altoDeRenglon(TEXTO_CHICO) +
+    16;
+
+  cursor.asegurar(alto);
+  lienzo.pdf.rect(MARGEN, cursor.y, ANCHO, alto).fill(COLOR.panel);
+  lienzo.escribir(texto, MARGEN + 12, cursor.y + 8, ANCHO - 24, TEXTO_CHICO);
+  cursor.y += alto;
 }
 
 /** El título y el bloque van juntos: nunca queda un título solo al pie. */
@@ -870,10 +1053,20 @@ function dibujarTabla(
           alinear: 'right',
         });
       } else {
+        const color = !columna?.cambio
+          ? undefined
+          : celda.startsWith('+')
+            ? COLOR.lima
+            : celda.startsWith('−') || celda.startsWith('-')
+              ? '#f2c200'
+              : COLOR.apagado;
+
         lienzo.escribir(celda, x + relleno, y + 5, ancho, {
           tamano: 9,
-          negrita: i === 1 || (i === 0 && alinear(0) === 'left' && anchos[0] > 60),
+          negrita:
+            columna?.cambio || i === 1 || (i === 0 && alinear(0) === 'left' && anchos[0] > 60),
           alinear: alinear(i),
+          color,
         });
       }
 

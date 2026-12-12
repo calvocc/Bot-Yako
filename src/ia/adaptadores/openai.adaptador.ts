@@ -42,6 +42,7 @@ export class OpenAiAdaptador extends ProveedorIa {
       model: this.modelo,
       max_completion_tokens: pedido.maxTokens,
       messages: [{ role: 'system', content: pedido.sistema }, ...pedido.mensajes.map(aOpenAi)],
+      ...(pedido.formato === 'json' ? { response_format: { type: 'json_object' as const } } : {}),
       ...(pedido.herramientas.length > 0
         ? {
             tools: pedido.herramientas.map((h): ChatCompletionTool => ({

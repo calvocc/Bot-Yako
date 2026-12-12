@@ -1,6 +1,7 @@
 /** Textos de `/stats`. */
 
 import type { Alerta } from '../estadisticas/alertas';
+import type { AnalisisJugador } from '../estadisticas/analisis';
 import type { Destacados, FilaRendimiento } from '../estadisticas/rendimiento';
 
 /** Lo que los bloques de la ficha necesitan: común a `lineaJugador` y `totalPersona`. */
@@ -752,4 +753,38 @@ export const textosAlertas = {
         .flatMap(([titulo, lineas]) => ['', titulo, ...lineas]),
     ].join('\n');
   },
+};
+
+/** El "🧠 Análisis" de la ficha (redactado por la IA desde los datos de Yako). */
+export const textosAnalisis = {
+  boton: '🧠 Análisis',
+  sinPermiso:
+    '🔒 El análisis es para la familia del jugador y el staff del equipo (rol Editor o Admin).',
+  cuota: (limite: number) =>
+    `⏳ Ya se usaron las ${limite} consultas a la IA de hoy. Mañana puedes pedir el análisis de nuevo.`,
+  error: () => '😕 No pude armar el análisis ahora. Prueba de nuevo en un rato.',
+  /** El mensaje de Telegram; el PDF trae lo mismo, más la tabla cada 60'. */
+  mensaje: (datos: { nombre: string; ambito: string; analisis: AnalisisJugador }): string =>
+    [
+      `🧠 Análisis de ${datos.nombre} — ${datos.ambito}`,
+      '',
+      datos.analisis.resumen,
+      '',
+      '💪 LO QUE HIZO BIEN',
+      ...datos.analisis.fortalezas.map(
+        (f) => `• ${f.cifra} ${f.unidad.toLocaleLowerCase('es')}: ${f.texto}`,
+      ),
+      '',
+      '🌱 PARA SEGUIR CRECIENDO',
+      datos.analisis.mejorar,
+      '',
+      `🎯 META: ${datos.analisis.meta}`,
+      '',
+      '🤖 Generado con IA desde los datos de Yako.',
+    ].join('\n'),
+  /** Bajo la tabla cada 60', o en su lugar si no hay minutos suficientes. */
+  notaCadaSesenta: (nombre: string, conTabla: boolean, minimo: number) =>
+    conTabla
+      ? `Las cifras cada 60 minutos solo se muestran con ${minimo} minutos jugados o más. Se compara a ${nombre} consigo mismo, nunca con sus compañeros.`
+      : `Todavía no hay minutos con reloj suficientes para comparar cada 60 minutos (hacen falta ${minimo} en cada parte). Se compara a ${nombre} consigo mismo, nunca con sus compañeros.`,
 };

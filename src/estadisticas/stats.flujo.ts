@@ -28,6 +28,7 @@ import {
   type Ambito,
   type DatosAmbito,
 } from './ambito';
+import { RegistroAnalisis, type PedidoAnalisis } from './analisis';
 import { temporadaActual } from './estadisticas.service';
 import {
   documentoEntrenamientos,
@@ -39,9 +40,11 @@ import {
   documentoRanking,
   documentoRendimiento,
   documentoRivales,
+  paginaDeAnalisis,
   type CampeonatoPdf,
 } from './pdf';
-import type { CifraPdf } from '../pdf/documento';
+import type { CifraPdf, DocumentoPdf } from '../pdf/documento';
+import { textosAnalisis } from '../textos/estadisticas';
 import {
   destacados,
   JUGADAS,
@@ -110,6 +113,8 @@ const PREFIJO_RIVAL = 'st:r:';
 const ID_MENU = 'st:menu';
 const ID_VOLVER = 'st:volver';
 const ID_OTRA_JUGADA = 'st:otra';
+const ID_ANALISIS = 'st:analisis';
+const ID_FICHA = 'st:ficha';
 
 const BOTON_MENU: Boton = { id: ID_MENU, texto: '↩️ Menú' };
 
@@ -142,6 +147,7 @@ export class StatsFlujo {
     private readonly jugadores: JugadoresService,
     private readonly entrenamientos: EntrenamientosService,
     private readonly pdf: PdfService,
+    private readonly analisis: RegistroAnalisis,
   ) {}
 
   construir(): Flujo {
@@ -846,6 +852,9 @@ export class StatsFlujo {
 
         if (seleccion === ID_MENU) return ir(PASOS_STATS.menu, SIN_ELECCION);
         if (seleccion === ID_VOLVER) return ir(PASOS_STATS.resultado);
+        if (seleccion === ID_ANALISIS) {
+          return { tipo: 'repetir', respuesta: await this.analisisDeLaFicha(ctx) };
+        }
 
         return { tipo: 'repetir', respuesta: await this.ficha(ctx) };
       },
@@ -893,6 +902,22 @@ export class StatsFlujo {
       );
     }
 
+    const { texto, documento } = this.fichaDelAmbito(ctx, ambito, datos, fila);
+
+    if (this.analisis.disponible && (await this.pedidoDeAnalisis(ctx, fila.jugadorId))) {
+      botones.unshift({ id: ID_ANALISIS, texto: textosAnalisis.boton });
+    }
+
+    return this.pdf.conBoton({ texto, botones }, documento);
+  }
+
+  /** La ficha de temporada o de un campeonato: el mensaje y su PDF. */
+  private fichaDelAmbito(
+    ctx: ContextoFlujo,
+    ambito: Ambito,
+    datos: DatosAmbito,
+    fila: FilaRendimiento,
+  ): { texto: string; documento: DocumentoPdf } {
     const etiqueta = this.etiquetaCon(ctx, ambito, datos.partidos);
     const texto = textos.lineaJugador({
       ...camposFicha(fila),
@@ -917,9 +942,9 @@ export class StatsFlujo {
     if (fila.promedio !== null)
       cifras.push({ valor: fila.promedio.toFixed(1), rotulo: 'Nota promedio' });
 
-    return this.pdf.conBoton(
-      { texto, botones },
-      documentoFicha({
+    return {
+      texto,
+      documento: documentoFicha({
         equipoNombre: equipoNombre(ctx),
         ambito: etiqueta,
         nombre: fila.nombre,
@@ -928,6 +953,94 @@ export class StatsFlujo {
         cifras,
         torneos: ambito.tipo === 'temporada' ? torneosDeJugador(datos, fila.jugadorId) : [],
       }),
+    };
+  }
+
+  /**
+   * Quién puede pedir el análisis de este jugador: el staff del equipo
+   * (Editor o Admin) a cualquiera, la familia solo a su hijo. Un Viewer que
+   * no es familia del chico no lo ve. Se vuelve a verificar al tocarlo.
+   */
+  private async pedidoDeAnalisis(
+    ctx: ContextoFlujo,
+    jugadorId: string,
+  ): Promise<PedidoAnalisis | null> {
+    const ambito = ambitoDe(ctx);
+
+    if (!ctx.usuarioId || ambito.tipo === 'partido') return null;
+
+    const equipo = equipoId(ctx);
+    const base = {
+      equipoId: equipo,
+      equipoNombre: equipoNombre(ctx),
+      jugadorId,
+      ambito,
+      usuarioId: ctx.usuarioId,
+    };
+
+    if (
+      (await this.membresias.equiposDe(ctx.usuarioId, 'editor')).some((e) => e.equipoId === equipo)
+    ) {
+      return { ...base, audiencia: 'staff' };
+    }
+
+    const hijos = await this.membresias.hijosDe(ctx.usuarioId);
+
+    return hijos.some((h) => h.jugadorId === jugadorId && h.equipoId === equipo)
+      ? { ...base, audiencia: 'familia' }
+      : null;
+  }
+
+  /** "🧠 Análisis": lo redacta la IA desde los datos; va en el mensaje y como pág. 2 del PDF. */
+  private async analisisDeLaFicha(ctx: ContextoFlujo): Promise<RespuestaBot> {
+    const botones: Boton[] = [{ id: ID_FICHA, texto: '◀ Ficha' }, BOTON_MENU];
+    const pedido = await this.pedidoDeAnalisis(ctx, leerTexto(ctx.datos, CLAVE_JUGADOR));
+
+    if (!pedido || !this.analisis.disponible) return { texto: textosAnalisis.sinPermiso, botones };
+
+    const ambito = ambitoDe(ctx);
+    const datos = await this.datos(ctx);
+    const fila = datos.filas.find((f) => f.jugadorId === pedido.jugadorId);
+
+    if (!fila || fila.partidos === 0) return { texto: textos.noReconocido(), botones };
+
+    const resultado = await this.analisis.analizar(pedido);
+
+    if (resultado.tipo === 'cuota')
+      return { texto: textosAnalisis.cuota(resultado.limite), botones };
+    if (resultado.tipo === 'error') return { texto: textosAnalisis.error(), botones };
+
+    const etiqueta = this.etiquetaCon(ctx, ambito, datos.partidos);
+    // Los datos del jugador, tal como los ve el entrenador, y debajo el análisis.
+    const { texto: ficha, documento } = this.fichaDelAmbito(ctx, ambito, datos, fila);
+
+    return this.pdf.conBoton(
+      {
+        texto: [
+          ficha,
+          textosAnalisis.mensaje({
+            nombre: fila.nombre,
+            ambito: etiqueta,
+            analisis: resultado.analisis,
+          }),
+        ].join('\n\n'),
+        botones,
+      },
+      {
+        ...documento,
+        titulo: `🧠 Análisis de ${fila.nombre} — ${equipoNombre(ctx)}`,
+        bloques: [
+          ...documento.bloques,
+          ...paginaDeAnalisis({
+            equipoNombre: equipoNombre(ctx),
+            ambito: etiqueta,
+            esTemporada: ambito.tipo === 'temporada',
+            nombre: fila.nombre,
+            analisis: resultado.analisis,
+            comparacion: resultado.comparacion,
+          }),
+        ],
+      },
     );
   }
 

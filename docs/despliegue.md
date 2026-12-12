@@ -44,8 +44,8 @@ Dokploy sigue la rama `main` del repo (`customGitBranch: main`, `autoDeploy` ant
 | `OPENAI_API_KEY`               |      —      | platform.openai.com → API keys. Sin ella, la IA queda apagada                             |
 | `IA_PROVEEDOR`                 |      —      | `openai` (por defecto)                                                                    |
 | `IA_MODELO`                    |      —      | `gpt-4o-mini` (por defecto). Cambiar de modelo es solo cambiar esto                       |
-| `IA_PREGUNTAS_POR_DIA`         |      —      | Tope de preguntas del staff por equipo y por día (por defecto 30)                         |
-| `IA_PREGUNTAS_FAMILIA_POR_DIA` |      —      | Tope de preguntas de cada familia por día, aparte del staff (por defecto 5)               |
+| `IA_PREGUNTAS_POR_DIA`         |      —      | Tope de preguntas y análisis del staff por equipo y por día (por defecto 30)              |
+| `IA_PREGUNTAS_FAMILIA_POR_DIA` |      —      | Tope de preguntas y análisis de cada familia por día, aparte del staff (por defecto 5)    |
 
 Las cuatro obligatorias se validan al arrancar: si falta alguna, el proceso no levanta y el log dice
 cuál. Es deliberado — es preferible un despliegue que falla claro a un bot a medio configurar

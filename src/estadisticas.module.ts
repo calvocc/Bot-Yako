@@ -7,6 +7,7 @@ import { EstadisticasHandler } from './estadisticas/estadisticas.handler';
 import { EstadisticasService } from './estadisticas/estadisticas.service';
 import { AlertasFlujo, FLUJO_ALERTAS } from './estadisticas/alertas.flujo';
 import { AmbitoService } from './estadisticas/ambito';
+import { RegistroAnalisis } from './estadisticas/analisis';
 import { FLUJO_STATS_PARTIDOS, StatsPartidosFlujo } from './estadisticas/stats-partidos.flujo';
 import { StatsFlujo } from './estadisticas/stats.flujo';
 import { IdentidadModule } from './identidad/identidad.module';
@@ -41,11 +42,12 @@ import { COMANDO_PDF, PdfService } from './pdf/pdf.service';
     AmbitoService,
     StatsFlujo,
     AlertasFlujo,
+    RegistroAnalisis,
     PdfService,
     { provide: AlmacenPdf, useClass: AlmacenPdfPostgres },
   ],
-  // La IA (`src/ia`) lee los mismos datos que `/stats`.
-  exports: [AmbitoService],
+  // La IA (`src/ia`) lee los mismos datos que `/stats` y redacta el "🧠 Análisis" de la ficha.
+  exports: [AmbitoService, RegistroAnalisis],
 })
 export class EstadisticasModule implements OnModuleInit {
   constructor(
