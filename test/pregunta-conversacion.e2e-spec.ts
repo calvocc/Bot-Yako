@@ -1,0 +1,185 @@
+import { sql } from 'drizzle-orm';
+import { Test, type TestingModule } from '@nestjs/testing';
+import { AcademiasService } from '../src/academias/academias.service';
+import { ChannelRegistry } from '../src/channels/channel.registry';
+import { ProcesadorMensajes } from '../src/channels/procesador-mensajes.service';
+import {
+  FakeChannelAdapter,
+  seleccionDePrueba,
+  textoDePrueba,
+} from '../src/channels/testing/fake.adapter';
+import { ConfigModule } from '../src/config/config.module';
+import { ConversacionModule } from '../src/conversacion/conversacion.module';
+import { RedisModule } from '../src/core/redis/redis.module';
+import { DbModule } from '../src/db/db.module';
+import { DbService } from '../src/db/db.service';
+import { EquiposService } from '../src/equipos/equipos.service';
+import { ProveedorIaFalso } from '../src/ia/adaptadores/falso.adaptador';
+import { IaModule } from '../src/ia/ia.module';
+import { ProveedorIa } from '../src/ia/proveedor-ia';
+import { IdentidadModule } from '../src/identidad/identidad.module';
+import { IdentidadService } from '../src/identidad/identidad.service';
+import { MembresiasService } from '../src/identidad/membresias.service';
+import { JugadoresService } from '../src/jugadores/jugadores.service';
+import { OrganizacionModule } from '../src/organizacion.module';
+import { PartidosModule } from '../src/partidos.module';
+
+/**
+ * `/pregunta` de punta a punta con un proveedor de IA guionado: la IA pide
+ * una herramienta, el bot la calcula con la base real y la respuesta llega
+ * con los nombres de vuelta. Nada sale a la red.
+ */
+describe('/pregunta, conversación con la IA (e2e)', () => {
+  let app: TestingModule;
+  let procesador: ProcesadorMensajes;
+  let adaptador: FakeChannelAdapter;
+  let db: DbService;
+  let academias: AcademiasService;
+  let equipos: EquiposService;
+  let jugadores: JugadoresService;
+  let identidad: IdentidadService;
+  let membresias: MembresiasService;
+  const guion: ConstructorParameters<typeof ProveedorIaFalso>[0] = [];
+  const proveedor = new ProveedorIaFalso(guion);
+
+  let siguiente = 1;
+  const nuevoCanal = () => {
+    const id = String(980000 + siguiente++);
+    return { canalUserId: id, chatId: id };
+  };
+
+  beforeAll(async () => {
+    app = await Test.createTestingModule({
+      imports: [
+        ConfigModule,
+        DbModule,
+        RedisModule,
+        ConversacionModule,
+        IdentidadModule,
+        OrganizacionModule,
+        PartidosModule,
+        IaModule,
+      ],
+      providers: [ChannelRegistry, ProcesadorMensajes],
+    })
+      .overrideProvider(ProveedorIa)
+      .useValue(proveedor)
+      .compile();
+
+    await app.init();
+
+    adaptador = new FakeChannelAdapter('telegram');
+    app.get(ChannelRegistry).registrar(adaptador);
+    procesador = app.get(ProcesadorMensajes);
+    db = app.get(DbService);
+    academias = app.get(AcademiasService);
+    equipos = app.get(EquiposService);
+    jugadores = app.get(JugadoresService);
+    identidad = app.get(IdentidadService);
+    membresias = app.get(MembresiasService);
+  });
+
+  afterAll(async () => {
+    await db.db.execute(sql`delete from academias where nombre like 'IA %'`);
+    await app.close();
+  });
+
+  beforeEach(() => {
+    adaptador.limpiar();
+    proveedor.pedidos.length = 0;
+  });
+
+  const escenario = async (nombre: string) => {
+    const canal = nuevoCanal();
+    const usuarioId = await identidad.resolverUsuario(textoDePrueba('', canal));
+    const academia = await academias.crear(`IA ${nombre}`);
+    const equipo = await equipos.crear(
+      academia.id,
+      'Sub-11',
+      { cantidadTiempos: 2, minutosPorTiempo: 25 },
+      usuarioId,
+    );
+
+    await jugadores.crear(equipo.id, 'Hernán Rosas', 19);
+
+    const decir = (texto: string) => procesador.procesar(textoDePrueba(texto, canal));
+    const tocar = (id: string) => procesador.procesar(seleccionDePrueba(id, canal));
+
+    return { canal, usuarioId, equipo, decir, tocar };
+  };
+
+  it('responde con datos del bot, sin mandar nombres a la IA, y se puede calificar', async () => {
+    const { equipo, decir, tocar } = await escenario('Responde');
+
+    guion.push(
+      {
+        llamadas: [
+          {
+            id: 'c1',
+            nombre: 'ficha_jugador',
+            argumentos: { jugador: 'J19', ambito: 'temporada' },
+          },
+        ],
+      },
+      { texto: 'J19 todavía no tiene partidos cerrados esta temporada.' },
+    );
+
+    await decir('/pregunta ¿Cómo le va a Hernán?');
+
+    const respuesta = adaptador.ultimo.respuesta;
+
+    expect(respuesta.texto).toContain('Hernán Rosas todavía no tiene partidos cerrados');
+    expect(JSON.stringify(proveedor.pedidos)).not.toContain('Hernán');
+    // La herramienta corrió contra la base real: sin partidos cerrados, lo dice.
+    expect(proveedor.pedidos[1].mensajes.at(-1)).toMatchObject({
+      rol: 'herramienta',
+      resultado: expect.stringContaining('No hay partidos cerrados') as unknown,
+    });
+
+    const util = respuesta.botones?.find((b) => b.texto === '👍');
+
+    expect(util).toBeDefined();
+    await tocar(util!.id);
+    expect(adaptador.ultimo.respuesta.texto).toContain('Gracias');
+
+    const filas = await db.db.execute<{ calificacion: number; pregunta_anonima: string }>(
+      sql`select calificacion, pregunta_anonima from consultas_ia where equipo_id = ${equipo.id}`,
+    );
+
+    expect([...filas]).toEqual([{ calificacion: 1, pregunta_anonima: '¿Cómo le va a J19?' }]);
+
+    // Sigue en la conversación: la próxima pregunta va directo, con memoria.
+    guion.push({ texto: 'Cuando juegue, te cuento.' });
+    await decir('¿Y en la Copa?');
+    expect(adaptador.ultimo.respuesta.texto).toContain('Cuando juegue, te cuento.');
+    expect(proveedor.pedidos.at(-1)?.mensajes.map((m) => m.rol)).toEqual([
+      'usuario',
+      'asistente',
+      'usuario',
+    ]);
+
+    await tocar('pregunta:fin');
+    expect(adaptador.ultimo.respuesta.texto).toContain('Listo');
+  });
+
+  it('sin pregunta en el comando, invita a escribirla', async () => {
+    const { decir } = await escenario('Invita');
+
+    await decir('/pregunta');
+
+    expect(adaptador.ultimo.respuesta.texto).toContain('Pregúntame lo que quieras sobre Sub-11');
+    expect(proveedor.pedidos).toHaveLength(0);
+  });
+
+  it('un viewer no puede usarla: es solo para el staff', async () => {
+    const { equipo } = await escenario('Viewer');
+    const canal = nuevoCanal();
+    const viewer = await identidad.resolverUsuario(textoDePrueba('', canal));
+
+    await membresias.asignarRol(viewer, equipo.id, 'viewer');
+    await procesador.procesar(textoDePrueba('/pregunta ¿Cómo vamos?', canal));
+
+    expect(adaptador.ultimo.respuesta.texto).toContain('es para el staff');
+    expect(proveedor.pedidos).toHaveLength(0);
+  });
+});

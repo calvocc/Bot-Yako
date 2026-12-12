@@ -72,6 +72,11 @@ export const COMANDOS: readonly DefinicionComando[] = [
     rolMinimo: 'viewer',
   },
   {
+    nombre: 'pregunta',
+    descripcion: '🧠 Preguntarle a la IA sobre el equipo',
+    rolMinimo: 'editor',
+  },
+  {
     nombre: 'nuevoentrenamiento',
     descripcion: '🏃 Crear un entrenamiento (o hacerlo recurrente)',
     rolMinimo: 'editor',

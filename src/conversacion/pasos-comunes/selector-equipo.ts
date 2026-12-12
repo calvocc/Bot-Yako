@@ -16,7 +16,10 @@ export interface OpcionesSelectorEquipo {
   rolMinimo?: Rol;
   /** Encabezado de la pregunta cuando hay ambigüedad real. */
   pregunta?: string;
-  /** Qué decir cuando no hay ningún equipo elegible. */
+  /**
+   * Qué decir cuando no hay ningún equipo elegible. Si no viene, se arma
+   * según `rolMinimo` (sin equipos / sin permiso de editor o admin).
+   */
   sinEquipos?: string;
 }
 
@@ -36,12 +39,8 @@ export function pasoSelectorEquipo(
   membresias: MembresiasService,
   opciones: OpcionesSelectorEquipo,
 ): Paso {
-  const {
-    siguiente,
-    rolMinimo,
-    pregunta = textos.selectorEquipo.pregunta,
-    sinEquipos = textos.selectorEquipo.sinEquipos,
-  } = opciones;
+  const { siguiente, rolMinimo, pregunta = textos.selectorEquipo.pregunta } = opciones;
+  const sinEquipos = opciones.sinEquipos ?? textos.selectorEquipo.sinEquipos;
 
   const irA = (equipo: EquipoDelUsuario): Transicion => ({
     tipo: 'ir',
@@ -63,7 +62,7 @@ export function pasoSelectorEquipo(
         return {
           transicion: {
             tipo: 'finalizar',
-            respuesta: { texto: mensajeSinEquipos(sinEquipos, rolMinimo) },
+            respuesta: { texto: opciones.sinEquipos ?? mensajeSinEquipos(sinEquipos, rolMinimo) },
           },
         };
       }

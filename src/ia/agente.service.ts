@@ -1,0 +1,191 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { AmbitoService } from '../estadisticas/ambito';
+import { temporadaActual } from '../estadisticas/estadisticas.service';
+import { TypedConfigService } from '../config/config.service';
+import { ConsultasIaRepo } from './consultas-ia.repo';
+import { HerramientasEquipo } from './herramientas/herramientas';
+import { ProveedorIa, type MensajeIa } from './proveedor-ia';
+import { Seudonimos } from './seudonimos';
+
+/** Un intercambio anterior de la misma conversación, ya anonimizado. */
+export interface IntercambioIa {
+  pregunta: string;
+  respuesta: string;
+}
+
+export type ResultadoPregunta =
+  | { tipo: 'respuesta'; texto: string; consultaId: string }
+  | { tipo: 'cuota'; limite: number }
+  | { tipo: 'error' };
+
+/** Vueltas de herramientas como mucho; en la última ya no se ofrecen y tiene que contestar. */
+const MAXIMO_VUELTAS = 4;
+const MAX_TOKENS = 900;
+/** Cuántos intercambios anteriores se le recuerdan, para preguntas de seguimiento. */
+const INTERCAMBIOS_RECORDADOS = 2;
+
+/**
+ * Las reglas no cambian entre preguntas ni entre equipos: van primero, así
+ * los proveedores que cachean el comienzo del prompt lo reaprovechan.
+ */
+export const REGLAS = `Eres el asistente de estadísticas de Yako, un bot que registra los partidos de equipos de fútbol infantil (niños de 8 a 12 años). Respondes preguntas de entrenadores sobre su equipo.
+
+Reglas:
+- Responde en español, breve y claro, para leer en Telegram: pocas líneas y viñetas con "•" si ayudan. Texto plano: sin markdown, sin asteriscos, sin tablas ni títulos.
+- Usa SOLO cifras que te devuelvan las herramientas. Nunca inventes ni estimes números. Si no tienes el dato, dilo.
+- Si una herramienta marca un dato como no confiable (datosNoConfiables) o la confianza es "baja", avísalo y no saques conclusiones de ese dato.
+- Los jugadores aparecen con alias (por ejemplo J19). Escribe siempre el alias tal cual, sin cambiarlo ni explicarlo: el bot lo reemplaza por el nombre.
+- Si en la pregunta aparecen varios alias separados por "/" (por ejemplo "J8/J11"), el nombre es ambiguo: pregunta a cuál se refiere antes de consultar.
+- Son niños: tono positivo y formativo. Compara a cada niño consigo mismo (torneo a torneo), no armes rankings de quién es mejor o peor. Lo que haya que trabajar, dilo como un objetivo concreto.
+- Cuando sea útil, cierra con una sugerencia práctica para el entrenador (1 línea).
+- Si la pregunta no es sobre el equipo o sus partidos, responde amablemente que solo puedes ayudar con las estadísticas del equipo.`;
+
+/**
+ * `/pregunta`: la pregunta va a la IA con las herramientas del equipo; la IA
+ * pide datos, el bot los calcula y la IA redacta. Independiente del
+ * proveedor (`ProveedorIa`).
+ */
+@Injectable()
+export class AgenteService {
+  private readonly logger = new Logger(AgenteService.name);
+
+  constructor(
+    private readonly proveedor: ProveedorIa,
+    private readonly ambitos: AmbitoService,
+    private readonly consultas: ConsultasIaRepo,
+    private readonly config: TypedConfigService,
+  ) {}
+
+  get activo(): boolean {
+    return this.proveedor.activo;
+  }
+
+  async preguntar(entrada: {
+    equipoId: string;
+    equipoNombre: string;
+    pregunta: string;
+    anteriores?: readonly IntercambioIa[];
+    ahora?: Date;
+  }): Promise<ResultadoPregunta & { preguntaAnonima?: string; respuestaAnonima?: string }> {
+    const ahora = entrada.ahora ?? new Date();
+    const limite = this.config.get('IA_PREGUNTAS_POR_DIA');
+    const inicioDelDia = new Date(ahora);
+
+    inicioDelDia.setHours(0, 0, 0, 0);
+
+    if ((await this.consultas.contarDesde(entrada.equipoId, inicioDelDia)) >= limite) {
+      return { tipo: 'cuota', limite };
+    }
+
+    const inicio = Date.now();
+
+    try {
+      const datos = await this.ambitos.datosDe(entrada.equipoId, temporadaActual(ahora), {
+        tipo: 'temporada',
+      });
+      const seudonimos = new Seudonimos([
+        ...datos.plantilla,
+        ...datos.filas
+          .filter((f) => !datos.plantilla.some((j) => j.id === f.jugadorId))
+          .map((f) => ({ id: f.jugadorId, nombre: f.nombre, dorsal: f.dorsal })),
+      ]);
+      const herramientas = new HerramientasEquipo(datos, seudonimos);
+      const preguntaAnonima = seudonimos.anonimizar(entrada.pregunta);
+      const { texto, usadas, uso } = await this.conversar(
+        herramientas,
+        contextoDelEquipo(herramientas, ahora),
+        [
+          ...(entrada.anteriores ?? [])
+            .slice(-INTERCAMBIOS_RECORDADOS)
+            .flatMap((i): MensajeIa[] => [
+              { rol: 'usuario', texto: i.pregunta },
+              { rol: 'asistente', texto: i.respuesta },
+            ]),
+          { rol: 'usuario', texto: preguntaAnonima },
+        ],
+      );
+      const consultaId = await this.consultas.registrar({
+        equipoId: entrada.equipoId,
+        proveedor: this.proveedor.proveedor,
+        modelo: this.proveedor.modelo,
+        preguntaAnonima,
+        respuestaAnonima: texto,
+        herramientasUsadas: usadas,
+        tokensEntrada: uso.entrada,
+        tokensSalida: uso.salida,
+        latenciaMs: Date.now() - inicio,
+      });
+
+      return {
+        tipo: 'respuesta',
+        texto: seudonimos.revertir(texto),
+        consultaId,
+        preguntaAnonima,
+        respuestaAnonima: texto,
+      };
+    } catch (error) {
+      this.logger.warn(`La IA no pudo responder: ${(error as Error).message}`);
+
+      return { tipo: 'error' };
+    }
+  }
+
+  /** El bucle de herramientas: pide, ejecuta, devuelve, hasta que conteste con texto. */
+  private async conversar(
+    herramientas: HerramientasEquipo,
+    contexto: string,
+    mensajes: MensajeIa[],
+  ): Promise<{ texto: string; usadas: string[]; uso: { entrada: number; salida: number } }> {
+    const usadas: string[] = [];
+    const uso = { entrada: 0, salida: 0 };
+
+    for (let vuelta = 1; vuelta <= MAXIMO_VUELTAS; vuelta += 1) {
+      const ultima = vuelta === MAXIMO_VUELTAS;
+      const respuesta = await this.proveedor.responder({
+        sistema: `${REGLAS}\n\n${contexto}`,
+        mensajes,
+        herramientas: ultima ? [] : herramientas.definiciones,
+        maxTokens: MAX_TOKENS,
+      });
+
+      uso.entrada += respuesta.uso.entrada;
+      uso.salida += respuesta.uso.salida;
+
+      if (respuesta.llamadas.length === 0 || ultima) {
+        const texto = respuesta.texto?.trim();
+
+        if (!texto) throw new Error('La IA no devolvió texto');
+
+        return { texto, usadas, uso };
+      }
+
+      mensajes.push({ rol: 'asistente', texto: respuesta.texto, llamadas: respuesta.llamadas });
+
+      for (const llamada of respuesta.llamadas) {
+        usadas.push(llamada.nombre);
+        mensajes.push({
+          rol: 'herramienta',
+          llamadaId: llamada.id,
+          resultado: JSON.stringify(herramientas.ejecutar(llamada.nombre, llamada.argumentos)),
+        });
+      }
+    }
+
+    throw new Error('Se agotaron las vueltas');
+  }
+}
+
+/** Lo que cambia por equipo: plantel con alias y torneos. Va después de las reglas. */
+export function contextoDelEquipo(herramientas: HerramientasEquipo, ahora: Date): string {
+  const plantel = herramientas
+    .plantel()
+    .map((j) => `${j.alias}${j.posicion ? ` (${j.posicion})` : ''}`)
+    .join(', ');
+  const torneos = herramientas.torneos();
+
+  return [
+    `Fecha de hoy: ${ahora.toISOString().slice(0, 10)}. Temporada ${temporadaActual(ahora)}.`,
+    `Plantel: ${plantel || 'sin jugadores'}.`,
+    `Torneos de la temporada: ${torneos.length > 0 ? torneos.join(', ') : 'todavía no hay partidos cerrados'}.`,
+  ].join('\n');
+}

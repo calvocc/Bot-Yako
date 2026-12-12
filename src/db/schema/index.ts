@@ -8,3 +8,4 @@ export * from './eventos';
 export * from './entrenamientos';
 export * from './conversacion';
 export * from './documentos-pdf';
+export * from './consultas-ia';

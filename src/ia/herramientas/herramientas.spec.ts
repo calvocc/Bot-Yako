@@ -1,0 +1,103 @@
+import { Seudonimos } from '../seudonimos';
+import { temporadaDePrueba } from '../testing/temporada-de-prueba';
+import { HerramientasEquipo } from './herramientas';
+
+function herramientas(): HerramientasEquipo {
+  const datos = temporadaDePrueba();
+
+  return new HerramientasEquipo(datos, new Seudonimos(datos.plantilla));
+}
+
+describe('HerramientasEquipo', () => {
+  it('da el plantel y los torneos para el prompt, sin nombres', () => {
+    const h = herramientas();
+
+    expect(h.plantel().map((j) => j.alias)).toEqual(['J19', 'J10', 'J4']);
+    expect(JSON.stringify(h.plantel())).not.toMatch(/Hernán|Jacob|Tomás/);
+    expect(h.torneos()).toEqual(['Liga del Atlántico', 'Copa Verano']);
+  });
+
+  it('resumen_equipo por torneo, con lo que no se registra', () => {
+    const resumen = herramientas().ejecutar('resumen_equipo', { ambito: 'liga' }) as Record<
+      string,
+      unknown
+    >;
+
+    expect(resumen).toMatchObject({
+      ambito: 'Liga del Atlántico',
+      partidos: 2,
+      ganados: 1,
+      empatados: 1,
+      golesFavor: 5,
+      golesContra: 3,
+      jugadas: { goles: 5, tirosAlArco: 5, tirosAfuera: 1 },
+    });
+    expect(resumen.datosNoConfiables).toEqual(
+      expect.arrayContaining([expect.stringContaining('regates: no se registró ninguna')]),
+    );
+  });
+
+  it('ficha_jugador con +/-, cifras por 60 y desglose por torneo, sin su nombre', () => {
+    const ficha = herramientas().ejecutar('ficha_jugador', {
+      jugador: 'J19',
+      ambito: 'temporada',
+    }) as Record<string, unknown>;
+
+    expect(ficha).toMatchObject({
+      jugador: 'J19',
+      partidos: { jugados: 3, delEquipo: 3 },
+      minutos: 150,
+      totales: { recuperaciones: 7, faltasCometidas: 2 },
+      cadaSesentaMinutos: { minutos: 150, recuperaciones: 2.8 },
+      masMenos: { conEl: { aFavor: 6, enContra: 5 }, partidos: 3 },
+    });
+    expect((ficha.porTorneo as unknown[]).length).toBe(2);
+    expect(JSON.stringify(ficha)).not.toMatch(/Hernán/);
+  });
+
+  it('un alias que no existe o un torneo que no existe vuelven como error legible', () => {
+    const h = herramientas();
+
+    expect(h.ejecutar('ficha_jugador', { jugador: 'J99', ambito: 'temporada' })).toEqual({
+      error: expect.stringContaining('J99') as unknown,
+    });
+    expect(h.ejecutar('resumen_equipo', { ambito: 'Mundial' })).toEqual({
+      error: expect.stringContaining('Liga del Atlántico, Copa Verano') as unknown,
+    });
+    expect(h.ejecutar('borrar_todo', {})).toEqual({ error: expect.any(String) as unknown });
+  });
+
+  it('goles_por_tramo y último partido', () => {
+    const tramos = herramientas().ejecutar('goles_por_tramo', {
+      ambito: 'ultimo_partido',
+    }) as Record<string, unknown>;
+
+    expect(tramos).toMatchObject({
+      ambito: 'último partido',
+      porTiempo: [
+        { tiempo: 1, aFavor: 1, enContra: 0 },
+        { tiempo: 2, aFavor: 0, enContra: 2 },
+      ],
+    });
+  });
+
+  it('minutos_plantel marca a quien no jugó', () => {
+    expect(herramientas().ejecutar('minutos_plantel', { ambito: 'temporada' })).toMatchObject({
+      sinJugar: ['J4'],
+      promedioMinutos: 150,
+      minutosPosiblesPorJugador: 150,
+    });
+  });
+
+  it('historial_rival agrupa por rival sin importar mayúsculas', () => {
+    expect(herramientas().ejecutar('historial_rival', { rival: 'tigres' })).toMatchObject({
+      nombre: 'Tigres',
+      partidos: 2,
+      ganados: 1,
+      empatados: 1,
+    });
+    expect(herramientas().ejecutar('historial_rival', { rival: 'Pumas' })).toMatchObject({
+      partidos: 0,
+    });
+  });
+});
