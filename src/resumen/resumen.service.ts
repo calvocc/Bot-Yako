@@ -45,6 +45,26 @@ export interface RendimientoPartido {
   minutos: Map<string, number>;
   /** Duración del partido en minutos; 0 sin reloj. */
   minutoFinal: number;
+  /**
+   * Goles con su minuto, titular y cambios: lo que necesita
+   * `estadisticas/analitica` para saber en qué minutos pasan las cosas y
+   * quién estaba en cancha. Opcional para no obligar a los datos armados a
+   * mano de los tests.
+   */
+  cronologia?: CronologiaPartido;
+}
+
+/** Un gol del partido, visto desde el equipo: a favor o en contra. */
+export interface GolCronologico {
+  minuto: number | null;
+  tiempo: number | null;
+  aFavor: boolean;
+}
+
+export interface CronologiaPartido {
+  goles: GolCronologico[];
+  titulares: string[];
+  cambios: CambioJugado[];
 }
 
 @Injectable()
@@ -113,6 +133,7 @@ export class ResumenService {
       notas,
       minutos,
       minutoFinal: minutos.size > 0 ? minutoFinal : 0,
+      cronologia: { goles: golesCronologicos(cargados), titulares, cambios },
       golesRecibidos: golesRecibidosPorArquero(
         arquerosDelPartido(participantes, notas, titulares),
         titulares,
@@ -260,6 +281,19 @@ function minutosGolesEnContra(cargados: readonly EventoCargado[]): (number | nul
         (e.equipoOrigen === 'propio' && e.tipo === 'autogol'),
     )
     .map((e) => e.minutoCalculado);
+}
+
+/** Mismo criterio que `minutosGolesEnContra`, con los dos lados y el tiempo. */
+function golesCronologicos(cargados: readonly EventoCargado[]): GolCronologico[] {
+  return cargados.flatMap((e) => {
+    const esDeGol = esGol(e.tipo) || e.tipo === 'autogol';
+
+    if (!esDeGol) return [];
+
+    const aFavor = e.tipo === 'autogol' ? e.equipoOrigen === 'rival' : e.equipoOrigen === 'propio';
+
+    return [{ minuto: e.minutoCalculado, tiempo: e.tiempo, aFavor }];
+  });
 }
 
 /**
