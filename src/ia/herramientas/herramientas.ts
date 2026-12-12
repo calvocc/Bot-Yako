@@ -107,16 +107,29 @@ function normalizar(texto: string): string {
     .toLocaleLowerCase('es');
 }
 
-export class HerramientasEquipo {
-  readonly definiciones = DEFINICIONES;
+/** Herramientas que muestran a varios chicos a la vez: una familia no las ve. */
+const SOLO_STAFF = new Set(['minutos_plantel']);
 
+export class HerramientasEquipo {
+  readonly definiciones: HerramientaIa[];
+
+  /**
+   * @param soloJugadorId Para una familia: la IA solo puede ver a ese chico.
+   *   Lo hace cumplir el código, no el prompt: las herramientas de plantel no
+   *   se ofrecen ni se ejecutan, y la ficha de otro chico devuelve un error.
+   */
   constructor(
     private readonly temporada: Pick<
       DatosAmbito,
       'partidos' | 'plantilla' | 'porPartido' | 'filas'
     >,
     private readonly seudonimos: Seudonimos,
-  ) {}
+    private readonly soloJugadorId?: string,
+  ) {
+    this.definiciones = soloJugadorId
+      ? DEFINICIONES.filter((d) => !SOLO_STAFF.has(d.nombre))
+      : DEFINICIONES;
+  }
 
   /** Los torneos de la temporada, para el prompt (así la IA sabe qué nombres existen). */
   torneos(): string[] {
@@ -127,16 +140,22 @@ export class HerramientasEquipo {
   plantel(): { alias: string; dorsal: number | null; posicion: string | null }[] {
     const posicion = new Map(this.temporada.plantilla.map((j: Jugador) => [j.id, j.posicion]));
 
-    return this.temporada.filas.map((f) => ({
-      alias: this.seudonimos.alias(f.jugadorId),
-      dorsal: f.dorsal,
-      posicion: posicion.get(f.jugadorId) ?? null,
-    }));
+    return this.temporada.filas
+      .filter((f) => !this.soloJugadorId || f.jugadorId === this.soloJugadorId)
+      .map((f) => ({
+        alias: this.seudonimos.alias(f.jugadorId),
+        dorsal: f.dorsal,
+        posicion: posicion.get(f.jugadorId) ?? null,
+      }));
   }
 
   ejecutar(nombre: string, argumentos: Record<string, unknown>): unknown {
     const texto = (clave: string): string =>
       typeof argumentos[clave] === 'string' ? argumentos[clave] : '';
+
+    if (this.soloJugadorId && SOLO_STAFF.has(nombre)) {
+      return { error: 'Esa consulta es solo para el staff del equipo.' } satisfies ErrorHerramienta;
+    }
 
     switch (nombre) {
       case 'resumen_equipo':
@@ -258,6 +277,12 @@ export class HerramientasEquipo {
   private fichaJugador(r: Recorte, alias: string): unknown {
     const jugadorId = this.seudonimos.idDe(alias);
     const fila = jugadorId ? r.filas.find((f) => f.jugadorId === jugadorId) : undefined;
+
+    if (this.soloJugadorId && jugadorId !== this.soloJugadorId) {
+      return {
+        error: `Solo puedes consultar a ${this.seudonimos.alias(this.soloJugadorId)}: es el único jugador vinculado a esta familia.`,
+      };
+    }
 
     if (!jugadorId || !fila) {
       return { error: `No hay ningún jugador "${alias}" en el plantel. Usa un alias de la lista.` };

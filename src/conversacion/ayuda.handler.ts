@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { RespuestaBot } from '../channels/channel.types';
 import { MembresiasService } from '../identidad/membresias.service';
-import { cumpleRol } from '../identidad/roles';
+import { cumpleRol, type Rol } from '../identidad/roles';
 import { textos as textosIa } from '../textos/ia';
 import { textos } from '../textos/router';
 import { comandosParaUsuario } from './comandos';
@@ -28,11 +28,7 @@ export class AyudaHandler {
         `/${comando.nombre} — ${comando.descripcion}${textos.ayuda.etiquetaRol[comando.rolMinimo]}`,
     );
 
-    // Las preguntas a la IA no tienen comando: sin esta línea nadie sabría
-    // que puede escribir sin barra.
-    const conIa =
-      this.router.aceptaTextoLibre && equipos.some((equipo) => cumpleRol(equipo.rol, 'editor'));
-    const extra = conIa ? ['', textosIa.ayuda] : [];
+    const extra = await this.lineaDeIa(usuarioId, equipos);
 
     return {
       texto: [textos.ayuda.intro(), '', ...lineas, ...extra, '', textos.ayuda.cierre()].join('\n'),
@@ -44,5 +40,21 @@ export class AyudaHandler {
       // academia) cubre ese caso.
       actualizarMenu: true,
     };
+  }
+
+  /**
+   * Las preguntas a la IA no tienen comando: sin esta línea nadie sabría que
+   * puede escribir sin barra. Mismo criterio que el router: staff primero,
+   * después familia.
+   */
+  private async lineaDeIa(
+    usuarioId: string | undefined,
+    equipos: readonly { rol: Rol }[],
+  ): Promise<string[]> {
+    if (!this.router.aceptaTextoLibre || !usuarioId) return [];
+
+    if (equipos.some((equipo) => cumpleRol(equipo.rol, 'editor'))) return ['', textosIa.ayuda];
+
+    return (await this.membresias.hijosDe(usuarioId)).length > 0 ? ['', textosIa.ayudaFamilia] : [];
   }
 }

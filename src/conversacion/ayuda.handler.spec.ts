@@ -9,6 +9,7 @@ const routerFalso = {
 function membresiasCon(...roles: ('viewer' | 'editor' | 'admin')[]): MembresiasService {
   return {
     equiposDe: () => Promise.resolve(roles.map((rol) => ({ rol }))),
+    hijosDe: () => Promise.resolve([]),
   } as unknown as MembresiasService;
 }
 
@@ -61,5 +62,16 @@ describe('AyudaHandler y la IA', () => {
 
     expect(viewer.texto).not.toContain('escríbeme una pregunta');
     expect(apagada.texto).not.toContain('escríbeme una pregunta');
+  });
+
+  it('a una familia le cuenta que puede preguntar sobre su hijo', async () => {
+    const familia = {
+      equiposDe: () => Promise.resolve([{ rol: 'viewer' }]),
+      hijosDe: () => Promise.resolve([{ jugadorId: 'j1' }]),
+    } as unknown as MembresiasService;
+
+    const { texto } = await new AyudaHandler(conIa, familia).ejecutar('u');
+
+    expect(texto).toContain('sobre tu hijo o hija');
   });
 });

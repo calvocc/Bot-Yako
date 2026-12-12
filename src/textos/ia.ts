@@ -2,7 +2,10 @@
 
 export const textos = {
   sinPermiso:
-    '🔒 Las preguntas a la IA son para el staff del equipo (rol Editor o Admin). Pídele al admin del equipo que te lo dé.',
+    '🔒 Ya no tienes acceso a esas preguntas. Si crees que es un error, habla con el admin del equipo.',
+  deQuienEsLaPregunta: '🧠 ¿Sobre quién es la pregunta?',
+  ayudaFamilia:
+    '🧠 Y sin comando: escríbeme una pregunta sobre tu hijo o hija, como "¿cómo le fue en el último torneo?".',
   ayuda:
     '🧠 Y sin comando: escríbeme una pregunta sobre el equipo, como "¿en qué minutos nos hacen goles?".',
   seguir: 'Puedes seguir preguntando, o tocar ✅ Listo.',

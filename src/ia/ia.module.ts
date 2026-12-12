@@ -9,7 +9,12 @@ import { MembresiasService } from '../identidad/membresias.service';
 import { OpenAiAdaptador } from './adaptadores/openai.adaptador';
 import { AgenteService } from './agente.service';
 import { ConsultasIaRepo } from './consultas-ia.repo';
-import { CLAVE_PREGUNTA_INICIAL, FLUJO_PREGUNTA, PreguntaFlujo } from './pregunta.flujo';
+import {
+  CLAVE_PREGUNTA_INICIAL,
+  FLUJO_PREGUNTA,
+  FLUJO_PREGUNTA_FAMILIA,
+  PreguntaFlujo,
+} from './pregunta.flujo';
 import { ProveedorIa, ProveedorIaApagado } from './proveedor-ia';
 
 /** El adaptador que corresponde a `IA_PROVEEDOR`; apagado si falta su clave. */
@@ -26,9 +31,10 @@ export function proveedorDesdeConfig(config: TypedConfigService): ProveedorIa {
 }
 
 /**
- * La IA de estadísticas. No tiene comando: lo que el staff escribe sin barra
- * y fuera de una conversación es una pregunta; para todo lo demás están los
- * comandos. Sin la clave del proveedor no se registra nada y el texto suelto
+ * La IA de estadísticas. No tiene comando: lo que se escribe sin barra y
+ * fuera de una conversación es una pregunta; para todo lo demás están los
+ * comandos. El staff pregunta sobre todo el equipo; una familia, solo sobre
+ * su hijo. Sin la clave del proveedor no se registra nada y el texto suelto
  * se sigue respondiendo como antes.
  */
 @Module({
@@ -59,17 +65,24 @@ export class IaModule implements OnModuleInit {
 
     this.logger.log(`IA activa: ${this.proveedor.proveedor} / ${this.proveedor.modelo}`);
     this.registro.registrar(this.flujo.construir());
+    this.registro.registrar(this.flujo.construirParaFamilias());
     this.router.registrarTextoLibre(async (ctx, usuarioId) => {
-      // Por ahora solo staff: a quien no lo es, el texto suelto se le
-      // responde como siempre (orientarlo hacia /ayuda).
       if (!usuarioId) return null;
-      if ((await this.membresias.equiposDe(usuarioId, 'editor')).length === 0) return null;
 
-      return {
-        tipo: 'delegar',
-        flujoId: FLUJO_PREGUNTA,
-        datos: { [CLAVE_PREGUNTA_INICIAL]: ctx.argumento ?? '' },
-      };
+      const datos = { [CLAVE_PREGUNTA_INICIAL]: ctx.argumento ?? '' };
+
+      // Quien es staff en algún equipo pregunta como staff, aunque además
+      // sea papá. Si no es ni staff ni familia, el texto suelto se responde
+      // como siempre (orientarlo hacia /ayuda).
+      if ((await this.membresias.equiposDe(usuarioId, 'editor')).length > 0) {
+        return { tipo: 'delegar', flujoId: FLUJO_PREGUNTA, datos };
+      }
+
+      if ((await this.membresias.hijosDe(usuarioId)).length > 0) {
+        return { tipo: 'delegar', flujoId: FLUJO_PREGUNTA_FAMILIA, datos };
+      }
+
+      return null;
     });
   }
 }

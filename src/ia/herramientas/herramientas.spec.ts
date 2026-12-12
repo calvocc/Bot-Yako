@@ -101,3 +101,37 @@ describe('HerramientasEquipo', () => {
     });
   });
 });
+
+describe('HerramientasEquipo para una familia', () => {
+  function deFamilia(): HerramientasEquipo {
+    const datos = temporadaDePrueba();
+    const hernan = datos.plantilla.find((j) => j.dorsal === 19)!;
+
+    return new HerramientasEquipo(datos, new Seudonimos(datos.plantilla), hernan.id);
+  }
+
+  it('solo ve a su hijo en el plantel y no se le ofrecen herramientas de plantel', () => {
+    const h = deFamilia();
+
+    expect(h.plantel().map((j) => j.alias)).toEqual(['J19']);
+    expect(h.definiciones.map((d) => d.nombre)).not.toContain('minutos_plantel');
+    expect(h.definiciones.map((d) => d.nombre)).toContain('ficha_jugador');
+  });
+
+  it('la ficha de otro chico vuelve como error, aunque la IA la pida', () => {
+    const h = deFamilia();
+
+    expect(h.ejecutar('ficha_jugador', { jugador: 'J10', ambito: 'temporada' })).toEqual({
+      error: expect.stringContaining('Solo puedes consultar a J19') as unknown,
+    });
+    expect(h.ejecutar('ficha_jugador', { jugador: 'J19', ambito: 'temporada' })).toMatchObject({
+      jugador: 'J19',
+    });
+  });
+
+  it('una herramienta de plantel pedida igual no se ejecuta', () => {
+    expect(deFamilia().ejecutar('minutos_plantel', { ambito: 'temporada' })).toEqual({
+      error: 'Esa consulta es solo para el staff del equipo.',
+    });
+  });
+});
