@@ -2,6 +2,7 @@ import type { Jugador } from '../../jugadores/jugadores.service';
 import { marcadorDe, type Partido } from '../../partidos/partido.mapper';
 import type { RendimientoPartido } from '../../resumen/resumen.service';
 import { competenciasDe, torneosDeJugador, type DatosAmbito } from '../../estadisticas/ambito';
+import { alertasDe } from '../../estadisticas/alertas';
 import {
   calidadDeTiro,
   calidadRegistro,
@@ -76,6 +77,12 @@ export const DEFINICIONES: HerramientaIa[] = [
     parametros: { type: 'object', properties: { ambito: AMBITO }, required: ['ambito'] },
   },
   {
+    nombre: 'alertas_equipo',
+    descripcion:
+      'Alertas de la temporada por reglas fijas: chicos sin minutos o con muy pocos, goles en contra concentrados en un tramo o justo después de anotar, rachas sin ganar y jugadas que no se registran.',
+    parametros: { type: 'object', properties: {} },
+  },
+  {
     nombre: 'historial_rival',
     descripcion: 'Los partidos de la temporada contra un rival y cómo salieron.',
     parametros: {
@@ -108,7 +115,7 @@ function normalizar(texto: string): string {
 }
 
 /** Herramientas que muestran a varios chicos a la vez: una familia no las ve. */
-const SOLO_STAFF = new Set(['minutos_plantel']);
+const SOLO_STAFF = new Set(['minutos_plantel', 'alertas_equipo']);
 
 export class HerramientasEquipo {
   readonly definiciones: HerramientaIa[];
@@ -176,6 +183,8 @@ export class HerramientasEquipo {
         }));
       case 'historial_rival':
         return this.historialRival(texto('rival'));
+      case 'alertas_equipo':
+        return this.alertas();
       default:
         return { error: `No existe la herramienta "${nombre}".` } satisfies ErrorHerramienta;
     }
@@ -364,6 +373,27 @@ export class HerramientasEquipo {
         posibles.sinReloj > 0
           ? `${posibles.sinReloj} partidos se cargaron sin reloj: sus minutos no se conocen.`
           : undefined,
+    };
+  }
+
+  /** Las mismas de `/alertas`, con alias en vez de nombres. */
+  private alertas(): unknown {
+    const alertas = alertasDe(this.temporada).map((alerta) =>
+      'jugadores' in alerta
+        ? {
+            ...alerta,
+            jugadores: alerta.jugadores.map(({ jugadorId, ...resto }) => ({
+              jugador: this.seudonimos.alias(jugadorId),
+              ...('minutos' in resto ? { minutos: resto.minutos } : {}),
+            })),
+          }
+        : alerta,
+    );
+
+    return {
+      ambito: 'temporada',
+      alertas,
+      nota: alertas.length === 0 ? 'Sin alertas.' : undefined,
     };
   }
 

@@ -102,6 +102,20 @@ describe('HerramientasEquipo', () => {
   });
 });
 
+describe('HerramientasEquipo: alertas_equipo', () => {
+  it('da las alertas de la temporada con alias, sin nombres', () => {
+    const resultado = herramientas().ejecutar('alertas_equipo', {});
+
+    expect(resultado).toMatchObject({
+      alertas: [
+        { tipo: 'sin_minutos', jugadores: [{ jugador: 'J4' }] },
+        { tipo: 'registro_incompleto' },
+      ],
+    });
+    expect(JSON.stringify(resultado)).not.toMatch(/Tomás|"t"/);
+  });
+});
+
 describe('HerramientasEquipo para una familia', () => {
   function deFamilia(): HerramientasEquipo {
     const datos = temporadaDePrueba();
@@ -130,8 +144,11 @@ describe('HerramientasEquipo para una familia', () => {
   });
 
   it('una herramienta de plantel pedida igual no se ejecuta', () => {
-    expect(deFamilia().ejecutar('minutos_plantel', { ambito: 'temporada' })).toEqual({
-      error: 'Esa consulta es solo para el staff del equipo.',
-    });
+    for (const nombre of ['minutos_plantel', 'alertas_equipo']) {
+      expect(deFamilia().ejecutar(nombre, { ambito: 'temporada' })).toEqual({
+        error: 'Esa consulta es solo para el staff del equipo.',
+      });
+    }
+    expect(deFamilia().definiciones.map((d) => d.nombre)).not.toContain('alertas_equipo');
   });
 });

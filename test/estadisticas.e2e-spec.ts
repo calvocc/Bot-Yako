@@ -776,4 +776,38 @@ describe('Estadísticas (e2e)', () => {
       expect(adaptador.ultimoTexto).toContain('Todavía no perteneces a ningún equipo');
     });
   });
+
+  describe('/alertas', () => {
+    it('al staff le avisa quién no jugó y qué jugadas no se anotan', async () => {
+      const { equipo, admin } = await escenario('Alertas');
+      const jacob = await jugadores.crear(equipo.id, 'Jacob', 10);
+
+      await jugadores.crear(equipo.id, 'Andrés', 7);
+
+      for (const dia of ['01', '08', '15']) {
+        await partidoConGoles(equipo.id, admin, `${TEMPORADA}-03-${dia}`, jacob.id, 1);
+      }
+
+      const canal = nuevoCanal();
+      const usuarioId = await identidad.resolverUsuario(textoDePrueba('', canal));
+
+      await membresias.asignarRol(usuarioId, equipo.id, 'editor');
+      await procesador.procesar(textoDePrueba('/alertas', canal));
+
+      expect(adaptador.ultimoTexto).toContain(`🔔 Alertas de Sub-11 (temporada ${TEMPORADA})`);
+      expect(adaptador.ultimoTexto).toContain('Sin jugar en 3 partidos: #7 Andrés');
+      expect(adaptador.ultimoTexto).toContain('No se están anotando bien');
+    });
+
+    it('un viewer no las ve: nombran a chicos con pocos minutos', async () => {
+      const { equipo } = await escenario('Alertas viewer');
+      const canal = nuevoCanal();
+      const usuarioId = await identidad.resolverUsuario(textoDePrueba('', canal));
+
+      await membresias.asignarRol(usuarioId, equipo.id, 'viewer');
+      await procesador.procesar(textoDePrueba('/alertas', canal));
+
+      expect(adaptador.ultimoTexto).toContain('Las alertas son para el staff');
+    });
+  });
 });

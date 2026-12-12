@@ -1,5 +1,6 @@
 /** Textos de `/stats`. */
 
+import type { Alerta } from '../estadisticas/alertas';
 import type { Destacados, FilaRendimiento } from '../estadisticas/rendimiento';
 
 /** Lo que los bloques de la ficha necesitan: común a `lineaJugador` y `totalPersona`. */
@@ -689,3 +690,66 @@ function bloqueDisciplina(datos: CamposFicha): string[] {
     `🟨 ${plural(datos.amarillas, 'amarilla', 'amarillas')} · 🟥 ${plural(datos.rojas, 'roja', 'rojas')} · 🙃 ${plural(datos.autogoles, 'autogol', 'autogoles')}`,
   ];
 }
+
+/** Textos de `/alertas`: reglas fijas, sin IA. */
+export const textosAlertas = {
+  eligeEquipo: '🔔 ¿De qué equipo quieres ver las alertas?',
+  sinPermiso:
+    '🔒 Las alertas son para el staff del equipo (rol Editor o Admin). Pídele al admin del equipo que te lo dé.',
+  reporte: (equipoNombre: string, temporada: number, alertas: readonly Alerta[]): string => {
+    if (alertas.length === 0) {
+      return [
+        `✅ Sin alertas en ${equipoNombre} (temporada ${temporada}).`,
+        'Los minutos están repartidos, los goles en contra no se concentran en un tramo y el registro está completo.',
+      ].join('\n');
+    }
+
+    const grupos: [string, string[]][] = [
+      ['⏱️ MINUTOS', []],
+      ['⚽ GOLES EN CONTRA', []],
+      ['📉 RESULTADOS', []],
+      ['📝 REGISTRO', []],
+    ];
+    const [minutos, goles, resultados, registro] = grupos.map(([, lineas]) => lineas);
+
+    for (const alerta of alertas) {
+      switch (alerta.tipo) {
+        case 'sin_minutos':
+          minutos.push(
+            `• Sin jugar en ${plural(alerta.partidosDelEquipo, 'partido', 'partidos')}: ${alerta.jugadores.map(nombreConDorsal).join(', ')}`,
+          );
+          break;
+        case 'pocos_minutos':
+          minutos.push(
+            `• Menos de la mitad del promedio (${alerta.promedio}'): ${alerta.jugadores.map((j) => `${nombreConDorsal(j)} (${j.minutos}')`).join(', ')}`,
+          );
+          break;
+        case 'goles_en_tramo':
+          goles.push(
+            `• ${alerta.enContra} de ${alerta.total} llegaron entre el ${alerta.desde + 1}' y el ${alerta.hasta}'.`,
+          );
+          break;
+        case 'goles_tras_anotar':
+          goles.push(
+            `• ${plural(alerta.cantidad, 'gol', 'goles')} en contra a 3' o menos de un gol nuestro.`,
+          );
+          break;
+        case 'racha_sin_ganar':
+          resultados.push(`• ${alerta.partidos} partidos seguidos sin ganar.`);
+          break;
+        case 'registro_incompleto':
+          registro.push(
+            `• No se están anotando bien: ${alerta.jugadas.join(', ')}. Sus números no son confiables.`,
+          );
+          break;
+      }
+    }
+
+    return [
+      `🔔 Alertas de ${equipoNombre} (temporada ${temporada})`,
+      ...grupos
+        .filter(([, lineas]) => lineas.length > 0)
+        .flatMap(([titulo, lineas]) => ['', titulo, ...lineas]),
+    ].join('\n');
+  },
+};
