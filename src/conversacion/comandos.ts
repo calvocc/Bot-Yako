@@ -72,6 +72,11 @@ export const COMANDOS: readonly DefinicionComando[] = [
     rolMinimo: 'viewer',
   },
   {
+    nombre: 'alertas',
+    descripcion: '🔔 Alertas: minutos, goles en contra y registro',
+    rolMinimo: 'editor',
+  },
+  {
     nombre: 'nuevoentrenamiento',
     descripcion: '🏃 Crear un entrenamiento (o hacerlo recurrente)',
     rolMinimo: 'editor',

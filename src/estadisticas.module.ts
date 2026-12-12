@@ -5,6 +5,7 @@ import { FlowRegistry } from './conversacion/flow-registry.service';
 import { Router } from './conversacion/router.service';
 import { EstadisticasHandler } from './estadisticas/estadisticas.handler';
 import { EstadisticasService } from './estadisticas/estadisticas.service';
+import { AlertasFlujo, FLUJO_ALERTAS } from './estadisticas/alertas.flujo';
 import { AmbitoService } from './estadisticas/ambito';
 import { FLUJO_STATS_PARTIDOS, StatsPartidosFlujo } from './estadisticas/stats-partidos.flujo';
 import { StatsFlujo } from './estadisticas/stats.flujo';
@@ -39,6 +40,7 @@ import { COMANDO_PDF, PdfService } from './pdf/pdf.service';
     StatsPartidosFlujo,
     AmbitoService,
     StatsFlujo,
+    AlertasFlujo,
     PdfService,
     { provide: AlmacenPdf, useClass: AlmacenPdfPostgres },
   ],
@@ -53,11 +55,15 @@ export class EstadisticasModule implements OnModuleInit {
     private readonly partidosFlujo: StatsPartidosFlujo,
     private readonly statsFlujo: StatsFlujo,
     private readonly pdf: PdfService,
+    private readonly alertasFlujo: AlertasFlujo,
   ) {}
 
   onModuleInit(): void {
     this.registro.registrar(this.partidosFlujo.construir());
     this.registro.registrar(this.statsFlujo.construir());
+    this.registro.registrar(this.alertasFlujo.construir());
+
+    this.router.registrarComando('alertas', { tipo: 'flujo', flujoId: FLUJO_ALERTAS });
 
     this.router.registrarComando('stats', {
       tipo: 'respuesta',
