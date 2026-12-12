@@ -45,7 +45,7 @@ export const envSchema = z
     WHATSAPP_APP_SECRET: z.string().optional(),
 
     /**
-     * IA de `/pregunta`. Todo opcional: sin la clave del proveedor elegido el
+     * IA (preguntas por texto libre). Todo opcional: sin la clave del proveedor elegido el
      * comando no se registra y el resto del bot sigue igual. Cambiar de
      * proveedor o de modelo es solo cambiar estas variables (ver `src/ia`).
      */

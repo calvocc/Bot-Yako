@@ -46,6 +46,15 @@ export type ManejadorComando =
       datosIniciales?: (ctx: ContextoComando) => DatosFlujo;
     };
 
+/**
+ * Qué hacer con texto suelto (sin barra y sin conversación abierta). `null`
+ * es "no es para mí": el router orienta al usuario como siempre.
+ */
+export type ManejadorTextoLibre = (
+  ctx: ContextoComando,
+  usuarioId?: string,
+) => Promise<RespuestaBot | DelegarAFlujo | null>;
+
 export interface ContextoComando {
   mensaje: MensajeEntrante;
   argumento?: string;
@@ -62,6 +71,7 @@ export interface ContextoComando {
 export class Router {
   private readonly logger = new Logger(Router.name);
   private readonly manejadores = new Map<string, ManejadorComando>();
+  private textoLibre?: ManejadorTextoLibre;
 
   constructor(private readonly motor: FlowEngine) {}
 
@@ -73,6 +83,20 @@ export class Router {
     }
 
     this.manejadores.set(clave, manejador);
+  }
+
+  /**
+   * Texto sin barra fuera de un flujo: hoy, una pregunta para la IA. Uno
+   * solo, porque dos módulos peleándose el mismo texto no tiene sentido.
+   */
+  registrarTextoLibre(manejador: ManejadorTextoLibre): void {
+    if (this.textoLibre) throw new Error('El texto libre ya tenía dueño');
+
+    this.textoLibre = manejador;
+  }
+
+  get aceptaTextoLibre(): boolean {
+    return this.textoLibre !== undefined;
   }
 
   get comandosRegistrados(): string[] {
@@ -121,19 +145,7 @@ export class Router {
         );
       }
 
-      const resultado = await manejador.ejecutar(contexto, usuarioId);
-
-      if (esDelegacion(resultado)) {
-        return this.motor.iniciar(
-          mensaje,
-          resultado.flujoId,
-          resultado.datos ?? {},
-          usuarioId,
-          resultado.pasoInicial,
-        );
-      }
-
-      return resultado;
+      return this.aplicar(mensaje, await manejador.ejecutar(contexto, usuarioId), usuarioId);
     }
 
     const enFlujo = await this.motor.continuar(mensaje, usuarioId);
@@ -142,7 +154,31 @@ export class Router {
     // terminó sin nada que decir no es un botón caducado.
     if (enFlujo.manejado) return enFlujo.respuesta;
 
+    const texto = mensaje.texto?.trim();
+
+    if (texto && !mensaje.seleccionId && this.textoLibre) {
+      const resultado = await this.textoLibre({ mensaje, argumento: texto }, usuarioId);
+
+      if (resultado) return this.aplicar(mensaje, resultado, usuarioId);
+    }
+
     return this.sinContexto(mensaje);
+  }
+
+  private async aplicar(
+    mensaje: MensajeEntrante,
+    resultado: RespuestaBot | DelegarAFlujo,
+    usuarioId?: string,
+  ): Promise<RespuestaBot | null> {
+    if (!esDelegacion(resultado)) return resultado;
+
+    return this.motor.iniciar(
+      mensaje,
+      resultado.flujoId,
+      resultado.datos ?? {},
+      usuarioId,
+      resultado.pasoInicial,
+    );
   }
 
   /**

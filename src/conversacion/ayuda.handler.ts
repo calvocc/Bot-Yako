@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import type { RespuestaBot } from '../channels/channel.types';
 import { MembresiasService } from '../identidad/membresias.service';
+import { cumpleRol } from '../identidad/roles';
+import { textos as textosIa } from '../textos/ia';
 import { textos } from '../textos/router';
 import { comandosParaUsuario } from './comandos';
 import { Router } from './router.service';
@@ -26,8 +28,14 @@ export class AyudaHandler {
         `/${comando.nombre} — ${comando.descripcion}${textos.ayuda.etiquetaRol[comando.rolMinimo]}`,
     );
 
+    // Las preguntas a la IA no tienen comando: sin esta línea nadie sabría
+    // que puede escribir sin barra.
+    const conIa =
+      this.router.aceptaTextoLibre && equipos.some((equipo) => cumpleRol(equipo.rol, 'editor'));
+    const extra = conIa ? ['', textosIa.ayuda] : [];
+
     return {
-      texto: [textos.ayuda.intro(), '', ...lineas, '', textos.ayuda.cierre()].join('\n'),
+      texto: [textos.ayuda.intro(), '', ...lineas, ...extra, '', textos.ayuda.cierre()].join('\n'),
       // Quien pide /ayuda ya está preguntando qué puede hacer: es el momento
       // natural para sincronizar también el "/" nativo de Telegram. Sin esto,
       // alguien a quien /permisos le cambió el rol EN EL MISMO equipo no

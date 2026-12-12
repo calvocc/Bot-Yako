@@ -15,7 +15,7 @@ export interface NuevaConsultaIa {
   latenciaMs: number;
 }
 
-/** Las `/pregunta` respondidas (ver `consultasIa`). */
+/** Las preguntas a la IA respondidas (ver `consultasIa`). */
 @Injectable()
 export class ConsultasIaRepo {
   constructor(private readonly db: DbService) {}

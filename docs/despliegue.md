@@ -41,7 +41,7 @@ Dokploy sigue la rama `main` del repo (`customGitBranch: main`, `autoDeploy` ant
 | `TELEGRAM_WEBHOOK_SECRET` |     ✅      | Cadena aleatoria: `openssl rand -hex 32`                                                  |
 | `TELEGRAM_WEBHOOK_URL`    |      —      | El dominio público de Dokploy                                                             |
 | `REDIS_URL`               |      —      | Upstash → la URL `rediss://…`                                                             |
-| `OPENAI_API_KEY`          |      —      | platform.openai.com → API keys. Sin ella, `/pregunta` (IA) no aparece                     |
+| `OPENAI_API_KEY`          |      —      | platform.openai.com → API keys. Sin ella, la IA queda apagada                             |
 | `IA_PROVEEDOR`            |      —      | `openai` (por defecto)                                                                    |
 | `IA_MODELO`               |      —      | `gpt-4o-mini` (por defecto). Cambiar de modelo es solo cambiar esto                       |
 | `IA_PREGUNTAS_POR_DIA`    |      —      | Tope de preguntas por equipo y por día (por defecto 30)                                   |
@@ -52,9 +52,10 @@ respondiéndole mal a la gente en mitad de un partido.
 
 ### La IA es opcional
 
-`/pregunta` necesita la clave del proveedor (`OPENAI_API_KEY` para `IA_PROVEEDOR=openai`). Sin ella
-el comando no se registra: no aparece en `/ayuda` ni en el menú, y el log de arranque dice
-`IA apagada`. Con ella dice `IA activa: openai / gpt-4o-mini`. A la IA nunca le llegan nombres de
+No hay comando: lo que el staff (Editor o Admin) escribe sin `/` y fuera de otra conversación es
+una pregunta para la IA. Necesita la clave del proveedor (`OPENAI_API_KEY` para
+`IA_PROVEEDOR=openai`). Sin ella el texto suelto se responde como siempre, `/ayuda` no la menciona
+y el log de arranque dice `IA apagada`. Con ella dice `IA activa: openai / gpt-4o-mini`. A la IA nunca le llegan nombres de
 chicos (van como alias, `J19`), y cada respuesta queda en `consultas_ia`, también con alias, para
 comparar modelos y ver las calificaciones 👍/👎.
 

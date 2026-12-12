@@ -25,7 +25,7 @@ export const PASOS_PREGUNTA = {
   conversar: 'pregunta.conversar',
 } as const;
 
-/** La pregunta que vino con el comando (`/pregunta ¿…?`): se responde apenas hay equipo. */
+/** El texto suelto que abrió la conversación: se responde apenas hay equipo. */
 export const CLAVE_PREGUNTA_INICIAL = 'preguntaInicial';
 const CLAVE_ANTERIORES = 'preguntaAnteriores';
 
@@ -35,7 +35,8 @@ const BOTON_LISTO = 'pregunta:fin';
 const LARGO_MAXIMO = 3500;
 
 /**
- * `/pregunta`: una conversación con la IA sobre el equipo. Después de cada
+ * Una conversación con la IA sobre el equipo. La abre cualquier texto sin
+ * barra fuera de otra conversación (no hay comando). Después de cada
  * respuesta se queda esperando la siguiente pregunta (con memoria de las
  * dos últimas), hasta ✅ Listo o /cancelar.
  *
@@ -74,7 +75,7 @@ export class PreguntaFlujo {
     const pregunta = leerTexto(ctx.datos, CLAVE_PREGUNTA_INICIAL).trim();
 
     if (!pregunta) {
-      return { respuesta: { texto: textos.invitacion(leerTexto(ctx.datos, CLAVE_EQUIPO_NOMBRE)) } };
+      return { respuesta: { texto: textos.escribeLaPregunta, botones: [listo()] } };
     }
 
     return { transicion: await this.responder(ctx.datos, pregunta) };

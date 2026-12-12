@@ -41,7 +41,7 @@ Reglas:
 - Si la pregunta no es sobre el equipo o sus partidos, responde amablemente que solo puedes ayudar con las estadísticas del equipo.`;
 
 /**
- * `/pregunta`: la pregunta va a la IA con las herramientas del equipo; la IA
+ * Una pregunta del staff: la pregunta va a la IA con las herramientas del equipo; la IA
  * pide datos, el bot los calcula y la IA redacta. Independiente del
  * proveedor (`ProveedorIa`).
  */

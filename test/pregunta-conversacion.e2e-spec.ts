@@ -25,11 +25,11 @@ import { OrganizacionModule } from '../src/organizacion.module';
 import { PartidosModule } from '../src/partidos.module';
 
 /**
- * `/pregunta` de punta a punta con un proveedor de IA guionado: la IA pide
+ * Preguntas a la IA (texto libre, sin comando) de punta a punta con un proveedor de IA guionado: la IA pide
  * una herramienta, el bot la calcula con la base real y la respuesta llega
  * con los nombres de vuelta. Nada sale a la red.
  */
-describe('/pregunta, conversación con la IA (e2e)', () => {
+describe('Preguntas a la IA por texto libre (e2e)', () => {
   let app: TestingModule;
   let procesador: ProcesadorMensajes;
   let adaptador: FakeChannelAdapter;
@@ -124,7 +124,7 @@ describe('/pregunta, conversación con la IA (e2e)', () => {
       { texto: 'J19 todavía no tiene partidos cerrados esta temporada.' },
     );
 
-    await decir('/pregunta ¿Cómo le va a Hernán?');
+    await decir('¿Cómo le va a Hernán?');
 
     const respuesta = adaptador.ultimo.respuesta;
 
@@ -160,26 +160,42 @@ describe('/pregunta, conversación con la IA (e2e)', () => {
 
     await tocar('pregunta:fin');
     expect(adaptador.ultimo.respuesta.texto).toContain('Listo');
+
+    // Después de ✅ Listo, otro texto suelto es una conversación nueva.
+    guion.push({ texto: 'Vamos bien.' });
+    await decir('¿Cómo vamos?');
+    expect(adaptador.ultimo.respuesta.texto).toContain('Vamos bien.');
+    expect(proveedor.pedidos.at(-1)?.mensajes.map((m) => m.rol)).toEqual(['usuario']);
   });
 
-  it('sin pregunta en el comando, invita a escribirla', async () => {
-    const { decir } = await escenario('Invita');
+  it('con otra conversación abierta, el texto es de esa conversación, no de la IA', async () => {
+    const { decir } = await escenario('OtroFlujo');
 
-    await decir('/pregunta');
+    await decir('/unirme');
+    await decir('ABC123');
 
-    expect(adaptador.ultimo.respuesta.texto).toContain('Pregúntame lo que quieras sobre Sub-11');
+    expect(adaptador.ultimo.respuesta.texto).not.toContain('No estoy seguro');
     expect(proveedor.pedidos).toHaveLength(0);
   });
 
-  it('un viewer no puede usarla: es solo para el staff', async () => {
+  it('/pregunta ya no existe: las preguntas van sin comando', async () => {
+    const { decir } = await escenario('SinComando');
+
+    await decir('/pregunta ¿Cómo vamos?');
+
+    expect(adaptador.ultimo.respuesta.texto).toContain('No conozco el comando /pregunta');
+    expect(proveedor.pedidos).toHaveLength(0);
+  });
+
+  it('a un viewer el texto suelto no le llega a la IA: es solo para el staff', async () => {
     const { equipo } = await escenario('Viewer');
     const canal = nuevoCanal();
     const viewer = await identidad.resolverUsuario(textoDePrueba('', canal));
 
     await membresias.asignarRol(viewer, equipo.id, 'viewer');
-    await procesador.procesar(textoDePrueba('/pregunta ¿Cómo vamos?', canal));
+    await procesador.procesar(textoDePrueba('¿Cómo vamos?', canal));
 
-    expect(adaptador.ultimo.respuesta.texto).toContain('es para el staff');
+    expect(adaptador.ultimo.respuesta.texto).toContain('No estoy seguro');
     expect(proveedor.pedidos).toHaveLength(0);
   });
 });
