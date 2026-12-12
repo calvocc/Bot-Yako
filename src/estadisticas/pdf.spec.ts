@@ -10,6 +10,7 @@ import {
   documentoPartidosRival,
   documentoRanking,
   documentoRendimiento,
+  paginaDeAnalisis,
   type CamposFichaPdf,
 } from './pdf';
 import { EVENTOS_PARTIDO, NOTAS_PARTIDO, PLANTEL, partidoDePrueba } from './testing/datos-pdf';
@@ -236,6 +237,70 @@ describe('PDF de estadísticas', () => {
     // Con un solo torneo repetiría la ficha: no va.
     expect(tipos(ficha([{ nombre: 'Liga del Atlántico' }]))).not.toContain('tabla');
     await seRenderiza(dos);
+  });
+
+  it('Análisis: página 2 con resumen, fortalezas, meta y la tabla cada 60', async () => {
+    const analisis = {
+      resumen: 'Jacob jugó los 3 partidos de la Copa Verano (150 minutos).',
+      fortalezas: [
+        { cifra: '2.3', unidad: "GOLES CADA 60'", texto: 'Su mejor ritmo goleador.' },
+        { cifra: '3', unidad: 'APORTES DE GOL', texto: '2 goles y 1 asistencia.' },
+        { cifra: '+0.5', unidad: 'RECUPERACIONES', texto: 'Presiona cuando perdemos la pelota.' },
+      ],
+      mejorar: 'Animarse a probar desde fuera del área.',
+      meta: 'Llegar a 3 tiros al arco cada 60 minutos en el próximo torneo.',
+    };
+    const pagina = (filas: { jugada: string; antes: number; ahora: number; cambio: number }[]) =>
+      paginaDeAnalisis({
+        equipoNombre: 'Sub-11',
+        ambito: 'Copa Verano · 2026',
+        esTemporada: false,
+        nombre: 'Jacob Pérez',
+        analisis,
+        comparacion: { anterior: 'Liga', actual: 'Copa Verano', filas },
+      });
+    const conTabla = pagina([
+      { jugada: 'Goles', antes: 1.4, ahora: 2.3, cambio: 0.9 },
+      { jugada: 'Tiros', antes: 3, ahora: 2.6, cambio: -0.4 },
+    ]);
+
+    expect(conTabla.map((b) => b.tipo)).toEqual([
+      'pagina',
+      'parrafo',
+      'fortalezas',
+      'crecer',
+      'tabla',
+      'nota',
+    ]);
+    expect(conTabla[0]).toMatchObject({ titulo: 'Jacob', pieIa: true });
+    expect(conTabla[1]).toMatchObject({ titulo: 'El torneo de Jacob' });
+    expect(conTabla[4]).toMatchObject({
+      filas: [
+        ['Goles', '1.4', '2.3', '+0.9'],
+        ['Tiros', '3.0', '2.6', '−0.4'],
+      ],
+    });
+
+    // Sin minutos suficientes, el reporte va igual: la tabla pasa a ser una nota.
+    const sinTabla = pagina([]);
+
+    expect(sinTabla.map((b) => b.tipo)).not.toContain('tabla');
+    const nota = sinTabla.at(-1);
+
+    expect(nota?.tipo === 'nota' && nota.texto).toContain('Todavía no hay minutos');
+
+    const ficha = documentoFicha({
+      equipoNombre: 'Sub-11',
+      ambito: 'Copa Verano · 2026',
+      nombre: 'Jacob Pérez',
+      dorsal: 10,
+      campos: CAMPOS,
+      cifras: [],
+    });
+    const pdf = await renderizarPdf({ ...ficha, bloques: [...ficha.bloques, ...conTabla] });
+
+    expect((pdf.toString('latin1').match(/\/Type \/Page\b/g) ?? []).length).toBe(2);
+    await seRenderiza({ ...ficha, bloques: [...ficha.bloques, ...sinTabla] });
   });
 
   it('Varias fichas: la primera da la portada y las siguientes van como secciones', () => {

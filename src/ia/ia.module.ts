@@ -4,6 +4,7 @@ import { ConversacionModule } from '../conversacion/conversacion.module';
 import { FlowRegistry } from '../conversacion/flow-registry.service';
 import { Router } from '../conversacion/router.service';
 import { EstadisticasModule } from '../estadisticas.module';
+import { RegistroAnalisis } from '../estadisticas/analisis';
 import { IdentidadModule } from '../identidad/identidad.module';
 import { MembresiasService } from '../identidad/membresias.service';
 import { OpenAiAdaptador } from './adaptadores/openai.adaptador';
@@ -16,6 +17,7 @@ import {
   PreguntaFlujo,
 } from './pregunta.flujo';
 import { ProveedorIa, ProveedorIaApagado } from './proveedor-ia';
+import { ReporteIaService } from './reporte.service';
 
 /** El adaptador que corresponde a `IA_PROVEEDOR`; apagado si falta su clave. */
 export function proveedorDesdeConfig(config: TypedConfigService): ProveedorIa {
@@ -35,7 +37,8 @@ export function proveedorDesdeConfig(config: TypedConfigService): ProveedorIa {
  * fuera de una conversación es una pregunta; para todo lo demás están los
  * comandos. El staff pregunta sobre todo el equipo; una familia, solo sobre
  * su hijo. Sin la clave del proveedor no se registra nada y el texto suelto
- * se sigue respondiendo como antes.
+ * se sigue respondiendo como antes. También redacta el "🧠 Análisis" de la
+ * ficha de `/stats` (`ReporteIaService`).
  */
 @Module({
   imports: [ConversacionModule, IdentidadModule, EstadisticasModule],
@@ -44,6 +47,7 @@ export function proveedorDesdeConfig(config: TypedConfigService): ProveedorIa {
     ConsultasIaRepo,
     AgenteService,
     PreguntaFlujo,
+    ReporteIaService,
   ],
 })
 export class IaModule implements OnModuleInit {
@@ -55,6 +59,8 @@ export class IaModule implements OnModuleInit {
     private readonly router: Router,
     private readonly flujo: PreguntaFlujo,
     private readonly membresias: MembresiasService,
+    private readonly reportes: ReporteIaService,
+    private readonly analisis: RegistroAnalisis,
   ) {}
 
   onModuleInit(): void {
@@ -66,6 +72,7 @@ export class IaModule implements OnModuleInit {
     this.logger.log(`IA activa: ${this.proveedor.proveedor} / ${this.proveedor.modelo}`);
     this.registro.registrar(this.flujo.construir());
     this.registro.registrar(this.flujo.construirParaFamilias());
+    this.analisis.registrar((pedido) => this.reportes.analizar(pedido));
     this.router.registrarTextoLibre(async (ctx, usuarioId) => {
       if (!usuarioId) return null;
 

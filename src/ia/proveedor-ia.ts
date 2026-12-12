@@ -39,6 +39,8 @@ export interface PedidoIa {
   mensajes: MensajeIa[];
   herramientas: HerramientaIa[];
   maxTokens: number;
+  /** `'json'`: la respuesta tiene que ser un objeto JSON (el reporte de la ficha). */
+  formato?: 'texto' | 'json';
 }
 
 export interface RespuestaIa {

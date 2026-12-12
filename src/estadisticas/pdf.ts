@@ -11,7 +11,10 @@ import type {
   LiderPdf,
   MarcadorPdf,
 } from '../pdf/documento';
-import { marcaDePuesto, nombreConDorsal } from '../textos/estadisticas';
+import { marcaDePuesto, nombreConDorsal, textosAnalisis } from '../textos/estadisticas';
+import { MINUTOS_MINIMOS_POR_SESENTA } from './analitica';
+import type { AnalisisJugador } from './analisis';
+import { formatearCambio, type ComparacionCadaSesenta } from './reporte';
 import type { TorneoJugador } from './ambito';
 import {
   destacados,
@@ -654,6 +657,71 @@ function tablaDeTorneos(torneos: readonly TorneoJugador[]): BloquePdf {
       t.promedio !== null ? t.promedio.toFixed(1) : '–',
     ]),
   };
+}
+
+/**
+ * La página 2 de la ficha: el análisis redactado por la IA (resumen, lo que
+ * hizo bien, para seguir creciendo y la meta) y la tabla cada 60' contra sí
+ * mismo, que calcula el bot. Sin minutos suficientes, en lugar de la tabla
+ * va una nota: el reporte se manda igual.
+ */
+export function paginaDeAnalisis(datos: {
+  equipoNombre: string;
+  /** "Copa Verano · 2026" o "Temporada 2026". */
+  ambito: string;
+  esTemporada: boolean;
+  nombre: string;
+  analisis: AnalisisJugador;
+  comparacion: ComparacionCadaSesenta;
+}): BloquePdf[] {
+  const pila = datos.nombre.split(/\s+/)[0] || datos.nombre;
+  const { analisis, comparacion } = datos;
+  const conTabla = comparacion.filas.length > 0;
+  const titulo = 'Cada 60 minutos · contra sí mismo';
+  const nota = textosAnalisis.notaCadaSesenta(pila, conTabla, MINUTOS_MINIMOS_POR_SESENTA);
+
+  return [
+    {
+      tipo: 'pagina',
+      rotulo: 'Ficha de jugador · Análisis',
+      etiqueta: `${datos.equipoNombre} · ${datos.ambito}`,
+      titulo: pila,
+      pieIa: true,
+    },
+    {
+      tipo: 'parrafo',
+      titulo: `${datos.esTemporada ? 'La temporada' : 'El torneo'} de ${pila}`,
+      texto: analisis.resumen,
+    },
+    { tipo: 'fortalezas', titulo: 'Lo que hizo bien', items: analisis.fortalezas },
+    {
+      tipo: 'crecer',
+      mejorar: { titulo: 'Para seguir creciendo', texto: analisis.mejorar },
+      meta: {
+        titulo: datos.esTemporada ? 'Meta para lo que sigue' : 'Meta del próximo torneo',
+        texto: analisis.meta,
+      },
+    },
+    conTabla
+      ? {
+          tipo: 'tabla',
+          titulo,
+          columnas: [
+            { titulo: 'Jugada', ancho: 2.4, alinear: 'left' },
+            { titulo: comparacion.anterior },
+            { titulo: comparacion.actual },
+            { titulo: 'Cambio', cambio: true },
+          ],
+          filas: comparacion.filas.map((f) => [
+            f.jugada,
+            f.antes.toFixed(1),
+            f.ahora.toFixed(1),
+            formatearCambio(f.cambio),
+          ]),
+        }
+      : { tipo: 'seccion', titulo, lineas: [] },
+    { tipo: 'nota', texto: nota },
+  ];
 }
 
 /**
