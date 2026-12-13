@@ -2,7 +2,7 @@
 
 import type { Alerta } from '../estadisticas/alertas';
 import type { AnalisisJugador } from '../estadisticas/analisis';
-import type { Destacados, FilaRendimiento } from '../estadisticas/rendimiento';
+import type { Destacados, FilaRendimiento, RankingDeJugada } from '../estadisticas/rendimiento';
 
 /** Lo que los bloques de la ficha necesitan: común a `lineaJugador` y `totalPersona`. */
 interface CamposFicha {
@@ -346,6 +346,48 @@ export const textos = {
     for (const [i, fila] of datos.filas.entries()) {
       lineas.push(`${marcaDePuesto(i + 1)} ${nombreConDorsal(fila)} · ${fila.valor}`);
     }
+
+    return lineas.join('\n');
+  },
+
+  /**
+   * "🎯 Por jugada" ajustado por minutos (o por tiros): el valor que ordena,
+   * qué hizo y en cuánto, los que no llegan al mínimo aparte y cómo se
+   * calcula, en una línea.
+   */
+  rankingAjustado: (datos: {
+    rotulo: string;
+    equipoNombre: string;
+    ambito: string;
+    ranking: RankingDeJugada;
+  }): string => {
+    const { ranking } = datos;
+    const lineas = [
+      `${datos.rotulo} — ${datos.equipoNombre} · ${datos.ambito}`,
+      medidaDelRanking(ranking.medida),
+      '',
+    ];
+
+    if (ranking.filas.length === 0 && ranking.pocaMuestra.length === 0) {
+      lineas.push('Nadie tiene esta jugada cargada todavía.');
+      return lineas.join('\n');
+    }
+
+    for (const [i, fila] of ranking.filas.entries()) {
+      lineas.push(
+        `${marcaDePuesto(i + 1)} ${nombreConDorsal(fila)} · ${valorDelRanking(ranking.medida, fila.valor)} (${detalleDelRanking(ranking.medida, fila)})`,
+      );
+    }
+
+    if (ranking.pocaMuestra.length > 0) {
+      lineas.push('', `⏳ ${tituloPocaMuestra(ranking)}`);
+
+      for (const fila of ranking.pocaMuestra) {
+        lineas.push(`• ${nombreConDorsal(fila)} · ${detalleDelRanking(ranking.medida, fila)}`);
+      }
+    }
+
+    lineas.push('', `ℹ️ ${notaDelRanking(ranking)}`);
 
     return lineas.join('\n');
   },
@@ -754,6 +796,61 @@ export const textosAlertas = {
     ].join('\n');
   },
 };
+
+/** Debajo del título del ranking ajustado. */
+export function medidaDelRanking(medida: RankingDeJugada['medida']): string {
+  switch (medida) {
+    case 'cada60':
+      return 'Cada 60 minutos, ajustado por minutos jugados';
+    case 'porcentaje':
+      return 'Sobre sus tiros, ajustado por cantidad de tiros';
+    case 'porPartido':
+      return 'Por partido, ajustado por partidos jugados (no hay partidos con reloj)';
+  }
+}
+
+export function valorDelRanking(medida: RankingDeJugada['medida'], valor: number): string {
+  return medida === 'porcentaje' ? `${Math.round(valor)}%` : valor.toFixed(1);
+}
+
+/** "9 en 320'", "11 de 14 tiros", "9 en 8 PJ". */
+export function detalleDelRanking(
+  medida: RankingDeJugada['medida'],
+  fila: { conteo: number; muestra: number },
+): string {
+  switch (medida) {
+    case 'cada60':
+      return `${fila.conteo} en ${fila.muestra}'`;
+    case 'porcentaje':
+      return `${fila.conteo} de ${fila.muestra} ${fila.muestra === 1 ? 'tiro' : 'tiros'}`;
+    case 'porPartido':
+      return `${fila.conteo} en ${fila.muestra} PJ`;
+  }
+}
+
+export function tituloPocaMuestra(ranking: RankingDeJugada): string {
+  switch (ranking.medida) {
+    case 'cada60':
+      return `CON POCOS MINUTOS (menos de ${ranking.minimo}'): todavía no entran`;
+    case 'porcentaje':
+      return `CON POCOS TIROS (menos de ${ranking.minimo}): todavía no entran`;
+    case 'porPartido':
+      return `CON POCOS PARTIDOS (menos de ${ranking.minimo}): todavía no entran`;
+  }
+}
+
+export function notaDelRanking(ranking: RankingDeJugada): string {
+  const promedio = valorDelRanking(ranking.medida, ranking.promedioEquipo);
+
+  switch (ranking.medida) {
+    case 'cada60':
+      return `Solo cuentan los partidos con reloj. A cada uno se le suman ${ranking.peso}' con el promedio del equipo (${promedio} cada 60'), así una racha corta no queda arriba.`;
+    case 'porcentaje':
+      return `A cada uno se le suman ${ranking.peso} tiros con el promedio del equipo (${promedio}), así 1 de 1 no queda arriba.`;
+    case 'porPartido':
+      return `A cada uno se le suman ${ranking.peso} partidos con el promedio del equipo (${promedio} por partido), así un partido suelto no queda arriba.`;
+  }
+}
 
 /** El "🧠 Análisis" de la ficha (redactado por la IA desde los datos de Yako). */
 export const textosAnalisis = {

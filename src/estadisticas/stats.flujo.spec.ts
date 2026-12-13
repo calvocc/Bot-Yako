@@ -293,6 +293,8 @@ describe('StatsFlujo — elegir jugada', () => {
       'st:g:golestirolibre',
       'st:g:aportes',
       'st:g:tiros',
+      'st:g:precision',
+      'st:g:definicion',
       'st:menu',
     ]);
   });
@@ -356,7 +358,7 @@ describe('StatsFlujo — resultados', () => {
     expect(ids(r)).toEqual([`st:j:${ANDRES}`, `st:j:${JACOB}`, 'cmd:pdf', 'st:menu']);
   });
 
-  it('Por jugada: ranking con medallas en el ámbito', async () => {
+  it('Por jugada: ranking ajustado por minutos, con medallas', async () => {
     const r = await entrar(PASOS_STATS.resultado, {
       statsOpcion: 'jugada',
       statsAmbito: 'temporada',
@@ -364,7 +366,20 @@ describe('StatsFlujo — resultados', () => {
     });
 
     expect(r.texto).toContain(`⚽ Goles — Sub-11 · Temporada ${TEMPORADA}`);
-    expect(r.texto).toContain('🥇 #10 Jacob · 3\n🥈 #7 Andrés · 1');
+    expect(r.texto).toContain('Cada 60 minutos, ajustado por minutos jugados');
+    expect(r.texto).toContain("🥇 #10 Jacob · 2.3 (2 en 50')\n🥈 #7 Andrés · 2.2 (1 en 30')");
+    expect(r.texto).toContain("se le suman 120' con el promedio del equipo");
+    expect(ids(r)).toEqual(['st:otra', 'cmd:pdf', 'st:menu']);
+  });
+
+  it('Por jugada: las jugadas sin ajuste siguen ordenadas por total', async () => {
+    const r = await entrar(PASOS_STATS.resultado, {
+      statsOpcion: 'jugada',
+      statsAmbito: 'temporada',
+      statsJugada: 'golesrecibidos',
+    });
+
+    expect(r.texto).not.toContain('ajustado');
     expect(ids(r)).toEqual(['st:otra', 'cmd:pdf', 'st:menu']);
   });
 

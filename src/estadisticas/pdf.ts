@@ -11,7 +11,16 @@ import type {
   LiderPdf,
   MarcadorPdf,
 } from '../pdf/documento';
-import { marcaDePuesto, nombreConDorsal, textosAnalisis } from '../textos/estadisticas';
+import {
+  detalleDelRanking,
+  marcaDePuesto,
+  nombreConDorsal,
+  notaDelRanking,
+  textosAnalisis,
+  tituloPocaMuestra,
+  valorDelRanking,
+} from '../textos/estadisticas';
+import type { RankingDeJugada } from './rendimiento';
 import { MINUTOS_MINIMOS_POR_SESENTA } from './analitica';
 import type { AnalisisJugador } from './analisis';
 import { formatearCambio, type ComparacionCadaSesenta } from './reporte';
@@ -807,6 +816,91 @@ export function documentoRanking(
               ]),
             },
           ],
+  };
+}
+
+const MEDIDA_CORTA: Record<RankingDeJugada['medida'], string> = {
+  cada60: 'Cada 60 minutos, ajustado',
+  porcentaje: 'Sobre sus tiros, ajustado',
+  porPartido: 'Por partido, ajustado',
+};
+
+/** "🎯 Por jugada" ajustado por minutos o tiros: el mismo diseño, con la cifra que ordena. */
+export function documentoRankingAjustado(
+  rotulo: string,
+  equipoNombre: string,
+  ambito: string,
+  total: number,
+  ranking: RankingDeJugada,
+): DocumentoPdf {
+  const nombre = rotulo.replace(/^\S+\s/, '');
+  const medida = ranking.medida;
+  const maximo = Math.max(...ranking.filas.map((f) => f.valor), 0.1);
+  const valor = (v: number) => valorDelRanking(medida, v);
+  const columnaValor =
+    medida === 'cada60'
+      ? "Cada 60' (ajustado)"
+      : medida === 'porcentaje'
+        ? '% (ajustado)'
+        : 'Por PJ (ajustado)';
+  const columnaConteo = medida === 'porcentaje' ? 'Aciertos' : 'Total';
+  const columnaMuestra = medida === 'cada60' ? 'Min' : medida === 'porcentaje' ? 'Tiros' : 'PJ';
+  const vacio = ranking.filas.length === 0 && ranking.pocaMuestra.length === 0;
+
+  return {
+    encabezado: encabezado(equipoNombre),
+    titulo: `${rotulo} — ${equipoNombre}`,
+    subtitulo: ambito,
+    portada: {
+      etiqueta: equipoNombre,
+      titulo: nombre,
+      linea: `${ambito} · ${MEDIDA_CORTA[medida]}`,
+      destacado: { valor: String(total), rotulo: 'En total' },
+    },
+    bloques: vacio
+      ? [{ tipo: 'seccion', lineas: ['Nadie tiene esta jugada cargada todavía.'] }]
+      : [
+          ...(ranking.filas.length > 0
+            ? ([
+                {
+                  tipo: 'lideres',
+                  titulo: 'Podio',
+                  items: podio(ranking.filas.map((f) => ({ ...f, valor: valor(f.valor) }))),
+                },
+                {
+                  tipo: 'tabla',
+                  titulo: 'Ranking',
+                  columnas: [
+                    { titulo: 'Pto', ancho: 0.7 },
+                    { titulo: 'Jugador', ancho: 3.2, alinear: 'left' },
+                    { titulo: columnaValor, ancho: 2.8, alinear: 'left', barra: maximo },
+                    { titulo: columnaConteo, ancho: 1 },
+                    { titulo: columnaMuestra, ancho: 1 },
+                  ],
+                  filas: ranking.filas.map((f, i) => [
+                    marcaDePuesto(i + 1),
+                    nombreConDorsal(f),
+                    valor(f.valor),
+                    String(f.conteo),
+                    medida === 'cada60' ? `${f.muestra}'` : String(f.muestra),
+                  ]),
+                },
+              ] satisfies BloquePdf[])
+            : []),
+          ...(ranking.pocaMuestra.length > 0
+            ? ([
+                {
+                  tipo: 'seccion',
+                  titulo: tituloPocaMuestra(ranking).split(':')[0],
+                  lineas: ranking.pocaMuestra.map(
+                    (f) =>
+                      `${nombreConDorsal(f)} · ${detalleDelRanking(medida, f)} · todavía no alcanza para el ranking`,
+                  ),
+                },
+              ] satisfies BloquePdf[])
+            : []),
+          { tipo: 'nota', texto: notaDelRanking(ranking) },
+        ],
   };
 }
 

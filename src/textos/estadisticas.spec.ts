@@ -362,3 +362,44 @@ describe('estadisticas.disciplinaEquipo', () => {
     );
   });
 });
+
+describe('estadisticas.rankingAjustado', () => {
+  const base = { rotulo: '🎯 Precisión', equipoNombre: 'Sub-11', ambito: 'Temporada 2026' };
+
+  it('en porcentaje muestra aciertos de tiros y aparta a los de pocos tiros', () => {
+    const texto = textos.rankingAjustado({
+      ...base,
+      ranking: {
+        medida: 'porcentaje',
+        promedioEquipo: 60,
+        peso: 5,
+        minimo: 5,
+        filas: [{ nombre: 'Jacob', dorsal: 10, valor: 74.2, conteo: 11, muestra: 14 }],
+        pocaMuestra: [{ nombre: 'Nuevo', dorsal: 20, valor: 100, conteo: 1, muestra: 1 }],
+      },
+    });
+
+    expect(texto).toContain('🎯 Precisión — Sub-11 · Temporada 2026');
+    expect(texto).toContain('Sobre sus tiros, ajustado por cantidad de tiros');
+    expect(texto).toContain('🥇 #10 Jacob · 74% (11 de 14 tiros)');
+    expect(texto).toContain('⏳ CON POCOS TIROS (menos de 5)');
+    expect(texto).toContain('• #20 Nuevo · 1 de 1 tiro');
+    expect(texto).toContain('así 1 de 1 no queda arriba');
+  });
+
+  it('sin nadie con la jugada lo dice', () => {
+    const texto = textos.rankingAjustado({
+      ...base,
+      ranking: {
+        medida: 'cada60',
+        promedioEquipo: 0,
+        peso: 120,
+        minimo: 120,
+        filas: [],
+        pocaMuestra: [],
+      },
+    });
+
+    expect(texto).toContain('Nadie tiene esta jugada cargada todavía.');
+  });
+});
