@@ -6,6 +6,7 @@ import { ConsultasIaRepo } from './consultas-ia.repo';
 import { HerramientasEquipo } from './herramientas/herramientas';
 import { ProveedorIa, type MensajeIa } from './proveedor-ia';
 import { Seudonimos } from './seudonimos';
+import { hoyLocal, inicioDelDiaLocal } from '../partidos/fechas';
 
 /** Un intercambio anterior de la misma conversación, ya anonimizado. */
 export interface IntercambioIa {
@@ -80,9 +81,7 @@ export class AgenteService {
   }): Promise<ResultadoPregunta & { preguntaAnonima?: string; respuestaAnonima?: string }> {
     const ahora = entrada.ahora ?? new Date();
     const { familia } = entrada;
-    const inicioDelDia = new Date(ahora);
-
-    inicioDelDia.setHours(0, 0, 0, 0);
+    const inicioDelDia = inicioDelDiaLocal(ahora);
 
     const limite = this.config.get(
       familia ? 'IA_PREGUNTAS_FAMILIA_POR_DIA' : 'IA_PREGUNTAS_POR_DIA',
@@ -242,7 +241,7 @@ export function contextoDelEquipo(
 
   return [
     ...quien,
-    `Fecha de hoy: ${ahora.toISOString().slice(0, 10)}. Temporada ${temporadaActual(ahora)}.`,
+    `Fecha de hoy: ${hoyLocal(ahora)}. Temporada ${temporadaActual(ahora)}.`,
     `${aliasDelHijo ? 'Jugador' : 'Plantel'}: ${plantel || 'sin jugadores'}.`,
     `Torneos de la temporada: ${torneos.length > 0 ? torneos.join(', ') : 'todavía no hay partidos cerrados'}.`,
     `Temporadas con datos: ${temporadasConDatos.length > 0 ? temporadasConDatos.join(', ') : 'ninguna todavía'}.`,

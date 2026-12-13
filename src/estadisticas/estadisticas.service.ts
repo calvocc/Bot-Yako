@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import { DbService } from '../db/db.service';
+import { hoyLocal } from '../partidos/fechas';
 
 export interface EstadisticaJugador {
   jugadorId: string;
@@ -36,9 +37,13 @@ export interface EstadisticaJugador {
   faltasCometidas: number;
 }
 
-/** El año de la fecha de un partido es la temporada (mismo criterio de las vistas). */
+/**
+ * El año de la fecha de un partido es la temporada (mismo criterio de las
+ * vistas). El año de hoy es el de Colombia, no el del servidor (UTC): el 31
+ * de diciembre a las 8 p. m. todavía es la temporada que termina.
+ */
 export function temporadaActual(ahora: Date = new Date()): number {
-  return ahora.getFullYear();
+  return Number(hoyLocal(ahora).slice(0, 4));
 }
 
 /**

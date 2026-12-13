@@ -21,6 +21,15 @@ export function hoyLocal(ahora: Date = new Date()): string {
   return FORMATO_ISO.format(ahora);
 }
 
+/**
+ * Medianoche de hoy en Colombia, como instante: desde cuándo cuentan las
+ * cuotas diarias. `ZONA_HORARIA` no tiene horario de verano, así que el
+ * desfase es siempre -05:00.
+ */
+export function inicioDelDiaLocal(ahora: Date = new Date()): Date {
+  return new Date(`${hoyLocal(ahora)}T00:00:00-05:00`);
+}
+
 const DIAS_MS = 86_400_000;
 
 /** Desplaza una fecha ISO en días, sin pasar por husos horarios. */
