@@ -71,9 +71,12 @@ const partido = (
     marcadorRivalConfirmado: null,
   }) as Partido;
 
+const ANTERIOR = TEMPORADA - 1;
+
 const PARTIDOS = [
   partido('p2', `${TEMPORADA}-03-08`, 1, 1, null),
   partido('p1', `${TEMPORADA}-03-01`, 3, 1, LIGA),
+  partido('p0', `${ANTERIOR}-10-04`, 0, 2, null),
 ];
 
 const RENDIMIENTOS: Record<string, RendimientoPartido> = {
@@ -97,11 +100,20 @@ const RENDIMIENTOS: Record<string, RendimientoPartido> = {
     minutos: new Map(),
     minutoFinal: 0,
   },
+  p0: {
+    partidoId: 'p0',
+    notas: [nota(ANDRES, 'Andrés', { goles: 4, puntosBrutos: 8, nota: 9 })],
+    golesRecibidos: new Map(),
+    minutos: new Map(),
+    minutoFinal: 0,
+  },
 };
 
 interface Opciones {
   membresias?: MembresiasService;
   analisis?: RegistroAnalisis;
+  /** Partidos cerrados del equipo, de cualquier año (por defecto, `PARTIDOS`). */
+  partidos?: Partido[];
 }
 
 function flujo(opciones: Opciones = {}): {
@@ -125,8 +137,15 @@ function flujo(opciones: Opciones = {}): {
         jugador(NUEVO, 'Nuevo', 20),
       ]),
   } as unknown as JugadoresService;
+  const todos = opciones.partidos ?? PARTIDOS;
+  const anio = (p: Partido) => Number(p.fecha.slice(0, 4));
   const ambitos = new AmbitoService(
-    { cerradosDeTemporada: () => Promise.resolve(PARTIDOS) } as unknown as PartidosService,
+    {
+      cerradosDeTemporada: (_equipo: string, temporada: number) =>
+        Promise.resolve(todos.filter((p) => anio(p) === temporada)),
+      temporadasConPartidos: () =>
+        Promise.resolve([...new Set(todos.map(anio))].sort((a, b) => b - a)),
+    } as unknown as PartidosService,
     jugadores,
     resumen,
   );
@@ -189,10 +208,11 @@ const ids = (respuesta: RespuestaBot) =>
   (respuesta.botones ?? []).map((b) => (b.id.startsWith('cmd:pdf:') ? 'cmd:pdf' : b.id));
 
 describe('StatsFlujo — navegación', () => {
-  it('el menú ofrece las siete opciones', async () => {
+  it('el menú ofrece las siete opciones y, con otro año con partidos, "Otra temporada"', async () => {
     const menu = await entrar(PASOS_STATS.menu, {});
 
     expect(menu.texto).toContain(`📊 Estadísticas — Sub-11 · Temporada ${TEMPORADA}`);
+    expect(menu.texto).not.toContain('temporada anterior');
     expect(ids(menu)).toEqual([
       'st:o:equipo',
       'st:o:jugadores',
@@ -201,7 +221,14 @@ describe('StatsFlujo — navegación', () => {
       'st:o:rivales',
       'st:o:minutos',
       'st:o:entrenamientos',
+      'st:temporada',
     ]);
+  });
+
+  it('sin partidos de otro año, no ofrece "Otra temporada"', async () => {
+    const menu = await entrar(PASOS_STATS.menu, {}, { partidos: PARTIDOS.slice(0, 2) });
+
+    expect(ids(menu)).not.toContain('st:temporada');
   });
 
   it('"Entrenamientos" no pide ámbito; Rivales y Minutos no ofrecen "Un partido"', async () => {
@@ -261,6 +288,73 @@ describe('StatsFlujo — navegación', () => {
       pasoId: PASOS_STATS.menu,
       datos: { statsOpcion: '', statsAmbito: '' },
     });
+  });
+});
+
+describe('StatsFlujo — 🗓️ Otra temporada', () => {
+  it('ofrece cada año con partidos, marca el que se ve y al elegir vuelve al menú en ese año', async () => {
+    expect(await tocar(PASOS_STATS.menu, {}, 'st:temporada')).toMatchObject({
+      pasoId: PASOS_STATS.temporada,
+    });
+
+    const eleccion = await entrar(PASOS_STATS.temporada, {});
+
+    expect(eleccion.texto).toContain('¿Qué temporada quieres ver?');
+    expect(eleccion.botones?.map((b) => b.texto)).toEqual([
+      `✅ ${TEMPORADA}`,
+      String(ANTERIOR),
+      '↩️ Menú',
+    ]);
+    expect(await tocar(PASOS_STATS.temporada, {}, `st:t:${ANTERIOR}`)).toMatchObject({
+      pasoId: PASOS_STATS.menu,
+      datos: { statsTemporada: ANTERIOR, statsOpcion: '' },
+    });
+  });
+
+  it('un año que no está en la lista no se acepta', async () => {
+    expect(await tocar(PASOS_STATS.temporada, {}, 'st:t:1999')).toMatchObject({ tipo: 'repetir' });
+  });
+
+  it('en un año anterior el menú lo dice y los resultados son de ese año', async () => {
+    const menu = await entrar(PASOS_STATS.menu, { statsTemporada: ANTERIOR });
+
+    expect(menu.texto).toContain(`Temporada ${ANTERIOR}`);
+    expect(menu.texto).toContain('Estás viendo una temporada anterior');
+    expect(ids(menu)).toContain('st:temporada');
+
+    const goles = await entrar(PASOS_STATS.resultado, {
+      statsTemporada: ANTERIOR,
+      statsOpcion: 'jugada',
+      statsAmbito: 'temporada',
+      statsJugada: 'goles',
+    });
+
+    expect(goles.texto).toContain(`⚽ Goles — Sub-11 · Temporada ${ANTERIOR}`);
+    expect(goles.texto).toContain('#7 Andrés');
+    expect(goles.texto).not.toContain('Jacob');
+  });
+
+  it('"↩️ Menú" mantiene el año elegido', async () => {
+    const transicion = await tocar(
+      PASOS_STATS.resultado,
+      { statsTemporada: ANTERIOR, statsOpcion: 'equipo' },
+      'st:menu',
+    );
+
+    expect(transicion).toMatchObject({ pasoId: PASOS_STATS.menu });
+    expect(transicion.tipo === 'ir' && transicion.datos).not.toHaveProperty('statsTemporada');
+  });
+
+  it('el año actual sin partidos sugiere ver otro año', async () => {
+    const r = await entrar(
+      PASOS_STATS.ambito,
+      { statsOpcion: 'equipo' },
+      { partidos: [partido('p0', `${ANTERIOR}-10-04`, 0, 2, null)] },
+    );
+
+    expect(r.texto).toContain('Sin partidos cerrados todavía.');
+    expect(r.texto).toContain(`Toca 🗓️ Otra temporada para ver la ${ANTERIOR}.`);
+    expect(ids(r)).toEqual(['st:temporada', 'st:menu']);
   });
 });
 

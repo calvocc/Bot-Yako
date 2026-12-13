@@ -582,6 +582,35 @@ describe('Estadísticas (e2e)', () => {
       expect(delPartido).not.toContain('Andrés');
     });
 
+    it('🗓️ Otra temporada muestra los partidos de un año anterior', async () => {
+      const { equipo, admin } = await escenario('Temporadas');
+      const jacob = await jugadores.crear(equipo.id, 'Jacob', 10);
+      const andres = await jugadores.crear(equipo.id, 'Andrés', 7);
+      const anterior = TEMPORADA - 1;
+
+      await partidoConGoles(equipo.id, admin, `${TEMPORADA}-07-01`, jacob.id, 2);
+      await partidoConGoles(equipo.id, admin, `${anterior}-09-10`, andres.id, 4);
+
+      expect(await partidos.temporadasConPartidos(equipo.id)).toEqual([TEMPORADA, anterior]);
+
+      const menu = await recorrer(admin, ['st:temporada', `st:t:${anterior}`]);
+
+      expect(menu).toContain(`Temporada ${anterior}`);
+      expect(menu).toContain('Estás viendo una temporada anterior');
+
+      const goles = await recorrer(admin, [
+        'st:temporada',
+        `st:t:${anterior}`,
+        'st:o:jugada',
+        'st:a:temporada',
+        'st:g:goles',
+      ]);
+
+      expect(goles).toContain(`⚽ Goles — Sub-11 · Temporada ${anterior}`);
+      expect(goles).toContain('#7 Andrés');
+      expect(goles).not.toContain('Jacob');
+    });
+
     it('/stats de una persona vinculada a dos equipos suma un bloque "Total"', async () => {
       const { equipo, admin, academia } = await escenario('Total persona');
       const jacobSub11 = await jugadores.crear(equipo.id, 'Jacob Restrepo', 10);

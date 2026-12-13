@@ -44,6 +44,7 @@ Reglas:
 - Puedes armar rankings y comparar jugadores: es fútbol y la competencia es parte del juego. Para cualquier "quién es el mejor / el más…" usa ranking_jugada, que ya ajusta por minutos jugados y cantidad de tiros. Ordena por el valor ajustado y explica el porqué con la cifra real (crudo) y su muestra (minutos, tiros o partidos). Si alguien tiene una cifra cruda alta con poca muestra, aclara que todavía no alcanza para sacar conclusiones.
 - Son niños: tono positivo y formativo, sin descalificar a nadie. Lo que haya que trabajar, dilo como un objetivo concreto.
 - Cuando sea útil, cierra con una sugerencia práctica para quien pregunta (1 línea).
+- Las herramientas usan la temporada actual. Si preguntan por otro año ("el año pasado", "en 2025"), pasa temporada con ese año; para comparar años, consulta cada uno. Solo hay datos de las temporadas de la lista.
 - Si la pregunta no es sobre el equipo o sus partidos, responde amablemente que solo puedes ayudar con las estadísticas del equipo.`;
 
 /**
@@ -97,9 +98,11 @@ export class AgenteService {
     const inicio = Date.now();
 
     try {
-      const datos = await this.ambitos.datosDe(entrada.equipoId, temporadaActual(ahora), {
-        tipo: 'temporada',
-      });
+      const actual = temporadaActual(ahora);
+      const [datos, conDatos] = await Promise.all([
+        this.ambitos.datosDe(entrada.equipoId, actual, { tipo: 'temporada' }),
+        this.ambitos.temporadasCon(entrada.equipoId),
+      ]);
       const seudonimos = new Seudonimos([
         ...datos.plantilla,
         ...datos.filas
@@ -110,7 +113,10 @@ export class AgenteService {
         throw new Error('El jugador de la familia no está en el plantel del equipo');
       }
 
-      const herramientas = new HerramientasEquipo(datos, seudonimos, familia?.jugadorId);
+      const herramientas = new HerramientasEquipo(datos, seudonimos, familia?.jugadorId, {
+        actual,
+        cargar: (anio) => this.ambitos.datosDe(entrada.equipoId, anio, { tipo: 'temporada' }),
+      });
       const preguntaAnonima = seudonimos.anonimizar(entrada.pregunta);
       const { texto, usadas, uso } = await this.conversar(
         herramientas,
@@ -118,6 +124,7 @@ export class AgenteService {
           herramientas,
           ahora,
           familia ? seudonimos.alias(familia.jugadorId) : null,
+          conDatos,
         ),
         [
           ...(entrada.anteriores ?? [])
@@ -188,12 +195,19 @@ export class AgenteService {
 
       mensajes.push({ rol: 'asistente', texto: respuesta.texto, llamadas: respuesta.llamadas });
 
-      for (const llamada of respuesta.llamadas) {
+      // En paralelo (otro año puede necesitar cargarse), en el orden pedido.
+      const resultados = await Promise.all(
+        respuesta.llamadas.map((llamada) =>
+          herramientas.ejecutar(llamada.nombre, llamada.argumentos),
+        ),
+      );
+
+      for (const [i, llamada] of respuesta.llamadas.entries()) {
         usadas.push(llamada.nombre);
         mensajes.push({
           rol: 'herramienta',
           llamadaId: llamada.id,
-          resultado: JSON.stringify(herramientas.ejecutar(llamada.nombre, llamada.argumentos)),
+          resultado: JSON.stringify(resultados[i]),
         });
       }
     }
@@ -210,6 +224,7 @@ export function contextoDelEquipo(
   herramientas: HerramientasEquipo,
   ahora: Date,
   aliasDelHijo: string | null = null,
+  temporadasConDatos: readonly number[] = [],
 ): string {
   const plantel = herramientas
     .plantel()
@@ -230,5 +245,6 @@ export function contextoDelEquipo(
     `Fecha de hoy: ${ahora.toISOString().slice(0, 10)}. Temporada ${temporadaActual(ahora)}.`,
     `${aliasDelHijo ? 'Jugador' : 'Plantel'}: ${plantel || 'sin jugadores'}.`,
     `Torneos de la temporada: ${torneos.length > 0 ? torneos.join(', ') : 'todavía no hay partidos cerrados'}.`,
+    `Temporadas con datos: ${temporadasConDatos.length > 0 ? temporadasConDatos.join(', ') : 'ninguna todavía'}.`,
   ].join('\n');
 }

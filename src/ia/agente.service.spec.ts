@@ -16,14 +16,25 @@ function armar(
   const registrar = jest.fn().mockResolvedValue('consulta-1');
   const contarDelStaffDesde = jest.fn().mockResolvedValue(yaHechas);
   const contarDeFamiliaDesde = jest.fn().mockResolvedValue(yaHechasFamilia);
+  // 2026 tiene la temporada de prueba; 2025, nada (para probar el error).
+  const datosDe = jest.fn((_equipo: string, anio: number) =>
+    Promise.resolve(
+      anio === 2026
+        ? temporadaDePrueba()
+        : { partidos: [], plantilla: [], porPartido: [], filas: [] },
+    ),
+  );
   const agente = new AgenteService(
     proveedor,
-    { datosDe: jest.fn().mockResolvedValue(temporadaDePrueba()) } as unknown as AmbitoService,
+    {
+      datosDe,
+      temporadasCon: jest.fn().mockResolvedValue([2026, 2025]),
+    } as unknown as AmbitoService,
     { registrar, contarDelStaffDesde, contarDeFamiliaDesde } as unknown as ConsultasIaRepo,
     { get: (clave: string) => TOPES[clave] } as unknown as TypedConfigService,
   );
 
-  return { agente, proveedor, registrar, contarDeFamiliaDesde };
+  return { agente, proveedor, registrar, contarDeFamiliaDesde, datosDe };
 }
 
 const hernanId = temporadaDePrueba().plantilla.find((j) => j.dorsal === 19)!.id;
@@ -31,6 +42,30 @@ const hernanId = temporadaDePrueba().plantilla.find((j) => j.dorsal === 19)!.id;
 const entrada = { equipoId: 'e1', equipoNombre: 'Sub-11', ahora: new Date('2026-10-10T12:00:00Z') };
 
 describe('AgenteService', () => {
+  it('consulta otro año cuando la IA pasa temporada, y el prompt lista los años con datos', async () => {
+    const { agente, proveedor, datosDe } = armar([
+      {
+        llamadas: [
+          {
+            id: 'c1',
+            nombre: 'resumen_equipo',
+            argumentos: { ambito: 'temporada', temporada: 2025 },
+          },
+        ],
+      },
+      { texto: 'En 2025 no hay partidos.' },
+    ]);
+
+    await agente.preguntar({ ...entrada, pregunta: '¿Cómo nos fue el año pasado?' });
+
+    expect(proveedor.pedidos[0].sistema).toContain('Temporadas con datos: 2026, 2025.');
+    expect(datosDe).toHaveBeenCalledWith('e1', 2025, { tipo: 'temporada' });
+    expect(proveedor.pedidos[1].mensajes.at(-1)).toMatchObject({
+      rol: 'herramienta',
+      resultado: JSON.stringify({ error: 'No hay partidos cerrados en 2025.' }),
+    });
+  });
+
   it('pide la herramienta, la ejecuta y responde con los nombres de vuelta', async () => {
     const { agente, proveedor, registrar } = armar([
       {

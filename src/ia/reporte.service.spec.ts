@@ -26,14 +26,15 @@ function armar(guion: ConstructorParameters<typeof ProveedorIaFalso>[0], hechas 
   const registrar = jest.fn().mockResolvedValue('consulta-1');
   const contarDelStaffDesde = jest.fn().mockResolvedValue(hechas);
   const contarDeFamiliaDesde = jest.fn().mockResolvedValue(hechas);
+  const datosDe = jest.fn().mockResolvedValue(temporadaDePrueba());
   const servicio = new ReporteIaService(
     proveedor,
-    { datosDe: jest.fn().mockResolvedValue(temporadaDePrueba()) } as unknown as AmbitoService,
+    { datosDe } as unknown as AmbitoService,
     { registrar, contarDelStaffDesde, contarDeFamiliaDesde } as unknown as ConsultasIaRepo,
     { get: (clave: string) => TOPES[clave] } as unknown as TypedConfigService,
   );
 
-  return { servicio, proveedor, registrar, contarDeFamiliaDesde };
+  return { servicio, proveedor, registrar, contarDeFamiliaDesde, datosDe };
 }
 
 const pedido: PedidoAnalisis = {
@@ -46,6 +47,18 @@ const pedido: PedidoAnalisis = {
 };
 
 describe('ReporteIaService', () => {
+  it('analiza la temporada pedida: sin año, la de la fecha; con año, ese', async () => {
+    const { servicio, datosDe } = armar([
+      { texto: JSON.stringify(RESPUESTA) },
+      { texto: JSON.stringify(RESPUESTA) },
+    ]);
+
+    await servicio.analizar(pedido, AHORA);
+    await servicio.analizar({ ...pedido, temporada: 2025 }, AHORA);
+
+    expect(datosDe.mock.calls.map((c: unknown[]) => c[1])).toEqual([AHORA.getFullYear(), 2025]);
+  });
+
   it('manda solo alias y datos del chico, pide JSON y devuelve el análisis con su nombre', async () => {
     const { servicio, proveedor, registrar } = armar([{ texto: JSON.stringify(RESPUESTA) }]);
 

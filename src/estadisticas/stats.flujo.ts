@@ -7,7 +7,7 @@ import type {
   Paso,
   Transicion,
 } from '../conversacion/flow.types';
-import { leerTexto } from '../conversacion/flow.types';
+import { leerNumero, leerTexto } from '../conversacion/flow.types';
 import { botonesDeOpciones } from '../conversacion/pasos-comunes/opciones';
 import {
   CLAVE_EQUIPO_ID,
@@ -74,6 +74,7 @@ export const PASOS_STATS = {
   resultado: 'resultado',
   jugador: 'jugador',
   rival: 'rival',
+  temporada: 'temporada',
 } as const;
 
 type Opcion =
@@ -97,6 +98,8 @@ const CLAVE_JUGADA = 'statsJugada';
 const CLAVE_JUGADOR = 'statsJugador';
 /** Posición del rival en la lista de "🆚 Rivales" (un nombre no entra seguro en 64 bytes). */
 const CLAVE_RIVAL = 'statsRival';
+/** Año que se está viendo; sin él, la temporada actual. Sobrevive a volver al menú. */
+const CLAVE_TEMPORADA = 'statsTemporada';
 
 /** Solo estas opciones ofrecen "⚽ Un partido": rivales o minutos de un partido no dicen nada. */
 const CON_AMBITO_PARTIDO: readonly Opcion[] = ['equipo', 'jugadores', 'jugada'];
@@ -112,6 +115,8 @@ const PREFIJO_PARTIDO = 'st:p:';
 const PREFIJO_JUGADA = 'st:g:';
 const PREFIJO_JUGADOR = 'st:j:';
 const PREFIJO_RIVAL = 'st:r:';
+const PREFIJO_TEMPORADA = 'st:t:';
+const ID_OTRA_TEMPORADA = 'st:temporada';
 const ID_MENU = 'st:menu';
 const ID_VOLVER = 'st:volver';
 const ID_OTRA_JUGADA = 'st:otra';
@@ -119,6 +124,7 @@ const ID_ANALISIS = 'st:analisis';
 const ID_FICHA = 'st:ficha';
 
 const BOTON_MENU: Boton = { id: ID_MENU, texto: '↩️ Menú' };
+const BOTON_OTRA_TEMPORADA: Boton = { id: ID_OTRA_TEMPORADA, texto: textos.botonOtraTemporada };
 
 /** Limpia la elección anterior al volver al menú: cada recorrido arranca de cero. */
 const SIN_ELECCION: DatosFlujo = {
@@ -170,6 +176,7 @@ export class StatsFlujo {
         this.pasoResultado(),
         this.pasoJugador(),
         this.pasoRival(),
+        this.pasoTemporada(),
       ],
     };
   }
@@ -177,49 +184,97 @@ export class StatsFlujo {
   // --- Menú -------------------------------------------------------------
 
   private pasoMenu(): Paso {
-    const preguntar = (ctx: ContextoFlujo, aviso?: string): RespuestaBot => ({
-      texto: [aviso, textos.menu(equipoNombre(ctx), temporadaActual())]
-        .filter(Boolean)
-        .join('\n\n'),
-      botones: OPCIONES.map((o) => ({ id: `${PREFIJO_OPCION}${o.id}`, texto: o.rotulo })),
-    });
+    const preguntar = async (ctx: ContextoFlujo, aviso?: string): Promise<RespuestaBot> => {
+      const temporada = temporadaDe(ctx);
+      const otras = (await this.temporadasConDatos(ctx)).filter((t) => t !== temporada);
+
+      return {
+        texto: [aviso, textos.menu(equipoNombre(ctx), temporada, temporada < temporadaActual())]
+          .filter(Boolean)
+          .join('\n\n'),
+        botones: [
+          ...OPCIONES.map((o) => ({ id: `${PREFIJO_OPCION}${o.id}`, texto: o.rotulo })),
+          ...(otras.length > 0 ? [BOTON_OTRA_TEMPORADA] : []),
+        ],
+      };
+    };
 
     return {
       id: PASOS_STATS.menu,
 
-      entrar: (ctx) => Promise.resolve({ respuesta: preguntar(ctx) }),
+      entrar: async (ctx) => ({ respuesta: await preguntar(ctx) }),
 
-      recibir: (ctx) => {
+      recibir: async (ctx) => {
+        if (ctx.mensaje.seleccionId === ID_OTRA_TEMPORADA) return ir(PASOS_STATS.temporada);
+
         const opcion = OPCIONES.find(
           (o) => ctx.mensaje.seleccionId === `${PREFIJO_OPCION}${o.id}`,
         )?.id;
 
         if (!opcion) {
-          return Promise.resolve({
+          return {
             tipo: 'repetir' as const,
-            respuesta: preguntar(ctx, textos.noReconocido()),
-          });
+            respuesta: await preguntar(ctx, textos.noReconocido()),
+          };
         }
 
         // "Entrenamientos" no depende de partidos: es la temporada, directo.
         if (opcion === 'entrenamientos') {
-          return Promise.resolve(
-            ir(PASOS_STATS.resultado, { ...SIN_ELECCION, [CLAVE_OPCION]: opcion }),
-          );
+          return ir(PASOS_STATS.resultado, { ...SIN_ELECCION, [CLAVE_OPCION]: opcion });
         }
 
         // "Campeonatos" ya sabe su ámbito: directo a elegir cuál.
         if (opcion === 'campeonatos') {
-          return Promise.resolve(
-            ir(PASOS_STATS.competencia, {
-              ...SIN_ELECCION,
-              [CLAVE_OPCION]: opcion,
-              [CLAVE_AMBITO]: 'campeonato',
-            }),
-          );
+          return ir(PASOS_STATS.competencia, {
+            ...SIN_ELECCION,
+            [CLAVE_OPCION]: opcion,
+            [CLAVE_AMBITO]: 'campeonato',
+          });
         }
 
-        return Promise.resolve(ir(PASOS_STATS.ambito, { ...SIN_ELECCION, [CLAVE_OPCION]: opcion }));
+        return ir(PASOS_STATS.ambito, { ...SIN_ELECCION, [CLAVE_OPCION]: opcion });
+      },
+    };
+  }
+
+  // --- Temporada: el año que se está viendo ---------------------------------
+
+  /**
+   * "🗓️ Otra temporada": un botón por año con partidos cerrados, más el
+   * actual aunque todavía esté vacío (para volver). Elegir vuelve al menú.
+   */
+  private pasoTemporada(): Paso {
+    const preguntar = async (ctx: ContextoFlujo, aviso?: string): Promise<RespuestaBot> => ({
+      texto: [aviso, textos.eligeTemporada(equipoNombre(ctx))].filter(Boolean).join('\n\n'),
+      botones: [
+        ...(await this.temporadasElegibles(ctx)).map((t) => ({
+          id: `${PREFIJO_TEMPORADA}${t}`,
+          texto: t === temporadaDe(ctx) ? `✅ ${t}` : String(t),
+        })),
+        BOTON_MENU,
+      ],
+    });
+
+    return {
+      id: PASOS_STATS.temporada,
+
+      entrar: async (ctx) => ({ respuesta: await preguntar(ctx) }),
+
+      recibir: async (ctx) => {
+        const seleccion = ctx.mensaje.seleccionId ?? '';
+
+        if (seleccion === ID_MENU) return ir(PASOS_STATS.menu, SIN_ELECCION);
+
+        const anio = Number(seleccion.slice(PREFIJO_TEMPORADA.length));
+
+        if (
+          seleccion.startsWith(PREFIJO_TEMPORADA) &&
+          (await this.temporadasElegibles(ctx)).includes(anio)
+        ) {
+          return ir(PASOS_STATS.menu, { ...SIN_ELECCION, [CLAVE_TEMPORADA]: anio });
+        }
+
+        return { tipo: 'repetir' as const, respuesta: await preguntar(ctx, textos.noReconocido()) };
       },
     };
   }
@@ -231,10 +286,7 @@ export class StatsFlujo {
       const partidos = await this.cerradosDeLaTemporada(ctx);
 
       if (partidos.length === 0) {
-        return {
-          texto: textos.sinPartidosCerrados(equipoNombre(ctx), temporadaActual()),
-          botones: [BOTON_MENU],
-        };
+        return this.respuestaSinPartidos(ctx);
       }
 
       const botones: Boton[] = [{ id: `${PREFIJO_AMBITO}temporada`, texto: '📅 Temporada' }];
@@ -283,10 +335,7 @@ export class StatsFlujo {
       const competencias = competenciasDe(await this.cerradosDeLaTemporada(ctx));
 
       if (competencias.length === 0) {
-        return {
-          texto: textos.sinPartidosCerrados(equipoNombre(ctx), temporadaActual()),
-          botones: [BOTON_MENU],
-        };
+        return this.respuestaSinPartidos(ctx);
       }
 
       return {
@@ -331,11 +380,10 @@ export class StatsFlujo {
     const preguntar = async (ctx: ContextoFlujo): Promise<RespuestaBot> => {
       const partidos = await this.cerradosDeLaTemporada(ctx);
 
+      if (partidos.length === 0) return this.respuestaSinPartidos(ctx);
+
       return {
-        texto:
-          partidos.length > 0
-            ? textos.eligePartido()
-            : textos.sinPartidosCerrados(equipoNombre(ctx), temporadaActual()),
+        texto: textos.eligePartido(),
         botones: [
           ...botonesDeOpciones(
             partidos.map((p) => ({
@@ -457,10 +505,7 @@ export class StatsFlujo {
     const etiqueta = this.etiquetaCon(ctx, ambito, datos.partidos);
 
     if (datos.partidos.length === 0) {
-      return {
-        texto: textos.sinPartidosCerrados(equipoNombre(ctx), temporadaActual()),
-        botones: [BOTON_MENU],
-      };
+      return this.respuestaSinPartidos(ctx);
     }
 
     switch (opcion) {
@@ -771,7 +816,7 @@ export class StatsFlujo {
    * de mayor a menor; empate, por dorsal.
    */
   private async resultadoEntrenamientos(ctx: ContextoFlujo): Promise<RespuestaBot> {
-    const temporada = temporadaActual();
+    const temporada = temporadaDe(ctx);
     const [asistencia, plantilla] = await Promise.all([
       this.entrenamientos.asistenciaPorJugador(equipoId(ctx), temporada),
       this.jugadores.listar(equipoId(ctx)),
@@ -834,7 +879,7 @@ export class StatsFlujo {
   }
 
   private async partidosDelRival(ctx: ContextoFlujo): Promise<RespuestaBot | null> {
-    const partidos = await this.ambitos.partidosDe(equipoId(ctx), temporadaActual(), ambitoDe(ctx));
+    const partidos = await this.ambitos.partidosDe(equipoId(ctx), temporadaDe(ctx), ambitoDe(ctx));
     const rival = rivalesDe(partidos)[Number(leerTexto(ctx.datos, CLAVE_RIVAL, '-1'))];
 
     if (!rival) return null;
@@ -946,7 +991,7 @@ export class StatsFlujo {
       nombre: fila.nombre,
       dorsal: fila.dorsal,
       equipoNombre: equipoNombre(ctx),
-      temporada: temporadaActual(),
+      temporada: temporadaDe(ctx),
       ambito: etiqueta,
       partidosJugados: fila.partidos,
       minutos: fila.minutos,
@@ -997,6 +1042,7 @@ export class StatsFlujo {
       equipoNombre: equipoNombre(ctx),
       jugadorId,
       ambito,
+      temporada: temporadaDe(ctx),
       usuarioId: ctx.usuarioId,
     };
 
@@ -1068,24 +1114,47 @@ export class StatsFlujo {
 
   // --- Datos ----------------------------------------------------------------
 
+  private temporadasConDatos(ctx: ContextoFlujo): Promise<number[]> {
+    return this.ambitos.temporadasCon(equipoId(ctx));
+  }
+
+  /** Las que se pueden elegir: las que tienen datos y, siempre, la actual. */
+  private async temporadasElegibles(ctx: ContextoFlujo): Promise<number[]> {
+    const actual = temporadaActual();
+    const conDatos = await this.temporadasConDatos(ctx);
+
+    return [actual, ...conDatos.filter((t) => t !== actual)].sort((a, b) => b - a);
+  }
+
+  /** "Sin partidos cerrados" del año que se ve, con la pista de otro año si lo hay. */
+  private async respuestaSinPartidos(ctx: ContextoFlujo): Promise<RespuestaBot> {
+    const temporada = temporadaDe(ctx);
+    const otra = (await this.temporadasConDatos(ctx)).find((t) => t !== temporada);
+
+    return {
+      texto: textos.sinPartidosCerrados(equipoNombre(ctx), temporada, otra),
+      botones: otra === undefined ? [BOTON_MENU] : [BOTON_OTRA_TEMPORADA, BOTON_MENU],
+    };
+  }
+
   private cerradosDeLaTemporada(ctx: ContextoFlujo): Promise<Partido[]> {
-    return this.ambitos.partidosDe(equipoId(ctx), temporadaActual(), { tipo: 'temporada' });
+    return this.ambitos.partidosDe(equipoId(ctx), temporadaDe(ctx), { tipo: 'temporada' });
   }
 
   private datos(ctx: ContextoFlujo): Promise<DatosAmbito> {
-    return this.ambitos.datosDe(equipoId(ctx), temporadaActual(), ambitoDe(ctx));
+    return this.ambitos.datosDe(equipoId(ctx), temporadaDe(ctx), ambitoDe(ctx));
   }
 
   private async etiqueta(ctx: ContextoFlujo): Promise<string> {
     const ambito = ambitoDe(ctx);
-    const partidos = await this.ambitos.partidosDe(equipoId(ctx), temporadaActual(), ambito);
+    const partidos = await this.ambitos.partidosDe(equipoId(ctx), temporadaDe(ctx), ambito);
 
     return this.etiquetaCon(ctx, ambito, partidos);
   }
 
   /** "Temporada 2026", "Liga del Atlántico · 2026" o "vs Tigres · 14/09/2026". */
-  private etiquetaCon(_ctx: ContextoFlujo, ambito: Ambito, partidos: readonly Partido[]): string {
-    const temporada = temporadaActual();
+  private etiquetaCon(ctx: ContextoFlujo, ambito: Ambito, partidos: readonly Partido[]): string {
+    const temporada = temporadaDe(ctx);
 
     if (ambito.tipo === 'campeonato') {
       const nombre = competenciasDe(partidos)[0]?.nombre ?? 'Sin competencia';
@@ -1107,6 +1176,13 @@ export class StatsFlujo {
 
 function ir(pasoId: string, datos?: DatosFlujo): Transicion {
   return { tipo: 'ir', pasoId, datos };
+}
+
+/** El año elegido en "🗓️ Otra temporada"; sin elección, la actual. */
+function temporadaDe(ctx: ContextoFlujo): number {
+  const anio = leerNumero(ctx.datos, CLAVE_TEMPORADA, 0);
+
+  return anio > 0 ? anio : temporadaActual();
 }
 
 function equipoId(ctx: ContextoFlujo): string {

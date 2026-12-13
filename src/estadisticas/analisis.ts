@@ -21,6 +21,8 @@ export interface PedidoAnalisis {
   equipoNombre: string;
   jugadorId: string;
   ambito: AmbitoReporte;
+  /** Año de la temporada; sin él, la actual. */
+  temporada?: number;
   usuarioId: string;
   /** El staff analiza a cualquiera del equipo; una familia, solo a su hijo (ya verificado). */
   audiencia: 'staff' | 'familia';
