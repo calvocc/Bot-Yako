@@ -6,6 +6,7 @@ import { ConsultasIaRepo } from './consultas-ia.repo';
 import { HerramientasEquipo } from './herramientas/herramientas';
 import { ProveedorIa, type MensajeIa } from './proveedor-ia';
 import { Seudonimos } from './seudonimos';
+import { hoyLocal } from '../partidos/fechas';
 
 /** Un intercambio anterior de la misma conversación, ya anonimizado. */
 export interface IntercambioIa {
@@ -242,7 +243,7 @@ export function contextoDelEquipo(
 
   return [
     ...quien,
-    `Fecha de hoy: ${ahora.toISOString().slice(0, 10)}. Temporada ${temporadaActual(ahora)}.`,
+    `Fecha de hoy: ${hoyLocal(ahora)}. Temporada ${temporadaActual(ahora)}.`,
     `${aliasDelHijo ? 'Jugador' : 'Plantel'}: ${plantel || 'sin jugadores'}.`,
     `Torneos de la temporada: ${torneos.length > 0 ? torneos.join(', ') : 'todavía no hay partidos cerrados'}.`,
     `Temporadas con datos: ${temporadasConDatos.length > 0 ? temporadasConDatos.join(', ') : 'ninguna todavía'}.`,
