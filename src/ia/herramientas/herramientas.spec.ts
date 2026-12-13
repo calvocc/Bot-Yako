@@ -17,8 +17,8 @@ describe('HerramientasEquipo', () => {
     expect(h.torneos()).toEqual(['Liga del Atlántico', 'Copa Verano']);
   });
 
-  it('resumen_equipo por torneo, con lo que no se registra', () => {
-    const resumen = herramientas().ejecutar('resumen_equipo', { ambito: 'liga' }) as Record<
+  it('resumen_equipo por torneo, con lo que no se registra', async () => {
+    const resumen = (await herramientas().ejecutar('resumen_equipo', { ambito: 'liga' })) as Record<
       string,
       unknown
     >;
@@ -37,11 +37,11 @@ describe('HerramientasEquipo', () => {
     );
   });
 
-  it('ficha_jugador con +/-, cifras por 60 y desglose por torneo, sin su nombre', () => {
-    const ficha = herramientas().ejecutar('ficha_jugador', {
+  it('ficha_jugador con +/-, cifras por 60 y desglose por torneo, sin su nombre', async () => {
+    const ficha = (await herramientas().ejecutar('ficha_jugador', {
       jugador: 'J19',
       ambito: 'temporada',
-    }) as Record<string, unknown>;
+    })) as Record<string, unknown>;
 
     expect(ficha).toMatchObject({
       jugador: 'J19',
@@ -55,22 +55,22 @@ describe('HerramientasEquipo', () => {
     expect(JSON.stringify(ficha)).not.toMatch(/Hernán/);
   });
 
-  it('un alias que no existe o un torneo que no existe vuelven como error legible', () => {
+  it('un alias que no existe o un torneo que no existe vuelven como error legible', async () => {
     const h = herramientas();
 
-    expect(h.ejecutar('ficha_jugador', { jugador: 'J99', ambito: 'temporada' })).toEqual({
+    expect(await h.ejecutar('ficha_jugador', { jugador: 'J99', ambito: 'temporada' })).toEqual({
       error: expect.stringContaining('J99') as unknown,
     });
-    expect(h.ejecutar('resumen_equipo', { ambito: 'Mundial' })).toEqual({
+    expect(await h.ejecutar('resumen_equipo', { ambito: 'Mundial' })).toEqual({
       error: expect.stringContaining('Liga del Atlántico, Copa Verano') as unknown,
     });
-    expect(h.ejecutar('borrar_todo', {})).toEqual({ error: expect.any(String) as unknown });
+    expect(await h.ejecutar('borrar_todo', {})).toEqual({ error: expect.any(String) as unknown });
   });
 
-  it('goles_por_tramo y último partido', () => {
-    const tramos = herramientas().ejecutar('goles_por_tramo', {
+  it('goles_por_tramo y último partido', async () => {
+    const tramos = (await herramientas().ejecutar('goles_por_tramo', {
       ambito: 'ultimo_partido',
-    }) as Record<string, unknown>;
+    })) as Record<string, unknown>;
 
     expect(tramos).toMatchObject({
       ambito: 'último partido',
@@ -81,30 +81,32 @@ describe('HerramientasEquipo', () => {
     });
   });
 
-  it('minutos_plantel marca a quien no jugó', () => {
-    expect(herramientas().ejecutar('minutos_plantel', { ambito: 'temporada' })).toMatchObject({
-      sinJugar: ['J4'],
-      promedioMinutos: 150,
-      minutosPosiblesPorJugador: 150,
-    });
+  it('minutos_plantel marca a quien no jugó', async () => {
+    expect(await herramientas().ejecutar('minutos_plantel', { ambito: 'temporada' })).toMatchObject(
+      {
+        sinJugar: ['J4'],
+        promedioMinutos: 150,
+        minutosPosiblesPorJugador: 150,
+      },
+    );
   });
 
-  it('historial_rival agrupa por rival sin importar mayúsculas', () => {
-    expect(herramientas().ejecutar('historial_rival', { rival: 'tigres' })).toMatchObject({
+  it('historial_rival agrupa por rival sin importar mayúsculas', async () => {
+    expect(await herramientas().ejecutar('historial_rival', { rival: 'tigres' })).toMatchObject({
       nombre: 'Tigres',
       partidos: 2,
       ganados: 1,
       empatados: 1,
     });
-    expect(herramientas().ejecutar('historial_rival', { rival: 'Pumas' })).toMatchObject({
+    expect(await herramientas().ejecutar('historial_rival', { rival: 'Pumas' })).toMatchObject({
       partidos: 0,
     });
   });
 });
 
 describe('HerramientasEquipo: alertas_equipo', () => {
-  it('da las alertas de la temporada con alias, sin nombres', () => {
-    const resultado = herramientas().ejecutar('alertas_equipo', {});
+  it('da las alertas de la temporada con alias, sin nombres', async () => {
+    const resultado = await herramientas().ejecutar('alertas_equipo', {});
 
     expect(resultado).toMatchObject({
       alertas: [
@@ -117,11 +119,11 @@ describe('HerramientasEquipo: alertas_equipo', () => {
 });
 
 describe('HerramientasEquipo: ranking_jugada', () => {
-  it('rankea con alias, explica el método y avisa la muestra mínima', () => {
-    const resultado = herramientas().ejecutar('ranking_jugada', {
+  it('rankea con alias, explica el método y avisa la muestra mínima', async () => {
+    const resultado = (await herramientas().ejecutar('ranking_jugada', {
       jugada: 'goles',
       ambito: 'temporada',
-    }) as Record<string, unknown>;
+    })) as Record<string, unknown>;
 
     expect(resultado).toMatchObject({
       ambito: 'temporada',
@@ -137,9 +139,9 @@ describe('HerramientasEquipo: ranking_jugada', () => {
     expect(JSON.stringify(resultado)).not.toMatch(/Hernán|Jacob/);
   });
 
-  it('una jugada que no existe vuelve como error con la lista', () => {
+  it('una jugada que no existe vuelve como error con la lista', async () => {
     expect(
-      herramientas().ejecutar('ranking_jugada', { jugada: 'cabezazos', ambito: 'temporada' }),
+      await herramientas().ejecutar('ranking_jugada', { jugada: 'cabezazos', ambito: 'temporada' }),
     ).toEqual({
       error: expect.stringContaining('precision, definicion') as unknown,
     });
@@ -162,35 +164,82 @@ describe('HerramientasEquipo para una familia', () => {
     expect(h.definiciones.map((d) => d.nombre)).toContain('ficha_jugador');
   });
 
-  it('ve los rankings del equipo, como en /stats, y el puesto de su hijo aunque no entre', () => {
+  it('ve los rankings del equipo, como en /stats, y el puesto de su hijo aunque no entre', async () => {
     const h = deFamilia();
 
     expect(h.definiciones.map((d) => d.nombre)).toContain('ranking_jugada');
     expect(
-      h.ejecutar('ranking_jugada', { jugada: 'goles', ambito: 'temporada', cantidad: 1 }),
+      await h.ejecutar('ranking_jugada', { jugada: 'goles', ambito: 'temporada', cantidad: 1 }),
     ).toMatchObject({
       puestos: [{ puesto: 1, jugador: 'J10' }],
       puestoDelHijo: { puesto: 2, jugador: 'J19' },
     });
   });
 
-  it('la ficha de otro chico vuelve como error, aunque la IA la pida', () => {
+  it('la ficha de otro chico vuelve como error, aunque la IA la pida', async () => {
     const h = deFamilia();
 
-    expect(h.ejecutar('ficha_jugador', { jugador: 'J10', ambito: 'temporada' })).toEqual({
+    expect(await h.ejecutar('ficha_jugador', { jugador: 'J10', ambito: 'temporada' })).toEqual({
       error: expect.stringContaining('Solo puedes consultar a J19') as unknown,
     });
-    expect(h.ejecutar('ficha_jugador', { jugador: 'J19', ambito: 'temporada' })).toMatchObject({
+    expect(
+      await h.ejecutar('ficha_jugador', { jugador: 'J19', ambito: 'temporada' }),
+    ).toMatchObject({
       jugador: 'J19',
     });
   });
 
-  it('una herramienta de plantel pedida igual no se ejecuta', () => {
+  it('una herramienta de plantel pedida igual no se ejecuta', async () => {
     for (const nombre of ['minutos_plantel', 'alertas_equipo']) {
-      expect(deFamilia().ejecutar(nombre, { ambito: 'temporada' })).toEqual({
+      expect(await deFamilia().ejecutar(nombre, { ambito: 'temporada' })).toEqual({
         error: 'Esa consulta es solo para el staff del equipo.',
       });
     }
     expect(deFamilia().definiciones.map((d) => d.nombre)).not.toContain('alertas_equipo');
+  });
+
+  describe('otra temporada', () => {
+    function conOtras() {
+      const datos = temporadaDePrueba();
+      const cargar = jest.fn().mockResolvedValue(temporadaDePrueba());
+
+      return {
+        h: new HerramientasEquipo(datos, new Seudonimos(datos.plantilla), undefined, {
+          actual: 2026,
+          cargar,
+        }),
+        cargar,
+      };
+    }
+
+    it('con temporada carga ese año una sola vez y lo nombra en el ámbito', async () => {
+      const { h, cargar } = conOtras();
+
+      expect(
+        await h.ejecutar('resumen_equipo', { ambito: 'temporada', temporada: 2025 }),
+      ).toMatchObject({ ambito: 'temporada 2025' });
+      expect(
+        await h.ejecutar('lista_partidos', { ambito: 'liga', temporada: '2025' }),
+      ).toMatchObject({
+        ambito: 'Liga del Atlántico 2025',
+      });
+      expect(cargar).toHaveBeenCalledTimes(1);
+      expect(cargar).toHaveBeenCalledWith(2025);
+    });
+
+    it('el año actual no se vuelve a cargar', async () => {
+      const { h, cargar } = conOtras();
+
+      expect(
+        await h.ejecutar('resumen_equipo', { ambito: 'temporada', temporada: 2026 }),
+      ).toMatchObject({ ambito: 'temporada' });
+      expect(cargar).not.toHaveBeenCalled();
+    });
+
+    it('sin cargador, otro año es un error claro', async () => {
+      expect(
+        await herramientas().ejecutar('resumen_equipo', { ambito: 'temporada', temporada: 2025 }),
+      ).toEqual({ error: 'Solo hay datos de la temporada actual.' });
+    });
   });
 });

@@ -74,7 +74,7 @@ export class ReporteIaService {
     const inicio = Date.now();
 
     try {
-      const temporada = temporadaActual(ahora);
+      const temporada = pedido.temporada ?? temporadaActual(ahora);
       const datos = await this.ambitos.datosDe(pedido.equipoId, temporada, { tipo: 'temporada' });
       const hechos = hechosDelReporte(
         datos,

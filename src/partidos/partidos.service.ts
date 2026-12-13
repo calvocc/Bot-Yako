@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, desc, eq, getTableColumns, gte, lte, ne, or } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, gte, lte, ne, or, sql } from 'drizzle-orm';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import type { FormatoPartido } from '../equipos/equipos.service';
 import { competencias, partidos, usuarios } from '../db/schema';
@@ -157,6 +157,22 @@ export class PartidosService {
       .orderBy(desc(partidos.fecha), desc(partidos.creadoEn));
 
     return filas.map((f) => mapearPartido(f, f.competenciaNombre));
+  }
+
+  /**
+   * Años con partidos cerrados del equipo (el año de la fecha es la
+   * temporada), del más nuevo al más viejo: los que `/stats` y la IA pueden
+   * mostrar.
+   */
+  async temporadasConPartidos(equipoId: string): Promise<number[]> {
+    const anio = sql<number>`extract(year from ${partidos.fecha})::int`;
+    const filas = await this.db.db
+      .selectDistinct({ anio })
+      .from(partidos)
+      .where(and(eq(partidos.equipoId, equipoId), eq(partidos.estado, 'cerrado')))
+      .orderBy(desc(anio));
+
+    return filas.map((f) => Number(f.anio));
   }
 
   /** Columnas propias del partido más el nombre de su competencia, si tiene. */

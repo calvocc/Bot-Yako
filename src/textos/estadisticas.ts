@@ -179,12 +179,28 @@ export const textos = {
     ].join('\n');
   },
 
-  sinPartidosCerrados: (equipoNombre: string, temporada: number) =>
-    `📋 ${equipoNombre} — temporada ${temporada}\nSin partidos cerrados todavía.`,
+  /** Sin partidos cerrados en el año que se ve; `otra`: un año que sí tiene, para la pista. */
+  sinPartidosCerrados: (equipoNombre: string, temporada: number, otra?: number) =>
+    [
+      `📋 ${equipoNombre} — temporada ${temporada}\nSin partidos cerrados todavía.`,
+      otra === undefined ? '' : `Toca 🗓️ Otra temporada para ver la ${otra}.`,
+    ]
+      .filter(Boolean)
+      .join('\n\n'),
 
-  /** Menú de `/stats`, ya con el equipo elegido. */
-  menu: (equipoNombre: string, temporada: number) =>
-    `📊 Estadísticas — ${equipoNombre} · Temporada ${temporada}\n\n¿Qué quieres ver?`,
+  /** Menú de `/stats`, ya con el equipo elegido; `anterior`: se está viendo un año pasado. */
+  menu: (equipoNombre: string, temporada: number, anterior = false) =>
+    [
+      `📊 Estadísticas — ${equipoNombre} · Temporada ${temporada}`,
+      anterior ? `🗓️ Estás viendo una temporada anterior.` : '',
+      '¿Qué quieres ver?',
+    ]
+      .filter(Boolean)
+      .join('\n\n'),
+
+  botonOtraTemporada: '🗓️ Otra temporada',
+
+  eligeTemporada: (equipoNombre: string) => `🗓️ ${equipoNombre}\n\n¿Qué temporada quieres ver?`,
 
   eligeAmbito: (opcion: string) => `${opcion}\n\n¿De qué partidos?`,
   eligeCompetencia: () => '🏆 ¿Qué campeonato?',

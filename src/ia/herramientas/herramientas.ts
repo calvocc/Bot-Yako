@@ -41,12 +41,28 @@ const AMBITO = {
     'Sobre qué partidos: "temporada", "ultimo_partido", o el nombre de un torneo (tal como aparece en la lista de torneos).',
 };
 
+const TEMPORADA = {
+  type: 'number',
+  description:
+    'Año de la temporada (por ejemplo 2025). Omítelo para la temporada actual; solo años de la lista de temporadas con datos.',
+};
+
+/** Las propiedades con ámbito, más el año opcional de la temporada. */
+const conTemporada = (propiedades: Record<string, unknown>) => ({
+  ...propiedades,
+  temporada: TEMPORADA,
+});
+
 export const DEFINICIONES: HerramientaIa[] = [
   {
     nombre: 'resumen_equipo',
     descripcion:
       'Resultados del equipo (PG/PE/PP, goles a favor y en contra) y totales de jugadas (tiros, atajadas, recuperaciones…), con qué jugadas no se registran bien.',
-    parametros: { type: 'object', properties: { ambito: AMBITO }, required: ['ambito'] },
+    parametros: {
+      type: 'object',
+      properties: conTemporada({ ambito: AMBITO }),
+      required: ['ambito'],
+    },
   },
   {
     nombre: 'ficha_jugador',
@@ -54,10 +70,10 @@ export const DEFINICIONES: HerramientaIa[] = [
       'Todo sobre un jugador: partidos y minutos, totales, cifras cada 60 minutos, precisión de tiro, nota media, +/- (goles con él en cancha y sin él) y desglose por torneo.',
     parametros: {
       type: 'object',
-      properties: {
+      properties: conTemporada({
         jugador: { type: 'string', description: 'Alias del jugador, por ejemplo "J19".' },
         ambito: AMBITO,
-      },
+      }),
       required: ['jugador', 'ambito'],
     },
   },
@@ -67,7 +83,7 @@ export const DEFINICIONES: HerramientaIa[] = [
       'Ranking del plantel en una jugada, justo con quien jugó poco: las cantidades van cada 60 minutos y precisión/definición en % de sus tiros, ajustadas con un promedio bayesiano hacia el promedio del equipo (1 gol en 10 minutos no queda primero). Úsala para cualquier "quién es el mejor / el más…".',
     parametros: {
       type: 'object',
-      properties: {
+      properties: conTemporada({
         jugada: {
           type: 'string',
           enum: [...JUGADAS_RANKING],
@@ -76,7 +92,7 @@ export const DEFINICIONES: HerramientaIa[] = [
         },
         ambito: AMBITO,
         cantidad: { type: 'number', description: 'Cuántos puestos devolver (por defecto 5).' },
-      },
+      }),
       required: ['jugada', 'ambito'],
     },
   },
@@ -84,19 +100,31 @@ export const DEFINICIONES: HerramientaIa[] = [
     nombre: 'goles_por_tramo',
     descripcion:
       'En qué minutos el equipo marca y recibe goles: por tramos de 10 minutos, por tiempo, y cuántos goles recibió justo después de anotar.',
-    parametros: { type: 'object', properties: { ambito: AMBITO }, required: ['ambito'] },
+    parametros: {
+      type: 'object',
+      properties: conTemporada({ ambito: AMBITO }),
+      required: ['ambito'],
+    },
   },
   {
     nombre: 'minutos_plantel',
     descripcion:
       'Reparto de minutos y partidos jugados de cada jugador: quién juega mucho, quién poco y quién no jugó.',
-    parametros: { type: 'object', properties: { ambito: AMBITO }, required: ['ambito'] },
+    parametros: {
+      type: 'object',
+      properties: conTemporada({ ambito: AMBITO }),
+      required: ['ambito'],
+    },
   },
   {
     nombre: 'lista_partidos',
     descripcion:
       'Los partidos jugados: fecha, rival, torneo y marcador, del más reciente al más viejo.',
-    parametros: { type: 'object', properties: { ambito: AMBITO }, required: ['ambito'] },
+    parametros: {
+      type: 'object',
+      properties: conTemporada({ ambito: AMBITO }),
+      required: ['ambito'],
+    },
   },
   {
     nombre: 'alertas_equipo',
@@ -109,7 +137,7 @@ export const DEFINICIONES: HerramientaIa[] = [
     descripcion: 'Los partidos de la temporada contra un rival y cómo salieron.',
     parametros: {
       type: 'object',
-      properties: { rival: { type: 'string', description: 'Nombre del rival.' } },
+      properties: conTemporada({ rival: { type: 'string', description: 'Nombre del rival.' } }),
       required: ['rival'],
     },
   },
@@ -120,9 +148,21 @@ interface ErrorHerramienta {
   error: string;
 }
 
+/** Los datos de una temporada: los del año actual llegan cargados, otro año se pide. */
+export type DatosTemporada = Pick<DatosAmbito, 'partidos' | 'plantilla' | 'porPartido' | 'filas'>;
+
+/** Para consultar otro año: el actual y cómo cargar los demás. */
+export interface OtrasTemporadas {
+  actual: number;
+  cargar: (anio: number) => Promise<DatosTemporada>;
+}
+
 /** Los datos de un ámbito ya filtrados de los de la temporada. */
 interface Recorte {
   descripcion: string;
+  /** Toda la temporada (no un torneo ni un partido): la ficha suma el desglose por torneo. */
+  esTemporada: boolean;
+  plantilla: Jugador[];
   partidos: Partido[];
   porPartido: RendimientoPartido[];
   filas: FilaRendimiento[];
@@ -150,13 +190,17 @@ export class HerramientasEquipo {
    *   Lo hace cumplir el código, no el prompt: las herramientas de plantel no
    *   se ofrecen ni se ejecutan, y la ficha de otro chico devuelve un error.
    */
+  /** Otros años ya pedidos en esta conversación: no se recalculan. */
+  private readonly cargadas = new Map<number, Promise<DatosTemporada>>();
+
+  /**
+   * @param otras Sin esto, solo se puede consultar la temporada actual.
+   */
   constructor(
-    private readonly temporada: Pick<
-      DatosAmbito,
-      'partidos' | 'plantilla' | 'porPartido' | 'filas'
-    >,
+    private readonly temporada: DatosTemporada,
     private readonly seudonimos: Seudonimos,
     private readonly soloJugadorId?: string,
+    private readonly otras?: OtrasTemporadas,
   ) {
     this.definiciones = soloJugadorId
       ? DEFINICIONES.filter((d) => !SOLO_STAFF.has(d.nombre))
@@ -181,7 +225,7 @@ export class HerramientasEquipo {
       }));
   }
 
-  ejecutar(nombre: string, argumentos: Record<string, unknown>): unknown {
+  async ejecutar(nombre: string, argumentos: Record<string, unknown>): Promise<unknown> {
     const texto = (clave: string): string =>
       typeof argumentos[clave] === 'string' ? argumentos[clave] : '';
 
@@ -189,29 +233,37 @@ export class HerramientasEquipo {
       return { error: 'Esa consulta es solo para el staff del equipo.' } satisfies ErrorHerramienta;
     }
 
+    const elegida = await this.datosDelAnio(argumentos.temporada);
+
+    if ('error' in elegida) return elegida;
+
+    const { datos, anio } = elegida;
+
     switch (nombre) {
       case 'resumen_equipo':
-        return this.conRecorte(texto('ambito'), (r) => this.resumenEquipo(r));
+        return this.conRecorte(datos, anio, texto('ambito'), (r) => this.resumenEquipo(r));
       case 'ficha_jugador':
-        return this.conRecorte(texto('ambito'), (r) => this.fichaJugador(r, texto('jugador')));
+        return this.conRecorte(datos, anio, texto('ambito'), (r) =>
+          this.fichaJugador(r, texto('jugador')),
+        );
       case 'ranking_jugada':
-        return this.conRecorte(texto('ambito'), (r) =>
+        return this.conRecorte(datos, anio, texto('ambito'), (r) =>
           this.ranking(r, texto('jugada'), argumentos.cantidad),
         );
       case 'goles_por_tramo':
-        return this.conRecorte(texto('ambito'), (r) => ({
+        return this.conRecorte(datos, anio, texto('ambito'), (r) => ({
           ambito: r.descripcion,
           ...golesPorTramo(r.porPartido),
         }));
       case 'minutos_plantel':
-        return this.conRecorte(texto('ambito'), (r) => this.minutosPlantel(r));
+        return this.conRecorte(datos, anio, texto('ambito'), (r) => this.minutosPlantel(r));
       case 'lista_partidos':
-        return this.conRecorte(texto('ambito'), (r) => ({
+        return this.conRecorte(datos, anio, texto('ambito'), (r) => ({
           ambito: r.descripcion,
           partidos: r.partidos.map(describirPartido),
         }));
       case 'historial_rival':
-        return this.historialRival(texto('rival'));
+        return this.historialRival(datos, texto('rival'));
       case 'alertas_equipo':
         return this.alertas();
       default:
@@ -219,8 +271,44 @@ export class HerramientasEquipo {
     }
   }
 
-  private conRecorte(ambito: string, hacer: (recorte: Recorte) => unknown): unknown {
-    const recorte = this.recortar(ambito);
+  /**
+   * Los datos del año pedido: sin año (o el actual), los ya cargados; otro
+   * año, se carga una vez. Un año sin partidos cerrados es un error claro.
+   */
+  private async datosDelAnio(
+    pedido: unknown,
+  ): Promise<{ datos: DatosTemporada; anio: number | null } | ErrorHerramienta> {
+    const anio = typeof pedido === 'string' ? Number(pedido) : pedido;
+
+    if (typeof anio !== 'number' || !Number.isInteger(anio) || anio === this.otras?.actual) {
+      return { datos: this.temporada, anio: null };
+    }
+
+    if (!this.otras) {
+      return { error: 'Solo hay datos de la temporada actual.' };
+    }
+
+    let carga = this.cargadas.get(anio);
+
+    if (!carga) {
+      carga = this.otras.cargar(anio);
+      this.cargadas.set(anio, carga);
+    }
+
+    const datos = await carga;
+
+    if (datos.partidos.length === 0) return { error: `No hay partidos cerrados en ${anio}.` };
+
+    return { datos, anio };
+  }
+
+  private conRecorte(
+    datos: DatosTemporada,
+    anio: number | null,
+    ambito: string,
+    hacer: (recorte: Recorte) => unknown,
+  ): unknown {
+    const recorte = this.recortar(datos, anio, ambito);
 
     if ('error' in recorte) return recorte;
 
@@ -231,22 +319,29 @@ export class HerramientasEquipo {
     return hacer(recorte);
   }
 
-  private recortar(ambito: string): Recorte | ErrorHerramienta {
-    const { partidos, porPartido, plantilla } = this.temporada;
+  private recortar(
+    datos: DatosTemporada,
+    anio: number | null,
+    ambito: string,
+  ): Recorte | ErrorHerramienta {
+    const { partidos, porPartido, plantilla } = datos;
     const buscado = normalizar(ambito || 'temporada');
-    const armar = (descripcion: string, elegidos: Partido[]): Recorte => {
+    const conAnio = (texto: string) => (anio === null ? texto : `${texto} ${anio}`);
+    const armar = (descripcion: string, elegidos: Partido[], esTemporada = false): Recorte => {
       const ids = new Set(elegidos.map((p) => p.id));
       const deEstos = porPartido.filter((p) => ids.has(p.partidoId));
 
       return {
-        descripcion,
+        descripcion: conAnio(descripcion),
+        esTemporada,
+        plantilla,
         partidos: elegidos,
         porPartido: deEstos,
         filas: rendimientoDelAmbito(plantilla, deEstos),
       };
     };
 
-    if (buscado === 'temporada') return armar('temporada', partidos);
+    if (buscado === 'temporada') return armar('temporada', partidos, true);
 
     if (buscado === 'ultimo_partido' || buscado === 'ultimo partido') {
       // `partidos` llega del más reciente al más viejo.
@@ -261,7 +356,11 @@ export class HerramientasEquipo {
 
     if (!competencia) {
       return {
-        error: `No hay un torneo "${ambito}". Torneos de la temporada: ${this.torneos().join(', ') || 'ninguno'}.`,
+        error: `No hay un torneo "${ambito}". Torneos de la ${conAnio('temporada')}: ${
+          competenciasDe(partidos)
+            .map((c) => c.nombre)
+            .join(', ') || 'ninguno'
+        }.`,
       };
     }
 
@@ -359,12 +458,12 @@ export class HerramientasEquipo {
       tiro: calidadDeTiro(fila),
       cadaSesentaMinutos: cifrasPorSesenta(r.porPartido, jugadorId),
       masMenos: masMenos(r.porPartido, jugadorId),
-      ...(r.descripcion === 'temporada'
+      ...(r.esTemporada
         ? {
             porTorneo: torneosDeJugador(
               {
                 partidos: r.partidos,
-                plantilla: this.temporada.plantilla,
+                plantilla: r.plantilla,
                 porPartido: r.porPartido,
               },
               jugadorId,
@@ -480,9 +579,9 @@ export class HerramientasEquipo {
     };
   }
 
-  private historialRival(rival: string): unknown {
+  private historialRival(datos: DatosTemporada, rival: string): unknown {
     const buscado = normalizar(rival);
-    const resumen = rivalesDe(this.temporada.partidos).find((r) => {
+    const resumen = rivalesDe(datos.partidos).find((r) => {
       const nombre = normalizar(r.nombre);
 
       return nombre === buscado || nombre.includes(buscado) || buscado.includes(nombre);

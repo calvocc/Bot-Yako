@@ -47,6 +47,11 @@ export class AmbitoService {
     private readonly resumen: ResumenService,
   ) {}
 
+  /** Años con partidos cerrados del equipo, del más nuevo al más viejo. */
+  temporadasCon(equipoId: string): Promise<number[]> {
+    return this.partidos.temporadasConPartidos(equipoId);
+  }
+
   /** Cerrados de la temporada que caen en el ámbito, del más reciente al más viejo. */
   async partidosDe(equipoId: string, temporada: number, ambito: Ambito): Promise<Partido[]> {
     const cerrados = await this.partidos.cerradosDeTemporada(equipoId, temporada);
