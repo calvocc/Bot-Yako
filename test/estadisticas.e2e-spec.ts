@@ -565,7 +565,9 @@ describe('Estadísticas (e2e)', () => {
       const goles = await recorrer(admin, ['st:o:jugada', 'st:a:temporada', 'st:g:goles']);
 
       expect(goles).toContain(`⚽ Goles — Sub-11 · Temporada ${TEMPORADA}`);
-      expect(goles).toContain('🥇 #7 Andrés · 5\n🥈 #10 Jacob · 3');
+      // Sin reloj, el ranking es por partido, ajustado por partidos jugados.
+      expect(goles).toContain('Por partido, ajustado por partidos jugados');
+      expect(goles).toContain('🥇 #7 Andrés · 4.3 (5 en 1 PJ)\n🥈 #10 Jacob · 3.7 (3 en 1 PJ)');
 
       // Por jugada → un partido: solo ese partido.
       const delPartido = await recorrer(admin, [
@@ -576,7 +578,7 @@ describe('Estadísticas (e2e)', () => {
       ]);
 
       expect(delPartido).toContain('⚽ Goles — Sub-11 · vs Rival');
-      expect(delPartido).toContain('🥇 #10 Jacob · 3');
+      expect(delPartido).toContain('🥇 #10 Jacob · 3.0 (3 en 1 PJ)');
       expect(delPartido).not.toContain('Andrés');
     });
 

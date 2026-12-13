@@ -1,3 +1,4 @@
+import { rankingAjustado, type JugadaRanking } from './analitica';
 import type { Jugador } from '../jugadores/jugadores.service';
 import { marcadorDe, type Partido } from '../partidos/partido.mapper';
 import type { RendimientoPartido } from '../resumen/resumen.service';
@@ -197,6 +198,13 @@ export interface Jugada {
   /** Rótulo del botón y del ranking ("⚽ Goles"). */
   rotulo: string;
   valor: (fila: FilaRendimiento) => number;
+  /**
+   * Si está, el ranking no es por total: es el ajustado por minutos jugados
+   * o por tiros (`rankingAjustado`), así quien jugó poco no queda arriba por
+   * una racha corta. Las jugadas raras o negativas (tarjetas, autogoles,
+   * atajadas…) siguen por total.
+   */
+  ajustada?: JugadaRanking;
 }
 
 /**
@@ -208,17 +216,37 @@ export const JUGADAS: readonly Jugada[] = [
   // En el mismo orden por pares que el panel de carga en vivo (`EVENTOS`),
   // para encontrar cada jugada en el mismo lugar; después, las que no son un
   // evento del panel.
-  { id: 'goles', rotulo: '⚽ Goles', valor: (f) => f.goles },
-  { id: 'asistencias', rotulo: '🅰️ Asistencias', valor: (f) => f.asistencias },
-  { id: 'recuperaciones', rotulo: '🛡️ Recuperaciones', valor: (f) => f.recuperaciones },
-  { id: 'rechazos', rotulo: '🧹 Rechazos', valor: (f) => f.rechazos },
-  { id: 'regates', rotulo: '🤹 Regates', valor: (f) => f.regates },
-  { id: 'pases', rotulo: '👟 Pases', valor: (f) => f.pases },
-  { id: 'tirosarco', rotulo: '🎯 Tiros al arco', valor: (f) => f.tirosAlArco },
+  { id: 'goles', rotulo: '⚽ Goles', valor: (f) => f.goles, ajustada: 'goles' },
+  {
+    id: 'asistencias',
+    rotulo: '🅰️ Asistencias',
+    valor: (f) => f.asistencias,
+    ajustada: 'asistencias',
+  },
+  {
+    id: 'recuperaciones',
+    rotulo: '🛡️ Recuperaciones',
+    valor: (f) => f.recuperaciones,
+    ajustada: 'recuperaciones',
+  },
+  { id: 'rechazos', rotulo: '🧹 Rechazos', valor: (f) => f.rechazos, ajustada: 'rechazos' },
+  { id: 'regates', rotulo: '🤹 Regates', valor: (f) => f.regates, ajustada: 'regates' },
+  { id: 'pases', rotulo: '👟 Pases', valor: (f) => f.pases, ajustada: 'pases' },
+  {
+    id: 'tirosarco',
+    rotulo: '🎯 Tiros al arco',
+    valor: (f) => f.tirosAlArco,
+    ajustada: 'tiros_al_arco',
+  },
   { id: 'tirosafuera', rotulo: '🎯 Tiros afuera', valor: (f) => f.tirosAfuera },
   { id: 'atajadas', rotulo: '🧤 Atajadas', valor: (f) => f.atajadas },
   { id: 'penales', rotulo: '🥅 Penales atajados', valor: (f) => f.penalesAtajados },
-  { id: 'faltasrecibidas', rotulo: '🤕 Faltas recibidas', valor: (f) => f.faltasRecibidas },
+  {
+    id: 'faltasrecibidas',
+    rotulo: '🤕 Faltas recibidas',
+    valor: (f) => f.faltasRecibidas,
+    ajustada: 'faltas_recibidas',
+  },
   { id: 'faltascometidas', rotulo: '🚫 Faltas cometidas', valor: (f) => f.faltasCometidas },
   { id: 'amarillas', rotulo: '🟨 Amarillas', valor: (f) => f.amarillas },
   { id: 'rojas', rotulo: '🟥 Rojas', valor: (f) => f.rojas },
@@ -228,8 +256,26 @@ export const JUGADAS: readonly Jugada[] = [
   { id: 'golesrecibidos', rotulo: '📉 Goles recibidos', valor: (f) => f.golesRecibidos ?? 0 },
   { id: 'golespenal', rotulo: '⚽ Goles de penal', valor: (f) => f.golesPenal },
   { id: 'golestirolibre', rotulo: '⚽ Goles tiro libre', valor: (f) => f.golesTiroLibre },
-  { id: 'aportes', rotulo: '🔥 Aportes de gol', valor: (f) => f.goles + f.asistencias },
-  { id: 'tiros', rotulo: '🎯 Tiros', valor: (f) => f.tirosAlArco + f.tirosAfuera },
+  {
+    id: 'aportes',
+    rotulo: '🔥 Aportes de gol',
+    valor: (f) => f.goles + f.asistencias,
+    ajustada: 'aportes_de_gol',
+  },
+  {
+    id: 'tiros',
+    rotulo: '🎯 Tiros',
+    valor: (f) => f.tirosAlArco + f.tirosAfuera,
+    ajustada: 'tiros',
+  },
+  // "El más certero": porcentajes sobre los tiros, siempre ajustados.
+  {
+    id: 'precision',
+    rotulo: '🎯 Precisión',
+    valor: (f) => Math.max(f.tirosAlArco, f.goles),
+    ajustada: 'precision',
+  },
+  { id: 'definicion', rotulo: '🎯 Definición', valor: (f) => f.goles, ajustada: 'definicion' },
 ];
 
 /** Ranking de una jugada: solo quien tiene al menos una, de mayor a menor. */
@@ -241,6 +287,55 @@ export function rankingDe(
     .map((fila) => ({ fila, valor: jugada.valor(fila) }))
     .filter(({ valor }) => valor > 0)
     .sort((a, b) => b.valor - a.valor || desempate(a.fila, b.fila));
+}
+
+/** Un renglón del ranking ajustado, con nombre para mostrar. */
+export interface PuestoAjustado {
+  nombre: string;
+  dorsal: number | null;
+  /** La cifra ajustada (ordena) o, en `pocaMuestra`, la cruda. */
+  valor: number;
+  /** Lo que hizo: goles, aciertos… */
+  conteo: number;
+  /** Minutos, partidos o tiros. */
+  muestra: number;
+}
+
+export interface RankingDeJugada {
+  medida: 'cada60' | 'porPartido' | 'porcentaje';
+  promedioEquipo: number;
+  peso: number;
+  minimo: number;
+  filas: PuestoAjustado[];
+  pocaMuestra: PuestoAjustado[];
+}
+
+/**
+ * "🎯 Por jugada" con el ranking ajustado (`rankingAjustado`): quien no
+ * tiene ninguna de la jugada no aparece, aunque cuenta para el promedio.
+ */
+export function rankingAjustadoDe(
+  datos: { porPartido: readonly RendimientoPartido[]; filas: readonly FilaRendimiento[] },
+  jugada: JugadaRanking,
+): RankingDeJugada {
+  const ranking = rankingAjustado(datos.porPartido, jugada);
+  const porId = new Map(datos.filas.map((f) => [f.jugadorId, f]));
+  const conNombre = (p: (typeof ranking.puestos)[number], valor: number): PuestoAjustado => ({
+    nombre: porId.get(p.jugadorId)?.nombre ?? '—',
+    dorsal: porId.get(p.jugadorId)?.dorsal ?? null,
+    valor,
+    conteo: p.conteo,
+    muestra: p.muestra,
+  });
+
+  return {
+    medida: ranking.medida,
+    promedioEquipo: ranking.promedioEquipo,
+    peso: ranking.peso,
+    minimo: ranking.minimo,
+    filas: ranking.puestos.filter((p) => p.conteo > 0).map((p) => conNombre(p, p.ajustada)),
+    pocaMuestra: ranking.pocaMuestra.filter((p) => p.conteo > 0).map((p) => conNombre(p, p.cruda)),
+  };
 }
 
 export interface Destacados {

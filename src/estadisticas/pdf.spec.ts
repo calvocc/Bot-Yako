@@ -9,6 +9,7 @@ import {
   documentoPartido,
   documentoPartidosRival,
   documentoRanking,
+  documentoRankingAjustado,
   documentoRendimiento,
   paginaDeAnalisis,
   type CamposFichaPdf,
@@ -368,5 +369,52 @@ describe('PDF de estadísticas', () => {
       expect(documento.portada).toBeDefined();
       await seRenderiza(documento);
     }
+  });
+
+  it('Ranking ajustado: podio, tabla con la cifra ajustada, poca muestra y la nota', async () => {
+    const documento = documentoRankingAjustado('⚽ Goles', 'Sub-11', 'Temporada 2026', 12, {
+      medida: 'cada60',
+      promedioEquipo: 0.9,
+      peso: 120,
+      minimo: 120,
+      filas: [
+        { nombre: 'Jacob', dorsal: 10, valor: 1.6, conteo: 9, muestra: 320 },
+        { nombre: 'Andrés Muñoz', dorsal: 7, valor: 1.1, conteo: 2, muestra: 150 },
+      ],
+      pocaMuestra: [{ nombre: 'Nuevo', dorsal: 20, valor: 6, conteo: 1, muestra: 10 }],
+    });
+
+    expect(documento.portada).toMatchObject({
+      titulo: 'Goles',
+      destacado: { valor: '12', rotulo: 'En total' },
+    });
+    expect(documento.bloques.map((b) => b.tipo)).toEqual(['lideres', 'tabla', 'seccion', 'nota']);
+    const tabla = documento.bloques[1];
+    expect(tabla.tipo === 'tabla' && tabla.filas[0]).toEqual([
+      '🥇',
+      '#10 Jacob',
+      '1.6',
+      '9',
+      "320'",
+    ]);
+    const pocos = documento.bloques[2];
+    expect(pocos.tipo === 'seccion' && pocos.lineas[0]).toContain("1 en 10'");
+    await seRenderiza(documento);
+  });
+
+  it('Ranking ajustado vacío: avisa que nadie tiene la jugada', async () => {
+    const documento = documentoRankingAjustado('🎯 Precisión', 'Sub-11', 'Temporada 2026', 0, {
+      medida: 'porcentaje',
+      promedioEquipo: 0,
+      peso: 5,
+      minimo: 5,
+      filas: [],
+      pocaMuestra: [],
+    });
+
+    expect(documento.bloques).toEqual([
+      { tipo: 'seccion', lineas: ['Nadie tiene esta jugada cargada todavía.'] },
+    ]);
+    await seRenderiza(documento);
   });
 });

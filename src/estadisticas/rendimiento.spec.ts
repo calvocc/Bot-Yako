@@ -8,6 +8,7 @@ import { competenciasDe, filtrarPorAmbito, torneosDeJugador } from './ambito';
 import {
   JUGADAS,
   mvpDe,
+  rankingAjustadoDe,
   rankingDe,
   rendimientoDelAmbito,
   minutosPosibles,
@@ -329,5 +330,51 @@ describe('JUGADAS cubre los eventos', () => {
     );
 
     expect(filas[0]).toMatchObject({ goles: 2, golesPenal: 1, golesTiroLibre: 1 });
+  });
+});
+
+describe('rankingAjustadoDe', () => {
+  const plantilla = [
+    jugador('a', 'Jacob', 10),
+    jugador('b', 'Nuevo', 20),
+    jugador('c', 'Tomás', 1),
+  ];
+  const porPartido = [
+    rendimiento(
+      'p1',
+      [nota('a', 'Jacob', { goles: 2 }), nota('b', 'Nuevo', { goles: 1 }), nota('c', 'Tomás')],
+      { a: 60, b: 10, c: 60 },
+      60,
+    ),
+    rendimiento(
+      'p2',
+      [nota('a', 'Jacob', { goles: 1 }), nota('c', 'Tomás', { goles: 1 })],
+      { a: 60, c: 60 },
+      60,
+    ),
+  ];
+  const datos = { porPartido, filas: rendimientoDelAmbito(plantilla, porPartido) };
+
+  it('ordena por la cifra ajustada y separa a los que tienen pocos minutos', () => {
+    const ranking = rankingAjustadoDe(datos, 'goles');
+
+    expect(ranking).toMatchObject({ medida: 'cada60', minimo: 120, peso: 120 });
+    expect(ranking.filas.map((f) => [f.nombre, f.dorsal, f.conteo, f.muestra])).toEqual([
+      ['Jacob', 10, 3, 120],
+      ['Tomás', 1, 1, 120],
+    ]);
+    // El ajuste acerca la cifra al promedio del equipo: menos que la cruda (1.5).
+    expect(ranking.filas[0].valor).toBeLessThan(1.5);
+    // Los de poca muestra muestran su cifra cruda: 1 gol en 10' = 6 cada 60'.
+    expect(ranking.pocaMuestra).toEqual([
+      { nombre: 'Nuevo', dorsal: 20, valor: 6, conteo: 1, muestra: 10 },
+    ]);
+  });
+
+  it('los que no tienen la jugada no aparecen', () => {
+    const ranking = rankingAjustadoDe(datos, 'asistencias');
+
+    expect(ranking.filas).toEqual([]);
+    expect(ranking.pocaMuestra).toEqual([]);
   });
 });

@@ -38,6 +38,7 @@ import {
   documentoPartido,
   documentoPartidosRival,
   documentoRanking,
+  documentoRankingAjustado,
   documentoRendimiento,
   documentoRivales,
   paginaDeAnalisis,
@@ -51,6 +52,7 @@ import {
   minutosPosibles,
   mvpDe,
   ordenarPorPromedio,
+  rankingAjustadoDe,
   rankingDe,
   rankingMinutos,
   rendimientoDelAmbito,
@@ -662,6 +664,26 @@ export class StatsFlujo {
     etiqueta: string,
   ): Promise<RespuestaBot> {
     const jugada = JUGADAS.find((j) => j.id === leerTexto(ctx.datos, CLAVE_JUGADA)) ?? JUGADAS[0];
+    const botones = [{ id: ID_OTRA_JUGADA, texto: '🎯 Otra jugada' }, BOTON_MENU];
+
+    if (jugada.ajustada) {
+      const ranking = rankingAjustadoDe(datos, jugada.ajustada);
+      const total = datos.filas.reduce((suma, f) => suma + jugada.valor(f), 0);
+
+      return this.pdf.conBoton(
+        {
+          texto: textos.rankingAjustado({
+            rotulo: jugada.rotulo,
+            equipoNombre: equipoNombre(ctx),
+            ambito: etiqueta,
+            ranking,
+          }),
+          botones,
+        },
+        documentoRankingAjustado(jugada.rotulo, equipoNombre(ctx), etiqueta, total, ranking),
+      );
+    }
+
     const filas = rankingDe(datos.filas, jugada).map(({ fila, valor }) => ({
       nombre: fila.nombre,
       dorsal: fila.dorsal,
@@ -676,7 +698,7 @@ export class StatsFlujo {
           ambito: etiqueta,
           filas,
         }),
-        botones: [{ id: ID_OTRA_JUGADA, texto: '🎯 Otra jugada' }, BOTON_MENU],
+        botones,
       },
       documentoRanking(jugada.rotulo, equipoNombre(ctx), etiqueta, filas),
     );
