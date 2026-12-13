@@ -116,6 +116,36 @@ describe('HerramientasEquipo: alertas_equipo', () => {
   });
 });
 
+describe('HerramientasEquipo: ranking_jugada', () => {
+  it('rankea con alias, explica el método y avisa la muestra mínima', () => {
+    const resultado = herramientas().ejecutar('ranking_jugada', {
+      jugada: 'goles',
+      ambito: 'temporada',
+    }) as Record<string, unknown>;
+
+    expect(resultado).toMatchObject({
+      ambito: 'temporada',
+      jugada: 'goles',
+      unidad: 'cada 60 minutos',
+      minimoParaRankear: '120 minutos',
+      puestos: [
+        { puesto: 1, jugador: 'J10', total: 5, minutos: 150, crudo: 2 },
+        { puesto: 2, jugador: 'J19', total: 1, minutos: 150 },
+      ],
+    });
+    expect(resultado.metodo).toContain('promedio bayesiano');
+    expect(JSON.stringify(resultado)).not.toMatch(/Hernán|Jacob/);
+  });
+
+  it('una jugada que no existe vuelve como error con la lista', () => {
+    expect(
+      herramientas().ejecutar('ranking_jugada', { jugada: 'cabezazos', ambito: 'temporada' }),
+    ).toEqual({
+      error: expect.stringContaining('precision, definicion') as unknown,
+    });
+  });
+});
+
 describe('HerramientasEquipo para una familia', () => {
   function deFamilia(): HerramientasEquipo {
     const datos = temporadaDePrueba();
@@ -130,6 +160,18 @@ describe('HerramientasEquipo para una familia', () => {
     expect(h.plantel().map((j) => j.alias)).toEqual(['J19']);
     expect(h.definiciones.map((d) => d.nombre)).not.toContain('minutos_plantel');
     expect(h.definiciones.map((d) => d.nombre)).toContain('ficha_jugador');
+  });
+
+  it('ve los rankings del equipo, como en /stats, y el puesto de su hijo aunque no entre', () => {
+    const h = deFamilia();
+
+    expect(h.definiciones.map((d) => d.nombre)).toContain('ranking_jugada');
+    expect(
+      h.ejecutar('ranking_jugada', { jugada: 'goles', ambito: 'temporada', cantidad: 1 }),
+    ).toMatchObject({
+      puestos: [{ puesto: 1, jugador: 'J10' }],
+      puestoDelHijo: { puesto: 2, jugador: 'J19' },
+    });
   });
 
   it('la ficha de otro chico vuelve como error, aunque la IA la pida', () => {
