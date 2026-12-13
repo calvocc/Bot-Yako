@@ -1,4 +1,4 @@
-import { describirFecha, parsearFecha, sumarDias } from './fechas';
+import { describirFecha, inicioDelDiaLocal, parsearFecha, sumarDias } from './fechas';
 
 const HOY = '2026-09-06';
 
@@ -44,5 +44,17 @@ describe('describirFecha', () => {
   it('agrega el año solo cuando es otro', () => {
     expect(describirFecha('2026-10-12', HOY)).toBe('12 oct');
     expect(describirFecha('2025-10-12', HOY)).toBe('12 oct 2025');
+  });
+});
+
+describe('inicioDelDiaLocal', () => {
+  it('es la medianoche de Colombia, no la del servidor (UTC)', () => {
+    // 12/12 a las 10 p. m. en Bogotá: el día empezó el 12 a las 00:00 (-05:00).
+    expect(inicioDelDiaLocal(new Date('2026-12-13T03:00:00Z')).toISOString()).toBe(
+      '2026-12-12T05:00:00.000Z',
+    );
+    expect(inicioDelDiaLocal(new Date('2026-12-13T06:00:00Z')).toISOString()).toBe(
+      '2026-12-13T05:00:00.000Z',
+    );
   });
 });

@@ -6,7 +6,7 @@ import { ConsultasIaRepo } from './consultas-ia.repo';
 import { HerramientasEquipo } from './herramientas/herramientas';
 import { ProveedorIa, type MensajeIa } from './proveedor-ia';
 import { Seudonimos } from './seudonimos';
-import { hoyLocal } from '../partidos/fechas';
+import { hoyLocal, inicioDelDiaLocal } from '../partidos/fechas';
 
 /** Un intercambio anterior de la misma conversación, ya anonimizado. */
 export interface IntercambioIa {
@@ -81,9 +81,7 @@ export class AgenteService {
   }): Promise<ResultadoPregunta & { preguntaAnonima?: string; respuestaAnonima?: string }> {
     const ahora = entrada.ahora ?? new Date();
     const { familia } = entrada;
-    const inicioDelDia = new Date(ahora);
-
-    inicioDelDia.setHours(0, 0, 0, 0);
+    const inicioDelDia = inicioDelDiaLocal(ahora);
 
     const limite = this.config.get(
       familia ? 'IA_PREGUNTAS_FAMILIA_POR_DIA' : 'IA_PREGUNTAS_POR_DIA',

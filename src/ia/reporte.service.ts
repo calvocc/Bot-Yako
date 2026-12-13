@@ -13,6 +13,7 @@ import { hechosDelReporte, type HechosDelReporte } from '../estadisticas/reporte
 import { ConsultasIaRepo } from './consultas-ia.repo';
 import { ProveedorIa } from './proveedor-ia';
 import { Seudonimos } from './seudonimos';
+import { inicioDelDiaLocal } from '../partidos/fechas';
 
 const MAX_TOKENS = 700;
 const FORTALEZAS = 3;
@@ -58,9 +59,7 @@ export class ReporteIaService {
 
   async analizar(pedido: PedidoAnalisis, ahora: Date = new Date()): Promise<ResultadoAnalisis> {
     const familia = pedido.audiencia === 'familia';
-    const inicioDelDia = new Date(ahora);
-
-    inicioDelDia.setHours(0, 0, 0, 0);
+    const inicioDelDia = inicioDelDiaLocal(ahora);
 
     const limite = this.config.get(
       familia ? 'IA_PREGUNTAS_FAMILIA_POR_DIA' : 'IA_PREGUNTAS_POR_DIA',
