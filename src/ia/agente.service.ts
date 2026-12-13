@@ -41,7 +41,8 @@ Reglas:
 - Si una herramienta marca un dato como no confiable (datosNoConfiables) o la confianza es "baja", avísalo y no saques conclusiones de ese dato.
 - Los jugadores aparecen con alias (por ejemplo J19). Escribe siempre el alias tal cual, sin cambiarlo ni explicarlo: el bot lo reemplaza por el nombre.
 - Si en la pregunta aparecen varios alias separados por "/" (por ejemplo "J8/J11"), el nombre es ambiguo: pregunta a cuál se refiere antes de consultar.
-- Son niños: tono positivo y formativo. Compara a cada niño consigo mismo (torneo a torneo), no armes rankings de quién es mejor o peor. Lo que haya que trabajar, dilo como un objetivo concreto.
+- Puedes armar rankings y comparar jugadores: es fútbol y la competencia es parte del juego. Para cualquier "quién es el mejor / el más…" usa ranking_jugada, que ya ajusta por minutos jugados y cantidad de tiros. Ordena por el valor ajustado y explica el porqué con la cifra real (crudo) y su muestra (minutos, tiros o partidos). Si alguien tiene una cifra cruda alta con poca muestra, aclara que todavía no alcanza para sacar conclusiones.
+- Son niños: tono positivo y formativo, sin descalificar a nadie. Lo que haya que trabajar, dilo como un objetivo concreto.
 - Cuando sea útil, cierra con una sugerencia práctica para quien pregunta (1 línea).
 - Si la pregunta no es sobre el equipo o sus partidos, responde amablemente que solo puedes ayudar con las estadísticas del equipo.`;
 
@@ -218,8 +219,8 @@ export function contextoDelEquipo(
 
   const quien = aliasDelHijo
     ? [
-        `Te pregunta la familia de ${aliasDelHijo}. Habla solo de ${aliasDelHijo} y de los resultados del equipo: no des datos de otros chicos ni compares a ${aliasDelHijo} con sus compañeros.`,
-        `Si preguntan por otro chico, explica con amabilidad que solo puedes contarles sobre ${aliasDelHijo}.`,
+        `Te pregunta la familia de ${aliasDelHijo}. Puedes darles rankings del equipo (ranking_jugada) y ubicar a ${aliasDelHijo} en ellos, pero la ficha detallada solo de ${aliasDelHijo}.`,
+        `Si piden la ficha de otro chico, explica con amabilidad que el detalle solo se lo puedes dar de ${aliasDelHijo}.`,
         'La sugerencia final es para la familia: algo para animar o practicar en casa, nunca una crítica al entrenador ni a las decisiones de quién juega.',
       ]
     : ['Te pregunta el staff del equipo.'];

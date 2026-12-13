@@ -313,3 +313,226 @@ export function calidadRegistro(porPartido: readonly RendimientoPartido[]): Cali
     return { jugada, total, partidosConRegistro, estado };
   });
 }
+
+// --- Rankings ajustados por muestra -----------------------------------------
+
+/**
+ * Jugadas que se pueden rankear. Las de cantidad se miden cada 60 minutos
+ * (o por partido si el equipo nunca usó reloj); `precision` y `definicion`
+ * son porcentajes sobre los tiros.
+ */
+export const JUGADAS_RANKING = [
+  'goles',
+  'asistencias',
+  'aportes_de_gol',
+  'tiros',
+  'tiros_al_arco',
+  'recuperaciones',
+  'rechazos',
+  'regates',
+  'pases',
+  'faltas_recibidas',
+  'precision',
+  'definicion',
+] as const;
+
+export type JugadaRanking = (typeof JUGADAS_RANKING)[number];
+
+/**
+ * Cuánta "muestra imaginaria" con el promedio del equipo se le suma a cada
+ * chico (ver `rankingAjustado`). Con menos muestra propia que esto, su
+ * cifra queda más cerca del promedio que de la suya.
+ */
+export const PESO_MINUTOS = 120;
+export const PESO_PARTIDOS = 2;
+export const PESO_TIROS = 5;
+
+type Medida = 'cada60' | 'porPartido' | 'porcentaje';
+
+export interface PuestoRanking {
+  jugadorId: string;
+  /** Lo que hizo: goles, tiros al arco… (para el porcentaje, los aciertos). */
+  conteo: number;
+  /** Minutos con reloj, partidos o tiros, según la medida. */
+  muestra: number;
+  /** La cifra sin ajustar (cada 60, por partido o %). */
+  cruda: number;
+  /** La que ordena el ranking: promedio bayesiano con el del equipo. */
+  ajustada: number;
+  confianza: Confianza;
+}
+
+export interface RankingAjustado {
+  jugada: JugadaRanking;
+  medida: Medida;
+  /** La cifra del equipo en la misma medida: hacia ahí se tira a quien tiene poca muestra. */
+  promedioEquipo: number;
+  /** La muestra imaginaria sumada (minutos, partidos o tiros). */
+  peso: number;
+  /**
+   * Los calificados (con la muestra mínima: 120 minutos, 3 partidos o 5
+   * tiros), ordenados por la cifra ajustada. Si nadie califica todavía,
+   * todos, igual ordenados.
+   */
+  puestos: PuestoRanking[];
+  /** Muestra mínima para calificar, en la unidad de la medida. */
+  minimo: number;
+  /** Los que no la alcanzan: no se rankean, pero se pueden mencionar con su cifra. */
+  pocaMuestra: PuestoRanking[];
+  /** Quienes no tienen muestra (sin minutos con reloj, sin partidos o sin tiros). */
+  sinMuestra: string[];
+}
+
+type NotaConteo = Pick<
+  RendimientoPartido['notas'][number],
+  | 'goles'
+  | 'asistencias'
+  | 'tirosAlArco'
+  | 'tirosAfuera'
+  | 'recuperaciones'
+  | 'rechazos'
+  | 'regates'
+  | 'pases'
+  | 'faltasRecibidas'
+>;
+
+function conteoDe(
+  jugada: Exclude<JugadaRanking, 'precision' | 'definicion'>,
+  n: NotaConteo,
+): number {
+  switch (jugada) {
+    case 'goles':
+      return n.goles;
+    case 'asistencias':
+      return n.asistencias;
+    case 'aportes_de_gol':
+      return n.goles + n.asistencias;
+    case 'tiros':
+      return Math.max(n.tirosAlArco, n.goles) + n.tirosAfuera;
+    case 'tiros_al_arco':
+      return Math.max(n.tirosAlArco, n.goles);
+    case 'recuperaciones':
+      return n.recuperaciones;
+    case 'rechazos':
+      return n.rechazos;
+    case 'regates':
+      return n.regates;
+    case 'pases':
+      return n.pases;
+    case 'faltas_recibidas':
+      return n.faltasRecibidas;
+  }
+}
+
+/** Promedio bayesiano: `(conteo + promedio × peso) / (muestra + peso)`. */
+function bayesiano(conteo: number, muestra: number, tasaEquipo: number, peso: number): number {
+  return (conteo + tasaEquipo * peso) / (muestra + peso);
+}
+
+const redondear = (valor: number) => Math.round(valor * 10) / 10;
+
+/**
+ * Un ranking que no premia la muestra chica. "1 gol en 10 minutos" son 6
+ * cada 60, pero no dice casi nada; el promedio bayesiano (el de los
+ * rankings de IMDb, o la "regresión a la media" de la analítica deportiva)
+ * le suma a cada chico `peso` de muestra con el promedio del equipo:
+ *
+ *   ajustada = (conteo + promedioEquipo × peso) / (muestra + peso)
+ *
+ * Con poca muestra, la cifra queda cerca del promedio; con mucha, manda la
+ * propia. Las cantidades van cada 60 minutos y solo cuentan los partidos
+ * con reloj (los minutos y las jugadas salen de los mismos partidos); si el
+ * equipo nunca usó reloj, por partido. Precisión y definición son
+ * porcentajes sobre los tiros, de todos los partidos.
+ *
+ * Además, como en las tablas de tasas del deporte profesional, solo se
+ * rankea a quien tiene la muestra mínima (`minimo`); el resto va aparte.
+ */
+export function rankingAjustado(
+  porPartido: readonly RendimientoPartido[],
+  jugada: JugadaRanking,
+): RankingAjustado {
+  const porJugador = new Map<string, { conteo: number; muestra: number }>();
+  const sumar = (jugadorId: string, conteo: number, muestra: number) => {
+    const actual = porJugador.get(jugadorId) ?? { conteo: 0, muestra: 0 };
+
+    actual.conteo += conteo;
+    actual.muestra += muestra;
+    porJugador.set(jugadorId, actual);
+  };
+  const jugadores = new Set(porPartido.flatMap((p) => p.notas.map((n) => n.jugadorId)));
+
+  let medida: Medida;
+  let peso: number;
+
+  if (jugada === 'precision' || jugada === 'definicion') {
+    medida = 'porcentaje';
+    peso = PESO_TIROS;
+
+    for (const partido of porPartido) {
+      for (const nota of partido.notas) {
+        const alArco = Math.max(nota.tirosAlArco, nota.goles);
+        const tiros = alArco + nota.tirosAfuera;
+
+        sumar(nota.jugadorId, jugada === 'precision' ? alArco : nota.goles, tiros);
+      }
+    }
+  } else if (porPartido.some((p) => p.minutoFinal > 0)) {
+    medida = 'cada60';
+    peso = PESO_MINUTOS;
+
+    for (const partido of porPartido) {
+      if (partido.minutoFinal <= 0) continue;
+
+      for (const nota of partido.notas) {
+        sumar(nota.jugadorId, conteoDe(jugada, nota), partido.minutos.get(nota.jugadorId) ?? 0);
+      }
+    }
+  } else {
+    medida = 'porPartido';
+    peso = PESO_PARTIDOS;
+
+    for (const partido of porPartido) {
+      for (const nota of partido.notas) sumar(nota.jugadorId, conteoDe(jugada, nota), 1);
+    }
+  }
+
+  const conMuestra = [...porJugador].filter(([, d]) => d.muestra > 0);
+  const totalConteo = conMuestra.reduce((s, [, d]) => s + d.conteo, 0);
+  const totalMuestra = conMuestra.reduce((s, [, d]) => s + d.muestra, 0);
+  const tasa = totalMuestra > 0 ? totalConteo / totalMuestra : 0;
+  const escala = medida === 'cada60' ? 60 : medida === 'porcentaje' ? 100 : 1;
+  const umbral =
+    medida === 'cada60'
+      ? { media: MINUTOS_MINIMOS_POR_SESENTA, alta: 300 }
+      : medida === 'porcentaje'
+        ? { media: PESO_TIROS, alta: 15 }
+        : { media: 3, alta: 8 };
+
+  const todos = conMuestra
+    .map(([jugadorId, d]) => ({
+      jugadorId,
+      conteo: d.conteo,
+      muestra: d.muestra,
+      cruda: redondear((d.conteo / d.muestra) * escala),
+      exacta: bayesiano(d.conteo, d.muestra, tasa, peso),
+      confianza: confianzaPorMuestra(d.muestra, umbral),
+    }))
+    .sort((a, b) => b.exacta - a.exacta || b.muestra - a.muestra)
+    .map(({ exacta, ...resto }) => ({ ...resto, ajustada: redondear(exacta * escala) }));
+  // Como los "calificados" de las tablas de tasas: sin la muestra mínima,
+  // ni el ajuste alcanza para que una racha corta encabece el ranking.
+  const calificados = todos.filter((p) => p.muestra >= umbral.media);
+  const hayCalificados = calificados.length > 0;
+
+  return {
+    jugada,
+    medida,
+    promedioEquipo: redondear(tasa * escala),
+    peso,
+    minimo: umbral.media,
+    puestos: hayCalificados ? calificados : todos,
+    pocaMuestra: hayCalificados ? todos.filter((p) => p.muestra < umbral.media) : [],
+    sinMuestra: [...jugadores].filter((id) => !(porJugador.get(id)?.muestra ?? 0)),
+  };
+}

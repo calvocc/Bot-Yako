@@ -8,6 +8,7 @@ import {
   golesPorTramo,
   masMenos,
   porSesenta,
+  rankingAjustado,
 } from './analitica';
 
 const nota = (jugadorId: string, extra: Partial<NotaJugador> = {}): NotaJugador => ({
@@ -262,5 +263,165 @@ describe('calidadRegistro', () => {
     });
     expect(de('recuperaciones')?.estado).toBe('irregular');
     expect(de('regates')?.estado).toBe('sin_registro');
+  });
+});
+
+describe('rankingAjustado', () => {
+  /** Un partido con reloj de 50' donde cada jugador tuvo sus minutos y su nota. */
+  const partido = (
+    id: string,
+    jugadores: [string, number, Partial<NotaJugador>][],
+    minutoFinal = 50,
+  ): RendimientoPartido => ({
+    partidoId: id,
+    notas: jugadores.map(([jugadorId, , extra]) => nota(jugadorId, extra)),
+    golesRecibidos: new Map(),
+    minutos: new Map(jugadores.map(([jugadorId, minutos]) => [jugadorId, minutos])),
+    minutoFinal,
+  });
+
+  it('el que hizo 1 gol en 10 minutos no encabeza: va aparte, con poca muestra', () => {
+    const porPartido = [
+      partido('p1', [
+        ['a', 50, { goles: 1 }],
+        ['b', 10, { goles: 1 }],
+        ['c', 50, {}],
+      ]),
+      partido('p2', [
+        ['a', 50, { goles: 2 }],
+        ['c', 50, { goles: 1 }],
+      ]),
+      partido('p3', [
+        ['a', 50, { goles: 1 }],
+        ['c', 50, {}],
+      ]),
+    ];
+
+    const ranking = rankingAjustado(porPartido, 'goles');
+
+    expect(ranking).toMatchObject({ medida: 'cada60', minimo: 120, peso: 120 });
+    expect(ranking.puestos.map((p) => p.jugadorId)).toEqual(['a', 'c']);
+    // 4 goles en 150': 1.6 crudo; el ajuste lo acerca al promedio del equipo.
+    expect(ranking.puestos[0]).toMatchObject({ conteo: 4, muestra: 150, cruda: 1.6 });
+    expect(ranking.puestos[0].ajustada).toBeLessThan(1.6);
+    expect(ranking.pocaMuestra).toEqual([
+      expect.objectContaining({ jugadorId: 'b', cruda: 6, confianza: 'baja' }),
+    ]);
+  });
+
+  it('a igual cifra cruda, el ajuste ordena primero al que tiene más muestra', () => {
+    const porPartido = [
+      partido('p1', [
+        ['a', 50, { goles: 2 }],
+        ['b', 50, { goles: 1 }],
+        ['c', 50, {}],
+      ]),
+      partido('p2', [
+        ['a', 50, { goles: 2 }],
+        ['b', 50, { goles: 1 }],
+        ['c', 50, {}],
+      ]),
+      partido('p3', [
+        ['a', 50, {}],
+        ['b', 50, {}],
+        ['c', 50, {}],
+      ]),
+      partido('p4', [
+        ['a', 50, {}],
+        ['c', 50, {}],
+      ]),
+    ];
+
+    // a: 4 goles en 200'; b: 2 en 150'. Crudo 1.2 y 0.8.
+    const [primero, segundo] = rankingAjustado(porPartido, 'goles').puestos;
+
+    expect(primero.jugadorId).toBe('a');
+    expect(segundo.jugadorId).toBe('b');
+  });
+
+  it('precisión: 1 de 1 no le gana a 11 de 14; cuentan solo tiros, no minutos', () => {
+    const porPartido = [
+      partido(
+        'p1',
+        [
+          ['a', 50, { goles: 6, tirosAlArco: 11, tirosAfuera: 3 }],
+          ['b', 10, { tirosAlArco: 1 }],
+          ['c', 50, { tirosAlArco: 3, tirosAfuera: 7 }],
+          ['d', 50, { tirosAlArco: 3, tirosAfuera: 3 }],
+        ],
+        0,
+      ),
+    ];
+
+    const ranking = rankingAjustado(porPartido, 'precision');
+
+    expect(ranking).toMatchObject({ medida: 'porcentaje', minimo: 5 });
+    expect(ranking.puestos.map((p) => [p.jugadorId, p.cruda])).toEqual([
+      ['a', 78.6],
+      ['d', 50],
+      ['c', 30],
+    ]);
+    expect(ranking.pocaMuestra.map((p) => [p.jugadorId, p.cruda])).toEqual([['b', 100]]);
+
+    // Definición: goles sobre tiros, con el gol contado como tiro al arco.
+    expect(rankingAjustado(porPartido, 'definicion').puestos[0]).toMatchObject({
+      jugadorId: 'a',
+      conteo: 6,
+      muestra: 14,
+    });
+  });
+
+  it('sin reloj en ningún partido, las cantidades van por partido', () => {
+    const porPartido = [
+      partido(
+        'p1',
+        [
+          ['a', 0, { goles: 1 }],
+          ['b', 0, {}],
+        ],
+        0,
+      ),
+      partido(
+        'p2',
+        [
+          ['a', 0, { goles: 1 }],
+          ['b', 0, { goles: 1 }],
+        ],
+        0,
+      ),
+      partido(
+        'p3',
+        [
+          ['a', 0, {}],
+          ['b', 0, {}],
+        ],
+        0,
+      ),
+    ];
+
+    const ranking = rankingAjustado(porPartido, 'goles');
+
+    expect(ranking).toMatchObject({ medida: 'porPartido', minimo: 3 });
+    expect(ranking.puestos.map((p) => [p.jugadorId, p.cruda])).toEqual([
+      ['a', 0.7],
+      ['b', 0.3],
+    ]);
+  });
+
+  it('si nadie llega al mínimo, se rankea a todos con el ajuste y nadie queda aparte', () => {
+    const ranking = rankingAjustado(
+      [
+        partido('p1', [
+          ['a', 50, { goles: 1 }],
+          ['b', 10, { goles: 1 }],
+        ]),
+      ],
+      'goles',
+    );
+
+    expect(ranking.pocaMuestra).toEqual([]);
+    // 1 en 50' contra 1 en 10': el ajuste achica mucho más la de 10'.
+    expect(ranking.puestos.map((p) => p.jugadorId)).toEqual(['b', 'a']);
+    expect(ranking.puestos.every((p) => p.confianza === 'baja')).toBe(true);
   });
 });

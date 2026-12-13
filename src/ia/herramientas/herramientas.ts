@@ -9,7 +9,10 @@ import {
   cifrasPorSesenta,
   confianzaPorMuestra,
   golesPorTramo,
+  JUGADAS_RANKING,
   masMenos,
+  rankingAjustado,
+  type JugadaRanking,
 } from '../../estadisticas/analitica';
 import {
   minutosPosibles,
@@ -56,6 +59,25 @@ export const DEFINICIONES: HerramientaIa[] = [
         ambito: AMBITO,
       },
       required: ['jugador', 'ambito'],
+    },
+  },
+  {
+    nombre: 'ranking_jugada',
+    descripcion:
+      'Ranking del plantel en una jugada, justo con quien jugó poco: las cantidades van cada 60 minutos y precisión/definición en % de sus tiros, ajustadas con un promedio bayesiano hacia el promedio del equipo (1 gol en 10 minutos no queda primero). Úsala para cualquier "quién es el mejor / el más…".',
+    parametros: {
+      type: 'object',
+      properties: {
+        jugada: {
+          type: 'string',
+          enum: [...JUGADAS_RANKING],
+          description:
+            'precision = tiros al arco / tiros; definicion = goles / tiros ("el más certero", "el que mejor define").',
+        },
+        ambito: AMBITO,
+        cantidad: { type: 'number', description: 'Cuántos puestos devolver (por defecto 5).' },
+      },
+      required: ['jugada', 'ambito'],
     },
   },
   {
@@ -114,7 +136,10 @@ function normalizar(texto: string): string {
     .toLocaleLowerCase('es');
 }
 
-/** Herramientas que muestran a varios chicos a la vez: una familia no las ve. */
+/**
+ * Herramientas de gestión del plantel (minutos, alertas): una familia no
+ * las ve. Los rankings sí, igual que en `/stats`.
+ */
 const SOLO_STAFF = new Set(['minutos_plantel', 'alertas_equipo']);
 
 export class HerramientasEquipo {
@@ -169,6 +194,10 @@ export class HerramientasEquipo {
         return this.conRecorte(texto('ambito'), (r) => this.resumenEquipo(r));
       case 'ficha_jugador':
         return this.conRecorte(texto('ambito'), (r) => this.fichaJugador(r, texto('jugador')));
+      case 'ranking_jugada':
+        return this.conRecorte(texto('ambito'), (r) =>
+          this.ranking(r, texto('jugada'), argumentos.cantidad),
+        );
       case 'goles_por_tramo':
         return this.conRecorte(texto('ambito'), (r) => ({
           ambito: r.descripcion,
@@ -344,6 +373,60 @@ export class HerramientasEquipo {
         : {}),
       datosNoConfiables: this.noConfiables(r.porPartido),
       confianza: confianzaPorMuestra(fila.partidos, { media: 3, alta: 8 }),
+    };
+  }
+
+  private ranking(r: Recorte, jugada: string, cantidad: unknown): unknown {
+    if (!(JUGADAS_RANKING as readonly string[]).includes(jugada)) {
+      return {
+        error: `No hay ranking de "${jugada}". Jugadas: ${JUGADAS_RANKING.join(', ')}.`,
+      } satisfies ErrorHerramienta;
+    }
+
+    const ranking = rankingAjustado(r.porPartido, jugada as JugadaRanking);
+    const tope =
+      typeof cantidad === 'number' && cantidad > 0 ? Math.min(Math.floor(cantidad), 20) : 5;
+    const muestra =
+      ranking.medida === 'cada60'
+        ? 'minutos'
+        : ranking.medida === 'porcentaje'
+          ? 'tiros'
+          : 'partidos';
+    const unidad =
+      ranking.medida === 'cada60'
+        ? 'cada 60 minutos'
+        : ranking.medida === 'porcentaje'
+          ? '%'
+          : 'por partido';
+    const describir = (p: (typeof ranking.puestos)[number]) => ({
+      jugador: this.seudonimos.alias(p.jugadorId),
+      ajustado: p.ajustada,
+      crudo: p.cruda,
+      [jugada === 'precision' ? 'alArco' : jugada === 'definicion' ? 'goles' : 'total']: p.conteo,
+      [muestra]: p.muestra,
+      confianza: p.confianza,
+    });
+    const puestos = ranking.puestos.map((p, i) => ({ puesto: i + 1, ...describir(p) }));
+    // La familia ve el ranking y, si no entra en los primeros, el puesto de su hijo.
+    const propio = this.soloJugadorId
+      ? puestos.find((p) => p.jugador === this.seudonimos.alias(this.soloJugadorId!))
+      : undefined;
+
+    return {
+      ambito: r.descripcion,
+      jugada,
+      unidad,
+      metodo: `Ordenado por el valor "ajustado": promedio bayesiano que le suma a cada uno ${ranking.peso} ${muestra} con el promedio del equipo (${ranking.promedioEquipo} ${unidad}). Con poca muestra el ajustado queda cerca del promedio; con mucha, cerca de su cifra real ("crudo"). Solo se rankea a quien tiene ${ranking.minimo} ${muestra} o más.`,
+      promedioEquipo: ranking.promedioEquipo,
+      minimoParaRankear: `${ranking.minimo} ${muestra}`,
+      puestos: puestos.slice(0, tope),
+      ...(propio && propio.puesto > tope ? { puestoDelHijo: propio } : {}),
+      deTotal: puestos.length,
+      ...(ranking.pocaMuestra.length > 0
+        ? { conPocaMuestraNoRankeados: ranking.pocaMuestra.map(describir) }
+        : {}),
+      sinMuestra: ranking.sinMuestra.map((id) => this.seudonimos.alias(id)),
+      datosNoConfiables: this.noConfiables(r.porPartido),
     };
   }
 
