@@ -1,0 +1,424 @@
+import { NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { sql } from 'drizzle-orm';
+import { Test, type TestingModule } from '@nestjs/testing';
+import { AcademiasService } from '../src/academias/academias.service';
+import { ChannelRegistry } from '../src/channels/channel.registry';
+import { ProcesadorMensajes } from '../src/channels/procesador-mensajes.service';
+import {
+  FakeChannelAdapter,
+  seleccionDePrueba,
+  textoDePrueba,
+} from '../src/channels/testing/fake.adapter';
+import { ConfigModule } from '../src/config/config.module';
+import type { TypedConfigService } from '../src/config/config.service';
+import { ConversacionModule } from '../src/conversacion/conversacion.module';
+import { RedisModule } from '../src/core/redis/redis.module';
+import { DbModule } from '../src/db/db.module';
+import { DbService } from '../src/db/db.service';
+import { EstadisticasModule } from '../src/estadisticas.module';
+import { EquiposService } from '../src/equipos/equipos.service';
+import { FacturacionModule } from '../src/facturacion.module';
+import { FacturacionService } from '../src/facturacion/facturacion.service';
+import { IdentidadModule } from '../src/identidad/identidad.module';
+import { IdentidadService } from '../src/identidad/identidad.service';
+import { JugadoresService } from '../src/jugadores/jugadores.service';
+import { NinosService } from '../src/ninos/ninos.service';
+import { OrganizacionModule } from '../src/organizacion.module';
+import { TareasController } from '../src/tareas/tareas.controller';
+import { textos as textosEquipos } from '../src/textos/equipos';
+import { textos } from '../src/textos/facturacion';
+import { textos as textosJugadores } from '../src/textos/jugadores';
+
+/**
+ * Facturación de Yako a la academia (sección 6 de
+ * `docs/yako-saas-producto.md`): gracia, factura mes vencido por niño activo
+ * ≥1 día, vencimiento, solo lectura y pago manual. Las fechas se inyectan.
+ */
+describe('Facturación de Yako (e2e)', () => {
+  let app: TestingModule;
+  let procesador: ProcesadorMensajes;
+  let adaptador: FakeChannelAdapter;
+  let db: DbService;
+  let academias: AcademiasService;
+  let equipos: EquiposService;
+  let jugadores: JugadoresService;
+  let identidad: IdentidadService;
+  let ninos: NinosService;
+  let facturacion: FacturacionService;
+
+  let siguiente = 1;
+  const nuevoCanalId = () => String(980000 + siguiente++);
+
+  const MARZO = { anio: 2027, mes: 3 };
+
+  beforeAll(async () => {
+    app = await Test.createTestingModule({
+      imports: [
+        ConfigModule,
+        DbModule,
+        RedisModule,
+        ConversacionModule,
+        IdentidadModule,
+        OrganizacionModule,
+        FacturacionModule,
+        EstadisticasModule,
+      ],
+      providers: [ChannelRegistry, ProcesadorMensajes],
+    }).compile();
+
+    await app.init();
+
+    adaptador = new FakeChannelAdapter('telegram');
+    app.get(ChannelRegistry).registrar(adaptador);
+    procesador = app.get(ProcesadorMensajes);
+    db = app.get(DbService);
+    academias = app.get(AcademiasService);
+    equipos = app.get(EquiposService);
+    jugadores = app.get(JugadoresService);
+    identidad = app.get(IdentidadService);
+    ninos = app.get(NinosService);
+    facturacion = app.get(FacturacionService);
+
+    // Restos de una corrida que se cortó antes del afterAll.
+    await limpiar();
+  });
+
+  // Las facturas se borran antes que la academia: su detalle apunta a los
+  // niños, que no se borran en cascada por diseño (el historial de cobro manda).
+  const limpiar = async () => {
+    const deFact = sql`(select f.id from facturas f join academias a on a.id = f.academia_id where a.nombre like 'FACT %')`;
+    await db.db.execute(sql`delete from pagos_yako where factura_id in ${deFact}`);
+    await db.db.execute(sql`delete from facturas where id in ${deFact}`);
+    await db.db.execute(sql`delete from academias where nombre like 'FACT %'`);
+  };
+
+  afterAll(async () => {
+    await limpiar();
+    await app.close();
+  });
+
+  beforeEach(() => adaptador.limpiar());
+
+  const usuario = async () => {
+    const id = nuevoCanalId();
+    const usuarioId = await identidad.resolverUsuario(
+      textoDePrueba('', { canalUserId: id, chatId: id }),
+    );
+
+    return { canalUserId: id, chatId: id, usuarioId };
+  };
+
+  const textosA = (chatId: string) =>
+    adaptador.enviados.filter((e) => e.destino.chatId === chatId).map((e) => e.respuesta.texto);
+
+  /** Academia creada el 10 de enero de 2027: gracia hasta el 8 de febrero, se cobra desde marzo. */
+  const escenario = async (nombre: string) => {
+    const admin = await usuario();
+    const academia = await academias.crear(`FACT ${nombre}`, '2027-01-10');
+    const formato = { cantidadTiempos: 2, minutosPorTiempo: 25 };
+    const sub11 = await equipos.crear(academia.id, 'Sub-11', formato, admin.usuarioId);
+    const sub13 = await equipos.crear(academia.id, 'Sub-13', formato, admin.usuarioId);
+    const juan = await jugadores.crear(sub11.id, 'Juan', 7);
+    const lucas = await jugadores.crear(sub11.id, 'Lucas', 9);
+    // Lucas también juega en Sub-13: es el mismo niño, se cobra una vez.
+    await jugadores.crear(sub13.id, 'Lucas', 9, await personaDe(lucas.id));
+
+    // Fechas fijas para los dos: activos desde el 3 de marzo.
+    await db.db.execute(
+      sql`update personas_periodos_activos set desde = '2027-03-03'
+          where persona_id in (select id from personas where academia_id = ${academia.id})`,
+    );
+
+    return { admin, academia, juan, lucas, sub11 };
+  };
+
+  const personaDe = async (jugadorId: string): Promise<string> => {
+    const filas = await db.db.execute(
+      sql`select persona_id from jugadores where id = ${jugadorId}`,
+    );
+    return filas[0].persona_id as string;
+  };
+
+  const facturasDe = async (academiaId: string) =>
+    db.db.execute(
+      sql`select id, anio, mes, cantidad_ninos, precio_unitario, total, vence_en::text, estado
+          from facturas where academia_id = ${academiaId} order by anio, mes`,
+    );
+
+  it('una academia nueva arranca en gracia', async () => {
+    const { academia } = await escenario('Gracia');
+
+    expect(await facturacion.estadoDe(academia.id)).toEqual({
+      estado: 'gracia',
+      graciaHasta: '2027-02-08',
+    });
+  });
+
+  it('el cierre factura el mes vencido: niño ≥1 día, una sola vez, sin duplicar', async () => {
+    const { admin, academia, juan } = await escenario('Cierre');
+
+    // Febrero todavía cae en la gracia: no se factura.
+    expect(await facturacion.cerrarPeriodo({ anio: 2027, mes: 2 }, '2027-03-01', academia.id)).toBe(
+      0,
+    );
+
+    // Juan se inactiva el 25 de marzo: queda programado al 31 y marzo se cobra.
+    await ninos.programarInactivacion(
+      academia.id,
+      await personaDe(juan.id),
+      admin.usuarioId,
+      '2027-03-25',
+    );
+
+    expect(await facturacion.cerrarPeriodo(MARZO, '2027-04-01', academia.id)).toBe(1);
+    expect(await facturacion.cerrarPeriodo(MARZO, '2027-04-02', academia.id)).toBe(0);
+
+    const lista = await facturasDe(academia.id);
+    expect(lista).toHaveLength(1);
+    expect(lista[0]).toMatchObject({
+      anio: 2027,
+      mes: 3,
+      cantidad_ninos: 2,
+      precio_unitario: 5000,
+      total: 10000,
+      vence_en: '2027-04-05',
+      estado: 'pendiente',
+    });
+
+    const detalle = await facturacion.factura(academia.id, lista[0].id as string);
+    expect(detalle?.detalle).toEqual([
+      { nombre: 'Juan', diasActivos: 29 },
+      { nombre: 'Lucas', diasActivos: 29 },
+    ]);
+
+    // Juan quedó inactivo al aplicarse el cierre.
+    const [juanAhora] = await db.db.execute(
+      sql`select estado from personas where id = ${await personaDe(juan.id)}`,
+    );
+    expect(juanAhora.estado).toBe('inactivo');
+
+    // Y el admin recibió el aviso de la factura.
+    expect(textosA(admin.chatId).some((t) => t?.includes('Factura de marzo de 2027'))).toBe(true);
+  });
+
+  it('sin pagar: vencida el día 6, solo lectura el 10; el pago la reactiva al instante', async () => {
+    const { admin, academia } = await escenario('Mora');
+    await facturacion.cerrarPeriodo(MARZO, '2027-04-01', academia.id);
+    const [factura] = await facturasDe(academia.id);
+
+    await facturacion.actualizarEstados('2027-04-02', academia.id);
+    expect((await facturacion.estadoDe(academia.id)).estado).toBe('al_dia');
+
+    adaptador.limpiar();
+    await facturacion.actualizarEstados('2027-04-05', academia.id);
+    expect(textosA(admin.chatId).some((t) => t?.includes('Hoy vence'))).toBe(true);
+
+    await facturacion.actualizarEstados('2027-04-06', academia.id);
+    expect((await facturacion.estadoDe(academia.id)).estado).toBe('vencida');
+
+    adaptador.limpiar();
+    await facturacion.actualizarEstados('2027-04-10', academia.id);
+    expect((await facturacion.estadoDe(academia.id)).estado).toBe('solo_lectura');
+    expect(textosA(admin.chatId).some((t) => t?.includes('quedó en solo lectura'))).toBe(true);
+
+    // En solo lectura: crear no, consultar sí, y /facturacion siempre.
+    adaptador.limpiar();
+    await procesador.procesar(textoDePrueba('/nuevoequipo', admin));
+    expect(adaptador.ultimo.respuesta.texto).toBe(textos.bloqueado());
+
+    await procesador.procesar(textoDePrueba('/equipos', admin));
+    expect(adaptador.ultimo.respuesta.texto).toContain('Sub-11');
+
+    await procesador.procesar(textoDePrueba('/facturacion', admin));
+    const resumen = adaptador.ultimo.respuesta.texto ?? '';
+    expect(resumen).toContain('solo lectura');
+    expect(resumen).toContain('marzo de 2027');
+    expect(resumen).toContain('Para pagar');
+
+    // Pagos que no cuentan.
+    const id = factura.id as string;
+    expect(
+      await facturacion.registrarPago({ facturaId: id, monto: 9000, referencia: 'FACT-1' }),
+    ).toMatchObject({ tipo: 'monto_insuficiente', total: 10000 });
+
+    // El pago bueno la saca de solo lectura.
+    expect(
+      await facturacion.registrarPago({
+        facturaId: id,
+        monto: 10000,
+        referencia: 'FACT-2',
+        hoy: '2027-04-11',
+      }),
+    ).toMatchObject({ tipo: 'registrado', estado: 'al_dia' });
+    expect((await facturacion.estadoDe(academia.id)).estado).toBe('al_dia');
+
+    expect(
+      await facturacion.registrarPago({ facturaId: id, monto: 10000, referencia: 'FACT-3' }),
+    ).toEqual({ tipo: 'ya_pagada' });
+
+    adaptador.limpiar();
+    await procesador.procesar(textoDePrueba('/nuevoequipo', admin));
+    expect(adaptador.ultimo.respuesta.texto).not.toBe(textos.bloqueado());
+  });
+
+  const bloquear = (academiaId: string) =>
+    db.db.execute(
+      sql`update cuentas_academia set estado = 'solo_lectura' where academia_id = ${academiaId}`,
+    );
+
+  it('en solo lectura /alertas sigue andando y /plantilla se ve sin botones de edición', async () => {
+    const { admin, academia, sub11 } = await escenario('Consulta');
+    await bloquear(academia.id);
+
+    await procesador.procesar(textoDePrueba('/alertas', admin));
+    expect(adaptador.ultimo.respuesta.texto).not.toBe(textos.bloqueado());
+    expect(adaptador.ultimo.respuesta.botones?.map((b) => b.texto)).toEqual(
+      expect.arrayContaining([expect.stringContaining('Sub-11')]),
+    );
+    await procesador.procesar(textoDePrueba('/cancelar', admin));
+
+    adaptador.limpiar();
+    await procesador.procesar(textoDePrueba('/plantilla', admin));
+    await procesador.procesar(seleccionDePrueba(`eq:${sub11.id}`, admin));
+    const vista = adaptador.ultimo.respuesta;
+    expect(vista.texto).toContain('Juan');
+    expect(vista.texto).toContain(textos.bloqueado());
+    const botones = (vista.botones ?? []).map((b) => b.texto);
+    expect(botones).not.toContain(textosJugadores.ver.botonAgregar);
+    expect(botones).not.toContain(textosJugadores.ver.botonBaja);
+    await procesador.procesar(textoDePrueba('/cancelar', admin));
+  });
+
+  it('admin de dos academias, una bloqueada: /nuevoequipo sigue en la que está al día', async () => {
+    const { admin, academia } = await escenario('Bloqueada');
+    const otra = await academias.crear('FACT Libre', '2027-01-10');
+    await equipos.crear(
+      otra.id,
+      'Sub-9',
+      { cantidadTiempos: 2, minutosPorTiempo: 20 },
+      admin.usuarioId,
+    );
+    await bloquear(academia.id);
+
+    await procesador.procesar(textoDePrueba('/nuevoequipo', admin));
+    // Solo queda una academia donde escribir: no pregunta cuál, va al nombre.
+    expect(adaptador.ultimo.respuesta.texto).toBe(textosEquipos.preguntaNombre());
+    await procesador.procesar(textoDePrueba('/cancelar', admin));
+  });
+
+  it('el recordatorio sale una vez por día aunque la tarea se repita', async () => {
+    const { admin, academia } = await escenario('Recordatorio');
+    await facturacion.cerrarPeriodo(MARZO, '2027-04-01', academia.id);
+
+    adaptador.limpiar();
+    await facturacion.actualizarEstados('2027-04-02', academia.id);
+    await facturacion.actualizarEstados('2027-04-02', academia.id);
+    expect(textosA(admin.chatId).filter((t) => t?.includes('vence en 3 días')).length).toBe(1);
+  });
+
+  it('no factura un mes que no terminó ni acepta pagos con datos inválidos', async () => {
+    const { academia } = await escenario('Validaciones');
+
+    expect(await facturacion.cerrarPeriodo({ anio: 2027, mes: 4 }, '2027-04-30', academia.id)).toBe(
+      0,
+    );
+    // Sin período: factura el mes anterior a hoy.
+    expect(await facturacion.cerrarPeriodo(undefined, '2027-04-01', academia.id)).toBe(1);
+    const [factura] = await facturasDe(academia.id);
+    const id = factura.id as string;
+
+    for (const [monto, referencia] of [
+      [0, 'FACT-V1'],
+      [-5, 'FACT-V2'],
+      [10000.5, 'FACT-V3'],
+      [10000, '   '],
+    ] as const) {
+      expect(await facturacion.registrarPago({ facturaId: id, monto, referencia })).toEqual({
+        tipo: 'datos_invalidos',
+      });
+    }
+    expect(
+      await facturacion.registrarPago({
+        facturaId: 'no-es-un-uuid',
+        monto: 10000,
+        referencia: 'X',
+      }),
+    ).toEqual({ tipo: 'no_existe' });
+  });
+
+  it('la misma referencia no se registra dos veces', async () => {
+    const { academia } = await escenario('Referencia');
+    await facturacion.cerrarPeriodo(MARZO, '2027-04-01', academia.id);
+    await facturacion.cerrarPeriodo({ anio: 2027, mes: 4 }, '2027-05-01', academia.id);
+    const [marzo, abril] = await facturasDe(academia.id);
+
+    await facturacion.registrarPago({
+      facturaId: marzo.id as string,
+      monto: 10000,
+      referencia: 'FACT-REF',
+    });
+
+    expect(
+      await facturacion.registrarPago({
+        facturaId: abril.id as string,
+        monto: 10000,
+        referencia: 'FACT-REF',
+      }),
+    ).toEqual({ tipo: 'referencia_repetida' });
+  });
+
+  it('una cuenta exenta nunca se factura ni se bloquea', async () => {
+    const { academia } = await escenario('Exenta');
+    await db.db.execute(
+      sql`update cuentas_academia set estado = 'exenta', gracia_hasta = null where academia_id = ${academia.id}`,
+    );
+
+    expect(await facturacion.cerrarPeriodo(MARZO, '2027-04-01', academia.id)).toBe(0);
+    await facturacion.actualizarEstados('2027-06-20', academia.id);
+    expect((await facturacion.estadoDe(academia.id)).estado).toBe('exenta');
+  });
+
+  it('el estimado del mes muestra lo que lleva y si se va a cobrar', async () => {
+    const { academia } = await escenario('Estimado');
+
+    expect(await facturacion.estimado(academia.id, '2027-03-20')).toMatchObject({
+      periodo: MARZO,
+      cantidad: 2,
+      total: 10000,
+      cobrable: true,
+    });
+    expect((await facturacion.estimado(academia.id, '2027-01-20')).cobrable).toBe(false);
+  });
+
+  describe('POST /tareas/diarias', () => {
+    const controlador = (secreto?: string) =>
+      new TareasController(
+        { get: () => secreto } as unknown as TypedConfigService,
+        ninos,
+        facturacion,
+      );
+
+    it('sin secreto configurado no existe', async () => {
+      await expect(controlador().diarias('lo-que-sea')).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('con un secreto incorrecto o ausente, 401', async () => {
+      const tareas = controlador('0123456789abcdef-secreto');
+
+      await expect(tareas.diarias()).rejects.toBeInstanceOf(UnauthorizedException);
+      await expect(tareas.diarias('otro-secreto-cualquiera')).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+    });
+
+    it('con el secreto correcto corre, y la segunda vez no factura nada nuevo', async () => {
+      const tareas = controlador('0123456789abcdef-secreto');
+
+      const primera = await tareas.diarias('0123456789abcdef-secreto');
+      const segunda = await tareas.diarias('0123456789abcdef-secreto');
+
+      expect(primera.hoy).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(segunda.facturasCreadas).toBe(0);
+    });
+  });
+});

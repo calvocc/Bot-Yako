@@ -71,3 +71,16 @@ export const accionEstadoPersonaEnum = pgEnum('accion_estado_persona', [
   'inactivar',
   'archivar',
 ]);
+
+/** Estado de la cuenta de una academia con Yako (sección 6 del producto). */
+export const estadoCuentaAcademiaEnum = pgEnum('estado_cuenta_academia', [
+  'gracia',
+  'al_dia',
+  'vencida',
+  'solo_lectura',
+  'exenta',
+]);
+
+export const estadoFacturaEnum = pgEnum('estado_factura', ['pendiente', 'pagada', 'anulada']);
+
+export const medioPagoEnum = pgEnum('medio_pago', ['manual', 'wompi']);

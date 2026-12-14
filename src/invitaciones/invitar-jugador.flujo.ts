@@ -90,7 +90,7 @@ export class InvitarJugadorFlujo {
         // El permiso se revalida al generar: entre elegir el equipo y tocar
         // el jugador el rol pudo cambiar.
         const puedeEditar = ctx.usuarioId
-          ? await this.membresias.puede(ctx.usuarioId, equipoId, 'editor')
+          ? await this.membresias.puedeEscribir(ctx.usuarioId, equipoId, 'editor')
           : false;
 
         if (!puedeEditar) {

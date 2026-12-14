@@ -1,3 +1,4 @@
+import { textos as textosFacturacion } from '../textos/facturacion';
 import { Injectable } from '@nestjs/common';
 import type { ContextoFlujo, Entrada, Flujo, Paso, Transicion } from '../conversacion/flow.types';
 import { leerTexto } from '../conversacion/flow.types';
@@ -83,11 +84,25 @@ export class NuevoEquipoFlujo {
       id: PASOS.academia,
 
       entrar: async (ctx: ContextoFlujo): Promise<Entrada> => {
+        // Solo academias donde hoy se puede escribir: una en solo lectura
+        // (factura sin pagar) no suma equipos.
         const administradas = ctx.usuarioId
-          ? await this.membresias.academiasQueAdministra(ctx.usuarioId)
+          ? await this.membresias.academiasParaEscribir(ctx.usuarioId)
           : [];
 
         if (administradas.length === 0) {
+          if (
+            ctx.usuarioId &&
+            (await this.membresias.academiasQueAdministra(ctx.usuarioId)).length
+          ) {
+            return {
+              transicion: {
+                tipo: 'finalizar',
+                respuesta: { texto: textosFacturacion.bloqueado() },
+              },
+            };
+          }
+
           return {
             transicion: {
               tipo: 'finalizar',
@@ -119,7 +134,7 @@ export class NuevoEquipoFlujo {
 
       recibir: async (ctx: ContextoFlujo): Promise<Transicion> => {
         const administradas = ctx.usuarioId
-          ? await this.membresias.academiasQueAdministra(ctx.usuarioId)
+          ? await this.membresias.academiasParaEscribir(ctx.usuarioId)
           : [];
         const seleccion = ctx.mensaje.seleccionId ?? '';
         const elegida = administradas.find(
@@ -255,6 +270,11 @@ export class NuevoEquipoFlujo {
         tipo: 'finalizar',
         respuesta: { texto: textos.yaNoEsAdmin() },
       };
+    }
+
+    // Pudo pasar a solo lectura mientras tenía la conversación abierta.
+    if (await this.membresias.academiaEnSoloLectura(academiaId)) {
+      return { tipo: 'finalizar', respuesta: { texto: textosFacturacion.bloqueado() } };
     }
 
     try {

@@ -33,9 +33,39 @@ export interface MiembroDelEquipo {
   rol: Rol;
 }
 
+/** Qué academias, de las dadas, están en solo lectura (lo provee facturación). */
+export type ConsultaSoloLectura = (academiaIds: string[]) => Promise<Set<string>>;
+
 @Injectable()
 export class MembresiasService {
+  private soloLectura?: ConsultaSoloLectura;
+
   constructor(private readonly db: DbService) {}
+
+  /**
+   * Facturación avisa qué academias están en solo lectura. Es un gancho y no
+   * una dependencia para no atar identidad a facturación (que ya depende de
+   * identidad). Sin gancho, ninguna academia está bloqueada.
+   */
+  registrarConsultaSoloLectura(consulta: ConsultaSoloLectura): void {
+    if (this.soloLectura) throw new Error('La consulta de solo lectura ya estaba registrada');
+
+    this.soloLectura = consulta;
+  }
+
+  /**
+   * Como `equiposDe`, pero sin los equipos de academias en solo lectura (una
+   * factura sin pagar): ahí se puede consultar, no cargar.
+   */
+  async equiposParaEscribir(usuarioId: string, rolMinimo?: Rol): Promise<EquipoDelUsuario[]> {
+    const todos = await this.equiposDe(usuarioId, rolMinimo);
+
+    if (!this.soloLectura || todos.length === 0) return todos;
+
+    const bloqueadas = await this.soloLectura([...new Set(todos.map((e) => e.academiaId))]);
+
+    return todos.filter((e) => !bloqueadas.has(e.academiaId));
+  }
 
   /**
    * Equipos a los que pertenece el usuario, opcionalmente filtrados por el rol
@@ -142,6 +172,41 @@ export class MembresiasService {
   async esAdminDeAcademia(usuarioId: string, academiaId: string): Promise<boolean> {
     const propios = await this.equiposDe(usuarioId, 'admin');
     return propios.some((e) => e.academiaId === academiaId);
+  }
+
+  /**
+   * Como `puede`, para una acción que escribe: además exige que la academia
+   * del equipo no esté en solo lectura (factura sin pagar). Lo usan todos los
+   * flujos al volver a mirar el permiso justo antes de escribir.
+   */
+  async puedeEscribir(usuarioId: string, equipoId: string, rolMinimo: Rol): Promise<boolean> {
+    if (!(await this.puede(usuarioId, equipoId, rolMinimo))) return false;
+    if (!this.soloLectura) return true;
+
+    const [equipo] = await this.db.db
+      .select({ academiaId: equipos.academiaId })
+      .from(equipos)
+      .where(eq(equipos.id, equipoId))
+      .limit(1);
+
+    return !!equipo && !(await this.academiaEnSoloLectura(equipo.academiaId));
+  }
+
+  async academiaEnSoloLectura(academiaId: string): Promise<boolean> {
+    return this.soloLectura ? (await this.soloLectura([academiaId])).has(academiaId) : false;
+  }
+
+  /** Academias que administra y donde hoy se puede escribir (no en solo lectura). */
+  async academiasParaEscribir(
+    usuarioId: string,
+  ): Promise<{ academiaId: string; nombre: string }[]> {
+    const todas = await this.academiasQueAdministra(usuarioId);
+
+    if (!this.soloLectura || todas.length === 0) return todas;
+
+    const bloqueadas = await this.soloLectura(todas.map((a) => a.academiaId));
+
+    return todas.filter((a) => !bloqueadas.has(a.academiaId));
   }
 
   /** Academias donde el usuario puede administrar. */

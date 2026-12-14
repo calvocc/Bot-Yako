@@ -57,6 +57,11 @@ export const COMANDOS: readonly DefinicionComando[] = [
     descripcion: '👥 Activar o inactivar niños de la academia',
     rolMinimo: 'admin',
   },
+  {
+    nombre: 'facturacion',
+    descripcion: '💳 Ver la facturación de Yako y cómo pagar',
+    rolMinimo: 'admin',
+  },
   { nombre: 'nuevopartido', descripcion: '🆚 Crear un partido', rolMinimo: 'editor' },
   { nombre: 'partidos', descripcion: '🗓️ Ver los últimos partidos', rolMinimo: 'viewer' },
   { nombre: 'cargar', descripcion: '🔴 Cargar eventos de un partido', rolMinimo: 'editor' },

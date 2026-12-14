@@ -167,7 +167,7 @@ export class AsistenciaFlujo {
       alConfirmar: async (ctx, elegidos) => {
         const equipoId = leerTexto(ctx.datos, CLAVE_EQUIPO_ID);
         const puede = ctx.usuarioId
-          ? await this.membresias.puede(ctx.usuarioId, equipoId, 'editor')
+          ? await this.membresias.puedeEscribir(ctx.usuarioId, equipoId, 'editor')
           : false;
 
         if (!puede) {

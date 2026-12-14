@@ -10,3 +10,4 @@ export * from './conversacion';
 export * from './documentos-pdf';
 export * from './consultas-ia';
 export * from './ninos';
+export * from './facturacion';

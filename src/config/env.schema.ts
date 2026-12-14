@@ -38,6 +38,17 @@ export const envSchema = z
       .regex(/^[A-Za-z0-9_]{4,32}$/, 'TELEGRAM_BOT_USERNAME debe ser el usuario del bot, sin @')
       .optional(),
 
+    /**
+     * Secreto del endpoint de tareas diarias (`POST /tareas/diarias`: cierre
+     * de mes, recordatorios y solo lectura), que dispara un cron. Sin él el
+     * endpoint no existe (404) y no se factura sola ninguna academia.
+     */
+    TAREAS_SECRETO: z
+      .string()
+      .min(16, 'TAREAS_SECRETO debe tener al menos 16 caracteres')
+      .max(256)
+      .optional(),
+
     WHATSAPP_ENABLED: booleanoDesdeTexto,
     WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
     WHATSAPP_ACCESS_TOKEN: z.string().optional(),

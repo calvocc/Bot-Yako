@@ -3,14 +3,17 @@
 > Definición de producto: [`yako-saas-producto.md`](yako-saas-producto.md).
 
 ## Contexto
+
 La definición de producto establece el SaaS: cobro por niño activo, mes vencido, sin plan gratis, cobros a familias, retención y campeonatos con organizadores aliados. Este plan compara esa definición con lo que hay hoy en el código y fija el orden de trabajo. **Reemplaza** el plan anterior de "planes gratis, academia y pro con límites": ya no hay planes ni límites por función. Todo está incluido y se cobra por los niños activos del mes.
 
 Decisiones que siguen vigentes:
+
 - Colombia y Wompi (PSE, Nequi, tarjeta).
 - Panel en Next.js que consume la API de Yako (NestJS), nunca Supabase directo.
 - Postgres portable: nada de Supabase Auth, Storage ni PostgREST en código nuevo. Hoy el código no usa nada de Supabase.
 
 ## 0. Regla obligatoria: los datos existentes no se pierden ni se modifican
+
 La base de producción tiene **datos reales** del equipo con el que se probó el prototipo: academia, equipos, jugadores, partidos, eventos, entrenamientos, asistencia, consultas a la IA y PDF. Se van a usar para **mostrarle Yako a las academias**. Aplica a todas las fases y a todos los PR:
 
 - **Solo migraciones aditivas**: tablas nuevas y columnas nuevas que admiten nulo o traen un valor por defecto. Nunca `DROP`, `TRUNCATE` ni `DELETE`, y nunca un `UPDATE` que cambie valores ya cargados (nombres, dorsales, marcadores, eventos, fechas, asistencia). Tampoco cambios de tipo o de restricciones que obliguen a reescribir filas.
@@ -24,28 +27,30 @@ La base de producción tiene **datos reales** del equipo con el que se probó el
 
 ## 1. Comparación: definición de producto contra código actual
 
-| Módulo (doc) | Lo que hay en el código | Brecha |
-|---|---|---|
-| 1. Academia, equipos y entrenadores | Academia → equipos (el equipo hace de categoría), roles admin/editor/viewer, invitaciones, vínculo padre-hijo, plantilla | **Faltan** sedes, categoría como entidad separada del equipo, ficha de entrenador, panel del director y comunicados |
-| Niño activo/inactivo | `jugadores.activo` **por equipo**, con efecto inmediato (`JugadoresService.desactivar/reactivar`, `jugadores.service.ts:107`). Ya filtra asistencia, membresías de padres y listados | **Falta**: estado a nivel **academia** (un niño en 2 equipos se cobra 1 vez), inactivación **programada al cierre del mes**, historial de cambios, archivar en vez de borrar y detección de duplicados. `personas` existe, pero casi nunca se llena y no tiene `academia_id` |
-| 2. Entrenamientos | Sesiones, recurrencia por días, asistencia | **Falta**: objetivos y ejercicios por sesión (el doc lo da por hecho). Sugerencia de ejercicios con IA queda para después |
-| 3. Partidos en vivo y estadísticas | ✅ Completo: varios registradores, reloj, minuto, deduplicación, minutos jugados, modo post partido | — |
-| 4. Análisis con IA | ✅ Herramientas, ficha, consejos de entrenamiento, alias para menores | Análisis **por academia** (hoy es por equipo y jugador) |
-| 5. Reportes | ✅ PDF de equipo y jugador, resumen de partido y por campeonato | Saber si la familia abrió el reporte (señal para retención) |
-| 6. Cobros a familias | ❌ No hay nada | Módulo completo |
-| Facturación Yako → academia | ❌ No hay nada | Módulo completo (sección 6 del doc) |
-| 7. Satisfacción y retención | Solo hay señales sueltas: asistencia, minutos, `/alertas` del equipo | Preguntas cortas, voz del niño, semáforo, encuesta de salida |
-| 8. Campeonatos | `competencias` = etiqueta para filtrar estadísticas. Hay un diseño previo en `docs/plan-torneos-saas.md` (entre clubes, con aprobación del organizador) | Torneo con código, calendario, **partidos ya agendados en cada equipo**, cambios de fecha que llegan solos, tablas, página pública, organizador aliado, referidos y créditos |
-| Panel web | ❌ Solo hay bot de Telegram | API `/api/v1` y Next.js |
-| Canal | Solo Telegram (WhatsApp diseñado: `whatsapp.render.ts`) | WhatsApp o PWA para familias |
-| Legal | ❌ | Autorización de los padres (Ley 1581), política y términos |
+| Módulo (doc)                        | Lo que hay en el código                                                                                                                                                              | Brecha                                                                                                                                                                                                                                                                       |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. Academia, equipos y entrenadores | Academia → equipos (el equipo hace de categoría), roles admin/editor/viewer, invitaciones, vínculo padre-hijo, plantilla                                                             | **Faltan** sedes, categoría como entidad separada del equipo, ficha de entrenador, panel del director y comunicados                                                                                                                                                          |
+| Niño activo/inactivo                | `jugadores.activo` **por equipo**, con efecto inmediato (`JugadoresService.desactivar/reactivar`, `jugadores.service.ts:107`). Ya filtra asistencia, membresías de padres y listados | **Falta**: estado a nivel **academia** (un niño en 2 equipos se cobra 1 vez), inactivación **programada al cierre del mes**, historial de cambios, archivar en vez de borrar y detección de duplicados. `personas` existe, pero casi nunca se llena y no tiene `academia_id` |
+| 2. Entrenamientos                   | Sesiones, recurrencia por días, asistencia                                                                                                                                           | **Falta**: objetivos y ejercicios por sesión (el doc lo da por hecho). Sugerencia de ejercicios con IA queda para después                                                                                                                                                    |
+| 3. Partidos en vivo y estadísticas  | ✅ Completo: varios registradores, reloj, minuto, deduplicación, minutos jugados, modo post partido                                                                                  | —                                                                                                                                                                                                                                                                            |
+| 4. Análisis con IA                  | ✅ Herramientas, ficha, consejos de entrenamiento, alias para menores                                                                                                                | Análisis **por academia** (hoy es por equipo y jugador)                                                                                                                                                                                                                      |
+| 5. Reportes                         | ✅ PDF de equipo y jugador, resumen de partido y por campeonato                                                                                                                      | Saber si la familia abrió el reporte (señal para retención)                                                                                                                                                                                                                  |
+| 6. Cobros a familias                | ❌ No hay nada                                                                                                                                                                       | Módulo completo                                                                                                                                                                                                                                                              |
+| Facturación Yako → academia         | ❌ No hay nada                                                                                                                                                                       | Módulo completo (sección 6 del doc)                                                                                                                                                                                                                                          |
+| 7. Satisfacción y retención         | Solo hay señales sueltas: asistencia, minutos, `/alertas` del equipo                                                                                                                 | Preguntas cortas, voz del niño, semáforo, encuesta de salida                                                                                                                                                                                                                 |
+| 8. Campeonatos                      | `competencias` = etiqueta para filtrar estadísticas. Hay un diseño previo en `docs/plan-torneos-saas.md` (entre clubes, con aprobación del organizador)                              | Torneo con código, calendario, **partidos ya agendados en cada equipo**, cambios de fecha que llegan solos, tablas, página pública, organizador aliado, referidos y créditos                                                                                                 |
+| Panel web                           | ❌ Solo hay bot de Telegram                                                                                                                                                          | API `/api/v1` y Next.js                                                                                                                                                                                                                                                      |
+| Canal                               | Solo Telegram (WhatsApp diseñado: `whatsapp.render.ts`)                                                                                                                              | WhatsApp o PWA para familias                                                                                                                                                                                                                                                 |
+| Legal                               | ❌                                                                                                                                                                                   | Autorización de los padres (Ley 1581), política y términos                                                                                                                                                                                                                   |
 
 ## 2. Orden de trabajo final
+
 Sigue la hoja de ruta del doc (sección 12) partida en entregas que se pueden usar solas. La **Fase 1A va primero**: sin ella Yako no puede facturar.
 
 ### Fase 1A: Niño activo por academia y facturación de Yako (lo primero)
 
 **Modelo de datos** (migración nueva):
+
 - `personas` gana `academia_id` (obligatorio), `fecha_nacimiento`, `estado` (`activo` | `inactivo` | `archivado`) e `inactivacion_programada_para` (fecha o null). Pasa a ser **el niño de la academia**: la unidad que se cobra.
 - Migración de datos: a cada `jugador` sin `persona_id` se le crea su persona (dentro de la academia de su equipo). Así `jugadores.persona_id` queda siempre lleno.
 - `personas_cambios_estado` (auditoría): persona, estado anterior y nuevo, efectivo desde, quién y cuándo.
@@ -56,6 +61,7 @@ Sigue la hoja de ruta del doc (sección 12) partida en entregas que se pueden us
 - `parametros_facturacion`: precio por niño, días de gracia, día de vencimiento (5) y día de paso a solo lectura. Va en la base de datos y no en el código, porque son valores **por definir** (doc, sección 13).
 
 **Reglas** (servicio `FacturacionService`, más funciones puras con su spec, igual que `puntaje.ts`):
+
 - Activar tiene efecto inmediato y cuenta en el mes en curso.
 - Inactivar se **programa** para fin de mes y se puede cancelar antes del cierre. El niño sigue activo hasta ese día.
 - Se cobra todo niño activo **≥1 día del período**, una sola vez. Archivar no evita el cobro.
@@ -65,6 +71,7 @@ Sigue la hoja de ruta del doc (sección 12) partida en entregas que se pueden us
 - Alerta interna: muchos cambios de estado de los mismos niños.
 
 **Integración con lo que ya existe** (cambios chicos):
+
 - `jugadores.activo` deja de ser la fuente de verdad. "Activo en el equipo" pasa a ser `jugadores.activo` **y** la persona activa. Los filtros que ya usan `activo` (`membresias.service.ts:82,120,216`, `entrenamientos.service.ts:368`, `rendimiento.ts`, `alertas.ts`, el listado de plantilla) pasan por un helper único en `JugadoresService`. Así un niño inactivo desaparece en todos lados.
 - `/plantilla` "dar de baja" dentro del equipo sigue funcionando: saca al niño del equipo sin inactivarlo en la academia. Nuevo comando **`/ninos`** (solo admin) para activar e inactivar en la academia, con avisos y la inactivación programada visible. Al dar de alta un niño en la plantilla se buscan duplicados (mismo nombre y misma fecha de nacimiento) y se ofrece fusionarlos.
 - **Solo lectura**: un guard en `src/conversacion/router.service.ts` (`resolver`, línea 108) bloquea los comandos que escriben (`rolMinimo` editor o admin) cuando la cuenta está en `solo_lectura`, y responde con el enlace de pago. La lectura sigue funcionando.
@@ -74,6 +81,7 @@ Sigue la hoja de ruta del doc (sección 12) partida en entregas que se pueden us
 - **Tareas diarias**: `POST /tareas/diarias`, protegido con un secreto y disparado por un cron de Railway. Hace el cierre de mes, los recordatorios y el paso a solo lectura. Hoy no existe ningún programador de tareas.
 
 ### Fase 1B: Cobros a las familias
+
 - Tablas:
   - `conceptos_cobro`: mensualidad, matrícula, uniforme, torneo, viaje, otro.
   - `familias`: agrupa a los tutores (`usuarios_jugadores`) y a los hermanos.
@@ -95,8 +103,10 @@ Sigue la hoja de ruta del doc (sección 12) partida en entregas que se pueden us
 - Los atrasos se guardan como señal para la Fase 3.
 
 ### Fase 2: API, panel del director y academia completa
+
 > **Condición para arrancar: diseño aprobado antes de escribir código.** Antes de cualquier código de esta fase (API `/api/v1`, Next.js, sedes, categorías, entrenadores, comunicados) se publica el **diseño del panel en un artifact**: mockups navegables de cada pantalla (niños activos, inactivación programada e inactivos; facturación y cartera; equipos y estadísticas; asistencia y alertas; configuración de cobros y pronto pago; sedes, categorías y entrenadores), el flujo de inicio de sesión con enlace mágico y la lista de endpoints que necesita cada pantalla.
 > El usuario lo revisa y lo comenta en el artifact. **No se escribe código de la Fase 2 hasta que el usuario apruebe el diseño de forma explícita.** Los cambios pedidos se iteran sobre el mismo artifact. Esta regla queda escrita también en `docs/yako-saas-plan.md`.
+
 - **API** `/api/v1` en el mismo NestJS (controladores encima de los servicios que ya existen):
   - Autenticación con enlace mágico pedido desde el bot (`/panel`), canjeado por un JWT en cookie httpOnly.
   - Permisos con `MembresiasService`, `rolEn` y `cumpleRol`.
@@ -112,14 +122,18 @@ Sigue la hoja de ruta del doc (sección 12) partida en entregas que se pueden us
 - Objetivos y ejercicios en `entrenamientos`.
 
 ### Fase 3: Retención
+
 Detalle en `yako-satisfaccion-retencion.md`, que no está en el repo y hay que agregarlo.
+
 - Señales automáticas: asistencia, minutos, pagos atrasados, reportes sin abrir.
 - Preguntas cortas en momentos clave y "¿te divertiste hoy?".
 - Semáforo por familia con aviso al director y acción sugerida.
 - Encuesta de salida, que se dispara al inactivar a un niño (se engancha con la Fase 1A).
 
 ### Fase 4: Campeonatos y organizadores aliados
+
 > **Condición para arrancar: redefinir antes de construir.** `docs/plan-torneos-saas.md` se escribió cuando solo existía el bot. Antes de iniciar esta fase hay que **definirla de nuevo y actualizar ese documento** con el usuario, con este criterio: **los torneos se organizan desde el panel web y también desde el bot**.
+>
 > - **Panel web** (lo pesado): crear el torneo, formato, categorías, canchas y fechas; generar y editar el calendario; ver y aprobar a los inscritos; cobrar la inscripción; resolver resultados; ver el panel del aliado (referidos y créditos).
 > - **Bot** (lo rápido y en la cancha): inscribirse con el código, ver los partidos agendados, cargar resultados en vivo, consultar tabla y goleadores, recibir avisos de cambio de fecha, y acciones rápidas del organizador (aprobar un resultado, mover un partido).
 > - El documento actualizado define qué se hace en cada superficie, la API compartida y las decisiones pendientes (aprobación del resultado o publicación directa; precio por torneo; regla de torneo gratis o créditos; ventana de referidos).
@@ -127,6 +141,7 @@ Detalle en `yako-satisfaccion-retencion.md`, que no está en el repo y hay que a
 > - No se escribe código de la Fase 4 hasta que el documento actualizado y el diseño estén aprobados.
 
 Ideas de partida para esa redefinición:
+
 - Reutiliza `docs/plan-torneos-saas.md` con estos ajustes del doc:
   - El organizador **arma el calendario** y cada equipo inscrito con el código recibe los **partidos ya creados** en `partidos` (con `torneo_partido_id`).
   - Los cambios de fecha se propagan solos.
@@ -136,10 +151,12 @@ Ideas de partida para esa redefinición:
 - Pendiente de decidir: si se mantiene la aprobación obligatoria del resultado por el organizador (diseño anterior) o si el resultado registrado en vivo alimenta la tabla directamente (como dice el doc).
 
 ### Transversal (en paralelo, antes de vender en serio)
+
 - **Legal**: autorización de los padres en `/invitarjugador` y en el onboarding (`aceptado_terminos_en`), política de privacidad y términos, exportar y borrar datos. Revisión con un abogado.
 - **Canal para familias**: WhatsApp (`WhatsappAdapter` sobre `ChannelAdapter` y `whatsapp.render.ts`) o una PWA. Conviene decidirlo con lo que salga de las entrevistas.
 
 ## 3. Primer sprint (dónde empezar mañana)
+
 1. Migración de `personas` por academia, con datos para los jugadores que ya existen, más `personas_cambios_estado` y rangos activos.
 2. Funciones puras de facturación: días activos por período, niños facturables, estado de la cuenta según la fecha. Con specs que cubran el caso de Juan del doc (sección 6.4) y el de un niño en dos equipos.
 3. Helper "niño visible" en `JugadoresService` y cambio de los filtros que ya existen para usarlo.
@@ -148,7 +165,86 @@ Ideas de partida para esa redefinición:
 
 Después: cuentas de academia, gracia, `/facturacion`, Wompi, tareas diarias y solo lectura.
 
+## 3b. Sprint 2: facturación de Yako a la academia (pago manual; Wompi en el PR siguiente)
+
+**Contexto**: el sprint 1 dejó los niños activos e inactivos por academia y la regla de cobro (`src/facturacion/periodos.ts`). Falta que Yako **le facture** a la academia. Decisiones del usuario:
+
+- **Exentas**: toda academia que ya exista al aplicar la migración queda `exenta` (el prototipo y las de prueba). Las nuevas entran en gracia.
+- **Valores iniciales**: $5.000 por niño al mes, 30 días de gracia, solo lectura desde el día 10. Se guardan en la base y se pueden cambiar sin desplegar.
+- **Pago manual primero.** Wompi va en el siguiente PR, cuando haya cuenta.
+
+Va en su propio PR, encima del PR #69 (sprint 1). Se respeta la sección 0: migración solo aditiva, ensayada contra una copia con datos y comparada con huellas por tabla, como en el sprint 1.
+
+**Migración 0026** (`src/db/schema/facturacion.ts`, nuevo):
+
+- `parametros_facturacion` (una sola fila): `precio_por_nino` (5000), `dias_gracia` (30), `dia_vencimiento` (5), `dia_solo_lectura` (10), `instrucciones_pago` (texto, null). Se carga en la misma migración.
+- `cuentas_academia`:
+  - `academia_id` (único), `estado` (`gracia` | `al_dia` | `vencida` | `solo_lectura` | `exenta`), `gracia_hasta`, `precio_por_nino` (null = el general).
+  - Llenado: una fila `exenta` por cada academia existente. Filas nuevas; ninguna academia cambia.
+- `facturas`:
+  - Columnas: `academia_id`, `anio`, `mes`, `cantidad_ninos`, `precio_unitario`, `total`, `vence_en`, `estado` (`pendiente` | `pagada` | `anulada`), `pagada_en`.
+  - Único por `(academia_id, anio, mes)`: generar dos veces no duplica.
+- `facturas_detalle`: `factura_id`, `persona_id`, `nombre` (congelado), `dias_activos`.
+- `pagos_yako`: `factura_id`, `monto`, `medio` (`manual` | `wompi`), `referencia` (única), `registrado_por`, `creado_en`.
+- RLS activo sin policies, como las demás.
+
+**Servicio `FacturacionService`** (`src/facturacion/facturacion.service.ts`), sobre las funciones puras de `periodos.ts` y `NinosService.aplicarCierres`:
+
+- `abrirCuenta(academiaId, hoy, tx)`: deja la cuenta en `gracia`, con `gracia_hasta = hoy + dias_gracia`. Lo llama `AcademiasService.crear` (`src/academias/academias.service.ts`) dentro de una transacción.
+- `estimado(academiaId, hoy)`: los niños activos del mes en curso y el total que llevan.
+- `cerrarPeriodo(periodo, hoy)`:
+  - Primero aplica `aplicarCierres`. Después, por cada academia no exenta cuyo mes ya pasó la gracia, genera la factura y su detalle con `ninosFacturables` (lee `personas_periodos_activos`) y avisa a los admins.
+  - Idempotente gracias al índice único.
+  - Los meses de gracia no se facturan. El primer mes cobrado es el siguiente al fin de la gracia, como dice la definición de producto.
+- `actualizarEstados(hoy)`, a partir de la factura pendiente más vieja:
+  - Si vence el día 5, pasa a `vencida` desde el día 6.
+  - Desde el día 10 (`dia_solo_lectura`), pasa a `solo_lectura`.
+  - Si no hay facturas pendientes, queda `al_dia` (o `gracia`).
+- `registrarPago(facturaId, monto, referencia, usuarioId)`: marca la factura como pagada, recalcula el estado (sale de solo lectura al instante) y avisa.
+- Una función pura `estadoCuenta(...)` en `periodos.ts` (o en `cuenta.ts`) para que las reglas de estado se prueben sin base de datos.
+
+**Solo lectura** (cuenta en `solo_lectura`):
+
+- `pasoSelectorEquipo` (`src/conversacion/pasos-comunes/selector-equipo.ts`): con `rolMinimo` editor o admin, deja afuera los equipos de academias en solo lectura y explica por qué.
+- `Router.resolver` (`src/conversacion/router.service.ts:108`): un comando con `rolMinimo` editor o admin (en `COMANDOS`, `comandos.ts`) cuyo usuario solo puede escribir en academias en solo lectura responde con el aviso de pago. Las consultas (`/stats`, `/partidos`, la IA) siguen funcionando y no se borra nada.
+- `/facturacion` y `/ninos` nunca se bloquean.
+
+**Comando `/facturacion`** (solo admin, `src/facturacion/facturacion.flujo.ts`):
+
+- Muestra el estado de la cuenta, la factura estimada del mes en curso y las facturas anteriores, con su detalle por niño y los días activos.
+- Mientras no esté Wompi, explica cómo pagar (datos de transferencia configurables en `parametros_facturacion.instrucciones_pago`).
+
+**Avisos a los admins**: un `NotificadorService` (`src/facturacion/notificador.service.ts`) busca los admins de la academia (`usuarios_equipos` con `rol = 'admin'`) y su `chat_id` en `identidades_usuario`, y envía con `ChannelRegistry.obtener(canal).enviar(...)`, igual que `procesador-mensajes.service.ts`. Avisa cuando:
+
+- se genera la factura;
+- quedan 3 días para el vencimiento, y vence hoy;
+- la cuenta pasa a solo lectura;
+- se registra un pago.
+
+**Tarea diaria**: `POST /tareas/diarias` (`src/tareas/tareas.controller.ts`), protegida con el encabezado `X-Tareas-Secreto` comparado en tiempo constante (mismo patrón que `TelegramController.verificarSecreto`). Corre `aplicarCierres`, `cerrarPeriodo` del mes anterior (todos los días: si el cron falla el día 1, el siguiente se pone al día sin duplicar) y `actualizarEstados`. Es idempotente. Se dispara desde un cron diario (`curl`, en Dokploy o externo); queda documentado en `docs/despliegue.md`. Variable nueva: `TAREAS_SECRETO` (opcional; sin ella el endpoint responde 404).
+
+**Pago manual**: `pnpm build && pnpm admin:pago <facturaId> <monto> <referencia>` (`src/scripts/registrar-pago.ts`; corre desde `dist/` porque la inyección de Nest necesita la metadata de los decoradores). Usa `registrarPago`.
+
+**Textos**: `src/textos/facturacion.ts` con su spec, registrado en `src/textos/index.ts`.
+
+**Verificación**:
+
+- Specs puras de los estados de la cuenta (gracia → al día → vencida el día 6 → solo lectura el día 10 → al día al pagar; exenta nunca cambia) y del primer mes facturado después de la gracia.
+- E2E (`test/facturacion.e2e-spec.ts`, con `hoy` inyectado):
+  - academia nueva en gracia;
+  - cierre de mes con la factura y el detalle correctos (el caso de Juan);
+  - generar dos veces no duplica;
+  - el día 10 queda en solo lectura (bloquea `/nuevopartido` y deja `/stats`);
+  - el pago la reactiva;
+  - las academias exentas no se facturan.
+- Tarea diaria: 401 con un secreto incorrecto, 404 sin secreto configurado, 200 idempotente.
+- Ensayo de la migración 0026 en una copia con datos y huellas por tabla, como en el sprint 1.
+- `pnpm test`, `pnpm test:e2e`, `pnpm lint`, `pnpm format:check`, `pnpm db:check` y `pnpm build`.
+
+> ✅ Sprint 2 hecho (pago manual), en su propio PR encima del sprint 1. Falta Wompi.
+
 ## 4. Valores por definir (van en `parametros_facturacion`, no en el código)
+
 - Precio por niño: entre $3.000 y $5.000.
 - Días de gracia: 30 a 60.
 - Día de paso a solo lectura: 10 o 15.
@@ -156,6 +252,7 @@ Después: cuentas de academia, gracia, `/facturacion`, Wompi, tareas diarias y s
 - Precio por torneo.
 
 ## 5. Archivos críticos
+
 - Nuevos:
   - `src/db/schema/facturacion.ts`, `src/db/schema/cobros.ts`
   - `src/facturacion/*`, `src/cobros/*`, `src/pagos/wompi.*`, `src/api/*`, `src/auth/*`, `src/tareas/*`
@@ -167,6 +264,7 @@ Después: cuentas de academia, gracia, `/facturacion`, Wompi, tareas diarias y s
 - Documentación: guardar la definición de producto como `docs/yako-saas-producto.md` y este plan como `docs/yako-saas-plan.md`, y corregir la tabla "Estado" del README.
 
 ## 6. Verificación
+
 - En cada PR: `pnpm test`, `pnpm test:e2e`, `pnpm lint`, `tsc --noEmit` y `pnpm db:check`.
 - Facturación: specs puras de las reglas de la sección 6.4, más un e2e del ciclo mensual con el reloj inyectado.
 - Webhook de Wompi: eventos firmados válidos, con firma inválida y duplicados, más una prueba en el sandbox.

@@ -1673,7 +1673,7 @@ export class CargarFlujo {
 
     const equipoId = leerTexto(ctx.datos, CLAVE_EQUIPO_ID);
 
-    return this.membresias.puede(ctx.usuarioId, equipoId, 'editor');
+    return this.membresias.puedeEscribir(ctx.usuarioId, equipoId, 'editor');
   }
 
   /** Lo que `post-partido.flujo.ts` necesita prestado de acá. */
@@ -1706,7 +1706,11 @@ export class CargarFlujo {
   private async esAdmin(ctx: ContextoFlujo): Promise<boolean> {
     if (!ctx.usuarioId) return false;
 
-    return this.membresias.puede(ctx.usuarioId, leerTexto(ctx.datos, CLAVE_EQUIPO_ID), 'admin');
+    return this.membresias.puedeEscribir(
+      ctx.usuarioId,
+      leerTexto(ctx.datos, CLAVE_EQUIPO_ID),
+      'admin',
+    );
   }
 
   private sinPermiso(): Transicion {

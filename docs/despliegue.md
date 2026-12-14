@@ -178,6 +178,39 @@ Y la prueba de verdad: escribirle `/ayuda` al bot en Telegram.
 
 ---
 
+## Facturación: tarea diaria y pagos
+
+La facturación de Yako a las academias (ver `docs/yako-saas-plan.md`, sección 3b) necesita que algo
+llame una vez al día a `POST /tareas/diarias`. Esa llamada aplica las inactivaciones programadas,
+factura el mes anterior (todos los días, no solo el 1: si un día falla, el siguiente se pone al día
+sin duplicar) y recalcula el estado de cada cuenta (recordatorios, vencida, solo lectura).
+
+1. Generar el secreto (`openssl rand -hex 32`) y cargarlo como `TAREAS_SECRETO` en el entorno del bot.
+   Sin esa variable el endpoint responde 404 y no se factura nada.
+2. Programar el cron diario (Dokploy → Schedules, o cualquier cron externo), a primera hora de
+   Colombia, por ejemplo `15 6 * * *` en `America/Bogota`:
+
+```bash
+curl -fsS -X POST -H "X-Tareas-Secreto: $TAREAS_SECRETO" https://<dominio-del-bot>/tareas/diarias
+```
+
+La respuesta dice qué se hizo: `{"hoy":"…","inactivacionesAplicadas":0,"facturasCreadas":0}`. Correrlo
+dos veces el mismo día no duplica facturas; solo repite los recordatorios de ese día.
+
+**Pagos manuales** (transferencia, mientras no esté Wompi), desde una máquina con acceso a la base:
+
+```bash
+pnpm build && pnpm admin:pago <facturaId> <monto> <referencia>
+```
+
+La referencia (número de comprobante) no se puede repetir. Al registrar el pago la cuenta sale de
+solo lectura en el acto y los admins reciben el aviso. Los valores de cobro (precio por niño, días
+de gracia, día de vencimiento y de solo lectura, instrucciones de pago) están en la tabla
+`parametros_facturacion` y se cambian sin desplegar. Las academias que existían al aplicar la
+migración 0026 quedaron `exentas`: nunca se facturan ni se bloquean.
+
+---
+
 ## Migraciones
 
 Corren **al arrancar** cada despliegue, con el `CMD` del `Dockerfile`

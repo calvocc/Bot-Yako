@@ -123,7 +123,7 @@ export class InvitarFlujo {
         // El permiso se revalida al generar: entre la selección y el toque
         // final el rol pudo cambiar.
         const esAdmin = ctx.usuarioId
-          ? await this.membresias.puede(ctx.usuarioId, equipoId, 'admin')
+          ? await this.membresias.puedeEscribir(ctx.usuarioId, equipoId, 'admin')
           : false;
 
         if (!esAdmin) {

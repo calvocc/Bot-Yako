@@ -420,7 +420,11 @@ export class EditarJugadorFlujo {
    */
   private async puedeEditar(ctx: ContextoFlujo): Promise<boolean> {
     return ctx.usuarioId
-      ? this.membresias.puede(ctx.usuarioId, leerTexto(ctx.datos, CLAVE_EQUIPO_ID), 'editor')
+      ? this.membresias.puedeEscribir(
+          ctx.usuarioId,
+          leerTexto(ctx.datos, CLAVE_EQUIPO_ID),
+          'editor',
+        )
       : false;
   }
 

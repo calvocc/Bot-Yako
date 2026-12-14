@@ -123,6 +123,8 @@ export class PreguntaFlujo {
         pasoSelectorEquipo(PASOS_PREGUNTA.equipo, this.membresias, {
           siguiente: PASOS_PREGUNTA.conversar,
           rolMinimo: 'editor',
+          // Solo lee: sigue andando en solo lectura.
+          escribe: false,
           sinEquipos: textos.sinPermiso,
         }),
         {

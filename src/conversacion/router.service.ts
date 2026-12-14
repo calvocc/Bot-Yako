@@ -55,6 +55,12 @@ export type ManejadorTextoLibre = (
   usuarioId?: string,
 ) => Promise<RespuestaBot | DelegarAFlujo | null>;
 
+/**
+ * Revisa un comando antes de ejecutarlo. Devuelve la respuesta que lo
+ * reemplaza (por ejemplo, el aviso de solo lectura) o `null` para seguir.
+ */
+export type GuardiaComando = (comando: string, usuarioId?: string) => Promise<RespuestaBot | null>;
+
 export interface ContextoComando {
   mensaje: MensajeEntrante;
   argumento?: string;
@@ -72,6 +78,7 @@ export class Router {
   private readonly logger = new Logger(Router.name);
   private readonly manejadores = new Map<string, ManejadorComando>();
   private textoLibre?: ManejadorTextoLibre;
+  private guardia?: GuardiaComando;
 
   constructor(private readonly motor: FlowEngine) {}
 
@@ -93,6 +100,13 @@ export class Router {
     if (this.textoLibre) throw new Error('El texto libre ya tenía dueño');
 
     this.textoLibre = manejador;
+  }
+
+  /** Una sola guardia (hoy, solo lectura por falta de pago). */
+  registrarGuardia(guardia: GuardiaComando): void {
+    if (this.guardia) throw new Error('La guardia de comandos ya tenía dueño');
+
+    this.guardia = guardia;
   }
 
   get aceptaTextoLibre(): boolean {
@@ -126,6 +140,12 @@ export class Router {
       if (!manejador) {
         return this.comandoDesconocido(comando.nombre);
       }
+
+      // Antes de abandonar el flujo en curso: un comando bloqueado no corta
+      // lo que el usuario estaba haciendo.
+      const bloqueo = await this.guardia?.(comando.nombre, usuarioId);
+
+      if (bloqueo) return bloqueo;
 
       // Un comando nuevo descarta la conversación anterior: es una decisión
       // explícita del usuario de cambiar de tema (salvo los que solo agregan

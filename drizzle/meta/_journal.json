@@ -183,6 +183,13 @@
       "when": 1797289463089,
       "tag": "0025_indices_ninos",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797290066860,
+      "tag": "0026_facturacion_academias",
+      "breakpoints": true
     }
   ]
 }

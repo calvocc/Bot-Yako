@@ -1,3 +1,4 @@
+import { textos as textosFacturacion } from '../textos/facturacion';
 import { Injectable } from '@nestjs/common';
 import type { RespuestaBot } from '../channels/channel.types';
 import { botonComando, respuestaSinEquipos } from '../conversacion/comandos';
@@ -52,9 +53,14 @@ export class PartidosHandler {
 
     if (!partido) return { texto: textosComunes.noEncontre('ese partido') };
 
-    const puede = await this.membresias.puede(usuarioId, partido.equipoId, 'editor');
+    const puede = await this.membresias.puedeEscribir(usuarioId, partido.equipoId, 'editor');
 
-    if (!puede) return { texto: textosComunes.sinPermisoPara('cargar este partido') };
+    if (!puede) {
+      // Con permiso pero academia en solo lectura: decir por qué, no "sin permiso".
+      return (await this.membresias.puede(usuarioId, partido.equipoId, 'editor'))
+        ? { texto: textosFacturacion.bloqueado() }
+        : { texto: textosComunes.sinPermisoPara('cargar este partido') };
+    }
 
     const equipo = await this.equipos.obtener(partido.equipoId);
 
