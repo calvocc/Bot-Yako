@@ -1,3 +1,4 @@
+import { condicionJugadorVisible } from '../jugadores/visibilidad';
 import { Injectable } from '@nestjs/common';
 import { and, desc, eq, gte, lte, sql } from 'drizzle-orm';
 import { DbService, type EjecutorDb } from '../db/db.service';
@@ -365,7 +366,7 @@ export class EntrenamientosService {
         this.db.db
           .select({ total: sql<number>`count(*)::int` })
           .from(jugadores)
-          .where(and(eq(jugadores.equipoId, equipoId), eq(jugadores.activo, true))),
+          .where(and(eq(jugadores.equipoId, equipoId), condicionJugadorVisible())),
       ]);
 
     const posible = total * totalJugadores;

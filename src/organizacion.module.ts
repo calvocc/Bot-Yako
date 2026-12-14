@@ -15,6 +15,8 @@ import { FLUJO_UNIRME, UnirmeFlujo } from './invitaciones/unirme.flujo';
 import { FLUJO_EDITAR_JUGADOR, EditarJugadorFlujo } from './jugadores/editar-jugador.flujo';
 import { JugadoresService } from './jugadores/jugadores.service';
 import { FLUJO_PLANTILLA, PlantillaFlujo } from './jugadores/plantilla.flujo';
+import { FLUJO_NINOS, NinosFlujo } from './ninos/ninos.flujo';
+import { NinosService } from './ninos/ninos.service';
 import { FLUJO_ONBOARDING, OnboardingFlujo } from './onboarding/onboarding.flujo';
 import { codigoDesdeDeepLink } from './invitaciones/invitaciones.service';
 
@@ -41,8 +43,10 @@ import { codigoDesdeDeepLink } from './invitaciones/invitaciones.service';
     InvitarJugadorFlujo,
     MisHijosHandler,
     UnirmeFlujo,
+    NinosService,
+    NinosFlujo,
   ],
-  exports: [AcademiasService, EquiposService, JugadoresService, InvitacionesService],
+  exports: [AcademiasService, EquiposService, JugadoresService, InvitacionesService, NinosService],
 })
 export class OrganizacionModule implements OnModuleInit {
   constructor(
@@ -57,6 +61,7 @@ export class OrganizacionModule implements OnModuleInit {
     private readonly misHijosHandler: MisHijosHandler,
     private readonly unirme: UnirmeFlujo,
     private readonly permisos: PermisosFlujo,
+    private readonly ninos: NinosFlujo,
     private readonly equiposHandler: EquiposHandler,
   ) {}
 
@@ -69,6 +74,7 @@ export class OrganizacionModule implements OnModuleInit {
     this.registro.registrar(this.invitarJugador.construir());
     this.registro.registrar(this.unirme.construir());
     this.registro.registrar(this.permisos.construir());
+    this.registro.registrar(this.ninos.construir());
 
     // `/start` puede traer el código en el deep link (t.me/Bot?start=inv_XXX):
     // se pasa como dato inicial para canjearlo sin pedirlo de nuevo.
@@ -93,6 +99,7 @@ export class OrganizacionModule implements OnModuleInit {
       flujoId: FLUJO_INVITAR_JUGADOR,
     });
     this.router.registrarComando('permisos', { tipo: 'flujo', flujoId: FLUJO_PERMISOS });
+    this.router.registrarComando('ninos', { tipo: 'flujo', flujoId: FLUJO_NINOS });
 
     // `/unirme CODIGO` responde de una; sin argumento abre el flujo.
     this.router.registrarComando('unirme', {

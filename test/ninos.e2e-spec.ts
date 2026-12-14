@@ -1,0 +1,274 @@
+import { sql } from 'drizzle-orm';
+import { Test, type TestingModule } from '@nestjs/testing';
+import { AcademiasService } from '../src/academias/academias.service';
+import { ChannelRegistry } from '../src/channels/channel.registry';
+import { ProcesadorMensajes } from '../src/channels/procesador-mensajes.service';
+import {
+  FakeChannelAdapter,
+  seleccionDePrueba,
+  textoDePrueba,
+} from '../src/channels/testing/fake.adapter';
+import { ConfigModule } from '../src/config/config.module';
+import { ConversacionModule } from '../src/conversacion/conversacion.module';
+import { RedisModule } from '../src/core/redis/redis.module';
+import { DbModule } from '../src/db/db.module';
+import { DbService } from '../src/db/db.service';
+import { EquiposService } from '../src/equipos/equipos.service';
+import { ninosFacturables, type Periodo } from '../src/facturacion/periodos';
+import { IdentidadModule } from '../src/identidad/identidad.module';
+import { IdentidadService } from '../src/identidad/identidad.service';
+import { MembresiasService } from '../src/identidad/membresias.service';
+import { JugadoresService } from '../src/jugadores/jugadores.service';
+import { NinosService } from '../src/ninos/ninos.service';
+import { OrganizacionModule } from '../src/organizacion.module';
+import { hoyLocal } from '../src/partidos/fechas';
+
+/**
+ * Niños activos e inactivos en la academia (sección 6.3 y 6.4 de
+ * `docs/yako-saas-producto.md`): inactivar se programa para el cierre del
+ * mes, el niño se sigue viendo hasta ese día, y el mes en curso se cobra.
+ */
+describe('Niños de la academia (e2e)', () => {
+  let app: TestingModule;
+  let procesador: ProcesadorMensajes;
+  let adaptador: FakeChannelAdapter;
+  let db: DbService;
+  let academias: AcademiasService;
+  let equipos: EquiposService;
+  let jugadores: JugadoresService;
+  let identidad: IdentidadService;
+  let membresias: MembresiasService;
+  let ninos: NinosService;
+
+  let siguiente = 1;
+  const nuevoCanalId = () => String(970000 + siguiente++);
+
+  beforeAll(async () => {
+    app = await Test.createTestingModule({
+      imports: [
+        ConfigModule,
+        DbModule,
+        RedisModule,
+        ConversacionModule,
+        IdentidadModule,
+        OrganizacionModule,
+      ],
+      providers: [ChannelRegistry, ProcesadorMensajes],
+    }).compile();
+
+    await app.init();
+
+    adaptador = new FakeChannelAdapter('telegram');
+    app.get(ChannelRegistry).registrar(adaptador);
+    procesador = app.get(ProcesadorMensajes);
+    db = app.get(DbService);
+    academias = app.get(AcademiasService);
+    equipos = app.get(EquiposService);
+    jugadores = app.get(JugadoresService);
+    identidad = app.get(IdentidadService);
+    membresias = app.get(MembresiasService);
+    ninos = app.get(NinosService);
+  });
+
+  afterAll(async () => {
+    await db.db.execute(sql`delete from academias where nombre like 'NINOS %'`);
+    await app.close();
+  });
+
+  beforeEach(() => adaptador.limpiar());
+
+  const usuario = async () => {
+    const id = nuevoCanalId();
+    const usuarioId = await identidad.resolverUsuario(
+      textoDePrueba('', { canalUserId: id, chatId: id }),
+    );
+
+    return { canalUserId: id, chatId: id, usuarioId };
+  };
+
+  const escenario = async (nombre: string) => {
+    const admin = await usuario();
+    const academia = await academias.crear(`NINOS ${nombre}`);
+    const formato = { cantidadTiempos: 2, minutosPorTiempo: 25 };
+    const sub11 = await equipos.crear(academia.id, 'Sub-11', formato, admin.usuarioId);
+    const juan = await jugadores.crear(sub11.id, 'Juan', 7);
+    const lucas = await jugadores.crear(sub11.id, 'Lucas', 9);
+
+    return { admin, academia, sub11, juan, lucas };
+  };
+
+  const personaDe = async (jugadorId: string): Promise<string> => {
+    const filas = await db.db.execute(
+      sql`select persona_id from jugadores where id = ${jugadorId}`,
+    );
+    return filas[0].persona_id as string;
+  };
+
+  const rangosDe = async (personaId: string) => {
+    const filas = await db.db.execute(
+      sql`select desde::text, hasta::text from personas_periodos_activos where persona_id = ${personaId}`,
+    );
+    return filas.map((f) => ({ desde: f.desde as string, hasta: (f.hasta as string) ?? null }));
+  };
+
+  it('toda ficha nueva crea al niño en la academia, activo desde hoy', async () => {
+    const { academia, juan } = await escenario('Alta');
+    const personaId = await personaDe(juan.id);
+
+    const filas = await db.db.execute(
+      sql`select academia_id, estado from personas where id = ${personaId}`,
+    );
+    expect(filas[0]).toEqual({ academia_id: academia.id, estado: 'activo' });
+    expect(await rangosDe(personaId)).toEqual([{ desde: hoyLocal(), hasta: null }]);
+  });
+
+  it('el ciclo de Juan: inactivar se programa al cierre y el mes se cobra igual', async () => {
+    const { admin, academia, sub11, juan } = await escenario('Ciclo');
+    const personaId = await personaDe(juan.id);
+    const marzo: Periodo = { anio: 2027, mes: 3 };
+
+    // Activo desde el 3 de marzo (se reescribe el período para fijar fechas).
+    await db.db.execute(
+      sql`update personas_periodos_activos set desde = '2027-03-03' where persona_id = ${personaId}`,
+    );
+
+    // 25 de marzo: el admin lo inactiva. Queda programado para el 31.
+    const programada = await ninos.programarInactivacion(
+      academia.id,
+      personaId,
+      admin.usuarioId,
+      '2027-03-25',
+    );
+    expect(programada).toEqual({ tipo: 'inactivacion_programada', hasta: '2027-03-31' });
+
+    // Hasta el cierre sigue apareciendo en el equipo y en la lista de /ninos.
+    const lista = await ninos.listar(academia.id, '2027-03-30');
+    expect(lista.find((n) => n.personaId === personaId)).toMatchObject({
+      estado: 'activo',
+      inactivacionProgramadaPara: '2027-03-31',
+    });
+
+    // 2 de abril: el cierre ya se aplicó, con el período cerrado el 31.
+    await ninos.listar(academia.id, '2027-04-02');
+    expect(await rangosDe(personaId)).toEqual([{ desde: '2027-03-03', hasta: '2027-03-31' }]);
+
+    // Ya no se ve en el equipo (hoy real es posterior a marzo 2027 en el
+    // supuesto, así que se mira el estado: inactivo).
+    expect((await jugadores.listar(sub11.id)).map((j) => j.id)).not.toContain(juan.id);
+    expect((await jugadores.listar(sub11.id, true)).find((j) => j.id === juan.id)).toMatchObject({
+      activo: false,
+      inactivoEnAcademia: true,
+    });
+
+    // Marzo se cobra; reactivarlo el 2 de abril hace que abril también cuente.
+    expect(
+      ninosFacturables([{ personaId, rangos: await rangosDe(personaId) }], marzo, '2027-12-31'),
+    ).toEqual([{ personaId, diasActivos: 29 }]);
+
+    expect(await ninos.activar(academia.id, personaId, admin.usuarioId, '2027-04-02')).toEqual({
+      tipo: 'activado',
+    });
+    expect(
+      ninosFacturables(
+        [{ personaId, rangos: await rangosDe(personaId) }],
+        { anio: 2027, mes: 4 },
+        '2027-12-31',
+      ),
+    ).toHaveLength(1);
+
+    // Todo quedó en la auditoría, en orden.
+    const cambios = await db.db.execute(
+      sql`select accion, efectivo_en::text from personas_cambios_estado
+          where persona_id = ${personaId} order by creado_en, id`,
+    );
+    expect(cambios.map((c) => c.accion)).toEqual([
+      'activar',
+      'programar_inactivacion',
+      'inactivar',
+      'activar',
+    ]);
+  });
+
+  it('cancelar antes del cierre lo deja activo, sin cortar su período', async () => {
+    const { admin, academia, juan } = await escenario('Cancelar');
+    const personaId = await personaDe(juan.id);
+    const hoy = hoyLocal();
+
+    await ninos.programarInactivacion(academia.id, personaId, admin.usuarioId, hoy);
+    expect(await ninos.cancelarInactivacion(academia.id, personaId, admin.usuarioId, hoy)).toEqual({
+      tipo: 'inactivacion_cancelada',
+    });
+    expect(await rangosDe(personaId)).toEqual([{ desde: hoy, hasta: null }]);
+  });
+
+  it('un niño inactivo deja de darle acceso al papá vinculado', async () => {
+    const { admin, academia, sub11, juan } = await escenario('Papá');
+    const personaId = await personaDe(juan.id);
+    const papa = await usuario();
+
+    await db.db.execute(
+      sql`insert into usuarios_jugadores (usuario_id, jugador_id) values (${papa.usuarioId}, ${juan.id})`,
+    );
+    expect(await membresias.rolEn(papa.usuarioId, sub11.id)).toBe('viewer');
+
+    // Programado para ayer: ya pasó la fecha, así que ya no se ve.
+    await ninos.programarInactivacion(academia.id, personaId, admin.usuarioId);
+    await db.db.execute(
+      sql`update personas set inactivacion_programada_para = current_date - 1 where id = ${personaId}`,
+    );
+
+    expect(await membresias.rolEn(papa.usuarioId, sub11.id)).toBeNull();
+  });
+
+  it('/ninos: el admin ve la lista y programa la inactivación desde el chat', async () => {
+    const { admin, juan } = await escenario('Chat');
+
+    await procesador.procesar(textoDePrueba('/ninos', admin));
+    expect(adaptador.ultimoTexto).toContain('✅ Activos: 2');
+
+    const boton = adaptador.ultimosBotones.find((b) => b.texto.includes('Juan'));
+    await procesador.procesar(seleccionDePrueba(boton!.id, admin));
+    expect(adaptador.ultimoTexto).toContain('👤 Juan');
+
+    await procesador.procesar(seleccionDePrueba('nn:inactivar', admin));
+    expect(adaptador.ultimoTexto).toContain('sigue activo hasta');
+
+    await procesador.procesar(seleccionDePrueba('nn:lista', admin));
+    expect(adaptador.ultimoTexto).toContain('Se inactivan al cierre del mes: 1');
+    expect(adaptador.ultimosBotones.some((b) => b.texto === '⏳ Juan')).toBe(true);
+
+    // Todavía es el mismo mes: sigue en el equipo.
+    const personaId = await personaDe(juan.id);
+    const filas = await db.db.execute(sql`select estado from personas where id = ${personaId}`);
+    expect(filas[0].estado).toBe('activo');
+  });
+
+  it('/ninos es solo para admins', async () => {
+    const { sub11 } = await escenario('Permisos');
+    const editor = await usuario();
+
+    await membresias.asignarRol(editor.usuarioId, sub11.id, 'editor');
+    await procesador.procesar(textoDePrueba('/ninos', editor));
+
+    expect(adaptador.ultimoTexto).toContain('Solo un administrador');
+  });
+
+  it('volver a cargar en /plantilla a un niño inactivo en la academia no lo reactiva', async () => {
+    const { admin, academia, sub11, lucas } = await escenario('Plantilla');
+    const personaId = await personaDe(lucas.id);
+
+    await db.db.execute(
+      sql`update personas set estado = 'inactivo' where id = ${personaId} and academia_id = ${academia.id}`,
+    );
+
+    await procesador.procesar(textoDePrueba('/plantilla', admin));
+    await procesador.procesar(seleccionDePrueba('pl:agregar', admin));
+    await procesador.procesar(seleccionDePrueba('pl:m:lista', admin));
+    await procesador.procesar(textoDePrueba('Lucas, 9', admin));
+
+    expect(adaptador.enviados.map((e) => e.respuesta.texto).join('\n')).toContain(
+      'inactivo en la academia',
+    );
+    expect((await jugadores.listar(sub11.id)).map((j) => j.nombre)).not.toContain('Lucas');
+  });
+});

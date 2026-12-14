@@ -9,3 +9,4 @@ export * from './entrenamientos';
 export * from './conversacion';
 export * from './documentos-pdf';
 export * from './consultas-ia';
+export * from './ninos';

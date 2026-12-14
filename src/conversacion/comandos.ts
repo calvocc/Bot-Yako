@@ -52,6 +52,11 @@ export const COMANDOS: readonly DefinicionComando[] = [
     rolMinimo: 'editor',
   },
   { nombre: 'permisos', descripcion: '🔒 Cambiar el rol de alguien', rolMinimo: 'admin' },
+  {
+    nombre: 'ninos',
+    descripcion: '👥 Activar o inactivar niños de la academia',
+    rolMinimo: 'admin',
+  },
   { nombre: 'nuevopartido', descripcion: '🆚 Crear un partido', rolMinimo: 'editor' },
   { nombre: 'partidos', descripcion: '🗓️ Ver los últimos partidos', rolMinimo: 'viewer' },
   { nombre: 'cargar', descripcion: '🔴 Cargar eventos de un partido', rolMinimo: 'editor' },

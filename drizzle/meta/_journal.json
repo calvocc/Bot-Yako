@@ -169,6 +169,13 @@
       "when": 1797117326585,
       "tag": "0023_consultas_ia_familias",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797285502478,
+      "tag": "0024_personas_por_academia",
+      "breakpoints": true
     }
   ]
 }

@@ -476,10 +476,14 @@ describe('Carga en vivo, conversación completa (e2e)', () => {
     const jacobesEnSub13 = plantillaSub13.filter((j) => j.nombre === 'Jacob');
     expect(jacobesEnSub13).toHaveLength(1);
 
+    // Sin vínculo: su persona (cada ficha nueva tiene la suya) no la comparte
+    // ningún otro Jacob de la academia.
     const filas = await db.db.execute(
-      sql`select persona_id from jugadores where id = ${jacobesEnSub13[0].id}`,
+      sql`select count(*)::int as compartidas from jugadores
+          where persona_id = (select persona_id from jugadores where id = ${jacobesEnSub13[0].id})
+            and id <> ${jacobesEnSub13[0].id}`,
     );
-    expect(filas[0].persona_id).toBeNull();
+    expect(filas[0].compartidas).toBe(0);
   });
 
   it('no deja arrancar en vivo sin elegir al menos un titular', async () => {

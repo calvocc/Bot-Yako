@@ -151,7 +151,11 @@ async function altaEnLote(
     const existente = await jugadores.buscarPorNombreEnEquipo(equipoId, jugador.nombre);
 
     if (existente) {
-      if (existente.activo) {
+      if (existente.inactivoEnAcademia) {
+        // Reactivarlo en el equipo no lo haría visible: la decisión de cobrarlo
+        // es del admin de la academia, no de quien carga la plantilla.
+        problemas.push(textos.cargarPlantilla.inactivoEnAcademia(describirJugador(existente)));
+      } else if (existente.activo) {
         yaEnPlantilla.push(textos.cargarPlantilla.yaEnPlantilla(describirJugador(existente)));
       } else {
         await jugadores.reactivar(equipoId, existente.id);
