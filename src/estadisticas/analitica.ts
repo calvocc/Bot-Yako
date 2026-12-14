@@ -554,3 +554,76 @@ export function rankingAjustado(
     partidosSinReloj: medida === 'cada60' ? porPartido.filter((p) => p.minutoFinal <= 0).length : 0,
   };
 }
+
+export type JugadaContable = Exclude<JugadaRanking, 'precision' | 'definicion'>;
+
+export interface PuestoPorTotal {
+  /** 1, 2, 2, 4…: quien empata en total comparte el puesto. */
+  puesto: number;
+  jugadorId: string;
+  /** Lo que hizo en todos los partidos del ámbito, con o sin reloj. */
+  total: number;
+  /** Partidos en los que estuvo en la planilla. */
+  partidos: number;
+  /** Minutos jugados en los partidos con reloj (la base del cada 60). */
+  minutosConReloj: number;
+  /** Ritmo cada 60 en los partidos con reloj, sin ajustar; null si no tiene minutos con reloj. */
+  cada60: number | null;
+  /** Comparte el total con otro del ranking. */
+  empate: boolean;
+}
+
+/**
+ * El ranking "de la tabla": quién tiene más goles, asistencias, tiros…
+ * Ordena por el total en todos los partidos del ámbito (con o sin reloj);
+ * si dos empatan, va primero el de mejor ritmo cada 60, pero comparten el
+ * puesto. Solo entra quien tiene al menos uno.
+ */
+export function rankingPorTotal(
+  porPartido: readonly RendimientoPartido[],
+  jugada: JugadaContable,
+): PuestoPorTotal[] {
+  const porJugador = new Map<
+    string,
+    { total: number; partidos: number; conteoConReloj: number; minutosConReloj: number }
+  >();
+
+  for (const partido of porPartido) {
+    const conReloj = partido.minutoFinal > 0;
+
+    for (const nota of partido.notas) {
+      const actual = porJugador.get(nota.jugadorId) ?? {
+        total: 0,
+        partidos: 0,
+        conteoConReloj: 0,
+        minutosConReloj: 0,
+      };
+      const conteo = conteoDe(jugada, nota);
+
+      actual.total += conteo;
+      actual.partidos += 1;
+      if (conReloj) {
+        actual.conteoConReloj += conteo;
+        actual.minutosConReloj += partido.minutos.get(nota.jugadorId) ?? 0;
+      }
+      porJugador.set(nota.jugadorId, actual);
+    }
+  }
+
+  const ordenados = [...porJugador]
+    .filter(([, d]) => d.total > 0)
+    .map(([jugadorId, d]) => ({
+      jugadorId,
+      total: d.total,
+      partidos: d.partidos,
+      minutosConReloj: d.minutosConReloj,
+      cada60: d.minutosConReloj > 0 ? redondear((d.conteoConReloj / d.minutosConReloj) * 60) : null,
+    }))
+    .sort((a, b) => b.total - a.total || (b.cada60 ?? -1) - (a.cada60 ?? -1));
+
+  return ordenados.map((p, i) => ({
+    ...p,
+    puesto: ordenados.findIndex((o) => o.total === p.total) + 1,
+    empate: ordenados.some((o, j) => j !== i && o.total === p.total),
+  }));
+}

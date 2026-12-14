@@ -12,7 +12,8 @@ import {
   JUGADAS_RANKING,
   masMenos,
   rankingAjustado,
-  type JugadaRanking,
+  rankingPorTotal,
+  type JugadaContable,
 } from '../../estadisticas/analitica';
 import {
   minutosPosibles,
@@ -80,7 +81,7 @@ export const DEFINICIONES: HerramientaIa[] = [
   {
     nombre: 'ranking_jugada',
     descripcion:
-      'Ranking del plantel en una jugada, justo con quien jugó poco: las cantidades van cada 60 minutos y precisión/definición en % de sus tiros, ajustadas con un promedio bayesiano hacia el promedio del equipo (1 gol en 10 minutos no queda primero). Úsala para cualquier "quién es el mejor / el más…".',
+      'Ranking del plantel en una jugada. Las cantidades (goles, asistencias, tiros…) van ordenadas por el total en todos los partidos, con el ritmo cada 60 minutos como dato extra; precisión y definición, por % de sus tiros ajustado hacia el promedio del equipo (1 de 1 no queda primero). Úsala para cualquier "quién es el mejor / el más… / el goleador".',
     parametros: {
       type: 'object',
       properties: conTemporada({
@@ -482,9 +483,14 @@ export class HerramientasEquipo {
       } satisfies ErrorHerramienta;
     }
 
-    const ranking = rankingAjustado(r.porPartido, jugada as JugadaRanking);
     const tope =
       typeof cantidad === 'number' && cantidad > 0 ? Math.min(Math.floor(cantidad), 20) : 5;
+
+    if (jugada !== 'precision' && jugada !== 'definicion') {
+      return this.rankingPorTotal(r, jugada as JugadaContable, tope);
+    }
+
+    const ranking = rankingAjustado(r.porPartido, jugada);
     const muestra =
       ranking.medida === 'cada60'
         ? 'minutos'
@@ -497,18 +503,12 @@ export class HerramientasEquipo {
         : ranking.medida === 'porcentaje'
           ? '%'
           : 'por partido';
-    const claveConteo =
-      jugada === 'precision' ? 'alArco' : jugada === 'definicion' ? 'goles' : 'total';
-    // Con partidos sin reloj, el conteo de la tasa no es el total del jugador:
-    // se nombra distinto para que no se lea como "cuántos goles tiene".
-    const conRelojAparte = ranking.partidosSinReloj > 0;
     const describir = (p: (typeof ranking.puestos)[number]) => ({
       jugador: this.seudonimos.alias(p.jugadorId),
       ajustado: p.ajustada,
       crudo: p.cruda,
-      [conRelojAparte ? 'enPartidosConReloj' : claveConteo]: p.conteo,
+      [jugada === 'precision' ? 'alArco' : 'goles']: p.conteo,
       [muestra]: p.muestra,
-      ...(conRelojAparte ? { totalEnElAmbito: p.total } : {}),
       confianza: p.confianza,
     });
     const puestos = ranking.puestos.map((p, i) => ({ puesto: i + 1, ...describir(p) }));
@@ -531,9 +531,38 @@ export class HerramientasEquipo {
         ? { conPocaMuestraNoRankeados: ranking.pocaMuestra.map(describir) }
         : {}),
       sinMuestra: ranking.sinMuestra.map((id) => this.seudonimos.alias(id)),
-      ...(conRelojAparte
+      datosNoConfiables: this.noConfiables(r.porPartido),
+    };
+  }
+
+  /** Goles, asistencias, tiros…: quién tiene más, en todos los partidos. */
+  private rankingPorTotal(r: Recorte, jugada: JugadaContable, tope: number): unknown {
+    const puestos = rankingPorTotal(r.porPartido, jugada).map((p) => ({
+      puesto: p.puesto,
+      jugador: this.seudonimos.alias(p.jugadorId),
+      total: p.total,
+      partidos: p.partidos,
+      minutosConReloj: p.minutosConReloj,
+      cada60: p.cada60,
+      ...(p.empate ? { empate: true } : {}),
+    }));
+    const propio = this.soloJugadorId
+      ? puestos.find((p) => p.jugador === this.seudonimos.alias(this.soloJugadorId!))
+      : undefined;
+    const sinReloj = r.porPartido.filter((p) => p.minutoFinal <= 0).length;
+
+    return {
+      ambito: r.descripcion,
+      jugada,
+      orden: 'por total en todos los partidos',
+      metodo:
+        'Ordenado por "total" (todos los partidos, con o sin reloj). Si dos empatan en total, comparten el puesto y va primero el de mejor ritmo. "cada60" es el ritmo cada 60 minutos en los partidos con reloj, sin ajustar: es un dato extra, no cambia el orden.',
+      puestos: puestos.slice(0, tope),
+      ...(propio && propio.puesto > tope ? { puestoDelHijo: propio } : {}),
+      deTotal: puestos.length,
+      ...(sinReloj > 0
         ? {
-            partidosSinReloj: `${ranking.partidosSinReloj} partidos se cargaron sin reloj: no entran en el cada 60 ni en "enPartidosConReloj". Para decir cuántos tiene cada uno, usa "totalEnElAmbito", que sí los cuenta.`,
+            partidosSinReloj: `${sinReloj} partidos se cargaron sin reloj: cuentan en "total" y en "partidos", pero no en "minutosConReloj" ni en "cada60".`,
           }
         : {}),
       datosNoConfiables: this.noConfiables(r.porPartido),

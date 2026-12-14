@@ -9,6 +9,7 @@ import {
   masMenos,
   porSesenta,
   rankingAjustado,
+  rankingPorTotal,
 } from './analitica';
 
 const nota = (jugadorId: string, extra: Partial<NotaJugador> = {}): NotaJugador => ({
@@ -455,5 +456,91 @@ describe('rankingAjustado', () => {
     // 1 en 50' contra 1 en 10': el ajuste achica mucho más la de 10'.
     expect(ranking.puestos.map((p) => p.jugadorId)).toEqual(['b', 'a']);
     expect(ranking.puestos.every((p) => p.confianza === 'baja')).toBe(true);
+  });
+});
+
+describe('rankingPorTotal', () => {
+  const partido = (
+    id: string,
+    jugadores: [string, number, Partial<NotaJugador>][],
+    minutoFinal = 50,
+  ): RendimientoPartido => ({
+    partidoId: id,
+    notas: jugadores.map(([jugadorId, , extra]) => nota(jugadorId, extra)),
+    golesRecibidos: new Map(),
+    minutos:
+      minutoFinal > 0 ? new Map(jugadores.map(([j, m]) => [j, m])) : new Map<string, number>(),
+    minutoFinal,
+  });
+
+  it('ordena por total, aunque otro tenga mejor ritmo con pocos minutos', () => {
+    // Como Santiago (2 en pocos minutos) y Jacob (8 en muchos).
+    const ranking = rankingPorTotal(
+      [
+        partido('p1', [
+          ['jacob', 50, { goles: 3 }],
+          ['santi', 10, { goles: 2 }],
+        ]),
+        partido('p2', [['jacob', 50, { goles: 3 }]]),
+      ],
+      'goles',
+    );
+
+    expect(ranking.map((p) => [p.jugadorId, p.puesto, p.total])).toEqual([
+      ['jacob', 1, 6],
+      ['santi', 2, 2],
+    ]);
+    expect(ranking[1].cada60).toBe(12);
+  });
+
+  it('en un empate comparten el puesto y va primero el de mejor ritmo', () => {
+    const ranking = rankingPorTotal(
+      [
+        partido('p1', [
+          ['a', 50, { goles: 4 }],
+          ['b', 50, { goles: 2 }],
+          ['c', 20, { goles: 2 }],
+          ['d', 50, { goles: 1 }],
+        ]),
+      ],
+      'goles',
+    );
+
+    expect(ranking.map((p) => [p.jugadorId, p.puesto, p.empate])).toEqual([
+      ['a', 1, false],
+      ['c', 2, true],
+      ['b', 2, true],
+      ['d', 4, false],
+    ]);
+  });
+
+  it('cuenta los partidos sin reloj en el total, no en el cada 60', () => {
+    const ranking = rankingPorTotal(
+      [
+        partido('p1', [['a', 30, { goles: 1 }]]),
+        partido(
+          'p2',
+          [
+            ['a', 0, { goles: 2 }],
+            ['b', 0, { goles: 1 }],
+          ],
+          0,
+        ),
+        partido('p3', [['c', 30, {}]]),
+      ],
+      'goles',
+    );
+
+    expect(ranking).toEqual([
+      expect.objectContaining({
+        jugadorId: 'a',
+        total: 3,
+        partidos: 2,
+        minutosConReloj: 30,
+        cada60: 2,
+      }),
+      // Solo jugó sin reloj: entra igual, sin ritmo.
+      expect.objectContaining({ jugadorId: 'b', total: 1, minutosConReloj: 0, cada60: null }),
+    ]);
   });
 });

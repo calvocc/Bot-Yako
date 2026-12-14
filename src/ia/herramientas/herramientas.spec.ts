@@ -119,7 +119,7 @@ describe('HerramientasEquipo: alertas_equipo', () => {
 });
 
 describe('HerramientasEquipo: ranking_jugada', () => {
-  it('rankea con alias, explica el método y avisa la muestra mínima', async () => {
+  it('las cantidades van ordenadas por total, con el ritmo cada 60 como dato', async () => {
     const resultado = (await herramientas().ejecutar('ranking_jugada', {
       jugada: 'goles',
       ambito: 'temporada',
@@ -128,18 +128,28 @@ describe('HerramientasEquipo: ranking_jugada', () => {
     expect(resultado).toMatchObject({
       ambito: 'temporada',
       jugada: 'goles',
-      unidad: 'cada 60 minutos',
-      minimoParaRankear: '120 minutos',
+      orden: 'por total en todos los partidos',
       puestos: [
-        { puesto: 1, jugador: 'J10', total: 5, minutos: 150, crudo: 2 },
-        { puesto: 2, jugador: 'J19', total: 1, minutos: 150 },
+        { puesto: 1, jugador: 'J10', total: 5, minutosConReloj: 150, cada60: 2 },
+        { puesto: 2, jugador: 'J19', total: 1, minutosConReloj: 150 },
       ],
     });
-    expect(resultado.metodo).toContain('promedio bayesiano');
-    expect(JSON.stringify(resultado)).not.toMatch(/Hernán|Jacob/);
+    expect(resultado).not.toHaveProperty('unidad');
+    expect(JSON.stringify(resultado)).not.toMatch(/Hernán|Jacob|ajustad/);
   });
 
-  it('con partidos sin reloj, separa la base de la tasa del total de cada uno', async () => {
+  it('precisión y definición siguen con el % ajustado por tiros', async () => {
+    const resultado = (await herramientas().ejecutar('ranking_jugada', {
+      jugada: 'precision',
+      ambito: 'temporada',
+    })) as Record<string, unknown>;
+
+    expect(resultado).toMatchObject({ jugada: 'precision', unidad: '%' });
+    expect(resultado.metodo).toContain('promedio bayesiano');
+    expect((resultado.puestos as Record<string, unknown>[])[0]).toHaveProperty('ajustado');
+  });
+
+  it('con partidos sin reloj, el total los cuenta y el cada 60 no', async () => {
     const datos = temporadaDePrueba();
     // p1 se cargó sin reloj: Jacob hizo 2 goles y 1 asistencia ahí.
     const porPartido = datos.porPartido.map((p) =>
@@ -149,10 +159,10 @@ describe('HerramientasEquipo: ranking_jugada', () => {
     );
     const h = new HerramientasEquipo({ ...datos, porPartido }, new Seudonimos(datos.plantilla));
 
-    for (const [jugada, conReloj, total] of [
-      ['goles', 3, 5],
-      ['asistencias', 0, 1],
-      ['tiros_al_arco', 5, 7],
+    for (const [jugada, total] of [
+      ['goles', 5],
+      ['asistencias', 1],
+      ['tiros_al_arco', 7],
     ] as const) {
       const resultado = (await h.ejecutar('ranking_jugada', {
         jugada,
@@ -160,8 +170,8 @@ describe('HerramientasEquipo: ranking_jugada', () => {
       })) as { puestos: Record<string, unknown>[]; partidosSinReloj: string };
       const jacob = resultado.puestos.find((p) => p.jugador === 'J10');
 
-      expect(jacob).toMatchObject({ enPartidosConReloj: conReloj, totalEnElAmbito: total });
-      expect(jacob).not.toHaveProperty('total');
+      expect(jacob).toMatchObject({ total, partidos: 3 });
+      expect(jacob!.minutosConReloj).toBeLessThan(150);
       expect(resultado.partidosSinReloj).toContain('1 partidos se cargaron sin reloj');
     }
   });
