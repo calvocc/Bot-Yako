@@ -139,6 +139,33 @@ describe('HerramientasEquipo: ranking_jugada', () => {
     expect(JSON.stringify(resultado)).not.toMatch(/Hernán|Jacob/);
   });
 
+  it('con partidos sin reloj, separa la base de la tasa del total de cada uno', async () => {
+    const datos = temporadaDePrueba();
+    // p1 se cargó sin reloj: Jacob hizo 2 goles y 1 asistencia ahí.
+    const porPartido = datos.porPartido.map((p) =>
+      p.partidoId === 'p1'
+        ? { ...p, minutoFinal: 0, minutos: new Map(), cronologia: undefined }
+        : p,
+    );
+    const h = new HerramientasEquipo({ ...datos, porPartido }, new Seudonimos(datos.plantilla));
+
+    for (const [jugada, conReloj, total] of [
+      ['goles', 3, 5],
+      ['asistencias', 0, 1],
+      ['tiros_al_arco', 5, 7],
+    ] as const) {
+      const resultado = (await h.ejecutar('ranking_jugada', {
+        jugada,
+        ambito: 'temporada',
+      })) as { puestos: Record<string, unknown>[]; partidosSinReloj: string };
+      const jacob = resultado.puestos.find((p) => p.jugador === 'J10');
+
+      expect(jacob).toMatchObject({ enPartidosConReloj: conReloj, totalEnElAmbito: total });
+      expect(jacob).not.toHaveProperty('total');
+      expect(resultado.partidosSinReloj).toContain('1 partidos se cargaron sin reloj');
+    }
+  });
+
   it('una jugada que no existe vuelve como error con la lista', async () => {
     expect(
       await herramientas().ejecutar('ranking_jugada', { jugada: 'cabezazos', ambito: 'temporada' }),
