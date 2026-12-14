@@ -1,7 +1,7 @@
 import type { TypedConfigService } from '../config/config.service';
 import type { AmbitoService } from '../estadisticas/ambito';
 import { ProveedorIaFalso } from './adaptadores/falso.adaptador';
-import { AgenteService } from './agente.service';
+import { AgenteService, REGLAS } from './agente.service';
 import type { ConsultasIaRepo } from './consultas-ia.repo';
 import { temporadaDePrueba } from './testing/temporada-de-prueba';
 
@@ -169,6 +169,20 @@ describe('AgenteService', () => {
     expect(sistema.startsWith('Eres el asistente de estadísticas de Yako')).toBe(true);
     expect(sistema).toContain('Plantel: J19, J10, J4.');
     expect(sistema).toContain('Torneos de la temporada: Liga del Atlántico, Copa Verano.');
+  });
+
+  it('pide el formato del bot: título, bloques con emoji y la sugerencia con 💡', async () => {
+    const { agente, proveedor } = armar([{ texto: 'ok' }]);
+
+    await agente.preguntar({ ...entrada, pregunta: 'x' });
+
+    const sistema = proveedor.pedidos[0].sistema;
+
+    expect(sistema).toContain('🏟️ RESULTADOS');
+    expect(sistema).toContain('💡');
+    expect(sistema).toContain('Texto plano: sin markdown');
+    // El formato y su ejemplo no nombran alias: J19 o S1 podrían ser chicos reales del plantel.
+    expect(REGLAS.slice(REGLAS.indexOf('Formato ('))).not.toMatch(/\b[JS]\d+\b/u);
   });
 });
 
