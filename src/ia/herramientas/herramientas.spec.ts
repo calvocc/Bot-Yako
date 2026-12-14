@@ -118,6 +118,58 @@ describe('HerramientasEquipo: alertas_equipo', () => {
   });
 });
 
+describe('HerramientasEquipo: partidos_jugador', () => {
+  it('da partido por partido lo que hizo, del más reciente al más viejo', async () => {
+    const resultado = (await herramientas().ejecutar('partidos_jugador', {
+      jugador: 'J10',
+      ambito: 'temporada',
+    })) as { partidos: Record<string, unknown>[] } & Record<string, unknown>;
+
+    expect(resultado).toMatchObject({ jugador: 'J10', jugados: 3, delEquipo: 3, conGol: 3 });
+    expect(resultado.partidos.map((p) => [p.fecha, p.rival, p.goles])).toEqual([
+      ['2026-10-05', 'Leones', 1],
+      ['2026-09-21', 'Tigres', 2],
+      ['2026-09-14', 'Tigres', 2],
+    ]);
+    expect(resultado.partidos[0]).toMatchObject({
+      torneo: 'Copa Verano',
+      marcador: '1-2',
+      minutos: 50,
+      tirosAlArco: 2,
+    });
+    // Las jugadas en 0 no se mandan.
+    expect(resultado.partidos[0]).not.toHaveProperty('asistencias');
+    expect(JSON.stringify(resultado)).not.toMatch(/Hernán|Jacob|Tomás/);
+  });
+
+  it('los goles partido a partido suman lo mismo que la ficha', async () => {
+    const h = herramientas();
+    const partidos = (await h.ejecutar('partidos_jugador', {
+      jugador: 'J10',
+      ambito: 'temporada',
+    })) as { partidos: { goles?: number }[] };
+    const ficha = (await h.ejecutar('ficha_jugador', { jugador: 'J10', ambito: 'temporada' })) as {
+      totales: { goles: number };
+    };
+
+    expect(partidos.partidos.reduce((s, p) => s + (p.goles ?? 0), 0)).toBe(ficha.totales.goles);
+  });
+
+  it('en un partido sin reloj, los minutos van en null pero los goles cuentan', async () => {
+    const datos = temporadaDePrueba();
+    const porPartido = datos.porPartido.map((p) =>
+      p.partidoId === 'p1' ? { ...p, minutoFinal: 0, minutos: new Map<string, number>() } : p,
+    );
+    const h = new HerramientasEquipo({ ...datos, porPartido }, new Seudonimos(datos.plantilla));
+    const resultado = (await h.ejecutar('partidos_jugador', {
+      jugador: 'J10',
+      ambito: 'temporada',
+    })) as { partidos: Record<string, unknown>[] };
+
+    expect(resultado.partidos[2]).toMatchObject({ fecha: '2026-09-14', minutos: null, goles: 2 });
+  });
+});
+
 describe('HerramientasEquipo: ranking_jugada', () => {
   it('las cantidades van ordenadas por total, con el ritmo cada 60 como dato', async () => {
     const resultado = (await herramientas().ejecutar('ranking_jugada', {
@@ -211,6 +263,17 @@ describe('HerramientasEquipo para una familia', () => {
       puestos: [{ puesto: 1, jugador: 'J10' }],
       puestoDelHijo: { puesto: 2, jugador: 'J19' },
     });
+  });
+
+  it('el partido a partido de otro chico vuelve como error', async () => {
+    const h = deFamilia();
+
+    expect(await h.ejecutar('partidos_jugador', { jugador: 'J10', ambito: 'temporada' })).toEqual({
+      error: expect.stringContaining('Solo puedes consultar a J19') as unknown,
+    });
+    expect(
+      await h.ejecutar('partidos_jugador', { jugador: 'J19', ambito: 'temporada' }),
+    ).toMatchObject({ jugador: 'J19', jugados: 3 });
   });
 
   it('la ficha de otro chico vuelve como error, aunque la IA la pida', async () => {
