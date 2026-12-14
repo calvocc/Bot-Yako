@@ -130,7 +130,7 @@ export class PermisosFlujo {
         const nombre = leerTexto(ctx.datos, CLAVE_MIEMBRO_NOMBRE);
 
         const sigueSiendoAdmin = ctx.usuarioId
-          ? await this.membresias.puede(ctx.usuarioId, equipoId, 'admin')
+          ? await this.membresias.puedeEscribir(ctx.usuarioId, equipoId, 'admin')
           : false;
 
         if (!sigueSiendoAdmin) {

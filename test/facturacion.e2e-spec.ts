@@ -4,13 +4,18 @@ import { Test, type TestingModule } from '@nestjs/testing';
 import { AcademiasService } from '../src/academias/academias.service';
 import { ChannelRegistry } from '../src/channels/channel.registry';
 import { ProcesadorMensajes } from '../src/channels/procesador-mensajes.service';
-import { FakeChannelAdapter, textoDePrueba } from '../src/channels/testing/fake.adapter';
+import {
+  FakeChannelAdapter,
+  seleccionDePrueba,
+  textoDePrueba,
+} from '../src/channels/testing/fake.adapter';
 import { ConfigModule } from '../src/config/config.module';
 import type { TypedConfigService } from '../src/config/config.service';
 import { ConversacionModule } from '../src/conversacion/conversacion.module';
 import { RedisModule } from '../src/core/redis/redis.module';
 import { DbModule } from '../src/db/db.module';
 import { DbService } from '../src/db/db.service';
+import { EstadisticasModule } from '../src/estadisticas.module';
 import { EquiposService } from '../src/equipos/equipos.service';
 import { FacturacionModule } from '../src/facturacion.module';
 import { FacturacionService } from '../src/facturacion/facturacion.service';
@@ -20,7 +25,9 @@ import { JugadoresService } from '../src/jugadores/jugadores.service';
 import { NinosService } from '../src/ninos/ninos.service';
 import { OrganizacionModule } from '../src/organizacion.module';
 import { TareasController } from '../src/tareas/tareas.controller';
+import { textos as textosEquipos } from '../src/textos/equipos';
 import { textos } from '../src/textos/facturacion';
+import { textos as textosJugadores } from '../src/textos/jugadores';
 
 /**
  * Facturación de Yako a la academia (sección 6 de
@@ -54,6 +61,7 @@ describe('Facturación de Yako (e2e)', () => {
         IdentidadModule,
         OrganizacionModule,
         FacturacionModule,
+        EstadisticasModule,
       ],
       providers: [ChannelRegistry, ProcesadorMensajes],
     }).compile();
@@ -121,7 +129,7 @@ describe('Facturación de Yako (e2e)', () => {
           where persona_id in (select id from personas where academia_id = ${academia.id})`,
     );
 
-    return { admin, academia, juan, lucas };
+    return { admin, academia, juan, lucas, sub11 };
   };
 
   const personaDe = async (jugadorId: string): Promise<string> => {
@@ -251,6 +259,91 @@ describe('Facturación de Yako (e2e)', () => {
     adaptador.limpiar();
     await procesador.procesar(textoDePrueba('/nuevoequipo', admin));
     expect(adaptador.ultimo.respuesta.texto).not.toBe(textos.bloqueado());
+  });
+
+  const bloquear = (academiaId: string) =>
+    db.db.execute(
+      sql`update cuentas_academia set estado = 'solo_lectura' where academia_id = ${academiaId}`,
+    );
+
+  it('en solo lectura /alertas sigue andando y /plantilla se ve sin botones de edición', async () => {
+    const { admin, academia, sub11 } = await escenario('Consulta');
+    await bloquear(academia.id);
+
+    await procesador.procesar(textoDePrueba('/alertas', admin));
+    expect(adaptador.ultimo.respuesta.texto).not.toBe(textos.bloqueado());
+    expect(adaptador.ultimo.respuesta.botones?.map((b) => b.texto)).toEqual(
+      expect.arrayContaining([expect.stringContaining('Sub-11')]),
+    );
+    await procesador.procesar(textoDePrueba('/cancelar', admin));
+
+    adaptador.limpiar();
+    await procesador.procesar(textoDePrueba('/plantilla', admin));
+    await procesador.procesar(seleccionDePrueba(`eq:${sub11.id}`, admin));
+    const vista = adaptador.ultimo.respuesta;
+    expect(vista.texto).toContain('Juan');
+    expect(vista.texto).toContain(textos.bloqueado());
+    const botones = (vista.botones ?? []).map((b) => b.texto);
+    expect(botones).not.toContain(textosJugadores.ver.botonAgregar);
+    expect(botones).not.toContain(textosJugadores.ver.botonBaja);
+    await procesador.procesar(textoDePrueba('/cancelar', admin));
+  });
+
+  it('admin de dos academias, una bloqueada: /nuevoequipo sigue en la que está al día', async () => {
+    const { admin, academia } = await escenario('Bloqueada');
+    const otra = await academias.crear('FACT Libre', '2027-01-10');
+    await equipos.crear(
+      otra.id,
+      'Sub-9',
+      { cantidadTiempos: 2, minutosPorTiempo: 20 },
+      admin.usuarioId,
+    );
+    await bloquear(academia.id);
+
+    await procesador.procesar(textoDePrueba('/nuevoequipo', admin));
+    // Solo queda una academia donde escribir: no pregunta cuál, va al nombre.
+    expect(adaptador.ultimo.respuesta.texto).toBe(textosEquipos.preguntaNombre());
+    await procesador.procesar(textoDePrueba('/cancelar', admin));
+  });
+
+  it('el recordatorio sale una vez por día aunque la tarea se repita', async () => {
+    const { admin, academia } = await escenario('Recordatorio');
+    await facturacion.cerrarPeriodo(MARZO, '2027-04-01', academia.id);
+
+    adaptador.limpiar();
+    await facturacion.actualizarEstados('2027-04-02', academia.id);
+    await facturacion.actualizarEstados('2027-04-02', academia.id);
+    expect(textosA(admin.chatId).filter((t) => t?.includes('vence en 3 días')).length).toBe(1);
+  });
+
+  it('no factura un mes que no terminó ni acepta pagos con datos inválidos', async () => {
+    const { academia } = await escenario('Validaciones');
+
+    expect(await facturacion.cerrarPeriodo({ anio: 2027, mes: 4 }, '2027-04-30', academia.id)).toBe(
+      0,
+    );
+    // Sin período: factura el mes anterior a hoy.
+    expect(await facturacion.cerrarPeriodo(undefined, '2027-04-01', academia.id)).toBe(1);
+    const [factura] = await facturasDe(academia.id);
+    const id = factura.id as string;
+
+    for (const [monto, referencia] of [
+      [0, 'FACT-V1'],
+      [-5, 'FACT-V2'],
+      [10000.5, 'FACT-V3'],
+      [10000, '   '],
+    ] as const) {
+      expect(await facturacion.registrarPago({ facturaId: id, monto, referencia })).toEqual({
+        tipo: 'datos_invalidos',
+      });
+    }
+    expect(
+      await facturacion.registrarPago({
+        facturaId: 'no-es-un-uuid',
+        monto: 10000,
+        referencia: 'X',
+      }),
+    ).toEqual({ tipo: 'no_existe' });
   });
 
   it('la misma referencia no se registra dos veces', async () => {

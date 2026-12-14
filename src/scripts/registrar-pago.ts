@@ -80,6 +80,7 @@ async function main(): Promise<void> {
       anulada: 'La factura está anulada: no se registró nada.',
       monto_insuficiente: `El monto no cubre la factura (total: ${'total' in resultado ? resultado.total : ''}).`,
       referencia_repetida: 'Esa referencia ya se usó en otro pago: no se registró nada.',
+      datos_invalidos: 'El monto debe ser un entero positivo y la referencia no puede ir vacía.',
     };
 
     console.log(mensajes[resultado.tipo]);

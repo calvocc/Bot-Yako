@@ -1,5 +1,5 @@
 {
-  "id": "213a7f4f-c00b-4758-accf-5581f17ebbd2",
+  "id": "4bb35422-7b06-47e1-8fdb-470525bd8f4f",
   "prevId": "d7e2d6e9-dce9-44dc-8072-258eb243425b",
   "version": "7",
   "dialect": "postgresql",
@@ -2973,6 +2973,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "ultimo_recordatorio_en": {
+          "name": "ultimo_recordatorio_en",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
         "creado_en": {
           "name": "creado_en",
           "type": "timestamp with time zone",
@@ -3002,6 +3008,27 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "idx_facturas_academia_estado": {
+          "name": "idx_facturas_academia_estado",
+          "columns": [
+            {
+              "expression": "academia_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "estado",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -3015,7 +3042,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
+          "onDelete": "no action",
           "onUpdate": "no action"
         }
       },
@@ -3040,6 +3067,10 @@
         "facturas_total_check": {
           "name": "facturas_total_check",
           "value": "\"facturas\".\"total\" = \"facturas\".\"cantidad_ninos\" * \"facturas\".\"precio_unitario\""
+        },
+        "facturas_valores_check": {
+          "name": "facturas_valores_check",
+          "value": "\"facturas\".\"cantidad_ninos\" >= 0 and \"facturas\".\"precio_unitario\" >= 0"
         }
       },
       "isRLSEnabled": false
@@ -3080,7 +3111,23 @@
           "notNull": true
         }
       },
-      "indexes": {},
+      "indexes": {
+        "idx_facturas_detalle_persona": {
+          "name": "idx_facturas_detalle_persona",
+          "columns": [
+            {
+              "expression": "persona_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "facturas_detalle_factura_id_facturas_id_fk": {
           "name": "facturas_detalle_factura_id_facturas_id_fk",
@@ -3121,7 +3168,12 @@
         }
       },
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "facturas_detalle_dias_check": {
+          "name": "facturas_detalle_dias_check",
+          "value": "\"facturas_detalle\".\"dias_activos\" between 1 and 31"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.pagos_yako": {
@@ -3230,7 +3282,12 @@
         }
       },
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "pagos_yako_monto_check": {
+          "name": "pagos_yako_monto_check",
+          "value": "\"pagos_yako\".\"monto\" > 0"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.parametros_facturacion": {
@@ -3291,6 +3348,10 @@
         "parametros_facturacion_una_fila": {
           "name": "parametros_facturacion_una_fila",
           "value": "\"parametros_facturacion\".\"id\" = 1"
+        },
+        "parametros_facturacion_valores_check": {
+          "name": "parametros_facturacion_valores_check",
+          "value": "\"parametros_facturacion\".\"precio_por_nino\" >= 0 and \"parametros_facturacion\".\"dias_gracia\" >= 1"
         },
         "parametros_facturacion_dias_check": {
           "name": "parametros_facturacion_dias_check",

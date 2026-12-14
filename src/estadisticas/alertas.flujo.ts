@@ -36,6 +36,8 @@ export class AlertasFlujo {
         pasoSelectorEquipo(PASOS.equipo, this.membresias, {
           siguiente: PASOS.ver,
           rolMinimo: 'editor',
+          // Solo lee: sigue andando en solo lectura.
+          escribe: false,
           pregunta: textosAlertas.eligeEquipo,
           sinEquipos: textosAlertas.sinPermiso,
         }),

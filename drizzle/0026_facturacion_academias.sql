@@ -21,10 +21,12 @@ CREATE TABLE "facturas" (
 	"vence_en" date NOT NULL,
 	"estado" "estado_factura" DEFAULT 'pendiente' NOT NULL,
 	"pagada_en" timestamp with time zone,
+	"ultimo_recordatorio_en" date,
 	"creado_en" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "facturas_academia_periodo_key" UNIQUE("academia_id","anio","mes"),
 	CONSTRAINT "facturas_mes_check" CHECK ("facturas"."mes" between 1 and 12),
-	CONSTRAINT "facturas_total_check" CHECK ("facturas"."total" = "facturas"."cantidad_ninos" * "facturas"."precio_unitario")
+	CONSTRAINT "facturas_total_check" CHECK ("facturas"."total" = "facturas"."cantidad_ninos" * "facturas"."precio_unitario"),
+	CONSTRAINT "facturas_valores_check" CHECK ("facturas"."cantidad_ninos" >= 0 and "facturas"."precio_unitario" >= 0)
 );
 --> statement-breakpoint
 CREATE TABLE "facturas_detalle" (
@@ -33,7 +35,8 @@ CREATE TABLE "facturas_detalle" (
 	"persona_id" uuid NOT NULL,
 	"nombre" text NOT NULL,
 	"dias_activos" smallint NOT NULL,
-	CONSTRAINT "facturas_detalle_persona_key" UNIQUE("factura_id","persona_id")
+	CONSTRAINT "facturas_detalle_persona_key" UNIQUE("factura_id","persona_id"),
+	CONSTRAINT "facturas_detalle_dias_check" CHECK ("facturas_detalle"."dias_activos" between 1 and 31)
 );
 --> statement-breakpoint
 CREATE TABLE "pagos_yako" (
@@ -44,7 +47,8 @@ CREATE TABLE "pagos_yako" (
 	"referencia" text NOT NULL,
 	"registrado_por" uuid,
 	"creado_en" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "pagos_yako_referencia_unique" UNIQUE("referencia")
+	CONSTRAINT "pagos_yako_referencia_unique" UNIQUE("referencia"),
+	CONSTRAINT "pagos_yako_monto_check" CHECK ("pagos_yako"."monto" > 0)
 );
 --> statement-breakpoint
 CREATE TABLE "parametros_facturacion" (
@@ -56,16 +60,19 @@ CREATE TABLE "parametros_facturacion" (
 	"instrucciones_pago" text,
 	"actualizado_en" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "parametros_facturacion_una_fila" CHECK ("parametros_facturacion"."id" = 1),
+	CONSTRAINT "parametros_facturacion_valores_check" CHECK ("parametros_facturacion"."precio_por_nino" >= 0 and "parametros_facturacion"."dias_gracia" >= 1),
 	CONSTRAINT "parametros_facturacion_dias_check" CHECK ("parametros_facturacion"."dia_vencimiento" between 1 and 28 and "parametros_facturacion"."dia_solo_lectura" between "parametros_facturacion"."dia_vencimiento" and 28)
 );
 --> statement-breakpoint
 ALTER TABLE "cuentas_academia" ADD CONSTRAINT "cuentas_academia_academia_id_academias_id_fk" FOREIGN KEY ("academia_id") REFERENCES "public"."academias"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "facturas" ADD CONSTRAINT "facturas_academia_id_academias_id_fk" FOREIGN KEY ("academia_id") REFERENCES "public"."academias"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "facturas" ADD CONSTRAINT "facturas_academia_id_academias_id_fk" FOREIGN KEY ("academia_id") REFERENCES "public"."academias"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "facturas_detalle" ADD CONSTRAINT "facturas_detalle_factura_id_facturas_id_fk" FOREIGN KEY ("factura_id") REFERENCES "public"."facturas"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "facturas_detalle" ADD CONSTRAINT "facturas_detalle_persona_id_personas_id_fk" FOREIGN KEY ("persona_id") REFERENCES "public"."personas"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "pagos_yako" ADD CONSTRAINT "pagos_yako_factura_id_facturas_id_fk" FOREIGN KEY ("factura_id") REFERENCES "public"."facturas"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "pagos_yako" ADD CONSTRAINT "pagos_yako_registrado_por_usuarios_id_fk" FOREIGN KEY ("registrado_por") REFERENCES "public"."usuarios"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "idx_facturas_estado" ON "facturas" USING btree ("estado","vence_en");--> statement-breakpoint
+CREATE INDEX "idx_facturas_academia_estado" ON "facturas" USING btree ("academia_id","estado");--> statement-breakpoint
+CREATE INDEX "idx_facturas_detalle_persona" ON "facturas_detalle" USING btree ("persona_id");--> statement-breakpoint
 CREATE INDEX "idx_pagos_yako_factura" ON "pagos_yako" USING btree ("factura_id");--> statement-breakpoint
 -- ============================================================
 -- Llenado de datos. REGLA (docs/yako-saas-plan.md, sección 0): solo se

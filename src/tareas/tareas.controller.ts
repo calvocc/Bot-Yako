@@ -24,7 +24,7 @@ export interface ResultadoTareas {
 }
 
 /**
- * Tareas diarias de facturación, disparadas por un cron externo (Railway):
+ * Tareas diarias de facturación, disparadas por un cron externo (Dokploy):
  * aplicar inactivaciones vencidas, facturar el mes anterior y recalcular el
  * estado de cada cuenta. Todo idempotente: correrlo dos veces no duplica.
  *

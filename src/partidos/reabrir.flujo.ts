@@ -98,7 +98,7 @@ export class ReabrirFlujo {
         // El rol se comprobó al elegir el equipo, pero desde entonces pudo
         // revocarse: la sesión dura una hora.
         const sigueSiendoAdmin = ctx.usuarioId
-          ? await this.membresias.puede(ctx.usuarioId, elegido.equipoId, 'admin')
+          ? await this.membresias.puedeEscribir(ctx.usuarioId, elegido.equipoId, 'admin')
           : false;
 
         if (!sigueSiendoAdmin) {

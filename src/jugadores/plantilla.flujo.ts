@@ -1,3 +1,4 @@
+import { textos as textosFacturacion } from '../textos/facturacion';
 import { Injectable } from '@nestjs/common';
 import type { ContextoFlujo, Entrada, Flujo, Paso, Transicion } from '../conversacion/flow.types';
 import { leerTexto } from '../conversacion/flow.types';
@@ -66,7 +67,7 @@ export class PlantillaFlujo {
           // cambiar entre que se abrió el flujo y se escribe.
           puedeEscribir: (ctx) =>
             ctx.usuarioId
-              ? this.membresias.puede(
+              ? this.membresias.puedeEscribir(
                   ctx.usuarioId,
                   leerTexto(ctx.datos, CLAVE_EQUIPO_ID),
                   'editor',
@@ -98,18 +99,24 @@ export class PlantillaFlujo {
         const equipoId = leerTexto(ctx.datos, CLAVE_EQUIPO_ID);
         const lista = await this.jugadores.listar(equipoId);
         const puedeEditar = ctx.usuarioId
-          ? await this.membresias.puede(ctx.usuarioId, equipoId, 'editor')
+          ? await this.membresias.puedeEscribir(ctx.usuarioId, equipoId, 'editor')
           : false;
 
         const cuerpo = formatearListaJugadores(lista, textos.ver.plantillaVacia());
+        // Editor en una academia en solo lectura: ve la plantilla, sin editar, y sabe por qué.
+        const bloqueado =
+          !puedeEditar &&
+          !!ctx.usuarioId &&
+          (await this.membresias.puede(ctx.usuarioId, equipoId, 'editor'));
+        const encabezado = textos.ver.encabezado(
+          leerTexto(ctx.datos, CLAVE_EQUIPO_NOMBRE),
+          lista.length,
+          cuerpo,
+        );
 
         return {
           respuesta: {
-            texto: textos.ver.encabezado(
-              leerTexto(ctx.datos, CLAVE_EQUIPO_NOMBRE),
-              lista.length,
-              cuerpo,
-            ),
+            texto: bloqueado ? `${encabezado}\n\n${textosFacturacion.bloqueado()}` : encabezado,
             botones: puedeEditar
               ? [
                   { id: OPCION_AGREGAR, texto: textos.ver.botonAgregar },
@@ -268,7 +275,7 @@ export class PlantillaFlujo {
         // Se relee el permiso en el momento de escribir: el rol pudo cambiar
         // entre que se mostró el botón y se pulsó.
         const puede = ctx.usuarioId
-          ? await this.membresias.puede(ctx.usuarioId, equipoId, 'editor')
+          ? await this.membresias.puedeEscribir(ctx.usuarioId, equipoId, 'editor')
           : false;
 
         if (!puede) {
@@ -337,7 +344,7 @@ export class PlantillaFlujo {
         // Se relee el permiso en el momento de escribir: el rol pudo cambiar
         // entre que se mostró el botón y se pulsó.
         const puede = ctx.usuarioId
-          ? await this.membresias.puede(ctx.usuarioId, equipoId, 'editor')
+          ? await this.membresias.puedeEscribir(ctx.usuarioId, equipoId, 'editor')
           : false;
 
         if (!puede) {

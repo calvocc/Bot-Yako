@@ -1,6 +1,5 @@
 import {
   diasHasta,
-  esDiaDeCierre,
   estadoCuenta,
   fechaSoloLectura,
   fechaVencimiento,
@@ -41,11 +40,6 @@ describe('fechas de la factura', () => {
 
   it('la de diciembre vence en enero del año siguiente', () => {
     expect(fechaVencimiento({ anio: 2027, mes: 12 }, REGLAS)).toBe('2028-01-05');
-  });
-
-  it('el día 1 es día de cierre', () => {
-    expect(esDiaDeCierre('2027-04-01')).toBe(true);
-    expect(esDiaDeCierre('2027-04-02')).toBe(false);
   });
 
   it('cuenta los días que faltan', () => {

@@ -148,7 +148,7 @@ export class NuevoEntrenamientoFlujo {
   private async crearPuntual(ctx: ContextoFlujo, fecha: string): Promise<Transicion> {
     const equipoId = leerTexto(ctx.datos, CLAVE_EQUIPO_ID);
     const puede = ctx.usuarioId
-      ? await this.membresias.puede(ctx.usuarioId, equipoId, 'editor')
+      ? await this.membresias.puedeEscribir(ctx.usuarioId, equipoId, 'editor')
       : false;
 
     if (!puede) return this.sinPermiso();
@@ -166,7 +166,7 @@ export class NuevoEntrenamientoFlujo {
   private async crearRecurrente(ctx: ContextoFlujo, elegidos: string[]): Promise<Transicion> {
     const equipoId = leerTexto(ctx.datos, CLAVE_EQUIPO_ID);
     const puede = ctx.usuarioId
-      ? await this.membresias.puede(ctx.usuarioId, equipoId, 'editor')
+      ? await this.membresias.puedeEscribir(ctx.usuarioId, equipoId, 'editor')
       : false;
 
     if (!puede) return this.sinPermiso();

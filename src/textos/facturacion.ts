@@ -25,6 +25,10 @@ const PESOS = new Intl.NumberFormat('es-CO', {
 
 export const pesos = (valor: number): string => PESOS.format(valor).replace(/\s/g, ' ');
 
+/** "sep 2027": cabe en un botón sin que Telegram lo corte. */
+export const mesCorto = (anio: number, mes: number): string =>
+  `${MESES[mes - 1].slice(0, 3)} ${anio}`;
+
 export const nombreMes = (anio: number, mes: number): string => `${MESES[mes - 1]} de ${anio}`;
 
 const ninos = (n: number): string => `${n} niño${n === 1 ? '' : 's'}`;
@@ -34,8 +38,10 @@ export const textos = {
   preguntaAcademia: '¿De cuál academia?',
 
   estado: {
-    gracia: (hasta: string) =>
-      `🎁 Período de gracia hasta el ${describirFecha(hasta)}: todavía no se cobra.`,
+    gracia: (hasta: string | null) =>
+      hasta
+        ? `🎁 Período de gracia hasta el ${describirFecha(hasta)}: todavía no se cobra.`
+        : '🎁 Período de gracia: todavía no se cobra.',
     al_dia: () => '✅ Al día.',
     vencida: () => '⚠️ Tienes una factura vencida.',
     solo_lectura: () =>
@@ -68,7 +74,7 @@ export const textos = {
     }`,
 
   tituloFacturas: '🧾 Facturas',
-  botonDetalle: (anio: number, mes: number) => `🧾 ${nombreMes(anio, mes)}`,
+  botonDetalle: (anio: number, mes: number) => `🧾 ${mesCorto(anio, mes)}`,
   botonListo: '👌 Listo',
   fin: '👌 Listo.',
   botonVolver: '◀ Volver',

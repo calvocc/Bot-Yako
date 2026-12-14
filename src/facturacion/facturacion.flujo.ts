@@ -10,6 +10,8 @@ import { FacturacionService } from './facturacion.service';
 
 export const FLUJO_FACTURACION = 'facturacion';
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const PASOS = { academia: 'academia', resumen: 'resumen', detalle: 'detalle' } as const;
 
 const CLAVE_ACADEMIA_ID = 'facAcademiaId';
@@ -93,7 +95,7 @@ export class FacturacionFlujo {
 
         const estado =
           cuenta.estado === 'gracia'
-            ? textos.estado.gracia(cuenta.graciaHasta ?? '')
+            ? textos.estado.gracia(cuenta.graciaHasta)
             : textos.estado[cuenta.estado]();
         const lineas = facturas.map((f) =>
           textos.lineaFactura(f.anio, f.mes, f.total, f.estado, f.venceEn),
@@ -134,10 +136,16 @@ export class FacturacionFlujo {
 
         if (!seleccion.startsWith(PREFIJO_FACTURA)) return Promise.resolve(finalizar(fin));
 
+        const facturaId = seleccion.slice(PREFIJO_FACTURA.length);
+
+        // Un botón viejo o manipulado no llega a la base: Postgres rechaza
+        // un uuid mal formado con un error en vez de "no existe".
+        if (!UUID.test(facturaId)) return Promise.resolve(finalizar(fin));
+
         return Promise.resolve({
           tipo: 'ir',
           pasoId: PASOS.detalle,
-          datos: { [CLAVE_FACTURA_ID]: seleccion.slice(PREFIJO_FACTURA.length) },
+          datos: { [CLAVE_FACTURA_ID]: facturaId },
         });
       },
     };

@@ -37,6 +37,10 @@ export const parametrosFacturacion = pgTable(
   (t) => [
     check('parametros_facturacion_una_fila', sql`${t.id} = 1`),
     check(
+      'parametros_facturacion_valores_check',
+      sql`${t.precioPorNino} >= 0 and ${t.diasGracia} >= 1`,
+    ),
+    check(
       'parametros_facturacion_dias_check',
       sql`${t.diaVencimiento} between 1 and 28 and ${t.diaSoloLectura} between ${t.diaVencimiento} and 28`,
     ),
@@ -57,14 +61,18 @@ export const cuentasAcademia = pgTable('cuentas_academia', {
   actualizadoEn: timestamp('actualizado_en', { withTimezone: true }).notNull().defaultNow(),
 });
 
-/** Factura mensual, mes vencido: se genera el día 1 por el mes que terminó. */
+/**
+ * Factura mensual, mes vencido: se genera el día 1 por el mes que terminó.
+ * Sin borrado en cascada (igual que sus pagos y su detalle): el historial de
+ * cobro no desaparece por borrar una academia.
+ */
 export const facturas = pgTable(
   'facturas',
   {
     id: uuid('id').primaryKey().defaultRandom(),
     academiaId: uuid('academia_id')
       .notNull()
-      .references(() => academias.id, { onDelete: 'cascade' }),
+      .references(() => academias.id),
     anio: smallint('anio').notNull(),
     mes: smallint('mes').notNull(),
     cantidadNinos: integer('cantidad_ninos').notNull(),
@@ -73,14 +81,18 @@ export const facturas = pgTable(
     venceEn: date('vence_en').notNull(),
     estado: estadoFacturaEnum('estado').notNull().default('pendiente'),
     pagadaEn: timestamp('pagada_en', { withTimezone: true }),
+    /** Día en que salió el último recordatorio: correr la tarea dos veces no lo repite. */
+    ultimoRecordatorioEn: date('ultimo_recordatorio_en'),
     creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     // Generar el cierre dos veces no duplica la factura.
     unique('facturas_academia_periodo_key').on(t.academiaId, t.anio, t.mes),
     index('idx_facturas_estado').on(t.estado, t.venceEn),
+    index('idx_facturas_academia_estado').on(t.academiaId, t.estado),
     check('facturas_mes_check', sql`${t.mes} between 1 and 12`),
     check('facturas_total_check', sql`${t.total} = ${t.cantidadNinos} * ${t.precioUnitario}`),
+    check('facturas_valores_check', sql`${t.cantidadNinos} >= 0 and ${t.precioUnitario} >= 0`),
   ],
 );
 
@@ -98,7 +110,11 @@ export const facturasDetalle = pgTable(
     nombre: text('nombre').notNull(),
     diasActivos: smallint('dias_activos').notNull(),
   },
-  (t) => [unique('facturas_detalle_persona_key').on(t.facturaId, t.personaId)],
+  (t) => [
+    unique('facturas_detalle_persona_key').on(t.facturaId, t.personaId),
+    index('idx_facturas_detalle_persona').on(t.personaId),
+    check('facturas_detalle_dias_check', sql`${t.diasActivos} between 1 and 31`),
+  ],
 );
 
 /** Pagos de las academias a Yako: manuales (transferencia) o por pasarela. */
@@ -116,5 +132,8 @@ export const pagosYako = pgTable(
     registradoPor: uuid('registrado_por').references(() => usuarios.id, { onDelete: 'set null' }),
     creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('idx_pagos_yako_factura').on(t.facturaId)],
+  (t) => [
+    index('idx_pagos_yako_factura').on(t.facturaId),
+    check('pagos_yako_monto_check', sql`${t.monto} > 0`),
+  ],
 );

@@ -375,7 +375,7 @@ export class NuevoPartidoFlujo {
     // Entre elegir el equipo y confirmar el formato pueden pasar minutos, y la
     // sesión dura una hora: el permiso se vuelve a comprobar antes de escribir.
     const puede = ctx.usuarioId
-      ? await this.membresias.puede(ctx.usuarioId, equipoId, 'editor')
+      ? await this.membresias.puedeEscribir(ctx.usuarioId, equipoId, 'editor')
       : false;
 
     if (!puede) {

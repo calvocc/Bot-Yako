@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
-import { and, eq, isNotNull } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { ChannelRegistry } from '../channels/channel.registry';
 import { DbService } from '../db/db.service';
 import { equipos, identidadesUsuario, usuariosEquipos } from '../db/schema';
@@ -28,25 +28,24 @@ export class NotificadorService {
     if (!registro) return 0;
 
     const destinos = await this.db.db
-      .selectDistinct({ canal: identidadesUsuario.canal, chatId: identidadesUsuario.chatId })
+      // Al chat PRIVADO: `canal_user_id` (en Telegram el chat privado tiene el
+      // id del usuario; en WhatsApp es el número). No `chat_id`, que guarda el
+      // último chat donde escribió y puede ser un grupo de papás: una deuda
+      // no se anuncia en público.
+      .selectDistinct({ canal: identidadesUsuario.canal, chatId: identidadesUsuario.canalUserId })
       .from(usuariosEquipos)
       .innerJoin(equipos, eq(equipos.id, usuariosEquipos.equipoId))
       .innerJoin(identidadesUsuario, eq(identidadesUsuario.usuarioId, usuariosEquipos.usuarioId))
-      .where(
-        and(
-          eq(equipos.academiaId, academiaId),
-          eq(usuariosEquipos.rol, 'admin'),
-          isNotNull(identidadesUsuario.chatId),
-        ),
-      );
+      .where(and(eq(equipos.academiaId, academiaId), eq(usuariosEquipos.rol, 'admin')));
 
     let enviados = 0;
 
     for (const { canal, chatId } of destinos) {
       try {
-        await registro.obtener(canal).enviar({ canal, chatId: chatId! }, { texto });
+        await registro.obtener(canal).enviar({ canal, chatId }, { texto });
         enviados++;
       } catch (error) {
+        // Típico: el admin nunca abrió el chat privado con el bot.
         this.logger.warn(
           `No se pudo avisar a un admin de ${academiaId}: ${error instanceof Error ? error.message : String(error)}`,
         );

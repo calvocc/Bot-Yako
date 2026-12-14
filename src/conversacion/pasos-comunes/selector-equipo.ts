@@ -15,6 +15,12 @@ export interface OpcionesSelectorEquipo {
   siguiente: string;
   /** Rol mínimo; los equipos donde no se alcanza ni siquiera se ofrecen. */
   rolMinimo?: Rol;
+  /**
+   * Si el flujo escribe. Por defecto, sí cuando pide editor o admin: entonces
+   * se dejan afuera los equipos de academias en solo lectura. Los flujos que
+   * piden editor pero solo leen (/alertas, preguntas a la IA) pasan `false`.
+   */
+  escribe?: boolean;
   /** Encabezado de la pregunta cuando hay ambigüedad real. */
   pregunta?: string;
   /**
@@ -44,7 +50,7 @@ export function pasoSelectorEquipo(
   const sinEquipos = opciones.sinEquipos ?? textos.selectorEquipo.sinEquipos;
 
   // Cargar o editar en una academia en solo lectura no se ofrece; mirar sí.
-  const escribe = rolMinimo === 'editor' || rolMinimo === 'admin';
+  const escribe = opciones.escribe ?? (rolMinimo === 'editor' || rolMinimo === 'admin');
   const elegiblesDe = (usuarioId: string) =>
     escribe
       ? membresias.equiposParaEscribir(usuarioId, rolMinimo)

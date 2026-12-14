@@ -174,6 +174,41 @@ export class MembresiasService {
     return propios.some((e) => e.academiaId === academiaId);
   }
 
+  /**
+   * Como `puede`, para una acción que escribe: además exige que la academia
+   * del equipo no esté en solo lectura (factura sin pagar). Lo usan todos los
+   * flujos al volver a mirar el permiso justo antes de escribir.
+   */
+  async puedeEscribir(usuarioId: string, equipoId: string, rolMinimo: Rol): Promise<boolean> {
+    if (!(await this.puede(usuarioId, equipoId, rolMinimo))) return false;
+    if (!this.soloLectura) return true;
+
+    const [equipo] = await this.db.db
+      .select({ academiaId: equipos.academiaId })
+      .from(equipos)
+      .where(eq(equipos.id, equipoId))
+      .limit(1);
+
+    return !!equipo && !(await this.academiaEnSoloLectura(equipo.academiaId));
+  }
+
+  async academiaEnSoloLectura(academiaId: string): Promise<boolean> {
+    return this.soloLectura ? (await this.soloLectura([academiaId])).has(academiaId) : false;
+  }
+
+  /** Academias que administra y donde hoy se puede escribir (no en solo lectura). */
+  async academiasParaEscribir(
+    usuarioId: string,
+  ): Promise<{ academiaId: string; nombre: string }[]> {
+    const todas = await this.academiasQueAdministra(usuarioId);
+
+    if (!this.soloLectura || todas.length === 0) return todas;
+
+    const bloqueadas = await this.soloLectura(todas.map((a) => a.academiaId));
+
+    return todas.filter((a) => !bloqueadas.has(a.academiaId));
+  }
+
   /** Academias donde el usuario puede administrar. */
   async academiasQueAdministra(
     usuarioId: string,
