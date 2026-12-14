@@ -243,6 +243,25 @@ Va en su propio PR, encima del PR #69 (sprint 1). Se respeta la sección 0: migr
 
 > ✅ Sprint 2 hecho (pago manual), en su propio PR encima del sprint 1. Falta Wompi.
 
+## 3c. Fase 1B, entrega 1: mensualidades a las familias con pago manual
+
+Wompi todavía no se vincula: los pagos se registran a mano desde el bot. Decisiones del usuario:
+- **La cuenta es por niño**, no por familia. Funciona aunque los papás no usen el bot. El descuento por hermanos se carga como descuento de cada hermano.
+- **Valor por equipo con ajuste por niño**: mensualidad general de la academia, valor propio por equipo o categoría (un niño en dos equipos paga el más alto) y, por niño, beca completa, porcentaje o valor fijo.
+- **Mes anticipado**: el día 1 sale la mensualidad del mes que empieza. Vence el día que elija la academia (por defecto el 10). El pronto pago va del día 1 al día que elija la academia, que no puede pasar del vencimiento.
+- **Abonos**: se registran varios pagos por cuenta y queda el saldo. El pronto pago aplica si lo pagado hasta la fecha límite cubre el valor con descuento; si no, hay que cubrir el valor completo y la cuenta queda "en fecha" o "tardía" según el día en que se completó.
+
+Qué trae:
+- Migración `0027_cobros_familias`, solo tablas nuevas: `configuracion_cobros`, `mensualidades_equipo`, `descuentos_nino`, `cuentas_cobro` (condiciones congeladas, modalidad de pago y descuento aplicado) y `pagos_cobro`. **Ninguna academia cobra hasta configurar y activar `/cobros`**: la del prototipo no recibe mensualidades ni avisos.
+- `src/cobros/calculo.ts` con las reglas puras y sus specs.
+- `/cobros` (admin): mensualidad general, vencimiento, pronto pago, valor por equipo, becas y descuentos, cómo pagar, activar o pausar, registrar pagos y abonos (efectivo, transferencia u otro) y anular una mensualidad sin abonos. Activar el día 1 cobra ese mes; cualquier otro día, desde el mes siguiente.
+- `/cartera` (admin, también en solo lectura): quién debe, cuánto y cuántos días de atraso, y cómo se pagó el mes (con pronto pago, en fecha o tarde, y cuánto se descontó).
+- `/mispagos` (papás): las mensualidades pendientes de cada hijo, cuánto ahorran si pagan a tiempo y las últimas pagadas.
+- La tarea diaria genera las mensualidades del mes (un niño activado a mitad de mes recibe la suya al día siguiente) y avisa a los papás vinculados por el chat privado: al salir la mensualidad y al registrar un pago.
+- El pago manual vale con la fecha en que se registra.
+
+Queda para la entrega 2: recordatorios antes y después del vencimiento, cobros puntuales (matrícula, uniforme, torneo, viaje), comprobante y paz y salvo en PDF, sumar el valor de Yako a la mensualidad, fecha del pago distinta de la del registro y los atrasos como señal para la Fase 3. Wompi (con la cuenta de cada academia) va cuando se vincule.
+
 ## 4. Valores por definir (van en `parametros_facturacion`, no en el código)
 
 - Precio por niño: entre $3.000 y $5.000.

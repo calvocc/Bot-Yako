@@ -73,5 +73,7 @@ Desplegado en `https://yako-bot-production.up.railway.app`.
 | 4 · Cierre, post partido y estadísticas | ✅ |
 | 4b · Entrenamientos, alertas, PDF y asistente con IA | ✅ |
 | 5 · WhatsApp | pendiente |
+| SaaS 1A · Niños activos por academia y facturación de Yako (pago manual) | ✅ |
+| SaaS 1B · Cobros a las familias: mensualidades, pronto pago, abonos y cartera (pago manual) | ✅ entrega 1 |
 
 Camino a SaaS: [definición de producto](docs/yako-saas-producto.md) y [plan de trabajo](docs/yako-saas-plan.md).

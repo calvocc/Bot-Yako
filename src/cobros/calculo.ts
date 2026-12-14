@@ -1,0 +1,231 @@
+import { type Periodo, primerDia } from '../facturacion/periodos';
+
+/**
+ * Reglas puras del cobro a las familias (Fase 1B): sin base de datos, para
+ * probarlas sueltas. Montos en pesos, enteros.
+ */
+
+export type DescuentoNino =
+  { tipo: 'beca' } | { tipo: 'porcentaje'; valor: number } | { tipo: 'valor_fijo'; valor: number };
+
+export interface ProntoPago {
+  porcentaje: number;
+  hastaDia: number;
+}
+
+export interface CondicionesCuenta {
+  valorBase: number;
+  descuentoNino: number;
+  valor: number;
+  prontoPago: { porcentaje: number; hasta: string; valor: number } | null;
+  venceEn: string;
+}
+
+export type Modalidad = 'pronto_pago' | 'en_fecha' | 'tardio';
+
+export interface PagoRegistrado {
+  monto: number;
+  fecha: string;
+}
+
+export interface CuentaParaEstado {
+  valor: number;
+  venceEn: string;
+  prontoPagoHasta: string | null;
+  valorProntoPago: number | null;
+}
+
+export type EstadoCalculado =
+  | {
+      pagada: true;
+      pagado: number;
+      pagadaEn: string;
+      modalidad: Modalidad;
+      descuentoAplicado: number;
+    }
+  | {
+      pagada: false;
+      pagado: number;
+      /** Lo que falta hoy: con el descuento si todavía está en plazo. */
+      saldo: number;
+      enProntoPago: boolean;
+      vencida: boolean;
+    };
+
+/** Fecha `yyyy-mm-dd` del día `dia` del período. */
+export function diaDe(periodo: Periodo, dia: number): string {
+  return `${primerDia(periodo).slice(0, 8)}${String(dia).padStart(2, '0')}`;
+}
+
+/**
+ * Mensualidad de un niño: la del equipo (la más alta si juega en varios) o la
+ * general. `null` si no hay ninguna configurada.
+ */
+export function valorBaseDe(general: number | null, deEquipos: number[]): number | null {
+  if (deEquipos.length > 0) return Math.max(...deEquipos);
+
+  return general;
+}
+
+/** Cuánto se le descuenta al niño sobre la mensualidad base. */
+export function descuentoDe(base: number, descuento: DescuentoNino | null): number {
+  if (!descuento) return 0;
+
+  switch (descuento.tipo) {
+    case 'beca':
+      return base;
+    case 'porcentaje':
+      return Math.round((base * descuento.valor) / 100);
+    case 'valor_fijo':
+      return Math.max(base - descuento.valor, 0);
+  }
+}
+
+/**
+ * Condiciones que se congelan al generar la mensualidad de `periodo`. `null`
+ * si no hay nada que cobrar (beca total o mensualidad en cero).
+ */
+export function condicionesMensualidad(entrada: {
+  periodo: Periodo;
+  valorBase: number;
+  descuento: DescuentoNino | null;
+  diaVencimiento: number;
+  prontoPago: ProntoPago | null;
+}): CondicionesCuenta | null {
+  const { periodo, valorBase, descuento, diaVencimiento, prontoPago } = entrada;
+  const descuentoNino = descuentoDe(valorBase, descuento);
+  const valor = valorBase - descuentoNino;
+
+  if (valor <= 0) return null;
+
+  // Un porcentaje chico sobre un valor chico puede no descontar nada: sin
+  // descuento real no se ofrece.
+  const conDescuento = prontoPago
+    ? Math.round((valor * (100 - prontoPago.porcentaje)) / 100)
+    : valor;
+
+  return {
+    valorBase,
+    descuentoNino,
+    valor,
+    prontoPago:
+      prontoPago && conDescuento > 0 && conDescuento < valor
+        ? {
+            porcentaje: prontoPago.porcentaje,
+            hasta: diaDe(periodo, prontoPago.hastaDia),
+            valor: conDescuento,
+          }
+        : null,
+    venceEn: diaDe(periodo, diaVencimiento),
+  };
+}
+
+/**
+ * Estado de una cuenta con sus abonos. Gana el pronto pago si lo pagado
+ * hasta la fecha límite cubre el valor con descuento; si no, hay que cubrir
+ * el valor completo, y es "en fecha" o "tardío" según el día en que se
+ * completó.
+ */
+export function estadoDeCuenta(
+  cuenta: CuentaParaEstado,
+  pagos: PagoRegistrado[],
+  hoy: string,
+): EstadoCalculado {
+  const ordenados = [...pagos].sort((a, b) => a.fecha.localeCompare(b.fecha));
+  const pagado = ordenados.reduce((suma, p) => suma + p.monto, 0);
+  const { prontoPagoHasta, valorProntoPago } = cuenta;
+
+  if (prontoPagoHasta && valorProntoPago !== null) {
+    const completo = completadoEn(
+      ordenados.filter((p) => p.fecha <= prontoPagoHasta),
+      valorProntoPago,
+    );
+
+    if (completo) {
+      return {
+        pagada: true,
+        pagado,
+        pagadaEn: completo,
+        modalidad: 'pronto_pago',
+        descuentoAplicado: cuenta.valor - valorProntoPago,
+      };
+    }
+  }
+
+  const completo = completadoEn(ordenados, cuenta.valor);
+
+  if (completo) {
+    return {
+      pagada: true,
+      pagado,
+      pagadaEn: completo,
+      modalidad: completo <= cuenta.venceEn ? 'en_fecha' : 'tardio',
+      descuentoAplicado: 0,
+    };
+  }
+
+  const enProntoPago = !!prontoPagoHasta && valorProntoPago !== null && hoy <= prontoPagoHasta;
+  const objetivo = enProntoPago && valorProntoPago !== null ? valorProntoPago : cuenta.valor;
+
+  return {
+    pagada: false,
+    pagado,
+    saldo: objetivo - pagado,
+    enProntoPago,
+    vencida: hoy > cuenta.venceEn,
+  };
+}
+
+/** Día en que la suma de los pagos (ya ordenados) llegó a `objetivo`. */
+function completadoEn(pagos: PagoRegistrado[], objetivo: number): string | null {
+  let suma = 0;
+
+  for (const pago of pagos) {
+    suma += pago.monto;
+    if (suma >= objetivo) return pago.fecha;
+  }
+
+  return null;
+}
+
+/** Días de atraso de una cuenta sin pagar (0 si todavía no vence). */
+export function diasDeAtraso(venceEn: string, hoy: string): number {
+  const ms = Date.parse(`${hoy}T00:00:00Z`) - Date.parse(`${venceEn}T00:00:00Z`);
+
+  return Math.max(Math.round(ms / 86_400_000), 0);
+}
+
+/**
+ * Interpreta lo que escribe el admin como descuento de un niño: "beca",
+ * "20%", "60000" (valor fijo de la mensualidad) o "quitar". `undefined` si
+ * no se entiende.
+ */
+export function leerDescuento(texto: string): DescuentoNino | null | undefined {
+  const limpio = texto.trim().toLowerCase();
+
+  if (limpio === 'quitar' || limpio === 'ninguno' || limpio === 'no') return null;
+  if (limpio === 'beca') return { tipo: 'beca' };
+
+  const porcentaje = /^(\d{1,2})\s*%$/.exec(limpio);
+
+  if (porcentaje) {
+    const valor = Number(porcentaje[1]);
+    return valor >= 1 && valor <= 99 ? { tipo: 'porcentaje', valor } : undefined;
+  }
+
+  const valor = leerMonto(limpio);
+
+  return valor === null ? undefined : { tipo: 'valor_fijo', valor };
+}
+
+/** "80.000", "$80,000", "80000" → 80000. `null` si no es un entero >= 0. */
+export function leerMonto(texto: string): number | null {
+  const limpio = texto
+    .trim()
+    .replace(/^\$\s*/, '')
+    .replace(/[.,\s]/g, '');
+
+  if (!/^\d{1,9}$/.test(limpio)) return null;
+
+  return Number(limpio);
+}

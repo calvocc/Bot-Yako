@@ -9,14 +9,16 @@ import { NotificadorService } from './facturacion/notificador.service';
 import { MembresiasService } from './identidad/membresias.service';
 import { OrganizacionModule } from './organizacion.module';
 import { TareasController } from './tareas/tareas.controller';
+import { TareasDiarias } from './tareas/tareas-diarias';
 import { textos } from './textos/facturacion';
 
 /**
  * Comandos que siguen andando en solo lectura aunque escriban: los que sirven
  * para salir de ella (`/facturacion`), administrar a quién se cobra
- * (`/ninos`) y consultar (`/alertas` es de editor, pero solo lee).
+ * (`/ninos`) y consultar (`/alertas` es de editor y `/cartera` de admin, pero
+ * solo leen).
  */
-const PERMITIDOS_EN_SOLO_LECTURA = new Set(['facturacion', 'ninos', 'alertas']);
+const PERMITIDOS_EN_SOLO_LECTURA = new Set(['facturacion', 'ninos', 'alertas', 'cartera']);
 
 const ROL_DE = new Map<string, DefinicionComando['rolMinimo']>(
   COMANDOS.map((c) => [c.nombre, c.rolMinimo]),
@@ -29,8 +31,8 @@ const ROL_DE = new Map<string, DefinicionComando['rolMinimo']>(
 @Module({
   imports: [ConversacionModule, OrganizacionModule],
   controllers: [TareasController],
-  providers: [FacturacionService, NotificadorService, FacturacionFlujo],
-  exports: [FacturacionService],
+  providers: [FacturacionService, NotificadorService, FacturacionFlujo, TareasDiarias],
+  exports: [FacturacionService, NotificadorService, TareasDiarias],
 })
 export class FacturacionModule implements OnModuleInit {
   constructor(

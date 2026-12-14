@@ -25,6 +25,7 @@ import { JugadoresService } from '../src/jugadores/jugadores.service';
 import { NinosService } from '../src/ninos/ninos.service';
 import { OrganizacionModule } from '../src/organizacion.module';
 import { TareasController } from '../src/tareas/tareas.controller';
+import { TareasDiarias } from '../src/tareas/tareas-diarias';
 import { textos as textosEquipos } from '../src/textos/equipos';
 import { textos } from '../src/textos/facturacion';
 import { textos as textosJugadores } from '../src/textos/jugadores';
@@ -396,6 +397,7 @@ describe('Facturación de Yako (e2e)', () => {
         { get: () => secreto } as unknown as TypedConfigService,
         ninos,
         facturacion,
+        app.get(TareasDiarias),
       );
 
     it('sin secreto configurado no existe', async () => {
