@@ -69,6 +69,9 @@ Desplegado en `https://yako-bot-production.up.railway.app`.
 | 0 · Fundaciones: scaffold, esquema, migraciones, health, CI | ✅ |
 | 1 · Capa de canal y motor conversacional | ✅ |
 | 2 · Identidad, organización y permisos | ✅ |
-| 3 · Partidos y carga en vivo | pendiente |
-| 4 · Cierre, post partido y estadísticas | pendiente |
+| 3 · Partidos y carga en vivo | ✅ |
+| 4 · Cierre, post partido y estadísticas | ✅ |
+| 4b · Entrenamientos, alertas, PDF y asistente con IA | ✅ |
 | 5 · WhatsApp | pendiente |
+
+Camino a SaaS: [definición de producto](docs/yako-saas-producto.md) y [plan de trabajo](docs/yako-saas-plan.md).

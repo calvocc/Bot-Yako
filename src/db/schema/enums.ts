@@ -56,3 +56,18 @@ export const canalMensajeriaEnum = pgEnum('canal_mensajeria', ['telegram', 'what
  * antes de reinsertar, sin tocar lo cargado en vivo.
  */
 export const origenEventoEnum = pgEnum('origen_evento', ['en_vivo', 'post_partido']);
+
+/**
+ * Estado de un niño en la academia (`personas`): lo que define si se cobra.
+ * `archivado` reemplaza al borrado: la ficha y su historial se conservan.
+ */
+export const estadoPersonaEnum = pgEnum('estado_persona', ['activo', 'inactivo', 'archivado']);
+
+/** Qué hizo el admin con el estado de un niño (auditoría de `personas_cambios_estado`). */
+export const accionEstadoPersonaEnum = pgEnum('accion_estado_persona', [
+  'activar',
+  'programar_inactivacion',
+  'cancelar_inactivacion',
+  'inactivar',
+  'archivar',
+]);

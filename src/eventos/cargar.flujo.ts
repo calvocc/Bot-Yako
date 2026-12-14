@@ -1078,6 +1078,17 @@ export class CargarFlujo {
   ): Promise<Transicion> {
     const existente = await this.jugadores.buscarEnEquipo(equipoId, parseado);
 
+    // Un niño inactivo en la academia no juega ni suma: se activa en /ninos
+    // (y ese mes se cobra). Escribir su nombre no es un atajo.
+    if (existente?.inactivoEnAcademia) {
+      return {
+        tipo: 'repetir',
+        respuesta: {
+          texto: textosJugadores.cargarPlantilla.inactivoEnAcademia(describirJugador(existente)),
+        },
+      };
+    }
+
     if (existente) return continuar(existente);
 
     const candidatos = await candidatosDeEquipo(

@@ -20,6 +20,10 @@ describe('jugadores.agregar.agregados', () => {
 });
 
 describe('jugadores.cargarPlantilla', () => {
+  it('explica que un niño inactivo en la academia lo activa un admin', () => {
+    expect(textos.cargarPlantilla.inactivoEnAcademia('Tomás')).toContain('/ninos');
+  });
+
   it('instrucciones incluye el comando para terminar', () => {
     expect(textos.cargarPlantilla.instrucciones('/listo')).toContain('/listo');
   });

@@ -305,9 +305,14 @@ export class PlantillaFlujo {
       id: PASOS.bajaElegir,
 
       entrar: async (ctx: ContextoFlujo): Promise<Entrada> => {
-        const lista = await this.jugadores.listar(leerTexto(ctx.datos, CLAVE_EQUIPO_ID));
+        // Incluye a los inactivos en la academia (marcados ⛔): darlos de baja
+        // en el equipo libera su dorsal sin reactivarlos ni cobrarlos.
+        const lista = await this.jugadores.listarEnEquipo(leerTexto(ctx.datos, CLAVE_EQUIPO_ID));
         const botones = botonesDeOpciones(
-          lista.map((j) => ({ id: `${PREFIJO_BAJA}${j.id}`, texto: describirJugador(j) })),
+          lista.map((j) => ({
+            id: `${PREFIJO_BAJA}${j.id}`,
+            texto: `${j.inactivoEnAcademia ? '⛔ ' : ''}${describirJugador(j)}`,
+          })),
         );
 
         return {

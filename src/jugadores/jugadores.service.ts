@@ -1,15 +1,32 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, eq, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, ne, sql } from 'drizzle-orm';
 import { DbService, type EjecutorDb } from '../db/db.service';
-import { equipos, jugadores, personas } from '../db/schema';
+import {
+  equipos,
+  jugadores,
+  personas,
+  personasCambiosEstado,
+  personasPeriodosActivos,
+} from '../db/schema';
 import type { EquiposService } from '../equipos/equipos.service';
+import { hoyLocal } from '../partidos/fechas';
 import type { Posicion } from './posicion';
+import { condicionJugadorVisible, personaActivaEn } from './visibilidad';
 
 export interface Jugador {
   id: string;
   nombre: string;
   dorsal: number | null;
+  /**
+   * Se ve en el bot: activo en su equipo y, además, el niño está activo en
+   * la academia (ver `visibilidad.ts`).
+   */
   activo: boolean;
+  /**
+   * Activo en el equipo pero inactivo (o archivado) en la academia: solo un
+   * admin lo vuelve a activar, con /ninos. Ausente = no aplica.
+   */
+  inactivoEnAcademia?: boolean;
   /** Cargados por /editarjugador. Solo `posicion` afecta el puntaje (ver `puntaje.ts`). */
   posicion: Posicion | null;
   fechaNacimiento: string | null;
@@ -23,12 +40,24 @@ type FilaJugador = Pick<
   'id' | 'nombre' | 'dorsal' | 'activo' | 'posicion' | 'fechaNacimiento' | 'pesoKg' | 'estaturaCm'
 >;
 
-function mapearJugador(fila: FilaJugador): Jugador {
+type EstadoPersona = typeof personas.$inferSelect.estado;
+
+function mapearJugador(
+  fila: FilaJugador & {
+    estadoPersona?: EstadoPersona | null;
+    inactivacionProgramadaPara?: string | null;
+  },
+): Jugador {
+  const personaActiva = personaActivaEn(fila.estadoPersona, fila.inactivacionProgramadaPara);
+
   return {
     id: fila.id,
     nombre: fila.nombre,
     dorsal: fila.dorsal,
-    activo: fila.activo,
+    activo: fila.activo && personaActiva,
+    // Con o sin baja en el equipo: si el niño está inactivo en la academia,
+    // reactivarlo acá no lo haría visible (eso se hace en /ninos).
+    ...(!personaActiva ? { inactivoEnAcademia: true } : {}),
     posicion: fila.posicion,
     fechaNacimiento: fila.fechaNacimiento,
     pesoKg: fila.pesoKg,
@@ -59,13 +88,70 @@ export class JugadoresService {
   constructor(private readonly db: DbService) {}
 
   async listar(equipoId: string, incluirInactivos = false, tx?: EjecutorDb): Promise<Jugador[]> {
-    const filas = await (tx ?? this.db.db)
-      .select()
-      .from(jugadores)
+    const filas = await this.conEstadoPersona(tx ?? this.db.db)
       .where(eq(jugadores.equipoId, equipoId))
       .orderBy(asc(jugadores.dorsal), asc(jugadores.nombre));
 
-    return filas.filter((f) => incluirInactivos || f.activo).map(mapearJugador);
+    return filas.map(mapearJugador).filter((j) => incluirInactivos || j.activo);
+  }
+
+  /**
+   * Fichas que todavía están en el equipo (`jugadores.activo`), aunque el
+   * niño esté inactivo en la academia: son las que se pueden dar de baja en
+   * /plantilla, por ejemplo para liberar un dorsal que ese niño reserva.
+   */
+  async listarEnEquipo(equipoId: string): Promise<Jugador[]> {
+    const filas = await this.conEstadoPersona(this.db.db)
+      .where(and(eq(jugadores.equipoId, equipoId), eq(jugadores.activo, true)))
+      .orderBy(asc(jugadores.dorsal), asc(jugadores.nombre));
+
+    return filas.map(mapearJugador);
+  }
+
+  /** Columnas de `jugadores` más el estado del niño en la academia. */
+  private conEstadoPersona(ejecutor: EjecutorDb) {
+    return ejecutor
+      .select({
+        ...getTableColumns(jugadores),
+        estadoPersona: personas.estado,
+        inactivacionProgramadaPara: personas.inactivacionProgramadaPara,
+      })
+      .from(jugadores)
+      .leftJoin(personas, eq(personas.id, jugadores.personaId));
+  }
+
+  /**
+   * Crea al niño en la academia (activo desde hoy, con su período abierto y
+   * su registro de auditoría): toda ficha nueva sin persona recibe la suya,
+   * porque la persona es lo que se factura.
+   */
+  private async crearPersona(
+    ejecutor: EjecutorDb,
+    nombre: string,
+    academiaId: string | null,
+  ): Promise<string> {
+    const hoy = hoyLocal();
+    const [persona] = await ejecutor
+      .insert(personas)
+      .values({ nombre, academiaId })
+      .returning({ id: personas.id });
+
+    await ejecutor.insert(personasPeriodosActivos).values({ personaId: persona.id, desde: hoy });
+    await ejecutor
+      .insert(personasCambiosEstado)
+      .values({ personaId: persona.id, accion: 'activar', efectivoEn: hoy });
+
+    return persona.id;
+  }
+
+  private async academiaDeEquipo(ejecutor: EjecutorDb, equipoId: string): Promise<string | null> {
+    const [fila] = await ejecutor
+      .select({ academiaId: equipos.academiaId })
+      .from(equipos)
+      .where(eq(equipos.id, equipoId))
+      .limit(1);
+
+    return fila?.academiaId ?? null;
   }
 
   /**
@@ -82,22 +168,55 @@ export class JugadoresService {
     personaId?: string,
     tx?: EjecutorDb,
   ): Promise<Jugador> {
-    const ejecutor = tx ?? this.db.db;
-
-    if (dorsal !== undefined) {
-      const ocupado = (await this.listar(equipoId, false, ejecutor)).find(
-        (j) => j.dorsal === dorsal,
+    // La persona y la ficha van juntas: si la ficha falla (dorsal, carrera),
+    // no puede quedar un niño activo sin equipo que se facture.
+    if (!tx)
+      return this.db.db.transaction((nueva) =>
+        this.crear(equipoId, nombre, dorsal, personaId, nueva),
       );
 
-      if (ocupado) throw new DorsalOcupadoError(dorsal, ocupado.nombre);
+    if (dorsal !== undefined) {
+      const ocupado = await this.dorsalOcupadoPor(tx, equipoId, dorsal);
+
+      if (ocupado) throw new DorsalOcupadoError(dorsal, ocupado);
     }
 
-    const [fila] = await ejecutor
+    const persona =
+      personaId ?? (await this.crearPersona(tx, nombre, await this.academiaDeEquipo(tx, equipoId)));
+    const [fila] = await tx
       .insert(jugadores)
-      .values({ equipoId, nombre, dorsal: dorsal ?? null, personaId })
+      .values({ equipoId, nombre, dorsal: dorsal ?? null, personaId: persona })
       .returning();
 
     return mapearJugador(fila);
+  }
+
+  /**
+   * Quién tiene el dorsal en el equipo, con el mismo criterio que el índice
+   * único de la base (`jugadores.activo`): un niño inactivo en la academia
+   * pero no dado de baja en el equipo lo sigue reservando, para que al
+   * volver lo encuentre. Para liberarlo, se le da de baja en /plantilla.
+   */
+  private async dorsalOcupadoPor(
+    ejecutor: EjecutorDb,
+    equipoId: string,
+    dorsal: number,
+    excluirJugadorId?: string,
+  ): Promise<string | null> {
+    const [fila] = await ejecutor
+      .select({ nombre: jugadores.nombre })
+      .from(jugadores)
+      .where(
+        and(
+          eq(jugadores.equipoId, equipoId),
+          eq(jugadores.activo, true),
+          eq(jugadores.dorsal, dorsal),
+          excluirJugadorId ? ne(jugadores.id, excluirJugadorId) : undefined,
+        ),
+      )
+      .limit(1);
+
+    return fila?.nombre ?? null;
   }
 
   /**
@@ -235,7 +354,7 @@ export class JugadoresService {
       .where(
         and(
           eq(equipos.academiaId, academiaId),
-          eq(jugadores.activo, true),
+          condicionJugadorVisible(),
           sql`lower(trim(${jugadores.nombre})) = ${buscado}`,
           excluirEquipoId ? ne(jugadores.equipoId, excluirEquipoId) : undefined,
         ),
@@ -272,7 +391,7 @@ export class JugadoresService {
       .where(
         and(
           eq(equipos.academiaId, academiaId),
-          eq(jugadores.activo, true),
+          condicionJugadorVisible(),
           sql`lower(trim(${jugadores.nombre})) in ${buscados}`,
           excluirEquipoId ? ne(jugadores.equipoId, excluirEquipoId) : undefined,
         ),
@@ -312,18 +431,18 @@ export class JugadoresService {
       let personaId = origen.personaId;
 
       if (!personaId) {
-        const [persona] = await tx.insert(personas).values({ nombre: origen.nombre }).returning();
-
-        personaId = persona.id;
+        personaId = await this.crearPersona(
+          tx,
+          origen.nombre,
+          await this.academiaDeEquipo(tx, origen.equipoId),
+        );
         await tx.update(jugadores).set({ personaId }).where(eq(jugadores.id, origen.id));
       }
 
       // Repetir el vínculo (doble tap, o confirmarlo dos veces por error) no
       // debe duplicar la ficha: si el equipo destino ya tiene una fila de
       // esta misma persona, se devuelve esa en vez de crear una segunda.
-      const [yaVinculado] = await tx
-        .select()
-        .from(jugadores)
+      const [yaVinculado] = await this.conEstadoPersona(tx)
         .where(and(eq(jugadores.equipoId, equipoId), eq(jugadores.personaId, personaId)))
         .limit(1);
 
@@ -394,7 +513,24 @@ export class JugadoresService {
    * mismo equipo).
    */
   async actualizarNombre(equipoId: string, jugadorId: string, nombre: string): Promise<boolean> {
-    return this.actualizarCampos(equipoId, jugadorId, { nombre });
+    return this.db.db.transaction(async (tx) => {
+      const [fila] = await tx
+        .update(jugadores)
+        .set({ nombre })
+        .where(and(eq(jugadores.id, jugadorId), eq(jugadores.equipoId, equipoId)))
+        .returning({ personaId: jugadores.personaId });
+
+      if (!fila) return false;
+
+      // El niño de la academia lleva el mismo nombre: corregir un error de
+      // tipeo se ve en /ninos y en las facturas que vengan (las ya emitidas
+      // guardan el nombre de ese momento).
+      if (fila.personaId) {
+        await tx.update(personas).set({ nombre }).where(eq(personas.id, fila.personaId));
+      }
+
+      return true;
+    });
   }
 
   /**
@@ -420,11 +556,9 @@ export class JugadoresService {
     dorsal: number | null,
   ): Promise<boolean> {
     if (dorsal !== null) {
-      const ocupado = (await this.listar(equipoId, false)).find(
-        (j) => j.dorsal === dorsal && j.id !== jugadorId,
-      );
+      const ocupado = await this.dorsalOcupadoPor(this.db.db, equipoId, dorsal, jugadorId);
 
-      if (ocupado) throw new DorsalOcupadoError(dorsal, ocupado.nombre);
+      if (ocupado) throw new DorsalOcupadoError(dorsal, ocupado);
     }
 
     return this.actualizarCampos(equipoId, jugadorId, { dorsal });

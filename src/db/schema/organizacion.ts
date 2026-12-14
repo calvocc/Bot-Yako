@@ -13,7 +13,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { posicionJugadorEnum } from './enums';
+import { estadoPersonaEnum, posicionJugadorEnum } from './enums';
 
 export const academias = pgTable('academias', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -45,11 +45,34 @@ export const equipos = pgTable(
  * Enlaza a un mismo individuo entre equipos (un jugador que sube de categoria,
  * un DT que dirige dos). La ficha sigue viviendo por equipo en `jugadores`.
  */
-export const personas = pgTable('personas', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  nombre: text('nombre').notNull(),
-  creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
-});
+export const personas = pgTable(
+  'personas',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    nombre: text('nombre').notNull(),
+    creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
+    /**
+     * El niño es de la academia, no de un equipo: es la unidad que se factura
+     * (un niño en dos equipos se cobra una vez). Admite nulo solo por las
+     * filas anteriores a la migración 0024, que las completa.
+     */
+    academiaId: uuid('academia_id').references(() => academias.id, { onDelete: 'cascade' }),
+    /** `activo` se ve en todo el bot y cuenta para la factura del mes. */
+    estado: estadoPersonaEnum('estado').notNull().default('activo'),
+    /**
+     * Último día del mes en que el admin pidió inactivarlo: hasta esa fecha
+     * sigue activo (ese mes ya se cobra). Null = no hay nada programado.
+     */
+    inactivacionProgramadaPara: date('inactivacion_programada_para'),
+  },
+  (t) => [
+    index('idx_personas_academia').on(t.academiaId, t.estado),
+    // Para el cierre diario sobre toda la base (`NinosService.aplicarCierres`).
+    index('idx_personas_inactivacion_programada')
+      .on(t.inactivacionProgramadaPara)
+      .where(sql`estado = 'activo' and inactivacion_programada_para is not null`),
+  ],
+);
 
 export const jugadores = pgTable(
   'jugadores',
@@ -74,6 +97,8 @@ export const jugadores = pgTable(
     index('idx_jugadores_equipo')
       .on(t.equipoId)
       .where(sql`activo`),
+    // Fichas de un niño (/ninos y el vínculo entre equipos).
+    index('idx_jugadores_persona').on(t.personaId),
     // C9: dos jugadores activos del mismo equipo no pueden compartir dorsal.
     uniqueIndex('jugadores_equipo_dorsal_key')
       .on(t.equipoId, t.dorsal)
@@ -86,6 +111,32 @@ export const jugadores = pgTable(
       'jugadores_estatura_check',
       sql`${t.estaturaCm} is null or ${t.estaturaCm} between 80 and 210`,
     ),
+  ],
+);
+
+/**
+ * Rangos de días en que un niño estuvo activo. Un niño se cobra en un mes si
+ * algún rango toca ese mes (regla de los "≥1 día", sección 6.4 de
+ * `docs/yako-saas-producto.md`). `hasta` null = sigue activo.
+ */
+export const personasPeriodosActivos = pgTable(
+  'personas_periodos_activos',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    personaId: uuid('persona_id')
+      .notNull()
+      .references(() => personas.id, { onDelete: 'cascade' }),
+    desde: date('desde').notNull(),
+    hasta: date('hasta'),
+    creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_personas_periodos_persona').on(t.personaId, t.desde),
+    // A lo sumo un período abierto por niño.
+    uniqueIndex('personas_periodos_un_abierto')
+      .on(t.personaId)
+      .where(sql`hasta is null`),
+    check('personas_periodos_rango_check', sql`${t.hasta} is null or ${t.hasta} >= ${t.desde}`),
   ],
 );
 

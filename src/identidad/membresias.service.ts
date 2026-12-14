@@ -1,3 +1,4 @@
+import { condicionJugadorVisible } from '../jugadores/visibilidad';
 import { Injectable } from '@nestjs/common';
 import { and, asc, eq } from 'drizzle-orm';
 import { DbService, type EjecutorDb } from '../db/db.service';
@@ -79,7 +80,7 @@ export class MembresiasService {
         .innerJoin(jugadores, eq(jugadores.id, usuariosJugadores.jugadorId))
         .innerJoin(equipos, eq(equipos.id, jugadores.equipoId))
         .innerJoin(academias, eq(academias.id, equipos.academiaId))
-        .where(and(eq(usuariosJugadores.usuarioId, usuarioId), eq(jugadores.activo, true))),
+        .where(and(eq(usuariosJugadores.usuarioId, usuarioId), condicionJugadorVisible())),
     ]);
 
     const yaDirectos = new Set(directos.map((d) => d.equipoId));
@@ -117,7 +118,7 @@ export class MembresiasService {
         and(
           eq(usuariosJugadores.usuarioId, usuarioId),
           eq(jugadores.equipoId, equipoId),
-          eq(jugadores.activo, true),
+          condicionJugadorVisible(),
         ),
       )
       .limit(1);
@@ -213,7 +214,7 @@ export class MembresiasService {
       .from(usuariosJugadores)
       .innerJoin(jugadores, eq(jugadores.id, usuariosJugadores.jugadorId))
       .innerJoin(equipos, eq(equipos.id, jugadores.equipoId))
-      .where(and(eq(usuariosJugadores.usuarioId, usuarioId), eq(jugadores.activo, true)))
+      .where(and(eq(usuariosJugadores.usuarioId, usuarioId), condicionJugadorVisible()))
       .orderBy(asc(jugadores.nombre));
   }
 

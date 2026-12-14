@@ -114,6 +114,8 @@ export const textos = {
       `${nombre} también está en la plantilla de ${equipoNombre}. Si es la misma persona, la próxima vez usa "Agregar" → "Ya en otro equipo" para unir sus estadísticas.`,
     yaEnPlantilla: (nombre: string) =>
       `${nombre} ya estaba en la plantilla; no lo agregué de nuevo.`,
+    inactivoEnAcademia: (nombre: string) =>
+      `${nombre} está inactivo en la academia: un admin lo puede activar con /ninos.`,
     reactivado: (nombre: string) =>
       `${nombre} estaba de baja: lo reactivé en vez de crear una ficha repetida.`,
     resumenAlta: (van: number, comandoListo: string) =>

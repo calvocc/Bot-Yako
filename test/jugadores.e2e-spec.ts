@@ -264,9 +264,11 @@ describe('Jugadores únicos entre equipos (e2e)', () => {
     expect(creado).toBe(true);
     expect(jugador.id).not.toBe(enSub9.id);
 
+    // Sin vínculo: cada ficha tiene su propia persona, distinta de la de Sub-9.
     const filas = await db.db.execute(
-      sql`select persona_id from jugadores where id = ${jugador.id}`,
+      sql`select id, persona_id from jugadores where id in (${jugador.id}, ${enSub9.id})`,
     );
-    expect(filas[0].persona_id).toBeNull();
+    expect(filas.map((f) => f.persona_id).every(Boolean)).toBe(true);
+    expect(filas[0].persona_id).not.toBe(filas[1].persona_id);
   });
 });

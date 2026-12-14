@@ -5,6 +5,7 @@ import { textos as estadisticas } from './estadisticas';
 import { textos as ia } from './ia';
 import { textos as invitaciones } from './invitaciones';
 import { textos as jugadores } from './jugadores';
+import { textos as ninos } from './ninos';
 import { textos as onboarding } from './onboarding';
 import { textos as pasosComunes } from './pasos-comunes';
 import { textos as partidos } from './partidos';
@@ -34,6 +35,7 @@ export const textos = {
   onboarding,
   equipos,
   jugadores,
+  ninos,
   invitaciones,
   permisos,
   partidos,
