@@ -106,7 +106,7 @@ describe('OpenAiAdaptador', () => {
       choices: [{ message: { content: '{"ok":true}' } }],
       usage: { prompt_tokens: 3, completion_tokens: 2 },
     });
-    const adaptador = new OpenAiAdaptador('muse-spark-1.3', 'k', {
+    const adaptador = new OpenAiAdaptador('muse-ember-1.1', 'k', {
       proveedor: 'meta',
       cliente: c,
     });
@@ -130,7 +130,7 @@ describe('OpenAiAdaptador', () => {
     expect(adaptador.proveedor).toBe('meta');
     expect(respuesta.texto).toBe('{"ok":true}');
     expect(enviado).toMatchObject({
-      model: 'muse-spark-1.3',
+      model: 'muse-ember-1.1',
       max_tokens: 700,
       response_format: { type: 'json_object' },
       tools: [{ type: 'function', function: { name: 'resumen_equipo' } }],

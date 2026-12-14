@@ -20,7 +20,7 @@ import { ProveedorIa, ProveedorIaApagado } from './proveedor-ia';
 import { ReporteIaService } from './reporte.service';
 
 /** El modelo de cada proveedor cuando `IA_MODELO` no dice otro. */
-export const MODELO_POR_DEFECTO = { openai: 'gpt-4o-mini', meta: 'muse-spark-1.3' } as const;
+export const MODELO_POR_DEFECTO = { openai: 'gpt-4o-mini', meta: 'muse-ember-1.1' } as const;
 
 /**
  * El adaptador que corresponde a `IA_PROVEEDOR`; apagado si falta su clave.
