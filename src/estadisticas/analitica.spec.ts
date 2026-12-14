@@ -5,6 +5,7 @@ import {
   calidadRegistro,
   cifrasPorSesenta,
   confianzaPorMuestra,
+  evolucionMarcador,
   golesPorTramo,
   masMenos,
   porSesenta,
@@ -542,5 +543,71 @@ describe('rankingPorTotal', () => {
       // Solo jugó sin reloj: entra igual, sin ritmo.
       expect.objectContaining({ jugadorId: 'b', total: 1, minutosConReloj: 0, cada60: null }),
     ]);
+  });
+});
+
+describe('evolucionMarcador', () => {
+  const conGoles = (id: string, goles: GolCronologico[]): RendimientoPartido =>
+    partido(id, { cronologia: { goles, titulares: [], cambios: [] } });
+
+  it('ordena los goles por tiempo y minuto: quién marcó primero, remontadas y ventajas perdidas', () => {
+    const { partidos } = evolucionMarcador(
+      [
+        // Cargados fuera de orden: el del rival fue primero (1.er tiempo).
+        conGoles('remontada', [gol(5, true, 2), gol(20, false, 1), gol(10, true, 2)]),
+        conGoles('se-escapo', [gol(3, true, 1), gol(30, false, 2), gol(35, false, 2)]),
+        conGoles('cero', []),
+      ],
+      new Map([
+        ['remontada', { propio: 2, rival: 1 }],
+        ['se-escapo', { propio: 1, rival: 2 }],
+        ['cero', { propio: 0, rival: 0 }],
+      ]),
+    );
+
+    expect(partidos).toEqual([
+      {
+        partidoId: 'remontada',
+        primerGol: 'rival',
+        final: 'ganado',
+        estuvoGanando: true,
+        estuvoPerdiendo: true,
+      },
+      {
+        partidoId: 'se-escapo',
+        primerGol: 'propio',
+        final: 'perdido',
+        estuvoGanando: true,
+        estuvoPerdiendo: true,
+      },
+      {
+        partidoId: 'cero',
+        primerGol: null,
+        final: 'empatado',
+        estuvoGanando: false,
+        estuvoPerdiendo: false,
+      },
+    ]);
+  });
+
+  it('sin minutos solo entra si todos los goles son del mismo lado; si no suman el final, afuera', () => {
+    const resultado = evolucionMarcador(
+      [
+        conGoles('goleada', [gol(null, true), gol(null, true)]),
+        conGoles('mezclado', [gol(null, true), gol(null, false)]),
+        conGoles('incompleto', [gol(4, true, 1)]),
+      ],
+      new Map([
+        ['goleada', { propio: 2, rival: 0 }],
+        ['mezclado', { propio: 1, rival: 1 }],
+        ['incompleto', { propio: 3, rival: 0 }],
+      ]),
+    );
+
+    expect(resultado.partidos.map((p) => [p.partidoId, p.primerGol])).toEqual([
+      ['goleada', 'propio'],
+    ]);
+    expect(resultado.sinOrden).toEqual(['mezclado']);
+    expect(resultado.incompletos).toEqual(['incompleto']);
   });
 });

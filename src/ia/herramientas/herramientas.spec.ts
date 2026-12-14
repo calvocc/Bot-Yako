@@ -170,6 +170,49 @@ describe('HerramientasEquipo: partidos_jugador', () => {
   });
 });
 
+describe('HerramientasEquipo: evolucion_marcador', () => {
+  it('cuenta los partidos que empezó ganando y cómo terminaron, con la lista', async () => {
+    const resultado = (await herramientas().ejecutar('evolucion_marcador', {
+      ambito: 'temporada',
+    })) as Record<string, unknown>;
+
+    // p3: 1-0 al 10' y perdió 1-2; p2: 1-0 y empató 2-2; p1: ganó 3-1 de punta a punta.
+    expect(resultado).toMatchObject({
+      partidosAnalizados: 3,
+      empezoGanando: { partidos: 3, ganados: 1, empatados: 1, perdidos: 1 },
+      empezoPerdiendo: { partidos: 0 },
+      empezoGanandoYPerdio: [{ fecha: '2026-10-05', rival: 'Leones', marcador: '1-2' }],
+      empezoGanandoYEmpato: [{ fecha: '2026-09-21', rival: 'Tigres' }],
+      remontadas: [],
+    });
+    expect(resultado.estuvoGanandoYNoGano).toHaveLength(2);
+    expect(resultado).not.toHaveProperty('noAnalizados');
+  });
+
+  it('sin minutos y con goles de los dos lados, el partido queda afuera y se avisa', async () => {
+    const datos = temporadaDePrueba();
+    const porPartido = datos.porPartido.map((p) =>
+      p.partidoId === 'p3'
+        ? {
+            ...p,
+            cronologia: {
+              ...p.cronologia!,
+              goles: p.cronologia!.goles.map((g) => ({ ...g, minuto: null, tiempo: null })),
+            },
+          }
+        : p,
+    );
+    const h = new HerramientasEquipo({ ...datos, porPartido }, new Seudonimos(datos.plantilla));
+    const resultado = (await h.ejecutar('evolucion_marcador', { ambito: 'temporada' })) as Record<
+      string,
+      unknown
+    >;
+
+    expect(resultado).toMatchObject({ partidosAnalizados: 2, empezoGanandoYPerdio: [] });
+    expect(resultado.noAnalizados).toContain('1 sin minuto');
+  });
+});
+
 describe('HerramientasEquipo: ranking_jugada', () => {
   it('las cantidades van ordenadas por total, con el ritmo cada 60 como dato', async () => {
     const resultado = (await herramientas().ejecutar('ranking_jugada', {

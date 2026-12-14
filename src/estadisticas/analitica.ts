@@ -627,3 +627,85 @@ export function rankingPorTotal(
     empate: ordenados.some((o, j) => j !== i && o.total === p.total),
   }));
 }
+
+export type ResultadoFinal = 'ganado' | 'empatado' | 'perdido';
+
+/** Cómo fue cambiando el marcador de un partido. */
+export interface EvolucionPartido {
+  partidoId: string;
+  /** Quién hizo el primer gol; null si terminó 0-0. */
+  primerGol: 'propio' | 'rival' | null;
+  final: ResultadoFinal;
+  /** Si en algún momento fue ganando o perdiendo. */
+  estuvoGanando: boolean;
+  estuvoPerdiendo: boolean;
+}
+
+export interface EvolucionMarcador {
+  partidos: EvolucionPartido[];
+  /** Con goles de los dos lados pero sin minuto: no se sabe en qué orden cayeron. */
+  sinOrden: string[];
+  /** Los goles cargados no suman el marcador final: la evolución no sería la real. */
+  incompletos: string[];
+}
+
+/**
+ * Quién marcó primero y cómo terminó cada partido, ordenando los goles por
+ * tiempo y minuto. Si todos los goles son del mismo lado (o no hubo), el
+ * orden no importa y el partido entra aunque no tenga reloj.
+ */
+export function evolucionMarcador(
+  porPartido: readonly RendimientoPartido[],
+  finales: ReadonlyMap<string, { propio: number; rival: number }>,
+): EvolucionMarcador {
+  const resultado: EvolucionMarcador = { partidos: [], sinOrden: [], incompletos: [] };
+
+  for (const partido of porPartido) {
+    const final = finales.get(partido.partidoId);
+
+    if (!final) continue;
+
+    const goles = partido.cronologia?.goles ?? [];
+    const aFavor = goles.filter((g) => g.aFavor).length;
+
+    if (aFavor !== final.propio || goles.length - aFavor !== final.rival) {
+      resultado.incompletos.push(partido.partidoId);
+      continue;
+    }
+
+    const deUnSoloLado = aFavor === 0 || aFavor === goles.length;
+
+    if (!deUnSoloLado && goles.some((g) => g.minuto === null || g.tiempo === null)) {
+      resultado.sinOrden.push(partido.partidoId);
+      continue;
+    }
+
+    const ordenados = [...goles].sort(
+      (a, b) => (a.tiempo ?? 0) - (b.tiempo ?? 0) || (a.minuto ?? 0) - (b.minuto ?? 0),
+    );
+    let diferencia = 0;
+    let estuvoGanando = false;
+    let estuvoPerdiendo = false;
+
+    for (const gol of ordenados) {
+      diferencia += gol.aFavor ? 1 : -1;
+      estuvoGanando ||= diferencia > 0;
+      estuvoPerdiendo ||= diferencia < 0;
+    }
+
+    resultado.partidos.push({
+      partidoId: partido.partidoId,
+      primerGol: ordenados.length === 0 ? null : ordenados[0].aFavor ? 'propio' : 'rival',
+      final:
+        final.propio > final.rival
+          ? 'ganado'
+          : final.propio === final.rival
+            ? 'empatado'
+            : 'perdido',
+      estuvoGanando,
+      estuvoPerdiendo,
+    });
+  }
+
+  return resultado;
+}
