@@ -65,7 +65,13 @@ export const personas = pgTable(
      */
     inactivacionProgramadaPara: date('inactivacion_programada_para'),
   },
-  (t) => [index('idx_personas_academia').on(t.academiaId, t.estado)],
+  (t) => [
+    index('idx_personas_academia').on(t.academiaId, t.estado),
+    // Para el cierre diario sobre toda la base (`NinosService.aplicarCierres`).
+    index('idx_personas_inactivacion_programada')
+      .on(t.inactivacionProgramadaPara)
+      .where(sql`estado = 'activo' and inactivacion_programada_para is not null`),
+  ],
 );
 
 export const jugadores = pgTable(
@@ -91,6 +97,8 @@ export const jugadores = pgTable(
     index('idx_jugadores_equipo')
       .on(t.equipoId)
       .where(sql`activo`),
+    // Fichas de un niño (/ninos y el vínculo entre equipos).
+    index('idx_jugadores_persona').on(t.personaId),
     // C9: dos jugadores activos del mismo equipo no pueden compartir dorsal.
     uniqueIndex('jugadores_equipo_dorsal_key')
       .on(t.equipoId, t.dorsal)

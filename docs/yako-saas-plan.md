@@ -18,7 +18,7 @@ La base de producción tiene **datos reales** del equipo con el que se probó el
 - **Respaldo antes de cada migración en producción** (`pg_dump` completo, guardado fuera de Railway y Supabase), con la prueba de que se puede restaurar.
 - **Ensayo en una copia**: cada migración se corre primero contra una copia restaurada de producción, comparando el conteo de filas y una muestra de valores por tabla antes y después. Si algo difiere, no se aplica.
 - **La academia del prototipo no se bloquea ni se factura**: su cuenta se crea como `exenta` (o en gracia indefinida) para que nunca pase a solo lectura ni se le cobre, y para que sirva de demo.
-- **Los cambios de comportamiento no reinterpretan el historial**: las nuevas reglas de niño activo o inactivo no ocultan partidos, eventos ni estadísticas pasadas. Todo niño del prototipo arranca **activo**.
+- **Los cambios de comportamiento no reinterpretan el historial**: las nuevas reglas de niño activo o inactivo no ocultan partidos, eventos ni estadísticas pasadas. Todo niño del prototipo con alguna ficha activa arranca **activo**; los que ya estaban de baja en todos sus equipos arrancan **inactivos** (no se cobran), como hace la migración 0024.
 - En la Fase 1A, `jugadores.activo` **no se modifica**. Solo se suma la regla de la persona a nivel academia.
 - La regla queda escrita en `docs/yako-saas-plan.md` y en la plantilla o descripción de cada PR que toque la base de datos.
 

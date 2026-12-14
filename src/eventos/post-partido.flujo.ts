@@ -1,3 +1,4 @@
+import { textos as textosJugadores } from '../textos/jugadores';
 import type { Boton, RespuestaBot } from '../channels/channel.types';
 import { botonesDeOpciones } from '../conversacion/pasos-comunes/opciones';
 import { CLAVE_EQUIPO_ID } from '../conversacion/pasos-comunes/selector-equipo';
@@ -237,6 +238,16 @@ function pasoJugadorLibre(id: string, cfg: ConfigJugadorLibre): Paso {
 
       const equipoId = leerTexto(ctx.datos, CLAVE_EQUIPO_ID);
       const { jugador } = await cfg.jugadores.resolverOCrear(equipoId, parseado);
+
+      // Inactivo en la academia: no se le cargan goles ni minutos (se activa en /ninos).
+      if (jugador.inactivoEnAcademia) {
+        return {
+          tipo: 'repetir',
+          respuesta: {
+            texto: textosJugadores.cargarPlantilla.inactivoEnAcademia(describirJugador(jugador)),
+          },
+        };
+      }
 
       return cfg.alResolver(ctx, jugador);
     },

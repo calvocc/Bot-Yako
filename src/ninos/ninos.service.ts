@@ -48,6 +48,19 @@ export class NinosService {
   async listar(academiaId: string, hoy: string = hoyLocal()): Promise<NinoAcademia[]> {
     await this.aplicarCierres(hoy, academiaId);
 
+    return this.consultar(academiaId);
+  }
+
+  /**
+   * Un niño, filtrado en SQL. No aplica los cierres: lo abre `/ninos` desde
+   * la lista, que ya los aplicó, y cada acción revisa el estado al escribir.
+   */
+  async obtener(academiaId: string, personaId: string): Promise<NinoAcademia | null> {
+    const [nino] = await this.consultar(academiaId, personaId);
+    return nino ?? null;
+  }
+
+  private async consultar(academiaId: string, personaId?: string): Promise<NinoAcademia[]> {
     const filas = await this.db.db
       .select({
         personaId: personas.id,
@@ -61,20 +74,17 @@ export class NinosService {
       .from(personas)
       .leftJoin(jugadores, eq(jugadores.personaId, personas.id))
       .leftJoin(equipos, eq(equipos.id, jugadores.equipoId))
-      .where(and(eq(personas.academiaId, academiaId), ne(personas.estado, 'archivado')))
+      .where(
+        and(
+          eq(personas.academiaId, academiaId),
+          ne(personas.estado, 'archivado'),
+          personaId ? eq(personas.id, personaId) : undefined,
+        ),
+      )
       .groupBy(personas.id)
       .orderBy(asc(personas.nombre));
 
     return filas.map((f) => ({ ...f, equipos: (f.equipos ?? []).sort() }));
-  }
-
-  async obtener(
-    academiaId: string,
-    personaId: string,
-    hoy: string = hoyLocal(),
-  ): Promise<NinoAcademia | null> {
-    const lista = await this.listar(academiaId, hoy);
-    return lista.find((n) => n.personaId === personaId) ?? null;
   }
 
   /** Activa a un niño inactivo, o cancela su inactivación si estaba programada. */
@@ -188,6 +198,8 @@ export class NinosService {
         ),
       );
 
+    let aplicadas = 0;
+
     for (const { id, hasta } of vencidas) {
       await this.db.db.transaction(async (tx) => {
         const [aplicada] = await tx
@@ -212,10 +224,12 @@ export class NinosService {
             and(eq(personasPeriodosActivos.personaId, id), isNull(personasPeriodosActivos.hasta)),
           );
         await this.auditar(tx, id, 'inactivar', hasta!, undefined);
+        aplicadas++;
       });
     }
 
-    return vencidas.length;
+    // Solo las que aplicó esta corrida: otra pudo ganarle o el admin cancelar.
+    return aplicadas;
   }
 
   private async cancelarEn(

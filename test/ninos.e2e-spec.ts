@@ -18,10 +18,10 @@ import { ninosFacturables, type Periodo } from '../src/facturacion/periodos';
 import { IdentidadModule } from '../src/identidad/identidad.module';
 import { IdentidadService } from '../src/identidad/identidad.service';
 import { MembresiasService } from '../src/identidad/membresias.service';
-import { JugadoresService } from '../src/jugadores/jugadores.service';
+import { DorsalOcupadoError, JugadoresService } from '../src/jugadores/jugadores.service';
 import { NinosService } from '../src/ninos/ninos.service';
 import { OrganizacionModule } from '../src/organizacion.module';
-import { hoyLocal } from '../src/partidos/fechas';
+import { hoyLocal, sumarDias } from '../src/partidos/fechas';
 
 /**
  * Niños activos e inactivos en la academia (sección 6.3 y 6.4 de
@@ -211,10 +211,11 @@ describe('Niños de la academia (e2e)', () => {
     );
     expect(await membresias.rolEn(papa.usuarioId, sub11.id)).toBe('viewer');
 
-    // Programado para ayer: ya pasó la fecha, así que ya no se ve.
+    // Programado para ayer (en Colombia, no en la zona de la base): ya pasó
+    // la fecha, así que ya no se ve.
     await ninos.programarInactivacion(academia.id, personaId, admin.usuarioId);
     await db.db.execute(
-      sql`update personas set inactivacion_programada_para = current_date - 1 where id = ${personaId}`,
+      sql`update personas set inactivacion_programada_para = ${sumarDias(hoyLocal(), -1)} where id = ${personaId}`,
     );
 
     expect(await membresias.rolEn(papa.usuarioId, sub11.id)).toBeNull();
@@ -234,7 +235,7 @@ describe('Niños de la academia (e2e)', () => {
     expect(adaptador.ultimoTexto).toContain('sigue activo hasta');
 
     await procesador.procesar(seleccionDePrueba('nn:lista', admin));
-    expect(adaptador.ultimoTexto).toContain('Se inactivan al cierre del mes: 1');
+    expect(adaptador.ultimoTexto).toContain('De esos, se inactivan al cierre del mes: 1');
     expect(adaptador.ultimosBotones.some((b) => b.texto === '⏳ Juan')).toBe(true);
 
     // Todavía es el mismo mes: sigue en el equipo.
@@ -270,5 +271,97 @@ describe('Niños de la academia (e2e)', () => {
       'inactivo en la academia',
     );
     expect((await jugadores.listar(sub11.id)).map((j) => j.nombre)).not.toContain('Lucas');
+  });
+  it('de baja en el equipo e inactivo en la academia: tampoco se reactiva desde /plantilla', async () => {
+    const { admin, sub11, lucas } = await escenario('Doble baja');
+    const personaId = await personaDe(lucas.id);
+
+    // El estado en que la migración 0024 dejó a los que ya estaban de baja.
+    await jugadores.desactivar(sub11.id, lucas.id);
+    await db.db.execute(sql`update personas set estado = 'inactivo' where id = ${personaId}`);
+
+    await procesador.procesar(textoDePrueba('/plantilla', admin));
+    await procesador.procesar(seleccionDePrueba('pl:agregar', admin));
+    await procesador.procesar(seleccionDePrueba('pl:m:lista', admin));
+    await procesador.procesar(textoDePrueba('Lucas, 9', admin));
+
+    expect(adaptador.enviados.map((e) => e.respuesta.texto).join('\n')).toContain(
+      'inactivo en la academia',
+    );
+    const [ficha] = await db.db.execute(sql`select activo from jugadores where id = ${lucas.id}`);
+    expect(ficha.activo).toBe(false);
+  });
+
+  it('el dorsal de un niño inactivo en la academia sigue reservado, sin dejar personas sueltas', async () => {
+    const { academia, sub11, juan } = await escenario('Dorsal');
+    await db.db.execute(
+      sql`update personas set estado = 'inactivo' where id = ${await personaDe(juan.id)}`,
+    );
+    const contar = async () =>
+      (
+        await db.db.execute(
+          sql`select count(*)::int as n from personas where academia_id = ${academia.id}`,
+        )
+      )[0].n as number;
+    const antes = await contar();
+
+    await expect(jugadores.crear(sub11.id, 'Tomás', 7)).rejects.toBeInstanceOf(DorsalOcupadoError);
+    await expect(
+      jugadores.actualizarDorsal(sub11.id, (await jugadores.crear(sub11.id, 'Tomás')).id, 7),
+    ).rejects.toBeInstanceOf(DorsalOcupadoError);
+
+    // El alta fallida no dejó un niño activo sin ficha (solo el Tomás sin dorsal).
+    expect(await contar()).toBe(antes + 1);
+
+    // Dándolo de baja en el equipo se libera el dorsal.
+    expect((await jugadores.listarEnEquipo(sub11.id)).map((j) => j.nombre)).toContain('Juan');
+    await jugadores.desactivar(sub11.id, juan.id);
+    expect((await jugadores.crear(sub11.id, 'Martín', 7)).dorsal).toBe(7);
+  });
+
+  it('al cargar un evento, un niño inactivo en la academia se reconoce como tal', async () => {
+    const { sub11, juan } = await escenario('Evento');
+    await db.db.execute(
+      sql`update personas set estado = 'inactivo' where id = ${await personaDe(juan.id)}`,
+    );
+
+    const { jugador, creado } = await jugadores.resolverOCrear(sub11.id, { nombre: 'Juan' });
+
+    expect(creado).toBe(false);
+    expect(jugador.inactivoEnAcademia).toBe(true);
+  });
+
+  it('renombrar en /editarjugador también corrige el nombre del niño en la academia', async () => {
+    const { sub11, juan } = await escenario('Nombre');
+
+    await jugadores.actualizarNombre(sub11.id, juan.id, 'Juan Pablo');
+
+    const [persona] = await db.db.execute(
+      sql`select nombre from personas where id = ${await personaDe(juan.id)}`,
+    );
+    expect(persona.nombre).toBe('Juan Pablo');
+  });
+
+  it('/ninos pagina las academias grandes y distingue a los que se llaman igual', async () => {
+    const { admin, academia, sub11 } = await escenario('Grande');
+    const sub13 = await equipos.crear(
+      academia.id,
+      'Sub-13',
+      { cantidadTiempos: 2, minutosPorTiempo: 25 },
+      admin.usuarioId,
+    );
+    for (let i = 1; i <= 45; i++)
+      await jugadores.crear(sub11.id, `Niño ${String(i).padStart(2, '0')}`);
+    await jugadores.crear(sub13.id, 'Juan');
+
+    await procesador.procesar(textoDePrueba('/ninos', admin));
+    expect(adaptador.ultimoTexto).toContain('Página 1 de 2');
+    expect(adaptador.ultimosBotones.length).toBeLessThanOrEqual(100);
+    expect(adaptador.ultimosBotones.some((b) => b.texto === '✅ Juan (Sub-11)')).toBe(true);
+    expect(adaptador.ultimosBotones.some((b) => b.texto === '✅ Juan (Sub-13)')).toBe(true);
+
+    const siguiente = adaptador.ultimosBotones.find((b) => b.texto.includes('Siguientes'));
+    await procesador.procesar(seleccionDePrueba(siguiente!.id, admin));
+    expect(adaptador.ultimoTexto).toContain('Página 2 de 2');
   });
 });

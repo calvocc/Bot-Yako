@@ -12,11 +12,16 @@ export const textos = {
       `👥 Niños de ${academia}`,
       '',
       `✅ Activos: ${activos}`,
-      ...(programados > 0 ? [`⏳ Se inactivan al cierre del mes: ${programados}`] : []),
+      ...(programados > 0 ? [`⏳ De esos, se inactivan al cierre del mes: ${programados}`] : []),
       `⛔ Inactivos: ${inactivos}`,
       '',
       'Los niños activos de cada mes son los que se cobran. Toca uno para cambiarlo:',
     ].join('\n'),
+
+  pagina: (actual: number, total: number) => `Página ${actual} de ${total}.`,
+  sinEquipo: 'sin equipo',
+  botonAnteriores: '◀ Anteriores',
+  botonSiguientes: 'Siguientes ▶',
 
   icono: (estado: string, programado: boolean) =>
     programado ? '⏳' : estado === 'activo' ? '✅' : '⛔',

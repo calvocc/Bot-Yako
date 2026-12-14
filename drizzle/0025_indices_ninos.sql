@@ -1,0 +1,2 @@
+CREATE INDEX "idx_jugadores_persona" ON "jugadores" USING btree ("persona_id");--> statement-breakpoint
+CREATE INDEX "idx_personas_inactivacion_programada" ON "personas" USING btree ("inactivacion_programada_para") WHERE estado = 'activo' and inactivacion_programada_para is not null;

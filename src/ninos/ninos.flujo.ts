@@ -23,6 +23,14 @@ const ID_INACTIVAR = 'nn:inactivar';
 const ID_CANCELAR = 'nn:cancelar';
 const ID_ACTIVAR = 'nn:activar';
 const ID_LISTA = 'nn:lista';
+const PREFIJO_PAGINA = 'nn:pg:';
+const CLAVE_PAGINA = 'ninosPagina';
+
+/**
+ * Niños por página. Telegram rechaza más de 100 botones en un mensaje y una
+ * academia puede tener 150: se pagina con margen para los de navegación.
+ */
+export const NINOS_POR_PAGINA = 40;
 const ID_LISTO = 'nn:listo';
 
 const BOTONES_DESPUES: Boton[] = [
@@ -119,17 +127,34 @@ export class NinosFlujo {
 
         const programados = lista.filter((n) => n.inactivacionProgramadaPara).length;
         const activos = lista.filter((n) => n.estado === 'activo').length;
+        const paginas = Math.ceil(lista.length / NINOS_POR_PAGINA);
+        const pagina = Math.min(Number(ctx.datos[CLAVE_PAGINA] ?? 0) || 0, paginas - 1);
+        const desde = pagina * NINOS_POR_PAGINA;
+        const etiquetas = etiquetasDe(lista);
+
+        const navegacion: Boton[] = [
+          ...(pagina > 0
+            ? [{ id: `${PREFIJO_PAGINA}${pagina - 1}`, texto: textos.botonAnteriores }]
+            : []),
+          ...(pagina < paginas - 1
+            ? [{ id: `${PREFIJO_PAGINA}${pagina + 1}`, texto: textos.botonSiguientes }]
+            : []),
+        ];
 
         return {
           respuesta: {
-            texto: textos.resumen(academia, activos, programados, lista.length - activos),
+            texto: [
+              textos.resumen(academia, activos, programados, lista.length - activos),
+              ...(paginas > 1 ? ['', textos.pagina(pagina + 1, paginas)] : []),
+            ].join('\n'),
             botones: [
               ...botonesDeOpciones(
-                lista.map((n) => ({
+                lista.slice(desde, desde + NINOS_POR_PAGINA).map((n) => ({
                   id: `${PREFIJO_NINO}${n.personaId}`,
-                  texto: `${textos.icono(n.estado, Boolean(n.inactivacionProgramadaPara))} ${n.nombre}`,
+                  texto: `${textos.icono(n.estado, Boolean(n.inactivacionProgramadaPara))} ${etiquetas.get(n.personaId)}`,
                 })),
               ),
+              ...navegacion,
               { id: ID_LISTO, texto: textos.botonListo },
             ],
           },
@@ -138,6 +163,14 @@ export class NinosFlujo {
 
       recibir: (ctx: ContextoFlujo): Promise<Transicion> => {
         const seleccion = ctx.mensaje.seleccionId ?? '';
+
+        if (seleccion.startsWith(PREFIJO_PAGINA)) {
+          return Promise.resolve({
+            tipo: 'ir',
+            pasoId: PASOS.lista,
+            datos: { [CLAVE_PAGINA]: Number(seleccion.slice(PREFIJO_PAGINA.length)) || 0 },
+          });
+        }
 
         if (!seleccion.startsWith(PREFIJO_NINO)) return Promise.resolve(finalizar(textos.fin()));
 
@@ -215,6 +248,28 @@ export class NinosFlujo {
       },
     };
   }
+}
+
+/**
+ * Rótulo de cada niño. Si dos se llaman igual (Mateo en Sub-9 y en Sub-13)
+ * se agrega el equipo, para distinguirlos antes de entrar.
+ */
+function etiquetasDe(lista: readonly NinoAcademia[]): Map<string, string> {
+  const repetidos = new Map<string, number>();
+
+  for (const n of lista) {
+    const clave = n.nombre.trim().toLowerCase();
+    repetidos.set(clave, (repetidos.get(clave) ?? 0) + 1);
+  }
+
+  return new Map(
+    lista.map((n) => [
+      n.personaId,
+      (repetidos.get(n.nombre.trim().toLowerCase()) ?? 0) > 1
+        ? `${n.nombre} (${n.equipos.join(', ') || textos.sinEquipo})`
+        : n.nombre,
+    ]),
+  );
 }
 
 function accionDe(nino: NinoAcademia): Boton {
