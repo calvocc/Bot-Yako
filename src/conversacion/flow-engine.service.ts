@@ -117,6 +117,18 @@ export class FlowEngine {
     return sesion !== null;
   }
 
+  /** ¿La conversación abierta está en un paso que solo entiende botones? */
+  async esperaSoloBotones(mensaje: MensajeEntrante): Promise<boolean> {
+    const sesion = await this.sesiones.leer({
+      canal: mensaje.canal,
+      canalUserId: mensaje.canalUserId,
+    });
+
+    return (
+      sesion !== null && !!this.registro.obtenerPaso(sesion.flujoId, sesion.pasoId)?.soloBotones
+    );
+  }
+
   async abandonar(mensaje: MensajeEntrante): Promise<void> {
     await this.sesiones.borrar({ canal: mensaje.canal, canalUserId: mensaje.canalUserId });
   }

@@ -182,6 +182,30 @@ describe('Preguntas a la IA por texto libre (e2e)', () => {
     expect(proveedor.pedidos).toHaveLength(0);
   });
 
+  it('texto escrito en un menú de /stats es una pregunta: cierra el menú y va a la IA', async () => {
+    const { decir, tocar } = await escenario('DesdeStats');
+
+    await decir('/stats');
+
+    const menu = adaptador.ultimo.respuesta;
+
+    expect(menu.botones?.length).toBeGreaterThan(0);
+    expect(proveedor.pedidos).toHaveLength(0);
+
+    guion.push({ texto: 'J19 todavía no jugó.' });
+    await decir('como le fue a hernan esta temporada');
+
+    expect(adaptador.ultimo.respuesta.texto).toContain('Hernán Rosas todavía no jugó.');
+    expect(proveedor.pedidos[0].mensajes.at(-1)).toMatchObject({
+      texto: 'como le fue a J19 esta temporada',
+    });
+
+    // El menú de /stats quedó cerrado: al terminar la pregunta, sus botones ya no responden.
+    await tocar('pregunta:fin');
+    await tocar(menu.botones![0].id);
+    expect(adaptador.ultimo.respuesta.texto).toContain('ya no está disponible');
+  });
+
   it('/pregunta ya no existe: las preguntas van sin comando', async () => {
     const { decir } = await escenario('SinComando');
 
