@@ -166,7 +166,9 @@ describe('AgenteService', () => {
 
     const sistema = proveedor.pedidos[0].sistema;
 
-    expect(sistema.startsWith('Eres el asistente de estadísticas de Yako')).toBe(true);
+    expect(sistema.startsWith('Eres el asistente de estadísticas y entrenamiento de Yako')).toBe(
+      true,
+    );
     expect(sistema).toContain('Plantel: J19, J10, J4.');
     expect(sistema).toContain('Torneos de la temporada: Liga del Atlántico, Copa Verano.');
   });
@@ -183,6 +185,16 @@ describe('AgenteService', () => {
     expect(sistema).toContain('Texto plano: sin markdown');
     // El formato y su ejemplo no nombran alias: J19 o S1 podrían ser chicos reales del plantel.
     expect(REGLAS.slice(REGLAS.indexOf('Formato ('))).not.toMatch(/\b[JS]\d+\b/u);
+  });
+
+  it('puede dar consejos de entrenamiento para niños, con su ficha y sin consejos médicos', () => {
+    expect(REGLAS).toContain('consejos de fútbol formativo');
+    expect(REGLAS).toContain('consulta antes ficha_jugador');
+    expect(REGLAS).toContain('sin pesas, sin dietas ni suplementos');
+    expect(REGLAS).toContain('pediatra');
+    expect(REGLAS).toContain('🏃 EJERCICIOS');
+    // Lo que no es fútbol sigue fuera.
+    expect(REGLAS).toContain('no tiene que ver con el fútbol ni con el equipo');
   });
 });
 
