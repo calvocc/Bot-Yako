@@ -201,6 +201,7 @@ export class StatsFlujo {
 
     return {
       id: PASOS_STATS.menu,
+      soloBotones: true,
 
       entrar: async (ctx) => ({ respuesta: await preguntar(ctx) }),
 
@@ -257,6 +258,7 @@ export class StatsFlujo {
 
     return {
       id: PASOS_STATS.temporada,
+      soloBotones: true,
 
       entrar: async (ctx) => ({ respuesta: await preguntar(ctx) }),
 
@@ -308,6 +310,7 @@ export class StatsFlujo {
 
     return {
       id: PASOS_STATS.ambito,
+      soloBotones: true,
 
       entrar: async (ctx) => ({ respuesta: await preguntar(ctx) }),
 
@@ -354,6 +357,7 @@ export class StatsFlujo {
 
     return {
       id: PASOS_STATS.competencia,
+      soloBotones: true,
 
       entrar: async (ctx) => ({ respuesta: await preguntar(ctx) }),
 
@@ -398,6 +402,7 @@ export class StatsFlujo {
 
     return {
       id: PASOS_STATS.partido,
+      soloBotones: true,
 
       entrar: async (ctx) => ({ respuesta: await preguntar(ctx) }),
 
@@ -440,6 +445,7 @@ export class StatsFlujo {
 
     return {
       id: PASOS_STATS.jugada,
+      soloBotones: true,
 
       entrar: async (ctx) => ({ respuesta: await preguntar(ctx) }),
 
@@ -462,6 +468,7 @@ export class StatsFlujo {
   private pasoResultado(): Paso {
     return {
       id: PASOS_STATS.resultado,
+      soloBotones: true,
 
       entrar: async (ctx) => ({ respuesta: await this.resultado(ctx) }),
 
@@ -857,6 +864,7 @@ export class StatsFlujo {
   private pasoRival(): Paso {
     return {
       id: PASOS_STATS.rival,
+      soloBotones: true,
 
       entrar: async (ctx) => {
         const respuesta = await this.partidosDelRival(ctx);
@@ -911,6 +919,7 @@ export class StatsFlujo {
   private pasoJugador(): Paso {
     return {
       id: PASOS_STATS.jugador,
+      soloBotones: true,
 
       entrar: async (ctx) => ({ respuesta: await this.ficha(ctx) }),
 

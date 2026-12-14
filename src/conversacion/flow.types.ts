@@ -43,6 +43,12 @@ export interface Paso {
    * informativo y el flujo termina ahí.
    */
   recibir?(ctx: ContextoFlujo): Promise<Transicion>;
+  /**
+   * El paso solo entiende botones: si llega texto escrito, no es una
+   * respuesta para él sino una pregunta nueva. El router cierra el flujo y
+   * se lo pasa al texto libre (la IA), si hay quien lo atienda.
+   */
+  readonly soloBotones?: boolean;
 }
 
 export interface Flujo {

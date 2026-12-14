@@ -148,16 +148,28 @@ export class Router {
       return this.aplicar(mensaje, await manejador.ejecutar(contexto, usuarioId), usuarioId);
     }
 
+    const texto = mensaje.texto?.trim();
+    const textoSuelto = !!texto && !mensaje.seleccionId && !!this.textoLibre;
+
+    // Texto escrito en un menú que solo tiene botones: es una pregunta nueva,
+    // no una respuesta al menú. Si el texto libre la atiende, el menú se cierra.
+    if (textoSuelto && (await this.motor.esperaSoloBotones(mensaje))) {
+      const resultado = await this.textoLibre!({ mensaje, argumento: texto }, usuarioId);
+
+      if (resultado) {
+        await this.motor.abandonar(mensaje);
+        return this.aplicar(mensaje, resultado, usuarioId);
+      }
+    }
+
     const enFlujo = await this.motor.continuar(mensaje, usuarioId);
 
     // Solo si de verdad no había flujo se orienta al usuario; un flujo que
     // terminó sin nada que decir no es un botón caducado.
     if (enFlujo.manejado) return enFlujo.respuesta;
 
-    const texto = mensaje.texto?.trim();
-
-    if (texto && !mensaje.seleccionId && this.textoLibre) {
-      const resultado = await this.textoLibre({ mensaje, argumento: texto }, usuarioId);
+    if (textoSuelto) {
+      const resultado = await this.textoLibre!({ mensaje, argumento: texto }, usuarioId);
 
       if (resultado) return this.aplicar(mensaje, resultado, usuarioId);
     }
