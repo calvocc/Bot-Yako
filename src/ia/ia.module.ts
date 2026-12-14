@@ -7,7 +7,7 @@ import { EstadisticasModule } from '../estadisticas.module';
 import { RegistroAnalisis } from '../estadisticas/analisis';
 import { IdentidadModule } from '../identidad/identidad.module';
 import { MembresiasService } from '../identidad/membresias.service';
-import { OpenAiAdaptador } from './adaptadores/openai.adaptador';
+import { META_BASE_URL, OpenAiAdaptador } from './adaptadores/openai.adaptador';
 import { AgenteService } from './agente.service';
 import { ConsultasIaRepo } from './consultas-ia.repo';
 import {
@@ -19,15 +19,29 @@ import {
 import { ProveedorIa, ProveedorIaApagado } from './proveedor-ia';
 import { ReporteIaService } from './reporte.service';
 
-/** El adaptador que corresponde a `IA_PROVEEDOR`; apagado si falta su clave. */
-export function proveedorDesdeConfig(config: TypedConfigService): ProveedorIa {
-  const modelo = config.get('IA_MODELO');
+/** El modelo de cada proveedor cuando `IA_MODELO` no dice otro. */
+export const MODELO_POR_DEFECTO = { openai: 'gpt-4o-mini', meta: 'muse-spark-1.3' } as const;
 
-  switch (config.get('IA_PROVEEDOR')) {
+/**
+ * El adaptador que corresponde a `IA_PROVEEDOR`; apagado si falta su clave.
+ * Se usa solo el elegido: cambiar de IA es cambiar la variable.
+ */
+export function proveedorDesdeConfig(config: TypedConfigService): ProveedorIa {
+  const proveedor = config.get('IA_PROVEEDOR');
+  const modelo = config.get('IA_MODELO') ?? MODELO_POR_DEFECTO[proveedor];
+
+  switch (proveedor) {
     case 'openai': {
       const clave = config.get('OPENAI_API_KEY');
 
       return clave ? new OpenAiAdaptador(modelo, clave) : new ProveedorIaApagado();
+    }
+    case 'meta': {
+      const clave = config.get('META_API_KEY');
+
+      return clave
+        ? new OpenAiAdaptador(modelo, clave, { proveedor: 'meta', baseURL: META_BASE_URL })
+        : new ProveedorIaApagado();
     }
   }
 }

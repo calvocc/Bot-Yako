@@ -1,6 +1,6 @@
 import type { TypedConfigService } from '../config/config.service';
 import { OpenAiAdaptador } from './adaptadores/openai.adaptador';
-import { proveedorDesdeConfig } from './ia.module';
+import { MODELO_POR_DEFECTO, proveedorDesdeConfig } from './ia.module';
 
 const config = (valores: Record<string, unknown>) =>
   ({ get: (clave: string) => valores[clave] }) as unknown as TypedConfigService;
@@ -21,5 +21,44 @@ describe('proveedorDesdeConfig', () => {
 
     expect(proveedor).toBeInstanceOf(OpenAiAdaptador);
     expect(proveedor.modelo).toBe('gpt-4o-mini');
+  });
+
+  it('sin IA_MODELO, usa el modelo por defecto del proveedor', () => {
+    const proveedor = proveedorDesdeConfig(
+      config({ IA_PROVEEDOR: 'openai', OPENAI_API_KEY: 'sk-prueba' }),
+    );
+
+    expect(proveedor.modelo).toBe(MODELO_POR_DEFECTO.openai);
+  });
+
+  it('con IA_PROVEEDOR=meta y su clave, usa Muse con el modelo configurado', () => {
+    const proveedor = proveedorDesdeConfig(
+      config({
+        IA_PROVEEDOR: 'meta',
+        IA_MODELO: 'muse-ember',
+        META_API_KEY: 'meta-prueba',
+        OPENAI_API_KEY: 'sk-prueba',
+      }),
+    );
+
+    expect(proveedor).toBeInstanceOf(OpenAiAdaptador);
+    expect(proveedor.proveedor).toBe('meta');
+    expect(proveedor.modelo).toBe('muse-ember');
+  });
+
+  it('con IA_PROVEEDOR=meta sin su clave, la IA queda apagada aunque haya clave de OpenAI', () => {
+    const proveedor = proveedorDesdeConfig(
+      config({ IA_PROVEEDOR: 'meta', OPENAI_API_KEY: 'sk-prueba' }),
+    );
+
+    expect(proveedor.activo).toBe(false);
+  });
+
+  it('con IA_PROVEEDOR=meta sin IA_MODELO, usa el modelo por defecto de Meta', () => {
+    const proveedor = proveedorDesdeConfig(
+      config({ IA_PROVEEDOR: 'meta', META_API_KEY: 'meta-prueba' }),
+    );
+
+    expect(proveedor.modelo).toBe(MODELO_POR_DEFECTO.meta);
   });
 });
