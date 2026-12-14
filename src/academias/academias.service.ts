@@ -2,18 +2,28 @@ import { Injectable } from '@nestjs/common';
 import { eq } from 'drizzle-orm';
 import { DbService } from '../db/db.service';
 import { academias } from '../db/schema';
+import { abrirCuentaEn } from '../facturacion/cuentas.repo';
+import { hoyLocal } from '../partidos/fechas';
 
 @Injectable()
 export class AcademiasService {
   constructor(private readonly db: DbService) {}
 
-  async crear(nombre: string): Promise<{ id: string; nombre: string }> {
-    const [fila] = await this.db.db
-      .insert(academias)
-      .values({ nombre })
-      .returning({ id: academias.id, nombre: academias.nombre });
+  /**
+   * Crea la academia con su cuenta en gracia, juntas: una academia sin
+   * cuenta no se podría facturar (ver `docs/yako-saas-producto.md`, 6.5).
+   */
+  async crear(nombre: string, hoy: string = hoyLocal()): Promise<{ id: string; nombre: string }> {
+    return this.db.db.transaction(async (tx) => {
+      const [fila] = await tx
+        .insert(academias)
+        .values({ nombre })
+        .returning({ id: academias.id, nombre: academias.nombre });
 
-    return fila;
+      await abrirCuentaEn(tx, fila.id, hoy);
+
+      return fila;
+    });
   }
 
   async obtener(academiaId: string): Promise<{ id: string; nombre: string } | null> {

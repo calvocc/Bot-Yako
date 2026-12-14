@@ -1,6 +1,7 @@
 import type { Boton } from '../../channels/channel.types';
 import type { EquipoDelUsuario, MembresiasService } from '../../identidad/membresias.service';
 import type { Rol } from '../../identidad/roles';
+import { textos as textosFacturacion } from '../../textos/facturacion';
 import { textos } from '../../textos/pasos-comunes';
 import type { ContextoFlujo, Entrada, Paso, Transicion } from '../flow.types';
 
@@ -42,6 +43,13 @@ export function pasoSelectorEquipo(
   const { siguiente, rolMinimo, pregunta = textos.selectorEquipo.pregunta } = opciones;
   const sinEquipos = opciones.sinEquipos ?? textos.selectorEquipo.sinEquipos;
 
+  // Cargar o editar en una academia en solo lectura no se ofrece; mirar sí.
+  const escribe = rolMinimo === 'editor' || rolMinimo === 'admin';
+  const elegiblesDe = (usuarioId: string) =>
+    escribe
+      ? membresias.equiposParaEscribir(usuarioId, rolMinimo)
+      : membresias.equiposDe(usuarioId, rolMinimo);
+
   const irA = (equipo: EquipoDelUsuario): Transicion => ({
     tipo: 'ir',
     pasoId: siguiente,
@@ -56,9 +64,15 @@ export function pasoSelectorEquipo(
         return { transicion: { tipo: 'finalizar', respuesta: { texto: sinEquipos } } };
       }
 
-      const elegibles = await membresias.equiposDe(ctx.usuarioId, rolMinimo);
+      const elegibles = await elegiblesDe(ctx.usuarioId);
 
       if (elegibles.length === 0) {
+        if (escribe && (await membresias.equiposDe(ctx.usuarioId, rolMinimo)).length > 0) {
+          return {
+            transicion: { tipo: 'finalizar', respuesta: { texto: textosFacturacion.bloqueado() } },
+          };
+        }
+
         return {
           transicion: {
             tipo: 'finalizar',
@@ -81,7 +95,7 @@ export function pasoSelectorEquipo(
     },
 
     async recibir(ctx: ContextoFlujo): Promise<Transicion> {
-      const elegidos = await membresias.equiposDe(ctx.usuarioId ?? '', rolMinimo);
+      const elegidos = await elegiblesDe(ctx.usuarioId ?? '');
       const seleccion = ctx.mensaje.seleccionId;
 
       const equipo = seleccion?.startsWith(PREFIJO_SELECCION)

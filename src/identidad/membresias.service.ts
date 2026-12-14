@@ -33,9 +33,39 @@ export interface MiembroDelEquipo {
   rol: Rol;
 }
 
+/** Qué academias, de las dadas, están en solo lectura (lo provee facturación). */
+export type ConsultaSoloLectura = (academiaIds: string[]) => Promise<Set<string>>;
+
 @Injectable()
 export class MembresiasService {
+  private soloLectura?: ConsultaSoloLectura;
+
   constructor(private readonly db: DbService) {}
+
+  /**
+   * Facturación avisa qué academias están en solo lectura. Es un gancho y no
+   * una dependencia para no atar identidad a facturación (que ya depende de
+   * identidad). Sin gancho, ninguna academia está bloqueada.
+   */
+  registrarConsultaSoloLectura(consulta: ConsultaSoloLectura): void {
+    if (this.soloLectura) throw new Error('La consulta de solo lectura ya estaba registrada');
+
+    this.soloLectura = consulta;
+  }
+
+  /**
+   * Como `equiposDe`, pero sin los equipos de academias en solo lectura (una
+   * factura sin pagar): ahí se puede consultar, no cargar.
+   */
+  async equiposParaEscribir(usuarioId: string, rolMinimo?: Rol): Promise<EquipoDelUsuario[]> {
+    const todos = await this.equiposDe(usuarioId, rolMinimo);
+
+    if (!this.soloLectura || todos.length === 0) return todos;
+
+    const bloqueadas = await this.soloLectura([...new Set(todos.map((e) => e.academiaId))]);
+
+    return todos.filter((e) => !bloqueadas.has(e.academiaId));
+  }
 
   /**
    * Equipos a los que pertenece el usuario, opcionalmente filtrados por el rol

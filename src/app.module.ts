@@ -7,6 +7,7 @@ import { RedisModule } from './core/redis/redis.module';
 import { DbModule } from './db/db.module';
 import { EntrenamientosModule } from './entrenamientos.module';
 import { EstadisticasModule } from './estadisticas.module';
+import { FacturacionModule } from './facturacion.module';
 import { IaModule } from './ia/ia.module';
 import { IdentidadModule } from './identidad/identidad.module';
 import { OrganizacionModule } from './organizacion.module';
@@ -25,6 +26,7 @@ import { PartidosModule } from './partidos.module';
     EstadisticasModule,
     EntrenamientosModule,
     IaModule,
+    FacturacionModule,
     // Va último a propósito: al arrancar publica el menú de comandos, y para
     // entonces los demás módulos ya registraron los suyos.
     TelegramModule,
