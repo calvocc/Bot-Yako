@@ -355,6 +355,11 @@ export interface PuestoRanking {
   conteo: number;
   /** Minutos con reloj, partidos o tiros, según la medida. */
   muestra: number;
+  /**
+   * El conteo en todos los partidos del ámbito. Con la medida cada 60 puede
+   * ser mayor que `conteo`, que solo suma los partidos con reloj.
+   */
+  total: number;
   /** La cifra sin ajustar (cada 60, por partido o %). */
   cruda: number;
   /** La que ordena el ranking: promedio bayesiano con el del equipo. */
@@ -381,6 +386,8 @@ export interface RankingAjustado {
   pocaMuestra: PuestoRanking[];
   /** Quienes no tienen muestra (sin minutos con reloj, sin partidos o sin tiros). */
   sinMuestra: string[];
+  /** Partidos que la medida cada 60 deja afuera por no tener reloj (0 en las otras). */
+  partidosSinReloj: number;
 }
 
 type NotaConteo = Pick<
@@ -452,12 +459,13 @@ export function rankingAjustado(
   porPartido: readonly RendimientoPartido[],
   jugada: JugadaRanking,
 ): RankingAjustado {
-  const porJugador = new Map<string, { conteo: number; muestra: number }>();
-  const sumar = (jugadorId: string, conteo: number, muestra: number) => {
-    const actual = porJugador.get(jugadorId) ?? { conteo: 0, muestra: 0 };
+  const porJugador = new Map<string, { conteo: number; muestra: number; total: number }>();
+  const sumar = (jugadorId: string, conteo: number, muestra: number, total = conteo) => {
+    const actual = porJugador.get(jugadorId) ?? { conteo: 0, muestra: 0, total: 0 };
 
     actual.conteo += conteo;
     actual.muestra += muestra;
+    actual.total += total;
     porJugador.set(jugadorId, actual);
   };
   const jugadores = new Set(porPartido.flatMap((p) => p.notas.map((n) => n.jugadorId)));
@@ -481,11 +489,19 @@ export function rankingAjustado(
     medida = 'cada60';
     peso = PESO_MINUTOS;
 
+    // Sin reloj no hay minutos para la tasa, pero lo que hizo igual va al total.
     for (const partido of porPartido) {
-      if (partido.minutoFinal <= 0) continue;
+      const conReloj = partido.minutoFinal > 0;
 
       for (const nota of partido.notas) {
-        sumar(nota.jugadorId, conteoDe(jugada, nota), partido.minutos.get(nota.jugadorId) ?? 0);
+        const conteo = conteoDe(jugada, nota);
+
+        sumar(
+          nota.jugadorId,
+          conReloj ? conteo : 0,
+          conReloj ? (partido.minutos.get(nota.jugadorId) ?? 0) : 0,
+          conteo,
+        );
       }
     }
   } else {
@@ -514,6 +530,7 @@ export function rankingAjustado(
       jugadorId,
       conteo: d.conteo,
       muestra: d.muestra,
+      total: d.total,
       cruda: redondear((d.conteo / d.muestra) * escala),
       exacta: bayesiano(d.conteo, d.muestra, tasa, peso),
       confianza: confianzaPorMuestra(d.muestra, umbral),
@@ -534,5 +551,6 @@ export function rankingAjustado(
     puestos: hayCalificados ? calificados : todos,
     pocaMuestra: hayCalificados ? todos.filter((p) => p.muestra < umbral.media) : [],
     sinMuestra: [...jugadores].filter((id) => !(porJugador.get(id)?.muestra ?? 0)),
+    partidosSinReloj: medida === 'cada60' ? porPartido.filter((p) => p.minutoFinal <= 0).length : 0,
   };
 }

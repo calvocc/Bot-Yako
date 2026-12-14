@@ -408,6 +408,38 @@ describe('rankingAjustado', () => {
     ]);
   });
 
+  it('un partido sin reloj no entra en la tasa cada 60 pero sí en el total', () => {
+    const ranking = rankingAjustado(
+      [
+        partido('p1', [['a', 50, { goles: 1, recuperaciones: 2 }]]),
+        partido('p2', [['a', 0, { goles: 2, recuperaciones: 3 }]], 0),
+      ],
+      'goles',
+    );
+
+    expect(ranking.partidosSinReloj).toBe(1);
+    expect(ranking.puestos[0]).toMatchObject({ conteo: 1, muestra: 50, total: 3 });
+    expect(
+      rankingAjustado(
+        [
+          partido('p1', [['a', 50, { recuperaciones: 2 }]]),
+          partido('p2', [['a', 0, { recuperaciones: 3 }]], 0),
+        ],
+        'recuperaciones',
+      ).puestos[0],
+    ).toMatchObject({ conteo: 2, total: 5 });
+  });
+
+  it('en porcentaje no hay partidos fuera: el total es el mismo conteo', () => {
+    const ranking = rankingAjustado(
+      [partido('p1', [['a', 0, { goles: 1, tirosAlArco: 2, tirosAfuera: 1 }]], 0)],
+      'precision',
+    );
+
+    expect(ranking.partidosSinReloj).toBe(0);
+    expect(ranking.puestos[0]).toMatchObject({ conteo: 2, total: 2 });
+  });
+
   it('si nadie llega al mínimo, se rankea a todos con el ajuste y nadie queda aparte', () => {
     const ranking = rankingAjustado(
       [

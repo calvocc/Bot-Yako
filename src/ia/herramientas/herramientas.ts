@@ -497,12 +497,18 @@ export class HerramientasEquipo {
         : ranking.medida === 'porcentaje'
           ? '%'
           : 'por partido';
+    const claveConteo =
+      jugada === 'precision' ? 'alArco' : jugada === 'definicion' ? 'goles' : 'total';
+    // Con partidos sin reloj, el conteo de la tasa no es el total del jugador:
+    // se nombra distinto para que no se lea como "cuántos goles tiene".
+    const conRelojAparte = ranking.partidosSinReloj > 0;
     const describir = (p: (typeof ranking.puestos)[number]) => ({
       jugador: this.seudonimos.alias(p.jugadorId),
       ajustado: p.ajustada,
       crudo: p.cruda,
-      [jugada === 'precision' ? 'alArco' : jugada === 'definicion' ? 'goles' : 'total']: p.conteo,
+      [conRelojAparte ? 'enPartidosConReloj' : claveConteo]: p.conteo,
       [muestra]: p.muestra,
+      ...(conRelojAparte ? { totalEnElAmbito: p.total } : {}),
       confianza: p.confianza,
     });
     const puestos = ranking.puestos.map((p, i) => ({ puesto: i + 1, ...describir(p) }));
@@ -525,6 +531,11 @@ export class HerramientasEquipo {
         ? { conPocaMuestraNoRankeados: ranking.pocaMuestra.map(describir) }
         : {}),
       sinMuestra: ranking.sinMuestra.map((id) => this.seudonimos.alias(id)),
+      ...(conRelojAparte
+        ? {
+            partidosSinReloj: `${ranking.partidosSinReloj} partidos se cargaron sin reloj: no entran en el cada 60 ni en "enPartidosConReloj". Para decir cuántos tiene cada uno, usa "totalEnElAmbito", que sí los cuenta.`,
+          }
+        : {}),
       datosNoConfiables: this.noConfiables(r.porPartido),
     };
   }
