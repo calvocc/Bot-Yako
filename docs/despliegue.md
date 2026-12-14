@@ -42,8 +42,10 @@ Dokploy sigue la rama `main` del repo (`customGitBranch: main`, `autoDeploy` ant
 | `TELEGRAM_WEBHOOK_URL`         |      —      | El dominio público de Dokploy                                                             |
 | `REDIS_URL`                    |      —      | Upstash → la URL `rediss://…`                                                             |
 | `OPENAI_API_KEY`               |      —      | platform.openai.com → API keys. Sin ella, la IA queda apagada                             |
-| `IA_PROVEEDOR`                 |      —      | `openai` (por defecto)                                                                    |
-| `IA_MODELO`                    |      —      | `gpt-4o-mini` (por defecto). Cambiar de modelo es solo cambiar esto                       |
+| `META_API_KEY`                 |      —      | dev.meta.ai → API keys. Para `IA_PROVEEDOR=meta`                                          |
+| `IA_ESFUERZO`                  |      —      | Solo Meta: cuánto razona Muse (`low` por defecto; `medium` si responde flojo)             |
+| `IA_PROVEEDOR`                 |      —      | `openai` (por defecto) o `meta` (Muse). Se usa solo el elegido                            |
+| `IA_MODELO`                    |      —      | Por defecto `gpt-4o-mini` (openai) o `muse-ember-1.1` (meta). Cambiar de modelo es esto   |
 | `IA_PREGUNTAS_POR_DIA`         |      —      | Tope de preguntas y análisis del staff por equipo y por día (por defecto 30)              |
 | `IA_PREGUNTAS_FAMILIA_POR_DIA` |      —      | Tope de preguntas y análisis de cada familia por día, aparte del staff (por defecto 5)    |
 
@@ -56,8 +58,10 @@ respondiéndole mal a la gente en mitad de un partido.
 No hay comando: lo que se escribe sin `/` y fuera de otra conversación es una pregunta para la IA.
 El staff (Editor o Admin) pregunta sobre todo el equipo; una familia vinculada a un jugador, solo
 sobre su hijo (las herramientas de plantel no se le ofrecen ni se ejecutan, y la ficha de otro
-chico vuelve como error). Necesita la clave del proveedor (`OPENAI_API_KEY` para
-`IA_PROVEEDOR=openai`). Sin ella el texto suelto se responde como siempre, `/ayuda` no la menciona
+chico vuelve como error). Necesita la clave del proveedor elegido (`OPENAI_API_KEY` para
+`IA_PROVEEDOR=openai`, `META_API_KEY` para `IA_PROVEEDOR=meta`). Los dos pueden tener su clave
+cargada a la vez; se usa solo el de `IA_PROVEEDOR`, y pasar de uno a otro es cambiar esa variable
+(y `IA_MODELO`, si no sirve el de por defecto) y redesplegar. Sin ella el texto suelto se responde como siempre, `/ayuda` no la menciona
 y el log de arranque dice `IA apagada`. Con ella dice `IA activa: openai / gpt-4o-mini`. A la IA nunca le llegan nombres de
 chicos (van como alias, `J19`), y cada respuesta queda en `consultas_ia`, también con alias, para
 comparar modelos y ver las calificaciones 👍/👎.

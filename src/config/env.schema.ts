@@ -49,9 +49,14 @@ export const envSchema = z
      * texto libre no va a la IA y el resto del bot sigue igual. Cambiar de
      * proveedor o de modelo es solo cambiar estas variables (ver `src/ia`).
      */
-    IA_PROVEEDOR: z.enum(['openai']).default('openai'),
-    IA_MODELO: z.string().min(1).default('gpt-4o-mini'),
+    IA_PROVEEDOR: z.enum(['openai', 'meta']).default('openai'),
+    /** Sin esto, el modelo por defecto del proveedor (`MODELO_POR_DEFECTO`). */
+    IA_MODELO: z.string().min(1).optional(),
     OPENAI_API_KEY: z.string().min(1).optional(),
+    /** Meta Model API (Muse), para `IA_PROVEEDOR=meta`. */
+    META_API_KEY: z.string().min(1).optional(),
+    /** Cuánto razona Muse (solo Meta). `low` responde rápido; subir si las respuestas son flojas. */
+    IA_ESFUERZO: z.enum(['minimal', 'low', 'medium', 'high', 'xhigh', 'max']).default('low'),
     /** Preguntas del staff por equipo y por día: tope de costo. */
     IA_PREGUNTAS_POR_DIA: z.coerce.number().int().positive().default(30),
     /** Preguntas de cada familia por día (sobre su hijo), aparte del tope del staff. */
