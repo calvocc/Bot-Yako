@@ -11,6 +11,7 @@ import {
   golesPorTramo,
   JUGADAS_RANKING,
   masMenos,
+  evolucionMarcador,
   rankingAjustado,
   rankingPorTotal,
   type JugadaContable,
@@ -114,6 +115,16 @@ export const DEFINICIONES: HerramientaIa[] = [
     nombre: 'goles_por_tramo',
     descripcion:
       'En qué minutos el equipo marca y recibe goles: por tramos de 10 minutos, por tiempo, y cuántos goles recibió justo después de anotar.',
+    parametros: {
+      type: 'object',
+      properties: conTemporada({ ambito: AMBITO }),
+      required: ['ambito'],
+    },
+  },
+  {
+    nombre: 'evolucion_marcador',
+    descripcion:
+      'Cómo fue cambiando el marcador de cada partido: quién marcó primero, si el equipo empezó ganando o perdiendo y cómo terminó, remontadas y ventajas que se escaparon, con la lista de esos partidos. Úsala para "cuántos partidos empezamos ganando y perdimos", "cuántas remontadas", "qué pasa cuando nos hacen el primer gol".',
     parametros: {
       type: 'object',
       properties: conTemporada({ ambito: AMBITO }),
@@ -273,6 +284,8 @@ export class HerramientasEquipo {
           ambito: r.descripcion,
           ...golesPorTramo(r.porPartido),
         }));
+      case 'evolucion_marcador':
+        return this.conRecorte(datos, anio, texto('ambito'), (r) => this.evolucionMarcador(r));
       case 'minutos_plantel':
         return this.conRecorte(datos, anio, texto('ambito'), (r) => this.minutosPlantel(r));
       case 'lista_partidos':
@@ -559,6 +572,55 @@ export class HerramientasEquipo {
       conAsistencia: partidos.filter((p) => 'asistencias' in p).length,
       partidos,
       nota: 'Cada partido trae solo las jugadas que hizo (las que no aparecen son 0). "minutos" es null en los partidos cargados sin reloj.',
+    };
+  }
+
+  private evolucionMarcador(r: Recorte): unknown {
+    const porId = new Map(r.partidos.map((p) => [p.id, p]));
+    const { partidos, sinOrden, incompletos } = evolucionMarcador(
+      r.porPartido,
+      new Map(r.partidos.map((p) => [p.id, marcadorDe(p)])),
+    );
+    const lista = (cuales: typeof partidos) =>
+      cuales
+        .map((e) => porId.get(e.partidoId))
+        .filter((p): p is Partido => p !== undefined)
+        .sort((a, b) => b.fecha.localeCompare(a.fecha))
+        .map(describirPartido);
+    const segun = (primerGol: 'propio' | 'rival') => {
+      const estos = partidos.filter((e) => e.primerGol === primerGol);
+
+      return {
+        partidos: estos.length,
+        ganados: estos.filter((e) => e.final === 'ganado').length,
+        empatados: estos.filter((e) => e.final === 'empatado').length,
+        perdidos: estos.filter((e) => e.final === 'perdido').length,
+      };
+    };
+    const sinSaber = sinOrden.length + incompletos.length;
+
+    return {
+      ambito: r.descripcion,
+      partidosAnalizados: partidos.length,
+      delEquipo: r.partidos.length,
+      empezoGanando: segun('propio'),
+      empezoPerdiendo: segun('rival'),
+      sinGoles: partidos.filter((e) => e.primerGol === null).length,
+      empezoGanandoYPerdio: lista(
+        partidos.filter((e) => e.primerGol === 'propio' && e.final === 'perdido'),
+      ),
+      empezoGanandoYEmpato: lista(
+        partidos.filter((e) => e.primerGol === 'propio' && e.final === 'empatado'),
+      ),
+      remontadas: lista(partidos.filter((e) => e.estuvoPerdiendo && e.final === 'ganado')),
+      estuvoGanandoYNoGano: lista(partidos.filter((e) => e.estuvoGanando && e.final !== 'ganado')),
+      ...(sinSaber > 0
+        ? {
+            noAnalizados: `${sinSaber} partidos no entran: ${sinOrden.length} sin minuto en sus goles (se cargaron sin reloj y hubo goles de los dos lados, así que no se sabe quién marcó primero) y ${incompletos.length} con goles cargados que no suman el marcador final.`,
+          }
+        : {}),
+      metodo:
+        '"Empezó ganando" = el equipo hizo el primer gol; "empezó perdiendo" = lo hizo el rival. Los goles se ordenan por tiempo y minuto. "estuvoGanandoYNoGano" incluye cualquier momento con ventaja, no solo el primer gol.',
     };
   }
 
