@@ -79,6 +79,19 @@ export const DEFINICIONES: HerramientaIa[] = [
     },
   },
   {
+    nombre: 'partidos_jugador',
+    descripcion:
+      'Partido por partido qué hizo un jugador: fecha, rival, torneo, marcador, minutos, nota y sus jugadas (goles, asistencias, tiros…). Úsala para "en qué partidos marcó / asistió…", "contra quién…", "cómo le fue en cada partido".',
+    parametros: {
+      type: 'object',
+      properties: conTemporada({
+        jugador: { type: 'string', description: 'Alias del jugador, por ejemplo "J19".' },
+        ambito: AMBITO,
+      }),
+      required: ['jugador', 'ambito'],
+    },
+  },
+  {
     nombre: 'ranking_jugada',
     descripcion:
       'Ranking del plantel en una jugada. Las cantidades (goles, asistencias, tiros…) van ordenadas por el total en todos los partidos, con el ritmo cada 60 minutos como dato extra; precisión y definición, por % de sus tiros ajustado hacia el promedio del equipo (1 de 1 no queda primero). Úsala para cualquier "quién es el mejor / el más… / el goleador".',
@@ -247,6 +260,10 @@ export class HerramientasEquipo {
         return this.conRecorte(datos, anio, texto('ambito'), (r) =>
           this.fichaJugador(r, texto('jugador')),
         );
+      case 'partidos_jugador':
+        return this.conRecorte(datos, anio, texto('ambito'), (r) =>
+          this.partidosJugador(r, texto('jugador')),
+        );
       case 'ranking_jugada':
         return this.conRecorte(datos, anio, texto('ambito'), (r) =>
           this.ranking(r, texto('jugada'), argumentos.cantidad),
@@ -412,7 +429,14 @@ export class HerramientasEquipo {
     };
   }
 
-  private fichaJugador(r: Recorte, alias: string): unknown {
+  /**
+   * El jugador de un alias, si se puede consultar: una familia solo ve a su
+   * hijo (lo hace cumplir el código, no el prompt).
+   */
+  private jugadorConsultable(
+    r: Recorte,
+    alias: string,
+  ): { jugadorId: string; fila: FilaRendimiento } | ErrorHerramienta {
     const jugadorId = this.seudonimos.idDe(alias);
     const fila = jugadorId ? r.filas.find((f) => f.jugadorId === jugadorId) : undefined;
 
@@ -425,6 +449,16 @@ export class HerramientasEquipo {
     if (!jugadorId || !fila) {
       return { error: `No hay ningún jugador "${alias}" en el plantel. Usa un alias de la lista.` };
     }
+
+    return { jugadorId, fila };
+  }
+
+  private fichaJugador(r: Recorte, alias: string): unknown {
+    const consultable = this.jugadorConsultable(r, alias);
+
+    if ('error' in consultable) return consultable;
+
+    const { jugadorId, fila } = consultable;
 
     const { conReloj } = minutosPosibles(r.porPartido);
 
@@ -473,6 +507,58 @@ export class HerramientasEquipo {
         : {}),
       datosNoConfiables: this.noConfiables(r.porPartido),
       confianza: confianzaPorMuestra(fila.partidos, { media: 3, alta: 8 }),
+    };
+  }
+
+  /** Qué hizo en cada partido del ámbito, del más reciente al más viejo. */
+  private partidosJugador(r: Recorte, alias: string): unknown {
+    const consultable = this.jugadorConsultable(r, alias);
+
+    if ('error' in consultable) return consultable;
+
+    const { jugadorId, fila } = consultable;
+    const rendimiento = new Map(r.porPartido.map((p) => [p.partidoId, p]));
+    const partidos = [...r.partidos]
+      .sort((a, b) => b.fecha.localeCompare(a.fecha))
+      .flatMap((partido) => {
+        const rp = rendimiento.get(partido.id);
+        const n = rp?.notas.find((x) => x.jugadorId === jugadorId);
+
+        if (!rp || !n) return [];
+
+        const jugadas: Record<string, number> = {
+          goles: n.goles,
+          asistencias: n.asistencias,
+          tirosAlArco: Math.max(n.tirosAlArco, n.goles),
+          tirosAfuera: n.tirosAfuera,
+          recuperaciones: n.recuperaciones,
+          rechazos: n.rechazos,
+          regates: n.regates,
+          pases: n.pases,
+          amarillas: n.amarillas,
+          rojas: n.rojas,
+          ...(fila.esArquero ? { atajadas: n.atajadas } : {}),
+        };
+
+        return [
+          {
+            ...describirPartido(partido),
+            minutos: rp.minutoFinal > 0 ? (rp.minutos.get(jugadorId) ?? 0) : null,
+            nota: unDecimal(n.nota),
+            ...Object.fromEntries(Object.entries(jugadas).filter(([, v]) => v > 0)),
+          },
+        ];
+      });
+
+    return {
+      jugador: alias,
+      ambito: r.descripcion,
+      jugados: partidos.length,
+      delEquipo: r.partidos.length,
+      conGol: partidos.filter((p) => 'goles' in p).length,
+      conAsistencia: partidos.filter((p) => 'asistencias' in p).length,
+      partidos,
+      nota: 'Cada partido trae solo las jugadas que hizo (las que no aparecen son 0). "minutos" es null en los partidos cargados sin reloj.',
     };
   }
 
