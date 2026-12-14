@@ -61,4 +61,17 @@ describe('proveedorDesdeConfig', () => {
 
     expect(proveedor.modelo).toBe(MODELO_POR_DEFECTO.meta);
   });
+
+  it('con IA_PROVEEDOR=meta, manda el esfuerzo de razonamiento configurado', async () => {
+    const proveedor = proveedorDesdeConfig(
+      config({ IA_PROVEEDOR: 'meta', META_API_KEY: 'meta-prueba', IA_ESFUERZO: 'medium' }),
+    );
+    const create = jest.fn().mockResolvedValue({ choices: [{ message: { content: 'ok' } }] });
+    // El cliente real va a la red: se reemplaza por uno falso para ver qué se manda.
+    Object.assign(proveedor, { cliente: { chat: { completions: { create } } } });
+
+    await proveedor.responder({ sistema: 's', maxTokens: 10, herramientas: [], mensajes: [] });
+
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ reasoning_effort: 'medium' }));
+  });
 });

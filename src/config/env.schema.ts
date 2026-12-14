@@ -55,6 +55,8 @@ export const envSchema = z
     OPENAI_API_KEY: z.string().min(1).optional(),
     /** Meta Model API (Muse), para `IA_PROVEEDOR=meta`. */
     META_API_KEY: z.string().min(1).optional(),
+    /** Cuánto razona Muse (solo Meta). `low` responde rápido; subir si las respuestas son flojas. */
+    IA_ESFUERZO: z.enum(['minimal', 'low', 'medium', 'high', 'xhigh', 'max']).default('low'),
     /** Preguntas del staff por equipo y por día: tope de costo. */
     IA_PREGUNTAS_POR_DIA: z.coerce.number().int().positive().default(30),
     /** Preguntas de cada familia por día (sobre su hijo), aparte del tope del staff. */

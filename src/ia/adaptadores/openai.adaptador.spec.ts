@@ -1,4 +1,9 @@
-import { OpenAiAdaptador, parsearArgumentos, type ClienteChatOpenAi } from './openai.adaptador';
+import {
+  OpenAiAdaptador,
+  parsearArgumentos,
+  RESERVA_RAZONAMIENTO,
+  type ClienteChatOpenAi,
+} from './openai.adaptador';
 
 type Crear = jest.Mock<Promise<unknown>, [Record<string, unknown>]>;
 
@@ -99,6 +104,7 @@ describe('OpenAiAdaptador', () => {
 
     expect(respuesta.texto).toBe('Hola');
     expect(create.mock.calls[0][0]).not.toHaveProperty('tools');
+    expect(create.mock.calls[0][0]).not.toHaveProperty('reasoning_effort');
   });
 
   it('con Meta (Muse) manda `max_tokens` y el resto igual que a OpenAI', async () => {
@@ -131,7 +137,8 @@ describe('OpenAiAdaptador', () => {
     expect(respuesta.texto).toBe('{"ok":true}');
     expect(enviado).toMatchObject({
       model: 'muse-ember-1.1',
-      max_tokens: 700,
+      max_tokens: 700 + RESERVA_RAZONAMIENTO,
+      reasoning_effort: 'low',
       response_format: { type: 'json_object' },
       tools: [{ type: 'function', function: { name: 'resumen_equipo' } }],
     });

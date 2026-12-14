@@ -40,7 +40,11 @@ export function proveedorDesdeConfig(config: TypedConfigService): ProveedorIa {
       const clave = config.get('META_API_KEY');
 
       return clave
-        ? new OpenAiAdaptador(modelo, clave, { proveedor: 'meta', baseURL: META_BASE_URL })
+        ? new OpenAiAdaptador(modelo, clave, {
+            proveedor: 'meta',
+            baseURL: META_BASE_URL,
+            esfuerzo: config.get('IA_ESFUERZO'),
+          })
         : new ProveedorIaApagado();
     }
   }
