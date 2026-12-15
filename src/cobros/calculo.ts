@@ -176,13 +176,23 @@ export function estadoDeCuenta(
     };
   }
 
-  const enProntoPago = !!prontoPagoHasta && valorProntoPago !== null && hoy <= prontoPagoHasta;
-  const objetivo = enProntoPago && valorProntoPago !== null ? valorProntoPago : cuenta.valor;
+  // Lo que falta para el valor completo, contando todos los pagos.
+  const sinDescuento = cuenta.valor - pagado;
+  // Con pronto pago vigente en `hoy` (que puede ser la fecha de un pago
+  // anotado tarde), lo que falta para el descuento cuenta solo lo pagado
+  // hasta la fecha límite, y nunca puede pasar de lo que falta para el valor
+  // completo: si ya abonaron después del plazo, el descuento no cambia nada.
+  const conDescuento =
+    prontoPagoHasta && valorProntoPago !== null && hoy <= prontoPagoHasta
+      ? valorProntoPago -
+        ordenados.filter((p) => p.fecha <= prontoPagoHasta).reduce((s, p) => s + p.monto, 0)
+      : null;
+  const enProntoPago = conDescuento !== null && conDescuento < sinDescuento;
 
   return {
     pagada: false,
     pagado,
-    saldo: objetivo - pagado,
+    saldo: enProntoPago ? conDescuento : sinDescuento,
     enProntoPago,
     vencida: hoy > cuenta.venceEn,
   };
@@ -257,9 +267,25 @@ export function fechaDePagoValida(fecha: string, hoy: string): boolean {
  * `DIAS_ADELANTE_VENCIMIENTO`.
  */
 export function leerVencimiento(texto: string, hoy: string): string | null {
-  const fecha = leerDia(texto, hoy, 1) ?? parsearFecha(texto, hoy);
+  let fecha = leerDia(texto, hoy, 1) ?? parsearFecha(texto, hoy);
+
+  // Sin año, `parsearFecha` toma el más cercano: "10/07" escrito en
+  // diciembre es julio pasado. Un vencimiento va hacia adelante.
+  if (fecha && fecha < hoy && /^\d{1,2}\s*[-/.]\s*\d{1,2}$/.test(texto.trim())) {
+    fecha = unAnioDespues(fecha);
+  }
 
   return fecha && vencimientoValido(fecha, hoy) ? fecha : null;
+}
+
+/** Mismo día y mes del año siguiente (`null` para un 29 de febrero que no existe). */
+function unAnioDespues(iso: string): string | null {
+  const siguiente = `${Number(iso.slice(0, 4)) + 1}${iso.slice(4)}`;
+  const real = new Date(`${siguiente}T00:00:00Z`);
+
+  return !Number.isNaN(real.getTime()) && real.toISOString().slice(0, 10) === siguiente
+    ? siguiente
+    : null;
 }
 
 export function vencimientoValido(fecha: string, hoy: string): boolean {

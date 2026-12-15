@@ -101,6 +101,6 @@ describe('cobros', () => {
         saldo: 50000,
         diasAtraso: 12,
       }),
-    ).toMatch(/^⚠️ «Uniforme» de Juan \(Academia\) lleva 12 días vencida/);
+    ).toMatch(/^⚠️ «Uniforme» de Juan \(Academia\) tiene 12 días de atraso/);
   });
 });

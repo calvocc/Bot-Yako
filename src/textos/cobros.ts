@@ -211,12 +211,14 @@ export const textos = {
   anulada: '🗑️ Anulado: no se le cobra.',
   noSeAnula: '⚠️ Ese cobro tiene abonos: no se puede anular.',
   preguntaAnular: (c: CuentaNombrada, nino: string) =>
-    [
-      `¿Por qué anulas ${enFrase(c)} de ${nino}?`,
-      '',
-      '🚫 No cobrar: queda anulada y no vuelve a salir este mes.',
-      '🔁 Corregir: sale otra vez con la configuración de hoy (valor del equipo, beca o descuento, pronto pago y vencimiento). Si hay que cambiar algo, cámbialo antes.',
-    ].join('\n'),
+    c.concepto === 'mensualidad'
+      ? [
+          `¿Por qué anulas ${enFrase(c)} de ${nino}?`,
+          '',
+          '🚫 No cobrar: queda anulada y no vuelve a salir este mes.',
+          '🔁 Corregir: sale otra vez con la configuración de hoy (valor del equipo, beca o descuento, pronto pago y vencimiento). Si hay que cambiar algo, cámbialo antes.',
+        ].join('\n')
+      : `¿Anulas ${enFrase(c)} de ${nino}? 🚫 No cobrar lo deja anulado. Si el valor estaba mal, crea otro cobro puntual con el correcto.`,
   botonNoCobrar: '🚫 No cobrar',
   botonReemitir: '🔁 Corregir y volver a generar',
   reemitida: (valor: number, venceEn: string) =>
@@ -260,6 +262,8 @@ export const textos = {
   cobroCreado: (n: number) =>
     `✅ Cobro creado para ${n} niño${n === 1 ? '' : 's'}. Ya aparece en /cartera y en /mispagos.`,
   sinDestinatarios: '⚠️ No hay niños activos a quién cobrarle.',
+  cobroYaCreado: 'Ese cobro ya estaba creado: no se duplicó.',
+  sinEquipos: 'Esta academia todavía no tiene equipos.',
   invalidoPuntual: {
     valor: '⚠️ El valor tiene que ser mayor que cero y razonable (hasta $20.000.000).',
     vencimiento:
@@ -354,12 +358,12 @@ export const textos = {
             // Con pronto pago vigente, `saldo` ya trae el descuento: "debes" es
             // lo que se paga después del plazo, y la línea siguiente lo contrasta.
             return `⏳ ${nombreCuenta(c)}: debes ${pesos(c.valor - c.estado.pagado)}${
-              c.estado.vencida ? ', vencida' : `, vence ${fecha(c.venceEn)}`
+              c.estado.vencida ? ', ya venció' : `, vence ${fecha(c.venceEn)}`
             }.${plazo}`;
           }),
           ...h.pagadas.map(
             (p) =>
-              `✅ ${nombreCuenta(p)}: pagado ${p.modalidad ? MODALIDAD[p.modalidad] : ''}${
+              `✅ ${nombreCuenta(p)}: se pagó ${p.modalidad ? MODALIDAD[p.modalidad] : ''}${
                 p.descuento > 0 ? ` (ahorraste ${pesos(p.descuento)})` : ''
               }`,
           ),
@@ -445,7 +449,7 @@ export const textos = {
         ? `🏷️ Recordatorio: si pagas ${que} hasta ${fecha(a.prontoPagoHasta)} son ${pesos(a.saldo)} y ahorras ${pesos(a.sinDescuento - a.saldo)}.`
         : tipo === 'vence'
           ? `⏰ Recordatorio: ${que} vence ${fecha(a.venceEn)}. Saldo: ${pesos(a.saldo)}.`
-          : `⚠️ ${que.charAt(0).toUpperCase()}${que.slice(1)} lleva ${a.diasAtraso} días vencida. Saldo: ${pesos(a.saldo)}.`;
+          : `⚠️ ${que.charAt(0).toUpperCase()}${que.slice(1)} tiene ${a.diasAtraso} días de atraso. Saldo: ${pesos(a.saldo)}.`;
 
     return `${linea}\nMira cómo pagar con /mispagos.`;
   },

@@ -260,6 +260,12 @@ describe('vencimiento de un cobro puntual', () => {
     expect(leerVencimiento('mañana', HOY)).toBe('2026-12-16');
   });
 
+  it('con mes y sin año va hacia adelante, hasta un año', () => {
+    expect(leerVencimiento('10/07', HOY)).toBe('2027-07-10');
+    expect(leerVencimiento('14/12', HOY)).toBe('2027-12-14');
+    expect(leerVencimiento('16/12', HOY)).toBe('2026-12-16');
+  });
+
   it('con mes elige el año más cercano y no acepta fechas pasadas', () => {
     expect(leerVencimiento('10/01', HOY)).toBe('2027-01-10');
     expect(leerVencimiento('ayer', HOY)).toBeNull();
@@ -314,5 +320,51 @@ describe('recordatorios', () => {
       '2027-01-09',
     );
     expect(recordatorioDe(sinPronto, estado, '2027-01-09')).toBe('vence');
+  });
+});
+
+describe('saldo con un pago anotado tarde', () => {
+  const cuenta = {
+    valor: 80000,
+    venceEn: '2027-03-10',
+    prontoPagoHasta: '2027-03-05',
+    valorProntoPago: 72000,
+  };
+
+  it('nunca es negativo: si ya abonaron después del plazo, el tope es el valor completo', () => {
+    // El 7 abonaron 75.000; el 8 anotan un abono olvidado del 4.
+    const alDia4 = estadoDeCuenta(cuenta, [{ monto: 75000, fecha: '2027-03-07' }], '2027-03-04');
+    expect(alDia4).toMatchObject({ pagada: false, saldo: 5000, enProntoPago: false });
+
+    const despues = estadoDeCuenta(
+      cuenta,
+      [
+        { monto: 75000, fecha: '2027-03-07' },
+        { monto: 5000, fecha: '2027-03-04' },
+      ],
+      '2027-03-08',
+    );
+    expect(despues).toMatchObject({ pagada: true, modalidad: 'en_fecha', pagadaEn: '2027-03-07' });
+  });
+
+  it('el saldo de un día dentro del plazo cierra la cuenta al pagarlo', () => {
+    // El 7 abonaron 40.000; el saldo al día 4 es lo que falta del valor completo.
+    const alDia4 = estadoDeCuenta(cuenta, [{ monto: 40000, fecha: '2027-03-07' }], '2027-03-04');
+    expect(alDia4).toMatchObject({ pagada: false, saldo: 40000 });
+
+    const despues = estadoDeCuenta(
+      cuenta,
+      [
+        { monto: 40000, fecha: '2027-03-07' },
+        { monto: 40000, fecha: '2027-03-04' },
+      ],
+      '2027-03-08',
+    );
+    expect(despues).toMatchObject({ pagada: true });
+  });
+
+  it('sin pagos posteriores, el saldo de un día dentro del plazo es el del descuento', () => {
+    const alDia4 = estadoDeCuenta(cuenta, [{ monto: 20000, fecha: '2027-03-02' }], '2027-03-04');
+    expect(alDia4).toMatchObject({ saldo: 52000, enProntoPago: true });
   });
 });

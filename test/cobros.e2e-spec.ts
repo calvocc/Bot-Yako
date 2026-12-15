@@ -688,7 +688,9 @@ describe('Cobros a familias (e2e)', () => {
     adaptador.limpiar();
     await cobros.enviarRecordatorios('2027-03-03');
     await cobros.enviarRecordatorios('2027-03-03');
-    expect(await enviados()).toEqual(['Juan:pronto_pago', 'Lucas:pronto_pago']);
+    // Lucas no tiene papás vinculados: no queda registrado, para que le
+    // llegue si se vinculan antes del plazo.
+    expect(await enviados()).toEqual(['Juan:pronto_pago']);
     const avisos = textosA(papa.chatId);
     expect(avisos).toHaveLength(1);
     expect(avisos[0]).toMatch(/hasta el 5 mar 2027 son .*72\.000 y ahorras .*8\.000/);
@@ -713,7 +715,6 @@ describe('Cobros a familias (e2e)', () => {
 
     expect(await enviados()).toEqual([
       'Juan:pronto_pago',
-      'Lucas:pronto_pago',
       'Juan:vence',
       'Juan:atraso_3',
       'Juan:atraso_10',
@@ -742,8 +743,24 @@ describe('Cobros a familias (e2e)', () => {
     expect(adaptador.ultimo.respuesta.texto).toMatch(
       /Uniforme: Talla 10: .*50\.000 por niño, vence mañana\.\nPara: Sub-13 \(1 niño activo, total .*50\.000\)/,
     );
-    await procesador.procesar(seleccionDePrueba('cb:crear', admin));
+    // Doble toque en Crear: el segundo no duplica.
+    const crear = adaptador.ultimo.respuesta.botones?.find((b) => b.id.startsWith('cb:crear:'));
+    await procesador.procesar(seleccionDePrueba(crear?.id ?? '', admin));
     expect(adaptador.ultimo.respuesta.texto).toContain(textos.cobroCreado(1));
+    expect(
+      await cobros.crearCobroPuntual({
+        academiaId: academia.id,
+        concepto: 'uniforme',
+        descripcion: 'Talla 10',
+        valor: 50000,
+        venceEn: '2099-01-01',
+        destino: { tipo: 'equipo', equipoId: sub13.id },
+        usuarioId: null,
+        solicitud: crear?.id.slice('cb:crear:'.length),
+        hoy: '2098-12-31',
+      }),
+    ).toEqual({ tipo: 'ya_creado' });
+    expect((await cuentasDe(academia.id)).filter((c) => c.concepto === 'uniforme')).toHaveLength(1);
 
     // Lucas paga el uniforme: fecha de ayer, completo, en efectivo.
     await procesador.procesar(seleccionDePrueba('cb:pago', admin));
@@ -775,5 +792,44 @@ describe('Cobros a familias (e2e)', () => {
       /Mensualidad corregida: ahora es de .*60\.000 y vence el 10 mar 2099/,
     );
     expect(textosA(papa.chatId).join('\n')).toContain('corrigió la mensualidad de marzo de 2099');
+  });
+
+  it('corregir la mensualidad de un mes pasado de un niño que ya está inactivo no le perdona la deuda', async () => {
+    const { academia, sub13, juan } = await escenario('ReemitirInactivo');
+    await configurar(academia.id, sub13.id);
+    await cobros.generarMensualidades('2027-03-01', academia.id);
+    const [juanMarzo] = await cuentasDe(academia.id);
+    await db.db.execute(sql`update personas set estado = 'inactivo' where id = ${juan}`);
+
+    await cobros.guardarDescuento(academia.id, juan, { tipo: 'porcentaje', valor: 50 }, null);
+    expect(await cobros.reemitir(academia.id, juanMarzo.id as string, null, '2027-04-02')).toEqual({
+      tipo: 'reemitida',
+      valor: 40000,
+      venceEn: '2027-03-10',
+    });
+  });
+
+  it('un abono olvidado con fecha dentro del plazo no deja saldo negativo', async () => {
+    const { academia, sub13, juan: juanId } = await escenario('AbonoTarde');
+    await configurar(academia.id, sub13.id);
+    await cobros.generarMensualidades('2027-03-01', academia.id);
+    const [juan] = await cuentasDe(academia.id);
+    const pagar = (monto: number, fecha: string) =>
+      cobros.registrarPago({
+        academiaId: academia.id,
+        cuentaId: juan.id as string,
+        monto,
+        medio: 'efectivo',
+        fecha,
+        hoy: '2027-03-08',
+      });
+
+    // El 7 abonaron 75.000 de 80.000; faltan 5.000, que habían dado el 4.
+    await pagar(75000, '2027-03-07');
+    const [alDia4] = await cobros.pendientesDe(academia.id, juanId, '2027-03-04');
+    expect(alDia4?.estado).toMatchObject({ pagada: false, saldo: 5000 });
+    expect(await pagar(5000, '2027-03-04')).toMatchObject({
+      estado: { pagada: true, modalidad: 'en_fecha' },
+    });
   });
 });

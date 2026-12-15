@@ -174,11 +174,17 @@ export interface CobroPuntual {
   venceEn: string;
   destino: DestinoCobro;
   usuarioId: string | null;
+  /**
+   * Id de la confirmación (un uuid por pantalla de confirmación): si llega
+   * dos veces, el segundo intento no crea nada.
+   */
+  solicitud?: string;
   hoy?: string;
 }
 
 export type ResultadoCobroPuntual =
   | { tipo: 'creado'; cantidad: number }
+  | { tipo: 'ya_creado' }
   | { tipo: 'sin_ninos' }
   | { tipo: 'invalido'; motivo: 'valor' | 'vencimiento' | 'descripcion' };
 
@@ -749,7 +755,13 @@ export class CobrosService {
         .where(eq(configuracionCobros.academiaId, academiaId))
         .limit(1);
       const [nino] = config
-        ? await this.sinMensualidad(academiaId, periodo, hoy, { personaId: cuenta.personaId, tx })
+        ? // Puede ser de un mes pasado de un niño que hoy ya está inactivo: se
+          // corrige igual, con sus equipos y su descuento, sin exigir que siga activo.
+          await this.sinMensualidad(academiaId, periodo, hoy, {
+            personaId: cuenta.personaId,
+            tx,
+            exigirActivo: false,
+          })
         : [];
       const condiciones =
         config && nino ? condicionesDeNino(config, prontoPagoDe(config), nino, periodo) : null;
@@ -864,9 +876,14 @@ export class CobrosService {
           valor: entrada.valor,
           venceEn: entrada.venceEn,
           creadoPor: entrada.usuarioId,
+          solicitud: entrada.solicitud && UUID.test(entrada.solicitud) ? entrada.solicitud : null,
         })),
       )
+      .onConflictDoNothing()
       .returning({ personaId: cuentasCobro.personaId });
+
+    // La misma confirmación otra vez (doble toque o reintento del webhook).
+    if (creadas.length === 0) return { tipo: 'ya_creado' };
 
     const [academia] = await this.db.db
       .select({ nombre: academias.nombre })
@@ -875,18 +892,20 @@ export class CobrosService {
       .limit(1);
     const nombres = new Map(ninos.map((n) => [n.personaId, n.nombre]));
 
-    for (const c of creadas) {
-      await this.notificador.avisarTutores(
-        c.personaId,
-        textos.cobroPuntualGenerado({
+    // Toda la academia pueden ser cientos de niños: una consulta y envíos en
+    // paralelo acotado, no uno por niño en serie dentro del webhook.
+    await this.notificador.avisarTutoresVarios(
+      creadas.map((c) => ({
+        personaId: c.personaId,
+        texto: textos.cobroPuntualGenerado({
           nino: nombres.get(c.personaId) ?? '',
           academia: academia?.nombre ?? '',
           cuenta: { concepto: entrada.concepto, descripcion, anio: periodo.anio, mes: periodo.mes },
           valor: entrada.valor,
           venceEn: entrada.venceEn,
         }),
-      );
-    }
+      })),
+    );
 
     this.logger.log(`Cobro puntual (${entrada.concepto}) para ${creadas.length} niños`);
 
@@ -922,8 +941,7 @@ export class CobrosService {
 
       if (!nuevo) continue;
 
-      enviados++;
-      await this.notificador.avisarTutores(
+      const entregados = await this.notificador.avisarTutores(
         c.personaId,
         textos.recordatorio(tipo, {
           nino: c.nombre,
@@ -936,6 +954,16 @@ export class CobrosService {
           diasAtraso: diasDeAtraso(c.venceEn, hoy),
         }),
       );
+
+      if (entregados > 0) {
+        enviados++;
+      } else {
+        // Sin papás que lo reciban (no vinculados o sin chat abierto con el
+        // bot): se libera para que le llegue si se vinculan antes del plazo.
+        await this.db.db
+          .delete(recordatoriosCobro)
+          .where(and(eq(recordatoriosCobro.cuentaId, c.id), eq(recordatoriosCobro.tipo, tipo)));
+      }
     }
 
     if (enviados > 0) this.logger.log(`Recordatorios de cobro el ${hoy}: ${enviados}`);
@@ -1131,7 +1159,7 @@ export class CobrosService {
     academiaId: string,
     periodo: Periodo,
     hoy: string,
-    opciones: { personaId?: string; tx?: EjecutorDb } = {},
+    opciones: { personaId?: string; tx?: EjecutorDb; exigirActivo?: boolean } = {},
   ) {
     const filas = await (opciones.tx ?? this.db.db)
       .select({
@@ -1151,7 +1179,7 @@ export class CobrosService {
       .where(
         and(
           eq(personas.academiaId, academiaId),
-          condicionEstaPersonaActiva(hoy),
+          opciones.exigirActivo === false ? undefined : condicionEstaPersonaActiva(hoy),
           opciones.personaId ? eq(personas.id, opciones.personaId) : undefined,
           sql`not exists (select 1 from cuentas_cobro c where c.persona_id = ${personas.id} and c.concepto = 'mensualidad' and c.anio = ${periodo.anio} and c.mes = ${periodo.mes} and c.motivo_anulacion is distinct from 'reemitir')`,
         ),

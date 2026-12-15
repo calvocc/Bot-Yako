@@ -335,6 +335,10 @@ export class CobrosFlujo {
         const aviso = leerTexto(ctx.datos, CLAVE.aviso);
         const puntual = leerTexto(ctx.datos, CLAVE.modo) === 'puntual';
 
+        if (lista.length === 0) {
+          return { respuesta: { texto: textos.sinEquipos, botones: [BOTON_VOLVER] } };
+        }
+
         return {
           respuesta: {
             texto: aviso ? `${aviso}\n\n${textos.preguntaEquipo}` : textos.preguntaEquipo,

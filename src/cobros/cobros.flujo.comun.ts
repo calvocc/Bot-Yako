@@ -75,7 +75,6 @@ export const ID = {
   destinoNino: 'cb:dn',
   destinoEquipo: 'cb:de',
   destinoAcademia: 'cb:da',
-  crear: 'cb:crear',
 } as const;
 
 // Prefijo + uuid entra holgado en los 64 bytes de un botón de Telegram.
@@ -87,6 +86,7 @@ export const PREFIJO = {
   pagina: 'cb:pg:',
   medio: 'cb:m:',
   concepto: 'cb:k:',
+  crear: 'cb:crear:',
 } as const;
 
 export const MEDIOS: MedioPago[] = ['efectivo', 'transferencia', 'otro'];

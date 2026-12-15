@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { ContextoFlujo, Entrada, Paso, Transicion } from '../conversacion/flow.types';
 import { leerNumero, leerTexto } from '../conversacion/flow.types';
 import { hoyLocal } from '../partidos/fechas';
@@ -117,8 +118,11 @@ export function pasosCobroPuntual(deps: {
         const seleccion = ctx.mensaje.seleccionId;
         const texto = (ctx.mensaje.texto ?? '').trim();
 
+        // Un "Sin detalle" viejo del chat no vale para "otro", que lo exige.
+        const sinDetalle = seleccion === ID.sinDetalle && concepto(ctx) !== 'otro';
+
         if (seleccion === ID.volver) return Promise.resolve(irConcepto());
-        if (seleccion !== ID.sinDetalle && !texto) return Promise.resolve(noEntendido());
+        if (!sinDetalle && !texto) return Promise.resolve(noEntendido());
         if (texto.length > 100) {
           return Promise.resolve(noEntendidoCon(textos.invalidoPuntual.descripcion));
         }
@@ -126,7 +130,7 @@ export function pasosCobroPuntual(deps: {
         return Promise.resolve({
           tipo: 'ir',
           pasoId: PASOS.puntualValor,
-          datos: { [CLAVE.descripcion]: seleccion === ID.sinDetalle ? '' : texto },
+          datos: { [CLAVE.descripcion]: sinDetalle ? '' : texto },
         });
       },
     },
@@ -208,14 +212,18 @@ export function pasosCobroPuntual(deps: {
             leerTexto(ctx.datos, CLAVE.destinoNombre),
             ninos.length,
           ),
-          [{ id: ID.crear, texto: textos.botonCrear }],
+          // Un id por pantalla de confirmación: un doble toque o un reintento
+          // del webhook trae el mismo y el servicio no duplica el lote.
+          [{ id: `${PREFIJO.crear}${randomUUID()}`, texto: textos.botonCrear }],
         );
       },
       recibir: async (ctx) => {
         const c = concepto(ctx);
         const d = destino(ctx);
 
-        if (ctx.mensaje.seleccionId !== ID.crear || !c || !d) {
+        const seleccion = ctx.mensaje.seleccionId ?? '';
+
+        if (!seleccion.startsWith(PREFIJO.crear) || !c || !d) {
           return { tipo: 'ir', pasoId: PASOS.puntualDestino };
         }
 
@@ -231,11 +239,14 @@ export function pasosCobroPuntual(deps: {
           venceEn: datos.venceEn,
           destino: d,
           usuarioId: ctx.usuarioId ?? null,
+          solicitud: seleccion.slice(PREFIJO.crear.length),
         });
 
         switch (r.tipo) {
           case 'creado':
             return avisar(textos.cobroCreado(r.cantidad));
+          case 'ya_creado':
+            return avisar(textos.cobroYaCreado);
           case 'sin_ninos':
             return avisar(textos.sinDestinatarios);
           default:

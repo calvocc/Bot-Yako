@@ -1,5 +1,5 @@
 {
-  "id": "2c712b79-2e03-4299-aaba-ab9f6ffc5748",
+  "id": "026985d4-6ce2-4f19-a8d9-35678f4a9503",
   "prevId": "3f9582e4-c5b5-4d96-8870-a45a28f2cac3",
   "version": "7",
   "dialect": "postgresql",
@@ -3616,6 +3616,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "solicitud": {
+          "name": "solicitud",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "creado_en": {
           "name": "creado_en",
           "type": "timestamp with time zone",
@@ -3715,6 +3721,44 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "cuentas_cobro_solicitud_key": {
+          "name": "cuentas_cobro_solicitud_key",
+          "columns": [
+            {
+              "expression": "solicitud",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "persona_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "solicitud is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_cuentas_cobro_reemplaza_a": {
+          "name": "idx_cuentas_cobro_reemplaza_a",
+          "columns": [
+            {
+              "expression": "reemplaza_a",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "reemplaza_a is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -3795,6 +3839,10 @@
         "cuentas_cobro_motivo_anulacion_check": {
           "name": "cuentas_cobro_motivo_anulacion_check",
           "value": "\"cuentas_cobro\".\"motivo_anulacion\" is null or \"cuentas_cobro\".\"estado\" = 'anulada'"
+        },
+        "cuentas_cobro_reemplaza_a_check": {
+          "name": "cuentas_cobro_reemplaza_a_check",
+          "value": "\"cuentas_cobro\".\"reemplaza_a\" is null or \"cuentas_cobro\".\"concepto\" = 'mensualidad'"
         },
         "cuentas_cobro_valores_check": {
           "name": "cuentas_cobro_valores_check",
