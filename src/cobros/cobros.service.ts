@@ -1138,11 +1138,54 @@ export class CobrosService {
   }
 
   /**
+   * Lo mismo que la línea de `cartera` para un solo niño, sin calcular la
+   * cartera de toda la academia (ficha del panel). `sueleTarde` solo cuenta
+   * si el niño está activo hoy, igual que en `cartera`.
+   */
+  async pagosDeNino(
+    academiaId: string,
+    personaId: string,
+    hoy: string = hoyLocal(),
+  ): Promise<{ saldo: number; diasAtraso: number; sueleTarde: boolean }> {
+    const [pendientes, historiales, activo] = await Promise.all([
+      this.cuentasConEstado(
+        and(
+          eq(cuentasCobro.academiaId, academiaId),
+          eq(cuentasCobro.personaId, personaId),
+          eq(cuentasCobro.estado, 'pendiente'),
+        ),
+        hoy,
+      ),
+      this.historialesDePago(academiaId, personaId),
+      this.consultarNinos(academiaId, hoy, personaId),
+    ]);
+    let saldo = 0;
+    let diasAtraso = 0;
+
+    for (const c of pendientes) {
+      if (c.estado.pagada) continue;
+      saldo += c.estado.saldo;
+      diasAtraso = Math.max(diasAtraso, diasDeAtraso(c.venceEn, hoy));
+    }
+
+    const historial = historiales.get(personaId);
+
+    return {
+      saldo,
+      diasAtraso,
+      sueleTarde: activo.length > 0 && !!historial && suelePagarTarde(historial),
+    };
+  }
+
+  /**
    * Cómo viene pagando cada niño de la academia: sus últimas
    * `CUENTAS_EN_HISTORIAL` cuentas pagadas, con los días de atraso de cada
    * una. Para `/cartera` y, después, el semáforo de la Fase 3.
    */
-  async historialesDePago(academiaId: string): Promise<Map<string, HistorialPago>> {
+  async historialesDePago(
+    academiaId: string,
+    personaId?: string,
+  ): Promise<Map<string, HistorialPago>> {
     const filas = await this.db.db.execute<{ persona_id: string; atrasos: number[] }>(sql`
       select persona_id, json_agg(atraso) as atrasos
       from (
@@ -1154,6 +1197,7 @@ export class CobrosService {
                ) as n
         from cuentas_cobro
         where academia_id = ${academiaId} and estado = 'pagada' and pagada_en is not null
+          ${personaId ? sql`and persona_id = ${personaId}` : sql``}
       ) ultimas
       where n <= ${CUENTAS_EN_HISTORIAL}
       group by persona_id

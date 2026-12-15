@@ -25,7 +25,8 @@ import {
 import { PanelService } from './panel.service';
 import type { SesionActiva } from './sesiones.service';
 
-const uuid = new ParseUUIDPipe({ version: '4' });
+// Sin versión, igual que `@IsUUID()` en los DTO.
+const uuid = new ParseUUIDPipe();
 
 /**
  * El usuario de una sesión de la academia. Una sesión de familia no entra
@@ -80,8 +81,8 @@ export class AcademiaController {
     await this.acceso.exigirEscritura(staff(sesion), academiaId, 'admin');
     await this.panel.asignarEquipo(academiaId, equipoId, cuerpo);
 
-    const [equipo] = (await this.panel.equipos(academiaId, [equipoId])) ?? [];
-    return { equipo: equipo ?? null };
+    const [equipo] = await this.panel.equipos(academiaId, [equipoId]);
+    return { equipo };
   }
 
   @Get('equipos/:equipoId/asistencia')

@@ -67,7 +67,11 @@ export function leerToken(
   return null;
 }
 
-/** `Set-Cookie` de la sesión. `Secure` siempre salvo en desarrollo local. */
+/**
+ * `Set-Cookie` de la sesión. `Secure` siempre salvo en desarrollo local.
+ * `SameSite=Lax` exige que panel y API sean del mismo sitio (subdominios
+ * del mismo dominio, o proxy desde el panel): ver `docs/despliegue.md`.
+ */
 export function cookieSesion(token: string, venceEn: Date, segura: boolean): string {
   return [
     `${COOKIE_SESION}=${token}`,

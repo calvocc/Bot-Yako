@@ -70,6 +70,7 @@ describe('API del panel (e2e)', () => {
   let tokenAdmin: string;
   let tokenEntrenador: string;
   let tokenExtrano: string;
+  let adminId: string;
 
   const nuevoUsuario = async (nombre: string): Promise<string> => {
     const [u] = await db.db.insert(usuarios).values({ nombre }).returning({ id: usuarios.id });
@@ -131,6 +132,7 @@ describe('API del panel (e2e)', () => {
     const membresias = app.get(MembresiasService);
 
     const admin = await nuevoUsuario('API Marta');
+    adminId = admin;
     const entrenador = await nuevoUsuario('API Camilo');
     const extrano = await nuevoUsuario('API Extraño');
 
@@ -235,6 +237,41 @@ describe('API del panel (e2e)', () => {
 
       await get(`/academias/${academiaId}/equipos`, token).expect(403);
     });
+
+    it('/yo con cara de familia no muestra las academias donde es staff', async () => {
+      const { token } = await sesiones.crear(adminId, 'familia');
+      const r = await get('/yo', token).expect(200);
+
+      expect(cuerpo(r).cara).toBe('familia');
+      expect(cuerpo(r).academias).toEqual([]);
+    });
+
+    it('al renovar una sesión de cookie reemite la cookie con el vencimiento nuevo', async () => {
+      const usuarioId = await nuevoUsuario('API Cookie');
+      const hace2 = new Date(Date.now() - 2 * 24 * 3600 * 1000);
+      const usada = await sesiones.crear(usuarioId, 'academia', null, hace2);
+      const http = request(servidor());
+
+      const r = await http
+        .get('/api/v1/yo')
+        .set('Cookie', `${COOKIE_SESION}=${usada.token}`)
+        .expect(200);
+      const cookie = String(r.headers['set-cookie']);
+      expect(cookie).toContain(`${COOKIE_SESION}=${usada.token};`);
+      expect(cookie).toContain(`Expires=${new Date(cuerpo(r).venceEn).toUTCString()}`);
+
+      // Recién renovada: el siguiente pedido no vuelve a mandarla.
+      const otra = await http
+        .get('/api/v1/yo')
+        .set('Cookie', `${COOKIE_SESION}=${usada.token}`)
+        .expect(200);
+      expect(otra.headers['set-cookie']).toBeUndefined();
+
+      // Por Bearer nunca se manda cookie.
+      const bearer = await sesiones.crear(usuarioId, 'academia', null, hace2);
+      const b = await get('/yo', bearer.token).expect(200);
+      expect(b.headers['set-cookie']).toBeUndefined();
+    });
   });
 
   describe('equipos', () => {
@@ -285,8 +322,11 @@ describe('API del panel (e2e)', () => {
         nombre: 'Sede Sur',
       }).expect(403);
       await enviar('post', `/academias/${academiaId}/sedes`, tokenAdmin, {
-        nombre: 'Sede Norte',
-      }).expect(400);
+        nombre: '  Sede Norte ',
+      }).expect(409);
+      await enviar('post', `/academias/${academiaId}/categorias`, tokenAdmin, {
+        nombre: 'Sub-13',
+      }).expect(409);
 
       const r = await enviar('patch', `/academias/${academiaId}/equipos/${sub13}`, tokenAdmin, {
         sedeId: cuerpo(sede).sede.id,
@@ -311,6 +351,37 @@ describe('API del panel (e2e)', () => {
       await enviar('patch', `/academias/${academiaId}/equipos/${sub11}`, tokenAdmin, {
         sedeId: id,
       }).expect(400);
+    });
+
+    it('rechaza nombres hechos solo de espacios', async () => {
+      await enviar('post', `/academias/${academiaId}/sedes`, tokenAdmin, {
+        nombre: '   ',
+      }).expect(400);
+      await enviar('post', `/academias/${academiaId}/categorias`, tokenAdmin, {
+        nombre: '\t ',
+      }).expect(400);
+      await enviar('put', `/academias/${academiaId}/ninos/${juan}/acudientes`, tokenAdmin, {
+        acudientes: [{ nombre: '  ', celular: '3101234567' }],
+      }).expect(400);
+    });
+
+    it('un equipo que no existe o es de otra academia responde 404', async () => {
+      const [{ id: ajeno }] = (await db.db.execute(
+        sql`select id from equipos where academia_id = ${otraAcademiaId} limit 1`,
+      )) as unknown as { id: string }[];
+
+      await enviar('patch', `/academias/${academiaId}/equipos/${ajeno}`, tokenAdmin, {}).expect(
+        404,
+      );
+      await enviar(
+        'patch',
+        `/academias/${academiaId}/equipos/00000000-0000-7000-8000-000000000000`,
+        tokenAdmin,
+        { sedeId: null },
+      ).expect(404);
+      await enviar('patch', `/academias/${academiaId}/equipos/${sub11}`, tokenAdmin, {}).expect(
+        200,
+      );
     });
   });
 
@@ -446,6 +517,16 @@ describe('API del panel (e2e)', () => {
       }).expect(400);
     });
 
+    it('no edita los acudientes de un niño archivado', async () => {
+      const [{ id }] = (await db.db.execute(
+        sql`insert into personas (academia_id, nombre, estado) values (${academiaId}, 'API Archivado', 'archivado') returning id`,
+      )) as unknown as { id: string }[];
+
+      await enviar('put', `/academias/${academiaId}/ninos/${id}/acudientes`, tokenAdmin, {
+        acudientes: [{ nombre: 'Alguien', celular: '3101234567' }],
+      }).expect(404);
+    });
+
     it('el editor no los cambia; nadie toca los de otra academia', async () => {
       await enviar('put', ruta(), tokenEntrenador, { acudientes: [] }).expect(403);
       await enviar('put', `/academias/${academiaId}/ninos/${ajeno}/acudientes`, tokenAdmin, {
@@ -466,6 +547,34 @@ describe('API del panel (e2e)', () => {
 
       await get(`/equipos/${sub11}/asistencia`, tokenEntrenador).expect(404);
       await get(`/equipos/${sub11}/asistencia`, tokenAdmin).expect(200);
+    });
+
+    it('el promedio cuenta solo a la plantilla de hoy y nunca pasa de 100', async () => {
+      const equipoId = (await app.get(EquiposService).crear(academiaId, 'Sub-15', formato, adminId))
+        .id;
+      const jugadores = app.get(JugadoresService);
+      const fichas = await Promise.all(
+        ['Uno', 'Dos', 'Tres'].map((n, i) => jugadores.crear(equipoId, `API ${n}`, i + 1)),
+      );
+      const [{ id: entrenamientoId }] = (await db.db.execute(
+        sql`insert into entrenamientos (equipo_id, fecha, creado_por) values (${equipoId}, '2026-01-10', ${adminId}) returning id`,
+      )) as unknown as { id: string }[];
+
+      for (const f of fichas) {
+        await db.db.execute(
+          sql`insert into entrenamiento_presentes (entrenamiento_id, jugador_id, creado_por) values (${entrenamientoId}, ${f.id}, ${adminId})`,
+        );
+      }
+      // Uno se va del equipo: antes daba 3 presentes / (1 sesión × 2) = 150 %.
+      await db.db.execute(sql`update jugadores set activo = false where id = ${fichas[2].id}`);
+
+      const r = await get(`/equipos/${equipoId}/asistencia`, tokenAdmin).expect(200);
+      expect(cuerpo(r)).toEqual({
+        plantilla: 2,
+        totalEntrenamientos: 1,
+        promedio: 100,
+        sesiones: [{ fecha: '2026-01-10', presentes: 3 }],
+      });
     });
 
     it('la cartera es solo del admin', async () => {

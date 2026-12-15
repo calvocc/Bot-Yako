@@ -1,4 +1,13 @@
-import { Controller, Get, HttpCode, HttpStatus, Post, Res, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Post,
+  Res,
+  UnauthorizedException,
+  UseGuards,
+} from '@nestjs/common';
 import type { Response } from 'express';
 import { eq } from 'drizzle-orm';
 import { TypedConfigService } from '../config/config.service';
@@ -27,7 +36,13 @@ export class YoController {
       .from(usuarios)
       .where(eq(usuarios.id, sesion.usuarioId))
       .limit(1);
-    const academias = await this.acceso.academiasDe(sesion.usuarioId);
+
+    if (!usuario) throw new UnauthorizedException('El usuario de la sesión ya no existe');
+
+    // Una sesión de familia no ve las academias donde el usuario es staff:
+    // la academia es otra cara (ver `staff` en `AcademiaController`).
+    const academias =
+      sesion.cara === 'academia' ? await this.acceso.academiasDe(sesion.usuarioId) : [];
 
     return {
       usuario,

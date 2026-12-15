@@ -1,4 +1,4 @@
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
@@ -14,6 +14,10 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { MAX_ACUDIENTES } from './panel.service';
+
+/** Recorta espacios antes de validar: "   " queda vacío y no pasa `Length(1, …)`. */
+const Recortar = () =>
+  Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value));
 
 export class BuscarEquiposQuery {
   @IsOptional()
@@ -53,10 +57,12 @@ export class ListarNinosQuery {
 }
 
 export class AcudienteDto {
+  @Recortar()
   @IsString()
   @Length(1, 80)
   nombre!: string;
 
+  @Recortar()
   @IsString()
   @Length(7, 25)
   celular!: string;
@@ -76,6 +82,7 @@ export class GuardarAcudientesDto {
 }
 
 export class CrearSedeDto {
+  @Recortar()
   @IsString()
   @Length(1, 60)
   nombre!: string;
@@ -87,6 +94,7 @@ export class CrearSedeDto {
 }
 
 export class CrearCategoriaDto {
+  @Recortar()
   @IsString()
   @Length(1, 40)
   nombre!: string;

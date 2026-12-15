@@ -1,4 +1,11 @@
-import { celularOculto, coincide, normalizarCelular, paginar, plano } from './panel';
+import {
+  celularOculto,
+  coincide,
+  normalizarCelular,
+  paginar,
+  plano,
+  promedioAsistencia,
+} from './panel';
 import { pestanaDe } from './panel.service';
 
 describe('normalizarCelular', () => {
@@ -72,5 +79,20 @@ describe('pestanaDe', () => {
       'salida',
     );
     expect(pestanaDe({ estado: 'inactivo', inactivacionProgramadaPara: null })).toBe('inactivos');
+  });
+});
+
+describe('promedioAsistencia', () => {
+  it('es null sin sesiones o sin plantilla', () => {
+    expect(promedioAsistencia(0, 0, 10)).toBeNull();
+    expect(promedioAsistencia(0, 4, 0)).toBeNull();
+  });
+
+  it('redondea presentes sobre sesiones × plantilla', () => {
+    expect(promedioAsistencia(31, 4, 10)).toBe(78);
+  });
+
+  it('nunca pasa de 100 aunque los datos no cuadren', () => {
+    expect(promedioAsistencia(15, 1, 10)).toBe(100);
   });
 });

@@ -9,6 +9,8 @@ export interface SesionActiva {
   usuarioId: string;
   cara: Cara;
   venceEn: Date;
+  /** `validar` corrió el vencimiento en este pedido: hay que reemitir la cookie. */
+  renovada?: boolean;
 }
 
 /**
@@ -80,7 +82,7 @@ export class SesionesService {
       .set({ ultimoUsoEn: ahora, venceEn })
       .where(eq(sesiones.id, sesion.id));
 
-    return { ...sesion, venceEn };
+    return { ...sesion, venceEn, renovada: true };
   }
 
   async revocar(sesionId: string, ahora: Date = new Date()): Promise<void> {

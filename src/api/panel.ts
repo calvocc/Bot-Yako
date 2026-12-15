@@ -67,3 +67,20 @@ export function paginar<T>(lista: T[], pagina: number, porPagina = POR_PAGINA): 
     paginas,
   };
 }
+
+/**
+ * Porcentaje de asistencia: presentes de la plantilla sobre lo posible
+ * (sesiones × plantilla), redondeado y acotado a 0..100. `null` si no hay
+ * sesiones o plantilla.
+ */
+export function promedioAsistencia(
+  presentes: number,
+  sesiones: number,
+  plantilla: number,
+): number | null {
+  const posibles = sesiones * plantilla;
+
+  if (posibles <= 0) return null;
+
+  return Math.max(0, Math.min(100, Math.round((presentes / posibles) * 100)));
+}

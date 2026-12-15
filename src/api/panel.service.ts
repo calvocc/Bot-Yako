@@ -1,6 +1,11 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, lte, notInArray, sql } from 'drizzle-orm';
-import { CobrosService, type LineaCartera } from '../cobros/cobros.service';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { and, asc, desc, eq, inArray, lte, ne, notInArray, sql } from 'drizzle-orm';
+import { CobrosService } from '../cobros/cobros.service';
 import { DbService } from '../db/db.service';
 import {
   acudientesContacto,
@@ -17,7 +22,7 @@ import {
 import { condicionJugadorVisible } from '../jugadores/visibilidad';
 import { type EstadoNino, NinosService } from '../ninos/ninos.service';
 import { hoyLocal } from '../partidos/fechas';
-import { coincide, normalizarCelular, type Pagina, paginar } from './panel';
+import { coincide, normalizarCelular, type Pagina, paginar, promedioAsistencia } from './panel';
 
 export interface EquipoPanel {
   id: string;
@@ -85,6 +90,21 @@ export interface AsistenciaEquipo {
 export const MAX_ACUDIENTES = 4;
 
 const SESIONES_RECIENTES = 12;
+
+/** El nombre sin espacios sobrantes; vacío es un error (el DTO ya recorta). */
+function nombreLimpio(nombre: string): string {
+  const limpio = nombre.trim();
+
+  if (!limpio) throw new BadRequestException('El nombre no puede estar vacío');
+
+  return limpio;
+}
+
+interface PagosDeNino {
+  saldo: number;
+  diasAtraso: number;
+  sueleTarde: boolean;
+}
 
 /**
  * Las consultas del panel de la academia (Fase 2). Lee lo que ya existe
@@ -238,7 +258,7 @@ export class PanelService {
 
       if (!celular) throw new BadRequestException(`Celular no válido: ${a.celular}`);
 
-      return { nombre: a.nombre.trim(), celular, parentesco: a.parentesco?.trim() || null };
+      return { nombre: nombreLimpio(a.nombre), celular, parentesco: a.parentesco?.trim() || null };
     });
 
     if (new Set(limpios.map((a) => a.celular)).size !== limpios.length) {
@@ -249,7 +269,13 @@ export class PanelService {
       const [persona] = await tx
         .select({ id: personas.id })
         .from(personas)
-        .where(and(eq(personas.id, personaId), eq(personas.academiaId, academiaId)))
+        .where(
+          and(
+            eq(personas.id, personaId),
+            eq(personas.academiaId, academiaId),
+            ne(personas.estado, 'archivado'),
+          ),
+        )
         .for('update')
         .limit(1);
 
@@ -292,11 +318,11 @@ export class PanelService {
   async crearSede(academiaId: string, nombre: string, direccion?: string | null) {
     const [fila] = await this.db.db
       .insert(sedes)
-      .values({ academiaId, nombre: nombre.trim(), direccion: direccion?.trim() || null })
+      .values({ academiaId, nombre: nombreLimpio(nombre), direccion: direccion?.trim() || null })
       .onConflictDoNothing()
       .returning({ id: sedes.id, nombre: sedes.nombre, direccion: sedes.direccion });
 
-    if (!fila) throw new BadRequestException('Ya hay una sede con ese nombre');
+    if (!fila) throw new ConflictException('Ya hay una sede con ese nombre');
 
     return fila;
   }
@@ -312,11 +338,11 @@ export class PanelService {
   async crearCategoria(academiaId: string, nombre: string, orden?: number) {
     const [fila] = await this.db.db
       .insert(categorias)
-      .values({ academiaId, nombre: nombre.trim(), orden: orden ?? 0 })
+      .values({ academiaId, nombre: nombreLimpio(nombre), orden: orden ?? 0 })
       .onConflictDoNothing()
       .returning({ id: categorias.id, nombre: categorias.nombre, orden: categorias.orden });
 
-    if (!fila) throw new BadRequestException('Ya hay una categoría con ese nombre');
+    if (!fila) throw new ConflictException('Ya hay una categoría con ese nombre');
 
     return fila;
   }
@@ -331,6 +357,14 @@ export class PanelService {
     equipoId: string,
     cambios: { sedeId?: string | null; categoriaId?: string | null },
   ): Promise<void> {
+    const [equipo] = await this.db.db
+      .select({ id: equipos.id })
+      .from(equipos)
+      .where(and(eq(equipos.id, equipoId), eq(equipos.academiaId, academiaId)))
+      .limit(1);
+
+    if (!equipo) throw new NotFoundException('Equipo no encontrado');
+
     if (cambios.sedeId) await this.exigirDeAcademia(sedes, cambios.sedeId, academiaId, 'Sede');
     if (cambios.categoriaId) {
       await this.exigirDeAcademia(categorias, cambios.categoriaId, academiaId, 'Categoría');
@@ -348,36 +382,51 @@ export class PanelService {
       .where(and(eq(equipos.id, equipoId), eq(equipos.academiaId, academiaId)));
   }
 
-  /** Asistencia del equipo: promedio y las últimas sesiones con cuántos fueron. */
+  /**
+   * Asistencia del equipo en sus últimas `SESIONES_RECIENTES` sesiones. El
+   * promedio cuenta solo a la plantilla de hoy (los que se fueron del equipo
+   * no suman presentes) y nunca pasa de 100. `presentes` de cada sesión sí
+   * cuenta a todos los que fueron ese día.
+   */
   async asistencia(equipoId: string, hoy: string = hoyLocal()): Promise<AsistenciaEquipo> {
-    const [[{ plantilla } = { plantilla: 0 }], filas] = await Promise.all([
-      this.db.db
-        .select({ plantilla: sql<number>`count(*)::int` })
-        .from(jugadores)
-        .where(and(eq(jugadores.equipoId, equipoId), condicionJugadorVisible(hoy))),
-      this.db.db
-        .select({
-          fecha: entrenamientos.fecha,
-          presentes: sql<number>`count(${entrenamientoPresentes.id})::int`,
-        })
-        .from(entrenamientos)
-        .leftJoin(
-          entrenamientoPresentes,
-          eq(entrenamientoPresentes.entrenamientoId, entrenamientos.id),
-        )
-        .where(and(eq(entrenamientos.equipoId, equipoId), lte(entrenamientos.fecha, hoy)))
-        .groupBy(entrenamientos.id)
-        .orderBy(desc(entrenamientos.fecha)),
-    ]);
-
-    const posibles = filas.length * plantilla;
-    const presentes = filas.reduce((s, f) => s + f.presentes, 0);
+    const plantillaHoy = this.db.db
+      .select({ id: jugadores.id })
+      .from(jugadores)
+      .where(and(eq(jugadores.equipoId, equipoId), condicionJugadorVisible(hoy)));
+    const delEquipo = and(eq(entrenamientos.equipoId, equipoId), lte(entrenamientos.fecha, hoy));
+    const [[{ plantilla } = { plantilla: 0 }], [{ total } = { total: 0 }], filas] =
+      await Promise.all([
+        this.db.db.select({ plantilla: sql<number>`count(*)::int` }).from(plantillaHoy.as('p')),
+        this.db.db
+          .select({ total: sql<number>`count(*)::int` })
+          .from(entrenamientos)
+          .where(delEquipo),
+        this.db.db
+          .select({
+            fecha: entrenamientos.fecha,
+            presentes: sql<number>`count(${entrenamientoPresentes.id})::int`,
+            dePlantilla: sql<number>`(count(${entrenamientoPresentes.id}) filter (where ${inArray(entrenamientoPresentes.jugadorId, plantillaHoy)}))::int`,
+          })
+          .from(entrenamientos)
+          .leftJoin(
+            entrenamientoPresentes,
+            eq(entrenamientoPresentes.entrenamientoId, entrenamientos.id),
+          )
+          .where(delEquipo)
+          .groupBy(entrenamientos.id)
+          .orderBy(desc(entrenamientos.fecha), desc(entrenamientos.id))
+          .limit(SESIONES_RECIENTES),
+      ]);
 
     return {
       plantilla,
-      totalEntrenamientos: filas.length,
-      promedio: posibles > 0 ? Math.round((presentes / posibles) * 100) : null,
-      sesiones: filas.slice(0, SESIONES_RECIENTES),
+      totalEntrenamientos: total,
+      promedio: promedioAsistencia(
+        filas.reduce((s, f) => s + f.dePlantilla, 0),
+        filas.length,
+        plantilla,
+      ),
+      sesiones: filas.map(({ fecha, presentes }) => ({ fecha, presentes })),
     };
   }
 
@@ -409,20 +458,16 @@ export class PanelService {
     if (base.length === 0) return [];
 
     const ids = base.map((n) => n.personaId);
-    const [equiposDe, acudientes, cartera] = await Promise.all([
+    const [equiposDe, acudientes, pagosDe] = await Promise.all([
       this.equiposPorPersona(academiaId, personaId),
       this.acudientesDe(personaId ? ids : null, academiaId),
-      this.cobros.cartera(academiaId, hoy),
+      this.pagosPorPersona(academiaId, hoy, personaId),
     ]);
-    const pendientes = new Map<string, LineaCartera>(
-      cartera.pendientes.map((l) => [l.personaId, l]),
-    );
-    const tarde = new Set(cartera.sueleTarde.map((s) => s.personaId));
 
     return base.map((n) => {
-      const linea = pendientes.get(n.personaId);
+      const linea = pagosDe.get(n.personaId);
       const estado: EstadoPagos =
-        linea && linea.diasAtraso > 0 ? 'mora' : tarde.has(n.personaId) ? 'riesgo' : 'al_dia';
+        linea && linea.diasAtraso > 0 ? 'mora' : linea?.sueleTarde ? 'riesgo' : 'al_dia';
 
       return {
         personaId: n.personaId,
@@ -434,6 +479,32 @@ export class PanelService {
         pagos: { estado, saldo: linea?.saldo ?? 0, diasAtraso: linea?.diasAtraso ?? 0 },
       };
     });
+  }
+
+  /**
+   * Saldo, atraso y si suele pagar tarde, por niño. Con `personaId` consulta
+   * solo ese niño (la ficha); sin él, la cartera de la academia (el directorio).
+   */
+  private async pagosPorPersona(
+    academiaId: string,
+    hoy: string,
+    personaId?: string,
+  ): Promise<Map<string, PagosDeNino>> {
+    if (personaId) {
+      return new Map([[personaId, await this.cobros.pagosDeNino(academiaId, personaId, hoy)]]);
+    }
+
+    const cartera = await this.cobros.cartera(academiaId, hoy);
+    const mapa = new Map<string, PagosDeNino>(
+      cartera.pendientes.map((l) => [l.personaId, { ...l, sueleTarde: false }]),
+    );
+
+    for (const s of cartera.sueleTarde) {
+      const linea = mapa.get(s.personaId) ?? { saldo: 0, diasAtraso: 0, sueleTarde: false };
+      mapa.set(s.personaId, { ...linea, sueleTarde: true });
+    }
+
+    return mapa;
   }
 
   /** Equipos donde cada niño tiene ficha activa en el equipo. */

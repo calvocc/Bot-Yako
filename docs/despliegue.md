@@ -233,6 +233,21 @@ Imprime el token una sola vez. Para cerrarla: `POST /api/v1/auth/salir` con ese 
 corre en otro dominio, definir `PANEL_ORIGEN` para que el navegador pueda llamar a la API con la
 cookie; sin esa variable no se habilita CORS.
 
+**El panel y la API deben ser del mismo sitio.** La cookie es `SameSite=Lax`: el navegador la manda
+entre subdominios del mismo dominio raíz (`panel.yako.co` → `api.yako.co`), pero **no** en un
+`fetch(..., { credentials: 'include' })` entre sitios distintos (por ejemplo `yako.vercel.app` →
+`api.yako.co`). Opciones válidas:
+
+- panel y API en subdominios del mismo dominio propio (recomendado), o
+- el panel reenvía `/api/*` a la API desde su propio servidor (rewrite o proxy de Next.js), así el
+  navegador solo habla con el dominio del panel.
+
+No se relaja a `SameSite=None`: abriría la puerta al CSRF que hoy frena `X-Yako-Panel` más la
+cookie `Lax`.
+
+Cuando la sesión se renueva (una vez al día de uso), la API reemite la cookie con el vencimiento
+nuevo, para que el navegador no la borre en la fecha original.
+
 ---
 
 ## Migraciones
