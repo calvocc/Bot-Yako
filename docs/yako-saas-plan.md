@@ -31,19 +31,24 @@ Detalle de cada entrega en las secciones 3, 3b, 3c, 3d y 3e.
 El diseño está publicado en un artifact (lienzo de diseño): https://claude.ai/artifact/84CnKL7Sd3UWCH5nTeDWsx. **Espera la aprobación del usuario; no hay código de la Fase 2.**
 
 - Estilo "noche y dorado": fondo de estadio de noche, dorado como único acento, Montserrat en mayúsculas, una protagonista por pantalla. Los niños aparecen con iniciales y siluetas; solo la ficha del niño muestra la foto que suben los padres.
-- Pantallas de escritorio: Inicio, Niños (carrusel y ficha), Equipos y estadísticas, Asistencia y alertas, Cartera, Configurar cobros, Facturación Yako, Sedes y entrenadores, Comunicados.
-- Acceso: ingreso con celular (código por WhatsApp o Telegram) y acceso de invitados con enlace temporal (ver Fase 2).
-- Versión para celular de las 10 pantallas, con barra inferior (Inicio, Niños, Equipos, Cartera y "Más").
+- **Modo claro en todo el diseño**: cada pantalla tiene un botón "Modo claro / Modo oscuro". El claro conserva el estilo (mismo dorado, más oscuro para leerse sobre fondo claro, y el menú lateral queda oscuro). En el lienzo, la sección "Modo claro" repite todas las pantallas.
+- **Niños** es un directorio en tabla, porque pueden ser muchos: buscador por niño, acudiente o celular; filtros por categoría y por pagos (al día, mora, riesgo); vista de lista o cuadrícula; 20 por página; pestañas de activos, salida programada e inactivos. Al tocar un niño se abre su ficha.
+- **Equipos** reúne los equipos con el carrusel: primero aparecen todos los equipos (filtro por sede); al elegir uno, el carrusel muestra solo los niños de ese equipo, con su ficha, y la pestaña de estadísticas del equipo.
+- Se probó y se descartó un "modo operativo" aparte (pantallas grises más planas): se mantiene un solo estilo.
+- Pantallas de escritorio: Inicio, Niños, Equipos, Asistencia y alertas, Cartera, Configurar cobros, Facturación Yako, Sedes y entrenadores, Comunicados.
+- Acceso: ingreso con WhatsApp enviado por el propio usuario, huella y sesión larga; acceso de invitados con enlace temporal (ver Fase 2).
+- **Padres de familia**: inicio, ficha del hijo, pagos y mensajes, en celular y escritorio (ver Fase 2).
+- Versión para celular de todas las pantallas, con barra inferior (Inicio, Niños, Equipos, Cartera y "Más").
 - Página de la API: endpoints `/api/v1` por pantalla, con el rol mínimo y el servicio que reutilizan.
 
 ### Falta
 
 - **Producción**: sacar el `pg_dump` (sección 0) y aplicar las migraciones 0028 y 0029, ensayadas antes en una copia.
 - **Wompi**: pago de la factura de Yako (cuenta de Yako) y de las mensualidades (cuenta de cada academia). Se hace cuando haya cuenta.
-- **Fase 2**: aprobación del diseño y después el código (API, ingreso con celular, Next.js, sedes, categorías, entrenadores, comunicados, objetivos y ejercicios en entrenamientos).
+- **Fase 2**: aprobación del diseño y después el código (API, ingreso con WhatsApp y huella, panel de padres, Next.js, sedes, categorías, entrenadores, comunicados, objetivos y ejercicios en entrenamientos).
 - **Fase 3**: retención (falta agregar `yako-satisfaccion-retencion.md` al repo).
 - **Fase 4**: redefinir campeonatos (web y bot) y aprobar su diseño antes del código.
-- **Transversal**: autorización de los padres y temas legales; canal para familias (WhatsApp o PWA).
+- **Transversal**: autorización de los padres y temas legales. El canal para familias ya está decidido: WhatsApp.
 - Valores por definir de la sección 4.
 
 ## 0. Regla obligatoria: los datos existentes no se pierden ni se modifican
@@ -74,7 +79,7 @@ La base de producción tiene **datos reales** del equipo con el que se probó el
 | 7. Satisfacción y retención         | Solo hay señales sueltas: asistencia, minutos, `/alertas` del equipo                                                                                    | Preguntas cortas, voz del niño, semáforo, encuesta de salida                                                                                                                 |
 | 8. Campeonatos                      | `competencias` = etiqueta para filtrar estadísticas. Hay un diseño previo en `docs/plan-torneos-saas.md` (entre clubes, con aprobación del organizador) | Torneo con código, calendario, **partidos ya agendados en cada equipo**, cambios de fecha que llegan solos, tablas, página pública, organizador aliado, referidos y créditos |
 | Panel web                           | Diseño publicado, esperando aprobación. Sin código                                                                                                      | API `/api/v1`, ingreso con celular y Next.js                                                                                                                                 |
-| Canal                               | Solo Telegram (WhatsApp diseñado: `whatsapp.render.ts`)                                                                                                 | WhatsApp o PWA para familias                                                                                                                                                 |
+| Canal                               | Solo Telegram (WhatsApp diseñado: `whatsapp.render.ts`)                                                                                                 | WhatsApp para familias (decidido); primero solo la entrada y el ingreso                                                                                                      |
 | Legal                               | ❌                                                                                                                                                      | Autorización de los padres (Ley 1581), política y términos                                                                                                                   |
 
 ## 2. Orden de trabajo final
@@ -138,22 +143,32 @@ Sigue la hoja de ruta del doc (sección 12) partida en entregas que se pueden us
 
 ### Fase 2: API, panel del director y academia completa
 
-> **Condición para arrancar: diseño aprobado antes de escribir código.** Antes de cualquier código de esta fase (API `/api/v1`, Next.js, sedes, categorías, entrenadores, comunicados) se publica el **diseño del panel en un artifact**: mockups navegables de cada pantalla (niños activos, inactivación programada e inactivos; facturación y cartera; equipos y estadísticas; asistencia y alertas; configuración de cobros y pronto pago; sedes, categorías y entrenadores), el flujo de inicio de sesión y la lista de endpoints que necesita cada pantalla.
+> **Condición para arrancar: diseño aprobado antes de escribir código.** Antes de cualquier código de esta fase (API `/api/v1`, Next.js, sedes, categorías, entrenadores, comunicados) se publica el **diseño del panel en un artifact**: mockups navegables de cada pantalla (niños activos, inactivación programada e inactivos; facturación y cartera; equipos y estadísticas; asistencia y alertas; configuración de cobros y pronto pago; sedes, categorías y entrenadores), el flujo de inicio de sesión, el panel de padres y la lista de endpoints que necesita cada pantalla.
 > El usuario lo revisa y lo comenta en el artifact. **No se escribe código de la Fase 2 hasta que el usuario apruebe el diseño de forma explícita.** Los cambios pedidos se iteran sobre el mismo artifact. Esta regla queda escrita también en `docs/yako-saas-plan.md`.
 >
 > Estado: diseño publicado en https://claude.ai/artifact/84CnKL7Sd3UWCH5nTeDWsx (escritorio, celular, acceso y API), esperando la aprobación.
 
 - **API** `/api/v1` en el mismo NestJS (controladores encima de los servicios que ya existen):
-  - **Ingreso con celular** (sin correo ni contraseña): el usuario escribe su número y Yako le manda un código de 6 dígitos por WhatsApp, o por Telegram si lo prefiere. Vence en 5 minutos y admite 5 intentos. `POST /auth/codigo` responde igual exista o no el número, para no revelar quién está registrado. Al verificarlo (`POST /auth/verificar`) queda una cookie httpOnly; con "recordar este dispositivo" dura 30 días. También `POST /auth/salir` y `GET /yo`.
-  - **Hoy el bot no guarda el teléfono** de los usuarios de Telegram (solo su id). Paso nuevo en el bot, `/minumero`, con el botón de Telegram para compartir el propio contacto, así el número queda verificado. Se guarda en una columna o tabla nueva: cambio solo aditivo (sección 0).
-  - **WhatsApp** necesita la verificación de la empresa en Meta y una plantilla de autenticación aprobada, y cada mensaje tiene costo. Telegram queda como canal gratis y se puede arrancar solo con él.
+  - **Ingreso sin contraseña y sin costo por mensaje.** Los padres en Colombia usan WhatsApp, así que el ingreso es por WhatsApp (Telegram queda para registrar partidos en vivo). Se combinan tres cosas para tener respaldo:
+    1. **Código que envía el propio usuario**: la web crea un intento con un código (`YAKO 4829`) y abre `wa.me/<número de Yako>` con el mensaje ya escrito; en el computador se muestra un QR. El usuario solo toca enviar. El webhook de WhatsApp recibe el mensaje, toma el número que lo envió (ya verificado por WhatsApp) y la web entra. Como la conversación la inicia el usuario, según las reglas actuales de Meta no se cobra (confirmar la tarifa para Colombia al abrir la cuenta). El intento vence en 5 minutos.
+    2. **Huella o Face ID** (passkey, WebAuthn) desde el segundo ingreso en ese dispositivo. Gratis.
+    3. **Sesión larga**: cookie httpOnly de 90 días para padres y 30 para la academia, que se renueva al usarla.
+  - **Último recurso pagado**: si lo anterior no funciona, Yako envía un código por WhatsApp (plantilla de autenticación). Máximo 3 al día por número y nunca a un dispositivo que ya tiene huella registrada.
+  - **Vincular a los padres con su hijo, por dos caminos**: (a) la academia anota el celular del acudiente en la ficha del niño y, cuando ese número entra, queda vinculado solo; (b) si no está anotado, entra con el enlace de invitación del niño (ya existe `invitaciones_jugador`). Un número sin vínculo no ve nada.
+  - **Varias caras**: si un número es de la academia y también de un acudiente, elige cómo entrar ("Academia" o "Padre de familia") y puede cambiar desde el menú. La academia (director y entrenadores) entra igual que los padres.
+  - **Requisitos de Meta**: número de empresa verificado en WhatsApp Cloud API y el webhook de entrada (firma `X-Hub-Signature-256`). Se adelanta solo esta parte de WhatsApp (entrada e ingreso), no todo el bot.
+  - Endpoints: `POST /auth/intento`, `GET /auth/intento/:id` (la web pregunta hasta que el webhook confirma), `POST /webhook/whatsapp`, `POST /auth/passkey/registro`, `POST /auth/passkey/ingreso`, `POST /auth/codigo` y `POST /auth/verificar` (último recurso), `POST /auth/salir` y `GET /yo` (devuelve las caras del usuario). Para el acudiente: `PUT /academias/:id/ninos/:personaId/acudientes`.
+  - **Tablas nuevas, solo aditivas** (sección 0): `acudientes_contacto` (persona, celular E.164, nombre, quién lo anotó), `passkeys` (usuario, credencial, clave pública, contador, dispositivo), `intentos_ingreso` (código, estado, vence, número que respondió) y `sesiones` (usuario, cara, vence, dispositivo). No se toca nada de lo existente.
   - **Acceso de invitados** (el enlace temporal): el admin usa `/invitado` en el bot, elige un equipo y de 1 a 7 días, y recibe un enlace. El invitado ve solo ese equipo, sin poder cambiar nada, hasta que vence o el admin lo revoca. Endpoints: `POST /academias/:id/invitados`, `DELETE /academias/:id/invitados/:invId`, `POST /auth/invitado`.
   - Permisos con `MembresiasService`, `rolEn` y `cumpleRol`.
   - OpenAPI para generar el cliente.
+- **Panel para padres** (rol acudiente; solo ve a sus hijos vinculados, nunca la cartera ni otros niños):
+  - Pantallas: inicio (próximo partido o entrenamiento y aviso de pago con pronto pago), ficha del hijo (foto que suben los padres con su autorización, asistencia, minutos, nota, últimos partidos), pagos (pendientes con la línea de Yako aparte, comprobantes y paz y salvo; "Pagar en línea" queda deshabilitado hasta Wompi) y mensajes de la academia.
+  - Endpoints: `GET /familia/hijos`, `GET /familia/hijos/:personaId` (`EstadisticasService.deJugador`, `EntrenamientosService.asistenciaPorJugador`), `GET /familia/pagos` (`CobrosService.pendientesDe` e historial), comprobante y paz y salvo (`ComprobantesService`), `GET /familia/comunicados` y `PUT /ninos/:personaId/foto`.
 - **Next.js (Vercel)**, solo contra la API. Pantallas:
-  - Niños: activos, con inactivación programada, inactivos, historial.
+  - Niños: directorio en tabla con buscador y filtros (`GET /academias/:id/ninos?q=&categoria=&estado=&pagina=`); activos, con inactivación programada, inactivos, historial.
   - Facturación y cartera.
-  - Equipos y estadísticas.
+  - Equipos: lista de equipos y, al elegir uno, el carrusel con su plantilla y sus estadísticas.
   - Asistencia y alertas.
 - **Sedes y categorías**: `sedes` y `categorias` como entidades nuevas. `equipos` gana `sede_id` y `categoria_id`, opcionales para no romper nada.
 - **Entrenadores**: ficha con equipos y horarios, a partir de `usuarios_equipos` con rol editor.
