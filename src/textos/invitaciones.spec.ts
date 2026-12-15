@@ -63,10 +63,10 @@ describe('invitaciones.invitado', () => {
       dias: 5,
       venceFecha: '24/12/2026',
       token: 'abc123',
-      enlace: 'https://panel.yako.co/invitado?token=abc123',
+      enlace: 'https://panel.yako.co/invitado#token=abc123',
     });
     expect(conEnlace).toContain('5 días');
-    expect(conEnlace).toContain('https://panel.yako.co/invitado?token=abc123');
+    expect(conEnlace).toContain('https://panel.yako.co/invitado#token=abc123');
     expect(conEnlace).not.toContain('Token de acceso temporal:');
   });
 });
