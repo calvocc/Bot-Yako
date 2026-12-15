@@ -45,7 +45,12 @@ export interface DatosComprobante {
   fecha: string;
   medio: keyof typeof MEDIO;
   referencia: string | null;
-  cuenta: CuentaNombrada & { valor: number; valorYako: number; venceEn: string };
+  cuenta: CuentaNombrada & {
+    valor: number;
+    valorYako: number;
+    venceEn: string;
+    prontoPagoHasta: string | null;
+  };
   /** Cómo quedó la cuenta con este pago (y los anteriores). */
   estado: EstadoCalculado;
 }
@@ -65,7 +70,18 @@ export function documentoComprobante(d: DatosComprobante): DocumentoPdf {
       ]
     : [
         ['Pagado hasta este pago', pesos(d.estado.pagado)],
-        ['Saldo', pesos(d.estado.saldo)],
+        // El saldo pleno siempre; el del descuento aparte y con su fecha
+        // límite, para que la resta cuadre a la vista y nadie pague de menos
+        // después del plazo.
+        ['Saldo', pesos(d.cuenta.valor - d.estado.pagado)],
+        ...(d.estado.enProntoPago && d.cuenta.prontoPagoHasta
+          ? [
+              [
+                `Saldo con pronto pago (hasta el ${fechaLarga(d.cuenta.prontoPagoHasta)})`,
+                pesos(d.estado.saldo),
+              ],
+            ]
+          : []),
       ];
 
   return {
@@ -111,6 +127,7 @@ export function documentoComprobante(d: DatosComprobante): DocumentoPdf {
 }
 
 export interface CuentaVigente extends CuentaNombrada {
+  /** Lo que falta para el valor completo, sin el descuento por pronto pago. */
   saldo: number;
   venceEn: string;
   vencida: boolean;

@@ -15,6 +15,7 @@ const CUENTA = {
   valor: 85000,
   valorYako: 5000,
   venceEn: '2027-03-10',
+  prontoPagoHasta: null,
 };
 
 const texto = (filas: string[][]) => filas.map((f) => f.join(' | ')).join('\n');
@@ -49,6 +50,28 @@ describe('comprobante de pago', () => {
     expect(texto(pago.filas)).toContain('Medio | Transferencia');
     expect(texto(cuenta.filas)).toMatch(/mensualidad .*80\.000 \+ plataforma Yako .*5\.000/);
     expect(texto(cuenta.filas)).toMatch(/Saldo \| .*55\.000/);
+    expect(texto(cuenta.filas)).not.toContain('pronto pago');
+  });
+
+  it('un abono dentro del pronto pago: el saldo pleno y, aparte, el del descuento con su fecha', () => {
+    const doc = documentoComprobante({
+      academia: 'Academia Tigres',
+      nino: 'Juan',
+      numero: 9,
+      monto: 30000,
+      fecha: '2027-03-04',
+      medio: 'efectivo',
+      referencia: null,
+      cuenta: { ...CUENTA, prontoPagoHasta: '2027-03-05' },
+      // 85.000 con 77.000 de pronto pago: quedan 55.000, o 47.000 hasta el 5.
+      estado: { pagada: false, pagado: 30000, saldo: 47000, enProntoPago: true, vencida: false },
+    });
+    const [, cuenta] = doc.bloques.filter((b) => b.tipo === 'tabla');
+
+    expect(texto(cuenta.filas)).toMatch(/Saldo \| .*55\.000/);
+    expect(texto(cuenta.filas)).toMatch(
+      /Saldo con pronto pago \(hasta el 5 de marzo de 2027\) \| .*47\.000/,
+    );
   });
 
   it('el pago que deja la cuenta al día dice cómo se pagó y el descuento', () => {

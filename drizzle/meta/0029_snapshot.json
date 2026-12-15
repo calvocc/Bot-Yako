@@ -1,5 +1,5 @@
 {
-  "id": "66330535-09dc-46d2-b754-5dac594c6598",
+  "id": "65e23944-a509-4d77-b8f5-812f22a336c4",
   "prevId": "026985d4-6ce2-4f19-a8d9-35678f4a9503",
   "version": "7",
   "dialect": "postgresql",
@@ -3472,6 +3472,10 @@
           "name": "configuracion_cobros_valores_check",
           "value": "(\"configuracion_cobros\".\"valor_mensualidad\" is null or \"configuracion_cobros\".\"valor_mensualidad\" >= 0) and \"configuracion_cobros\".\"dia_vencimiento\" between 1 and 28"
         },
+        "configuracion_cobros_ultimo_comprobante_check": {
+          "name": "configuracion_cobros_ultimo_comprobante_check",
+          "value": "\"configuracion_cobros\".\"ultimo_comprobante\" >= 0"
+        },
         "configuracion_cobros_pronto_pago_check": {
           "name": "configuracion_cobros_pronto_pago_check",
           "value": "(\"configuracion_cobros\".\"pronto_pago_porcentaje\" is null and \"configuracion_cobros\".\"pronto_pago_hasta_dia\" is null) or (\"configuracion_cobros\".\"pronto_pago_porcentaje\" between 1 and 50 and \"configuracion_cobros\".\"pronto_pago_hasta_dia\" between 1 and \"configuracion_cobros\".\"dia_vencimiento\")"
@@ -4128,6 +4132,10 @@
         "pagos_cobro_monto_check": {
           "name": "pagos_cobro_monto_check",
           "value": "\"pagos_cobro\".\"monto\" > 0"
+        },
+        "pagos_cobro_numero_check": {
+          "name": "pagos_cobro_numero_check",
+          "value": "\"pagos_cobro\".\"numero\" is null or \"pagos_cobro\".\"numero\" > 0"
         }
       },
       "isRLSEnabled": false

@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import type { Boton, RespuestaBot } from '../channels/channel.types';
 import { botonComando } from '../conversacion/comandos';
 import { DbService } from '../db/db.service';
@@ -12,6 +12,7 @@ import {
   usuariosJugadores,
 } from '../db/schema';
 import { MembresiasService } from '../identidad/membresias.service';
+import { condicionEstaPersonaActiva } from '../jugadores/visibilidad';
 import { hoyLocal } from '../partidos/fechas';
 import { nombreDeArchivo, type DocumentoPdf } from '../pdf/documento';
 import { renderizarPdf } from '../pdf/render';
@@ -58,7 +59,17 @@ export class ComprobantesService {
 
   /** `cmd:comprobante:<pagoId>`. */
   async comprobante(pagoId: string | undefined, usuarioId?: string): Promise<RespuestaBot> {
-    if (!usuarioId || !pagoId || !UUID.test(pagoId)) return { texto: textos.noDisponible };
+    const documento = await this.documentoComprobante(pagoId, usuarioId);
+
+    return documento ? this.enPdf(documento) : { texto: textos.noDisponible };
+  }
+
+  /** El comprobante sin dibujar, o `null` si no existe o el usuario no puede verlo. */
+  async documentoComprobante(
+    pagoId: string | undefined,
+    usuarioId?: string,
+  ): Promise<DocumentoPdf | null> {
+    if (!usuarioId || !pagoId || !UUID.test(pagoId)) return null;
 
     const [pago] = await this.db.db
       .select({
@@ -90,10 +101,10 @@ export class ComprobantesService {
       .limit(1);
 
     if (!pago || !(await this.puedeVer(usuarioId, pago.academiaId, pago.personaId))) {
-      return { texto: textos.noDisponible };
+      return null;
     }
 
-    // Cómo quedó la cuenta con este pago: los registrados hasta él, el día del pago.
+    // Cómo quedó la cuenta con este pago: los registrados hasta él.
     const hastaEste = await this.db.db
       .select({ monto: pagosCobro.monto, fecha: pagosCobro.fecha })
       .from(pagosCobro)
@@ -104,21 +115,23 @@ export class ComprobantesService {
           sql`(${pagosCobro.creadoEn}, ${pagosCobro.id}) <= (select p.creado_en, p.id from pagos_cobro p where p.id = ${pagoId})`,
         ),
       );
-    const estado = estadoDeCuenta(pago, hastaEste, pago.fecha);
+    // Se mira el día más reciente de esos pagos, no el de este: un abono
+    // anotado con fecha atrasada no vuelve a abrir el pronto pago que un
+    // pago anterior ya dejó vencer.
+    const ultimoDia = hastaEste.reduce((max, p) => (p.fecha > max ? p.fecha : max), pago.fecha);
+    const estado = estadoDeCuenta(pago, hastaEste, ultimoDia);
 
-    return this.enPdf(
-      documentoComprobante({
-        academia: pago.academia,
-        nino: pago.nino,
-        numero: pago.numero ?? 0,
-        monto: pago.monto,
-        fecha: pago.fecha,
-        medio: pago.medio,
-        referencia: pago.referencia,
-        cuenta: pago,
-        estado,
-      }),
-    );
+    return documentoComprobante({
+      academia: pago.academia,
+      nino: pago.nino,
+      numero: pago.numero ?? 0,
+      monto: pago.monto,
+      fecha: pago.fecha,
+      medio: pago.medio,
+      referencia: pago.referencia,
+      cuenta: pago,
+      estado,
+    });
   }
 
   /**
@@ -153,8 +166,11 @@ export class ComprobantesService {
     }
 
     const pendientes = await this.cobros.pendientesDe(nino.academiaId, argumento, hoy);
+    // Saldo pleno: el paz y salvo vale después del plazo del pronto pago.
     const vigentes = pendientes.flatMap((c) =>
-      c.estado.pagada ? [] : [{ ...c, saldo: c.estado.saldo, vencida: c.estado.vencida }],
+      c.estado.pagada
+        ? []
+        : [{ ...c, saldo: c.valor - c.estado.pagado, vencida: c.estado.vencida }],
     );
 
     if (!puedePazYSalvo(vigentes)) {
@@ -199,27 +215,36 @@ export class ComprobantesService {
   ): Promise<Boton[]> {
     if (hijos.length === 0) return [];
 
-    const pagos = await this.db.db
-      .select({
-        id: pagosCobro.id,
-        numero: pagosCobro.numero,
-        monto: pagosCobro.monto,
-        personaId: cuentasCobro.personaId,
-      })
-      .from(pagosCobro)
-      .innerJoin(cuentasCobro, eq(cuentasCobro.id, pagosCobro.cuentaId))
-      .where(
-        inArray(
+    // Solo los últimos `porHijo` de cada niño, recortados en la base: el
+    // historial crece con los años y `/mispagos` se abre seguido.
+    const pagos = await this.db.db.execute<{
+      id: string;
+      numero: number | null;
+      monto: number;
+      persona_id: string;
+    }>(sql`
+      select id, numero, monto, persona_id
+      from (
+        select p.id, p.numero, p.monto, cuentas_cobro.persona_id,
+               row_number() over (
+                 partition by cuentas_cobro.persona_id
+                 order by p.fecha desc, p.creado_en desc, p.id desc
+               ) as n
+        from pagos_cobro p
+        join cuentas_cobro on cuentas_cobro.id = p.cuenta_id
+        where ${inArray(
           cuentasCobro.personaId,
           hijos.map((h) => h.personaId),
-        ),
-      )
-      .orderBy(desc(pagosCobro.fecha), desc(pagosCobro.creadoEn));
+        )}
+      ) ultimos
+      where n <= ${porHijo}
+      order by n
+    `);
     const varios = hijos.length > 1;
 
     return hijos.flatMap((h) => {
       const sinVencidas = h.pendientes.every((c) => c.estado.pagada || !c.estado.vencida);
-      const propios = pagos.filter((p) => p.personaId === h.personaId).slice(0, porHijo);
+      const propios = pagos.filter((p) => p.persona_id === h.personaId);
       const nombre = varios ? ` · ${primerNombre(h.nombre)}` : '';
 
       return [
@@ -247,14 +272,32 @@ export class ComprobantesService {
       return { texto: textos.noDisponible };
     }
 
-    const [ninos, cartera] = await Promise.all([
-      this.cobros.ninosActivos(academiaId, hoy),
-      this.cobros.cartera(academiaId, hoy),
-    ]);
-    const conVencidas = new Set(
-      cartera.pendientes.filter((p) => p.diasAtraso > 0).map((p) => p.personaId),
-    );
-    const elegibles = ninos.filter((n) => !conVencidas.has(n.personaId));
+    // Los activos y también los que ya no están pero tienen historial de
+    // cobro: el paz y salvo se pide sobre todo cuando un niño se retira.
+    // `personas.id` va escrito a mano en las subconsultas: en los campos del
+    // select Drizzle lo deja sin tabla y chocaría con `cuentas_cobro.id`.
+    const ninos = await this.db.db
+      .select({
+        personaId: personas.id,
+        nombre: personas.nombre,
+        activo: sql<boolean>`${condicionEstaPersonaActiva(hoy)}`,
+        conVencidas: sql<boolean>`exists (select 1 from cuentas_cobro c where c.persona_id = personas.id and c.estado = 'pendiente' and c.vence_en < ${hoy})`,
+      })
+      .from(personas)
+      .where(
+        and(
+          eq(personas.academiaId, academiaId),
+          or(
+            condicionEstaPersonaActiva(hoy),
+            sql`exists (select 1 from cuentas_cobro c where c.persona_id = personas.id)`,
+          ),
+        ),
+      )
+      .orderBy(asc(personas.nombre));
+    const elegibles = ninos
+      .filter((n) => !n.conVencidas)
+      .sort((a, b) => Number(b.activo) - Number(a.activo) || a.nombre.localeCompare(b.nombre));
+    const excluidos = ninos.length - elegibles.length;
 
     if (elegibles.length === 0) return { texto: textos.nadieEnPazYSalvo };
 
@@ -263,11 +306,17 @@ export class ComprobantesService {
     const desde = actual * NINOS_POR_PAGINA_PAZ;
 
     return {
-      texto: textos.elegirPazYSalvo(conVencidas.size),
+      texto: textos.elegirPazYSalvo(excluidos),
       botones: [
         ...elegibles
           .slice(desde, desde + NINOS_POR_PAGINA_PAZ)
-          .map((n) => botonComando(COMANDO_PAZ_Y_SALVO, n.nombre, n.personaId)),
+          .map((n) =>
+            botonComando(
+              COMANDO_PAZ_Y_SALVO,
+              n.activo ? n.nombre : textos.ninoInactivo(n.nombre),
+              n.personaId,
+            ),
+          ),
         ...(actual > 0
           ? [
               botonComando(

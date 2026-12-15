@@ -66,6 +66,7 @@ export const configuracionCobros = pgTable(
       'configuracion_cobros_valores_check',
       sql`(${t.valorMensualidad} is null or ${t.valorMensualidad} >= 0) and ${t.diaVencimiento} between 1 and 28`,
     ),
+    check('configuracion_cobros_ultimo_comprobante_check', sql`${t.ultimoComprobante} >= 0`),
     check(
       'configuracion_cobros_pronto_pago_check',
       sql`(${t.prontoPagoPorcentaje} is null and ${t.prontoPagoHastaDia} is null) or (${t.prontoPagoPorcentaje} between 1 and 50 and ${t.prontoPagoHastaDia} between 1 and ${t.diaVencimiento})`,
@@ -232,6 +233,7 @@ export const pagosCobro = pgTable(
   (t) => [
     index('idx_pagos_cobro_cuenta').on(t.cuentaId),
     check('pagos_cobro_monto_check', sql`${t.monto} > 0`),
+    check('pagos_cobro_numero_check', sql`${t.numero} is null or ${t.numero} > 0`),
   ],
 );
 

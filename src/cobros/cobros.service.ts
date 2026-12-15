@@ -1117,12 +1117,20 @@ export class CobrosService {
         (a, b) =>
           b.diasAtraso - a.diasAtraso || b.saldo - a.saldo || a.nombre.localeCompare(b.nombre),
       ),
-      sueleTarde: activos.flatMap((n) => {
-        const historial = historiales.get(n.personaId);
-        return historial && suelePagarTarde(historial)
-          ? [{ personaId: n.personaId, nombre: n.nombre, historial }]
-          : [];
-      }),
+      // Los más graves primero: la lista se corta en el texto.
+      sueleTarde: activos
+        .flatMap((n) => {
+          const historial = historiales.get(n.personaId);
+          return historial && suelePagarTarde(historial)
+            ? [{ personaId: n.personaId, nombre: n.nombre, historial }]
+            : [];
+        })
+        .sort(
+          (a, b) =>
+            b.historial.tardias - a.historial.tardias ||
+            b.historial.atrasoPromedio - a.historial.atrasoPromedio ||
+            a.nombre.localeCompare(b.nombre),
+        ),
       totalPendiente,
       totalVencido,
       mes: { periodo, ...mes },
@@ -1348,7 +1356,8 @@ export function valorYakoDe(
   fila: { sumarValorYako: boolean; estadoCuenta: string | null; precioPorNino: number | null },
   precioGeneral: number,
 ): number {
-  if (!fila.sumarValorYako || fila.estadoCuenta === 'exenta') return 0;
+  // Sin cuenta con Yako cuenta como exenta, igual que en `FacturacionService.estadoDe`.
+  if (!fila.sumarValorYako || !fila.estadoCuenta || fila.estadoCuenta === 'exenta') return 0;
 
   return fila.precioPorNino ?? precioGeneral;
 }

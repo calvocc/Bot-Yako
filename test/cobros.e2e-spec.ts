@@ -1076,4 +1076,84 @@ describe('Cobros a familias (e2e)', () => {
     await procesador.procesar(seleccionDePrueba(`cmd:pazysalvo:a.${academia.id}`, admin));
     expect(adaptador.ultimosBotones.map((b) => b.texto)).toEqual(['Juan', 'Lucas']);
   });
+
+  const filasDe = (doc: Awaited<ReturnType<ComprobantesService['documentoComprobante']>>) =>
+    (doc?.bloques ?? [])
+      .flatMap((b) => (b.tipo === 'tabla' ? b.filas : []))
+      .map((f) => f.join(' | '))
+      .join('\n');
+
+  it('comprobante: el saldo pleno y el del pronto pago aparte; un abono con fecha atrasada no reabre el descuento', async () => {
+    const { academia, sub13, admin } = await escenario('ComprobanteSaldo');
+    await configurar(academia.id, sub13.id);
+    await cobros.generarMensualidades('2027-03-01', academia.id);
+    const [juan] = await cuentasDe(academia.id);
+    const pagar = (monto: number, fecha: string) =>
+      cobros.registrarPago({
+        academiaId: academia.id,
+        cuentaId: juan.id as string,
+        monto,
+        medio: 'efectivo',
+        fecha,
+        hoy: '2027-03-08',
+      });
+
+    // Dentro del plazo: 80.000 (72.000 hasta el 5) − 30.000.
+    const abono = await pagar(30000, '2027-03-04');
+    if (abono.tipo !== 'registrado') throw new Error(abono.tipo);
+    const dentro = filasDe(await comprobantes.documentoComprobante(abono.pagoId, admin.usuarioId));
+    expect(dentro).toMatch(/Saldo \| .*50\.000/);
+    expect(dentro).toMatch(/Saldo con pronto pago \(hasta el 5 de marzo de 2027\) \| .*42\.000/);
+
+    // El 7 (ya sin descuento) pagan 45.000; después anotan 2.000 del día 4.
+    await pagar(45000, '2027-03-07');
+    const atrasado = await pagar(2000, '2027-03-04');
+    if (atrasado.tipo !== 'registrado') throw new Error(atrasado.tipo);
+    const despues = filasDe(
+      await comprobantes.documentoComprobante(atrasado.pagoId, admin.usuarioId),
+    );
+    // 80.000 − 77.000: todavía deben 3.000, sin saldo con descuento.
+    expect(despues).toMatch(/Saldo \| .*3\.000/);
+    expect(despues).not.toContain('pronto pago');
+  });
+
+  it('una academia exenta no ve el botón de sumar el valor de Yako, ni lo puede encender', async () => {
+    const { academia, admin } = await escenario('YakoExenta');
+    await db.db.execute(
+      sql`update cuentas_academia set estado = 'exenta' where academia_id = ${academia.id}`,
+    );
+
+    await procesador.procesar(textoDePrueba('/cobros', admin));
+    expect(adaptador.ultimosBotones.map((b) => b.id)).not.toContain('cb:yako');
+
+    // Un botón viejo, de cuando no era exenta.
+    await procesador.procesar(seleccionDePrueba('cb:yako', admin));
+    expect(adaptador.ultimo.respuesta.texto).toContain(textos.yakoExenta);
+    expect((await cobros.configuracion(academia.id)).sumarValorYako).toBe(false);
+  });
+
+  it('paz y salvo del admin: también para un niño que ya se retiró al día, y cuenta solo a los que deben', async () => {
+    const { academia, sub13, admin, juan, lucas } = await escenario('PazRetirado');
+    await configurar(academia.id, sub13.id);
+    await cobros.generarMensualidades('2027-03-01', academia.id);
+    const [cuentaJuan] = await cuentasDe(academia.id);
+    await cobros.registrarPago({
+      academiaId: academia.id,
+      cuentaId: cuentaJuan.id as string,
+      // Con pronto pago: 80.000 − 10%.
+      monto: 72000,
+      medio: 'efectivo',
+      fecha: '2027-03-04',
+      hoy: '2027-03-04',
+    });
+    // Juan se retira al día; Lucas sigue y debe.
+    await db.db.execute(sql`update personas set estado = 'inactivo' where id = ${juan}`);
+
+    const lista = await comprobantes.pazYSalvo(`a.${academia.id}`, admin.usuarioId, '2027-03-12');
+    expect(lista.texto).toBe(textos.elegirPazYSalvo(1));
+    expect(lista.botones).toEqual([
+      { id: `cmd:pazysalvo:${juan}`, texto: textos.ninoInactivo('Juan') },
+    ]);
+    expect(lista.botones?.map((b) => b.id)).not.toContain(`cmd:pazysalvo:${lucas}`);
+  });
 });

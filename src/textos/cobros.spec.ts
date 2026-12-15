@@ -77,7 +77,7 @@ describe('cobros', () => {
         ],
         sueleTarde: [
           { nombre: 'Juan', historial: { pagadas: 4, tardias: 3, atrasoPromedio: 9 } },
-          { nombre: 'Ana', historial: { pagadas: 2, tardias: 2, atrasoPromedio: 3 } },
+          { nombre: 'Ana', historial: { pagadas: 2, tardias: 2, atrasoPromedio: 1 } },
         ],
         totalPendiente: 90000,
         totalVencido: 80000,
@@ -100,7 +100,9 @@ describe('cobros', () => {
     expect(texto).toContain(
       '• Juan: 3 de 4 cobros pagados después del vencimiento, 9 días en promedio',
     );
-    expect(texto).toContain('• Ana: 2 de 2 cobros pagados');
+    expect(texto).toContain(
+      '• Ana: 2 de 2 cobros pagados después del vencimiento, 1 día en promedio',
+    );
     expect(texto).toContain('… y 1 más.');
     expect(texto).toContain('8 de 10 mensualidades pagadas');
     expect(texto).toContain('Con pronto pago: 5');

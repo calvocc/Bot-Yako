@@ -134,6 +134,7 @@ export const textos = {
   botonQuitarYako: '➖ Quitar valor Yako',
   yakoSumado:
     '✅ Desde la próxima mensualidad se suma el valor de Yako por niño, en una línea aparte. El pronto pago no lo descuenta y a los becados no se les cobra. Las mensualidades que ya salieron no cambian.',
+  yakoExenta: 'Tu academia no le paga a Yako, así que no hay nada que sumar a las mensualidades.',
   yakoQuitado:
     '✅ Desde la próxima mensualidad ya no se suma el valor de Yako. Las que ya salieron no cambian.',
   botonActivar: '▶️ Activar cobros',
@@ -355,7 +356,7 @@ export const textos = {
             '⏰ Suelen pagar tarde:',
             ...tarde.map(
               (t) =>
-                `• ${t.nombre}: ${t.historial.tardias} de ${t.historial.pagadas} cobros pagados después del vencimiento, ${t.historial.atrasoPromedio} días en promedio`,
+                `• ${t.nombre}: ${t.historial.tardias} de ${t.historial.pagadas} cobros pagados después del vencimiento, ${t.historial.atrasoPromedio} día${t.historial.atrasoPromedio === 1 ? '' : 's'} en promedio`,
             ),
             ...(c.sueleTarde.length > tarde.length
               ? [`… y ${c.sueleTarde.length - tarde.length} más.`]
@@ -374,7 +375,8 @@ export const textos = {
   botonComprobanteRecien: '🧾 Comprobante del pago',
   sinPazYSalvo: (nino: string, vencido: number) =>
     `⚠️ ${nino} tiene ${pesos(vencido)} vencidos: el paz y salvo sale cuando quede al día.`,
-  nadieEnPazYSalvo: 'Ningún niño activo está al día: todos tienen algo vencido.',
+  nadieEnPazYSalvo: 'Ningún niño está al día: todos tienen algo vencido.',
+  ninoInactivo: (nombre: string) => `${nombre} (inactivo)`,
   elegirPazYSalvo: (conVencidas: number) =>
     `¿De quién es el paz y salvo?${
       conVencidas > 0

@@ -143,10 +143,15 @@ export class CobrosFlujo {
               { id: ID.descuentos, texto: textos.botonDescuentos },
               { id: ID.puntual, texto: textos.botonCobroPuntual },
               { id: ID.instrucciones, texto: textos.botonInstrucciones },
-              {
-                id: ID.yako,
-                texto: config.sumarValorYako ? textos.botonQuitarYako : textos.botonSumarYako,
-              },
+              // Una academia exenta no le paga a Yako: no hay nada que sumar.
+              ...(config.sumarValorYako || config.valorYako > 0
+                ? [
+                    {
+                      id: ID.yako,
+                      texto: config.sumarValorYako ? textos.botonQuitarYako : textos.botonSumarYako,
+                    },
+                  ]
+                : []),
               config.cobrosDesde
                 ? { id: ID.pausar, texto: textos.botonPausar }
                 : { id: ID.activar, texto: textos.botonActivar },
@@ -183,7 +188,11 @@ export class CobrosFlujo {
             if (denegado) return denegado;
 
             const academiaId = leerTexto(ctx.datos, CLAVE.academiaId);
-            const sumar = !(await this.cobros.configuracion(academiaId)).sumarValorYako;
+            const config = await this.cobros.configuracion(academiaId);
+            const sumar = !config.sumarValorYako;
+
+            // Un botón viejo de cuando la academia no era exenta.
+            if (sumar && config.valorYako === 0) return avisar(textos.yakoExenta);
 
             await this.cobros.configurar(
               academiaId,
