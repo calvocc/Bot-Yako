@@ -22,6 +22,7 @@ import { AmbitoService } from '../estadisticas/ambito';
 import { temporadaActual } from '../estadisticas/estadisticas.service';
 import { FacturacionService } from '../facturacion/facturacion.service';
 import { condicionJugadorVisible } from '../jugadores/visibilidad';
+import { detectarDuplicadosAcademia } from '../ninos/duplicados';
 import { NinosService } from '../ninos/ninos.service';
 import { hoyLocal, inicioDelDiaLocal } from '../partidos/fechas';
 import type { IntercambioIa, ResultadoPregunta } from './agente.service';
@@ -117,7 +118,7 @@ export class AgenteAcademiaService {
       );
 
       const herramientas = new HerramientasAcademia(datos, seudonimos, personaPorJugadorId);
-      const preguntaAnonima = seudonimos.anonimizar(entrada.pregunta);
+      const preguntaAnonima = sanitizarTextoAcademia(entrada.pregunta, seudonimos);
       const { texto, usadas, uso } = await this.conversar(
         herramientas,
         contextoDeAcademia(datos, hoy),
@@ -125,8 +126,8 @@ export class AgenteAcademiaService {
           ...(entrada.anteriores ?? [])
             .slice(-INTERCAMBIOS_RECORDADOS)
             .flatMap((i): MensajeIa[] => [
-              { rol: 'usuario', texto: i.pregunta },
-              { rol: 'asistente', texto: i.respuesta },
+              { rol: 'usuario', texto: sanitizarTextoAcademia(i.pregunta, seudonimos) },
+              { rol: 'asistente', texto: sanitizarTextoAcademia(i.respuesta, seudonimos) },
             ]),
           { rol: 'usuario', texto: preguntaAnonima },
         ],
@@ -220,13 +221,16 @@ export class AgenteAcademiaService {
   }> {
     const hace30Dias = restarDias(hoy, 30);
     const inicioTemporada = `${temporada}-01-01`;
+    const desdeEntrenos = inicioTemporada < hace30Dias ? inicioTemporada : hace30Dias;
+
+    // Aplica cierres de mes una sola vez antes de leer cartera y estimado.
+    const ninosLista = await this.ninos.listar(academiaId, hoy);
+    const duplicados = detectarDuplicadosAcademia(ninosLista);
 
     const [
       [academia],
       sedesFilas,
       equiposFilas,
-      ninosLista,
-      duplicados,
       cartera,
       configCobros,
       estadoYako,
@@ -256,8 +260,6 @@ export class AgenteAcademiaService {
         .leftJoin(categorias, eq(categorias.id, equipos.categoriaId))
         .where(eq(equipos.academiaId, academiaId))
         .orderBy(asc(equipos.nombre)),
-      this.ninos.listar(academiaId, hoy),
-      this.ninos.listarDuplicados(academiaId, hoy),
       this.cobros.cartera(academiaId, hoy),
       this.cobros.configuracion(academiaId),
       this.facturacion.estadoDe(academiaId),
@@ -320,7 +322,7 @@ export class AgenteAcademiaService {
               .where(
                 and(
                   inArray(entrenamientos.equipoId, equipoIds),
-                  gte(entrenamientos.fecha, inicioTemporada),
+                  gte(entrenamientos.fecha, desdeEntrenos),
                   lte(entrenamientos.fecha, hoy),
                 ),
               ),
@@ -396,7 +398,7 @@ export class AgenteAcademiaService {
     const entrenosPorEquipo = new Map<string, { total: number; ultimos30: number }>();
     for (const e of entrenosFilas) {
       const actual = entrenosPorEquipo.get(e.equipoId) ?? { total: 0, ultimos30: 0 };
-      actual.total++;
+      if (e.fecha >= inicioTemporada) actual.total++;
       if (e.fecha >= hace30Dias) actual.ultimos30++;
       entrenosPorEquipo.set(e.equipoId, actual);
     }
@@ -560,6 +562,25 @@ export function contextoDeAcademia(datos: DatosAcademiaIa, hoy: string): string 
     `Equipos: ${datos.equipos.length > 0 ? datos.equipos.map((e) => e.nombre).join(', ') : 'sin equipos'}.`,
     `Entrenadores registrados: ${datos.entrenadores.length > 0 ? datos.entrenadores.map((e) => e.nombre).join(', ') : 'ninguno con rol editor'}.`,
   ].join('\n');
+}
+
+/** Enmascara números telefónicos sin tocar montos (`$120.000`, `1.200.000`) ni fechas. */
+export function enmascararTelefonos(texto: string): string {
+  return texto.replace(/(?<![$\d])\+?\d(?:[\s().-]?\d){6,14}(?!\d)/g, (coincidencia) => {
+    const limpio = coincidencia.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(limpio)) return coincidencia;
+    if (/^\d{1,3}(?:\.\d{3})+$/.test(limpio)) return coincidencia;
+
+    const digitos = limpio.replace(/\D/g, '');
+    const pareceTelefono = limpio.startsWith('+') ? digitos.length >= 8 : digitos.length >= 10;
+
+    return pareceTelefono ? '[TEL]' : coincidencia;
+  });
+}
+
+/** Anonimiza nombres de menores y enmascara teléfonos antes de enviar al LLM. */
+export function sanitizarTextoAcademia(texto: string, seudonimos: Seudonimos): string {
+  return enmascararTelefonos(seudonimos.anonimizar(texto));
 }
 
 function restarDias(iso: string, dias: number): string {

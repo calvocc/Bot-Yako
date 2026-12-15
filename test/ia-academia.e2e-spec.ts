@@ -205,13 +205,26 @@ describe('IA a nivel academia (e2e)', () => {
         const res = await request(servidor())
           .post(`/api/v1/academias/${academiaId}/ia/preguntar`)
           .set('Authorization', `Bearer ${tokenAdmin}`)
-          .send({ pregunta: '¿Cómo va Lucas Morales en cartera y cómo trabajan los entrenadores?' })
+          .send({
+            pregunta:
+              '¿Cómo va Lucas Morales (cel 310 234 2281) en cartera y cómo trabajan los entrenadores?',
+            anteriores: [
+              {
+                pregunta: '¿Qué pasó con Lucas Morales?',
+                respuesta: 'Lucas Morales tenía una cuenta abierta (tel +573109998877).',
+              },
+            ],
+          })
           .expect(200);
 
         const body = res.body as { consultaId: string; respuesta: string };
-        // El nombre real nunca viajó al proveedor de IA.
-        expect(JSON.stringify(proveedor.pedidos)).not.toContain('Lucas');
-        expect(JSON.stringify(proveedor.pedidos)).not.toContain('Morales');
+        // Ni nombres reales ni teléfonos viajan al proveedor de IA (tampoco en `anteriores`).
+        const enviado = JSON.stringify(proveedor.pedidos);
+        expect(enviado).not.toContain('Lucas');
+        expect(enviado).not.toContain('Morales');
+        expect(enviado).not.toContain('310 234 2281');
+        expect(enviado).not.toContain('3109998877');
+        expect(enviado).toContain('[TEL]');
         // Pero al director sí le llega revertido.
         expect(body.respuesta).toContain('Lucas Morales');
         expect(body.respuesta).toContain('$80.000');

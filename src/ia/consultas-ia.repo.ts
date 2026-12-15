@@ -31,6 +31,8 @@ export interface NuevaConsultaIaAcademia {
   latenciaMs: number;
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** Las preguntas a la IA respondidas (ver `consultasIa`). */
 @Injectable()
 export class ConsultasIaRepo {
@@ -83,6 +85,8 @@ export class ConsultasIaRepo {
 
   /** 👍 = 1, 👎 = -1. Solo dentro del equipo: un id ajeno no cambia nada. */
   async calificar(id: string, equipoId: string, calificacion: 1 | -1): Promise<boolean> {
+    if (!UUID.test(id) || !UUID.test(equipoId)) return false;
+
     const filas = await this.db.db
       .update(consultasIa)
       .set({ calificacion })
@@ -120,6 +124,8 @@ export class ConsultasIaRepo {
     academiaId: string,
     calificacion: 1 | -1,
   ): Promise<boolean> {
+    if (!UUID.test(id) || !UUID.test(academiaId)) return false;
+
     const filas = await this.db.db
       .update(consultasIaAcademia)
       .set({ calificacion })

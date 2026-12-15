@@ -245,8 +245,12 @@ export class PreguntaFlujo {
       }
     }
 
+    const variasAcademias = new Set(equipos.map((e) => e.academiaId)).size > 1;
     for (const eq of equipos) {
-      botones.push({ id: `${PREFIJO_EQUIPO}${eq.equipoId}`, texto: eq.equipoNombre });
+      botones.push({
+        id: `${PREFIJO_EQUIPO}${eq.equipoId}`,
+        texto: variasAcademias ? `${eq.equipoNombre} · ${eq.academiaNombre}` : eq.equipoNombre,
+      });
     }
 
     return botones;

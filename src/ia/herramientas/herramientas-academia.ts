@@ -688,15 +688,21 @@ export class HerramientasAcademia {
       const lista = this.datos.asistenciaNinos
         .filter((a) => a.total > 0 && a.porcentaje !== null)
         .filter((a) => !eqFiltro || a.equipos.some((n) => plano(n).includes(eqFiltro)))
-        .sort((a, b) => (b.porcentaje ?? 0) - (a.porcentaje ?? 0) || b.presentes - a.presentes)
-        .slice(0, cantidad)
         .map((a) => ({
           nino: this.aliasDePersona(a.personaId),
           equipos: a.equipos,
           presentes: a.presentes,
           total: a.total,
-          asistenciaPct: a.porcentaje,
-        }));
+          asistenciaPct: a.porcentaje ?? 0,
+          pocaMuestra: a.total < 3,
+        }))
+        .sort(
+          (a, b) =>
+            Number(a.pocaMuestra) - Number(b.pocaMuestra) ||
+            b.asistenciaPct - a.asistenciaPct ||
+            b.presentes - a.presentes,
+        )
+        .slice(0, cantidad);
 
       return { metrica, puestos: lista };
     }
@@ -713,6 +719,7 @@ export class HerramientasAcademia {
       partidos: number;
       minutos: number;
       valor: number;
+      pocaMuestra?: boolean;
     }[] = [];
 
     for (const eq of equipos) {
@@ -739,11 +746,17 @@ export class HerramientasAcademia {
           partidos: f.partidos,
           minutos: f.minutos,
           valor,
+          ...(metrica === 'nota' ? { pocaMuestra: f.partidos < 3 } : {}),
         });
       }
     }
 
-    filas.sort((a, b) => b.valor - a.valor || b.partidos - a.partidos);
+    filas.sort(
+      (a, b) =>
+        Number(Boolean(a.pocaMuestra)) - Number(Boolean(b.pocaMuestra)) ||
+        b.valor - a.valor ||
+        b.partidos - a.partidos,
+    );
 
     return { metrica, puestos: filas.slice(0, cantidad) };
   }

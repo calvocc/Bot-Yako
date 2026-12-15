@@ -1,4 +1,5 @@
 import type { Partido } from '../../partidos/partido.mapper';
+import { enmascararTelefonos, sanitizarTextoAcademia } from '../agente-academia.service';
 import { Seudonimos } from '../seudonimos';
 import { HerramientasAcademia, type DatosAcademiaIa } from './herramientas-academia';
 
@@ -262,5 +263,30 @@ describe('HerramientasAcademia', () => {
     expect(todo).not.toContain('Sofía');
     expect(todo).not.toContain('Rojas');
     expect(todo).not.toContain('Castro');
+
+    const rankingNota = h.ejecutar('ranking_academia', { metrica: 'nota' }) as {
+      puestos: Array<{ jugador: string; pocaMuestra?: boolean }>;
+    };
+    expect(rankingNota.puestos[0]).toMatchObject({ pocaMuestra: true });
+  });
+
+  it('enmascara teléfonos sin alterar montos ni fechas y sanitiza nombres + teléfonos', () => {
+    const seudonimos = new Seudonimos([{ id: 'p-1', nombre: 'Mateo Rojas', dorsal: null }]);
+
+    expect(
+      enmascararTelefonos(
+        'Llamar a +57 310 234 2281 o 3155551234 por deuda de $120.000 (1.200.000) el 2026-12-15',
+      ),
+    ).toBe('Llamar a [TEL] o [TEL] por deuda de $120.000 (1.200.000) el 2026-12-15');
+
+    const limpio = sanitizarTextoAcademia(
+      'Mateo Rojas debe $80.000, celular 310-234-2281',
+      seudonimos,
+    );
+    expect(limpio).toContain(seudonimos.alias('p-1'));
+    expect(limpio).toContain('$80.000');
+    expect(limpio).toContain('[TEL]');
+    expect(limpio).not.toContain('Mateo');
+    expect(limpio).not.toContain('310');
   });
 });
