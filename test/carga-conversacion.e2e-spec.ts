@@ -766,9 +766,11 @@ describe('Carga en vivo, conversación completa (e2e)', () => {
       await decir('1-0');
 
       const textos = adaptador.enviados.map((e) => e.respuesta.texto).join('\n');
-      // 1 gol sin posición (3 puntos brutos) → nota 7.5; sin eventos → 6.0.
-      expect(textos).toContain('#10 Jacob: 7.5');
-      expect(textos).toContain('#7 Andrés: 6.0');
+      // 1-0 sin posición (perfil MED):
+      // Jacob: 6.0 + 1.4 (gol) + 0.2 (valla invicta) + 0.3 (victoria) = 7.9.
+      // Andrés: 6.0 + 0.2 (valla invicta) + 0.3 (victoria) = 6.5.
+      expect(textos).toContain('#10 Jacob: 7.9');
+      expect(textos).toContain('#7 Andrés: 6.5');
     });
 
     it('no pide titular: el modo se ofrece igual sin ninguna elegida', async () => {
@@ -828,9 +830,9 @@ describe('Carga en vivo, conversación completa (e2e)', () => {
       // El detalle evento por evento ya no va en el resumen (se vio en la
       // bitácora del paso a paso de arriba); acá solo hace falta que sigan
       // las notas/MVP.
-      // Jacob: 2 goles sin posición (3 c/u) = 6 puntos brutos → nota 9.0.
-      // Andrés: 1 gol - 1 amarilla = 2 puntos brutos → nota 7.0.
-      expect(textos).toContain('MVP del partido: Jacob (9.0) — 2 goles');
+      // Jacob: 2 goles sin posición (1.4 c/u) + victoria (0.3) = +3.1 → nota 9.1.
+      // Andrés: 1 gol (1.4) - 1 amarilla (0.4) + victoria (0.3) = +1.3 → nota 7.3.
+      expect(textos).toContain('MVP del partido: Jacob (9.1) — 2 goles');
 
       const partido = (await partidos.recientesDe(equipo.id))[0];
       expect(partido.modoCarga).toBe('post_partido');
