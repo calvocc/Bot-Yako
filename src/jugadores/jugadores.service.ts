@@ -1,5 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { and, asc, eq, getTableColumns, ne, sql } from 'drizzle-orm';
+import { CacheRapidaService } from '../core/cache/cache-rapida.service';
+import { clavePlantillaActiva } from '../core/cache/claves-cache';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import {
   equipos,
@@ -85,7 +87,10 @@ export class DorsalOcupadoError extends Error {
 
 @Injectable()
 export class JugadoresService {
-  constructor(private readonly db: DbService) {}
+  constructor(
+    private readonly db: DbService,
+    @Optional() private readonly cache?: CacheRapidaService,
+  ) {}
 
   async listar(equipoId: string, incluirInactivos = false, tx?: EjecutorDb): Promise<Jugador[]> {
     const filas = await this.conEstadoPersona(tx ?? this.db.db)
@@ -188,6 +193,8 @@ export class JugadoresService {
       .values({ equipoId, nombre, dorsal: dorsal ?? null, personaId: persona })
       .returning();
 
+    await this.cache?.invalidar(clavePlantillaActiva(equipoId));
+
     return mapearJugador(fila);
   }
 
@@ -230,6 +237,8 @@ export class JugadoresService {
       .where(and(eq(jugadores.id, jugadorId), eq(jugadores.equipoId, equipoId)))
       .returning({ id: jugadores.id });
 
+    if (filas.length > 0) await this.cache?.invalidar(clavePlantillaActiva(equipoId));
+
     return filas.length > 0;
   }
 
@@ -239,6 +248,8 @@ export class JugadoresService {
       .set({ activo: true })
       .where(and(eq(jugadores.id, jugadorId), eq(jugadores.equipoId, equipoId)))
       .returning({ id: jugadores.id });
+
+    if (filas.length > 0) await this.cache?.invalidar(clavePlantillaActiva(equipoId));
 
     return filas.length > 0;
   }
@@ -529,6 +540,8 @@ export class JugadoresService {
         await tx.update(personas).set({ nombre }).where(eq(personas.id, fila.personaId));
       }
 
+      await this.cache?.invalidar(clavePlantillaActiva(equipoId));
+
       return true;
     });
   }
@@ -580,6 +593,8 @@ export class JugadoresService {
       .set(cambios)
       .where(and(eq(jugadores.id, jugadorId), eq(jugadores.equipoId, equipoId)))
       .returning({ id: jugadores.id });
+
+    if (filas.length > 0) await this.cache?.invalidar(clavePlantillaActiva(equipoId));
 
     return filas.length > 0;
   }

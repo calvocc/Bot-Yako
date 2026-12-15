@@ -1,5 +1,6 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { and, asc, desc, eq, gte, inArray, isNull, lte, or } from 'drizzle-orm';
+import { CacheRapidaService } from '../core/cache/cache-rapida.service';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import {
   academias,
@@ -10,6 +11,7 @@ import {
   personas,
   personasPeriodosActivos,
 } from '../db/schema';
+import { claveSoloLectura } from '../identidad/membresias.service';
 import { NinosService } from '../ninos/ninos.service';
 import { hoyLocal } from '../partidos/fechas';
 import { textos } from '../textos';
@@ -93,6 +95,7 @@ export class FacturacionService {
     private readonly db: DbService,
     private readonly ninos: NinosService,
     private readonly notificador: NotificadorService,
+    @Optional() private readonly cache?: CacheRapidaService,
   ) {}
 
   parametros(): Promise<ParametrosFacturacion> {
@@ -459,6 +462,7 @@ export class FacturacionService {
         .update(cuentasAcademia)
         .set({ estado: nuevo, actualizadoEn: new Date() })
         .where(eq(cuentasAcademia.academiaId, academiaId));
+      await this.cache?.invalidar(claveSoloLectura(academiaId));
       this.logger.log(`Cuenta ${academiaId}: ${cuenta.estado} → ${nuevo}`);
     }
 

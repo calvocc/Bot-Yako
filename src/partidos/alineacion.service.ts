@@ -1,12 +1,17 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { CacheRapidaService } from '../core/cache/cache-rapida.service';
+import { claveEnCancha } from '../core/cache/claves-cache';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import { eventos, partidos, partidoTitulares } from '../db/schema';
 import { calcularMinutosJugados, type CambioJugado, derivarEnCancha } from './alineacion';
 
 @Injectable()
 export class AlineacionService {
-  constructor(private readonly db: DbService) {}
+  constructor(
+    private readonly db: DbService,
+    @Optional() private readonly cache?: CacheRapidaService,
+  ) {}
 
   async titularesDe(partidoId: string, tx?: EjecutorDb): Promise<string[]> {
     const filas = await (tx ?? this.db.db)
@@ -66,6 +71,7 @@ export class AlineacionService {
     if (tx) {
       await tx.delete(partidoTitulares).where(eq(partidoTitulares.partidoId, partidoId));
       await tx.insert(partidoTitulares).values(valores);
+      await this.cache?.invalidar(claveEnCancha(partidoId));
 
       return;
     }
@@ -74,6 +80,7 @@ export class AlineacionService {
       await t.delete(partidoTitulares).where(eq(partidoTitulares.partidoId, partidoId));
       await t.insert(partidoTitulares).values(valores);
     });
+    await this.cache?.invalidar(claveEnCancha(partidoId));
   }
 
   /**
@@ -89,6 +96,7 @@ export class AlineacionService {
     await (tx ?? this.db.db)
       .delete(partidoTitulares)
       .where(eq(partidoTitulares.partidoId, partidoId));
+    await this.cache?.invalidar(claveEnCancha(partidoId));
   }
 
   /**
@@ -238,6 +246,7 @@ export class AlineacionService {
           .onConflictDoNothing();
       }
 
+      await this.cache?.invalidar(claveEnCancha(partidoId));
       return 'ajustado';
     });
   }
@@ -261,6 +270,7 @@ export class AlineacionService {
       .insert(partidoTitulares)
       .values({ partidoId, jugadorId, creadoPor: usuarioId })
       .onConflictDoNothing();
+    await this.cache?.invalidar(claveEnCancha(partidoId));
   }
 
   private async cambiosDe(partidoId: string, tx?: EjecutorDb): Promise<CambioJugado[]> {

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { CacheRapidaService } from '../core/cache/cache-rapida.service';
 import { RedisService } from '../core/redis/redis.service';
 import { comandosDisponibles, comandosParaUsuario } from '../conversacion/comandos';
 import { RESOLVEDOR_USUARIO, type ResolvedorUsuario } from '../conversacion/resolvedor-usuario';
@@ -40,13 +41,17 @@ export class ProcesadorMensajes {
     @Optional()
     @Inject(RESOLVEDOR_USUARIO)
     private readonly resolvedor?: ResolvedorUsuario,
+    @Optional()
+    private readonly cache?: CacheRapidaService,
   ) {}
 
   async procesar(mensaje: MensajeEntrante, updateId?: number): Promise<void> {
+    const inicio = Date.now();
     // Resolver el adaptador va dentro del try: si el canal no tiene uno
     // registrado, `obtener` lanza, y fuera del try eso sería un rechazo sin
     // capturar que en Node termina el proceso.
     let adaptador: ChannelAdapter | undefined;
+    let acuseEnVuelo: Promise<void> | undefined;
 
     try {
       adaptador = this.canales.obtener(mensaje.canal);
@@ -56,9 +61,10 @@ export class ProcesadorMensajes {
         return;
       }
 
-      // Antes que nada, para que el botón deje de girar.
+      // Se dispara en paralelo para que el botón deje de girar de inmediato
+      // sin frenar ~100-250 ms el procesamiento real del flujo.
       if (mensaje.acuseId) {
-        await adaptador.acusarRecibo(mensaje.acuseId);
+        acuseEnVuelo = adaptador.acusarRecibo(mensaje.acuseId).catch(() => undefined);
       }
 
       // Se resuelve antes de enrutar para que cualquier flujo pueda dar por
@@ -88,6 +94,10 @@ export class ProcesadorMensajes {
           );
         }
       }
+
+      this.logger.debug(
+        `Procesado ${mensaje.seleccionId ? 'callback' : 'texto'} de ${claveReferencia(mensaje)} en ${Date.now() - inicio}ms`,
+      );
     } catch (error) {
       // El webhook ya respondió 200, así que este es el último lugar donde el
       // error puede registrarse. Y el usuario merece saber que algo falló en
@@ -100,6 +110,8 @@ export class ProcesadorMensajes {
       if (adaptador) {
         await this.avisarDelError(adaptador, mensaje);
       }
+    } finally {
+      if (acuseEnVuelo) await acuseEnVuelo;
     }
   }
 
@@ -113,8 +125,16 @@ export class ProcesadorMensajes {
    * chequeo de duplicados del dominio.
    */
   private async yaProcesado(canal: Canal, updateId: number): Promise<boolean> {
+    const clave = `update:${canal}:${updateId}`;
+
+    // Sin Redis configurado (p. ej. despliegue en VPS de 1 instancia), la L1
+    // descarta reentregas de Telegram en 0 ms sin depender de caché externa.
+    if (this.redis.configurado === false && this.cache?.activa) {
+      return !this.cache.reservarLocalSiNoExiste(clave, TTL_DEDUP_UPDATE_SEGUNDOS);
+    }
+
     const resultado = await this.redis.ejecutar((redis) =>
-      redis.set(`update:${canal}:${updateId}`, '1', 'EX', TTL_DEDUP_UPDATE_SEGUNDOS, 'NX'),
+      redis.set(clave, '1', 'EX', TTL_DEDUP_UPDATE_SEGUNDOS, 'NX'),
     );
 
     // Si Redis no respondió, se deja pasar. Descartar por un fallo de la caché

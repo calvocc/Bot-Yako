@@ -1,5 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { and, desc, eq, getTableColumns, gte, lte, ne, or, sql } from 'drizzle-orm';
+import { CacheRapidaService } from '../core/cache/cache-rapida.service';
+import { claveEnCancha, claveEstadoPartido } from '../core/cache/claves-cache';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import type { FormatoPartido } from '../equipos/equipos.service';
 import { competencias, partidos, usuarios } from '../db/schema';
@@ -42,6 +44,7 @@ export class PartidosService {
   constructor(
     private readonly db: DbService,
     private readonly tiempos: TiemposService,
+    @Optional() private readonly cache?: CacheRapidaService,
   ) {}
 
   async crear(datos: NuevoPartido): Promise<Partido> {
@@ -235,6 +238,10 @@ export class PartidosService {
       // el nombre de la competencia, y `update...returning()` no lo trae.
       const [fila] = await this.consulta(tx).where(eq(partidos.id, partidoId)).limit(1);
 
+      await Promise.all([
+        this.cache?.invalidar(claveEstadoPartido(partidoId)),
+        this.cache?.invalidar(claveEnCancha(partidoId)),
+      ]);
       return { tipo: 'cerrado' as const, partido: mapearPartido(fila, fila.competenciaNombre) };
     });
   }
@@ -278,6 +285,7 @@ export class PartidosService {
 
       const [fila] = await this.consulta(tx).where(eq(partidos.id, partidoId)).limit(1);
 
+      await this.cache?.invalidar(claveEstadoPartido(partidoId));
       return { tipo: 'reabierto' as const, partido: mapearPartido(fila, fila.competenciaNombre) };
     });
   }

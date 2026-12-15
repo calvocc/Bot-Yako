@@ -1,5 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { and, asc, eq, isNull } from 'drizzle-orm';
+import { CacheRapidaService } from '../core/cache/cache-rapida.service';
+import { claveEstadoPartido } from '../core/cache/claves-cache';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import { partidoTiempos, partidos, usuarios } from '../db/schema';
 import { AlineacionService } from './alineacion.service';
@@ -61,6 +63,7 @@ export class TiemposService {
   constructor(
     private readonly db: DbService,
     private readonly alineacion: AlineacionService,
+    @Optional() private readonly cache?: CacheRapidaService,
   ) {}
 
   /**
@@ -117,6 +120,7 @@ export class TiemposService {
         .where(eq(partidos.id, partidoId))
         .returning();
 
+      await this.cache?.invalidar(claveEstadoPartido(partidoId));
       return { tipo: 'iniciado' as const, partido: mapearPartido(fila) };
     });
   }
@@ -158,6 +162,7 @@ export class TiemposService {
         .where(eq(partidos.id, partidoId))
         .returning();
 
+      await this.cache?.invalidar(claveEstadoPartido(partidoId));
       return { tipo: 'iniciado' as const, partido: mapearPartido(fila) };
     });
   }
@@ -208,6 +213,7 @@ export class TiemposService {
         .where(eq(partidos.id, partidoId))
         .returning();
 
+      await this.cache?.invalidar(claveEstadoPartido(partidoId));
       return { tipo: 'en_curso' as const, partido: mapearPartido(fila), recienIniciado: true };
     });
   }
@@ -247,6 +253,7 @@ export class TiemposService {
         .where(eq(partidos.id, partidoId))
         .returning();
 
+      await this.cache?.invalidar(claveEstadoPartido(partidoId));
       return {
         tipo: 'finalizado' as const,
         partido: mapearPartido(fila),

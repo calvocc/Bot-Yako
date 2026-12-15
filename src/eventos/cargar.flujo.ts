@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import type { MensajeAdicional, RespuestaBot } from '../channels/channel.types';
 import { botonesDeOpciones } from '../conversacion/pasos-comunes/opciones';
 import {
@@ -20,6 +20,7 @@ import type {
 } from '../conversacion/flow.types';
 import { leerTexto } from '../conversacion/flow.types';
 import { EquiposService } from '../equipos/equipos.service';
+import { IdentidadService } from '../identidad/identidad.service';
 import { MembresiasService } from '../identidad/membresias.service';
 import {
   candidatosDeEquipo,
@@ -31,8 +32,12 @@ import {
 } from '../jugadores/jugadores.service';
 import { textos as textosJugadores } from '../textos/jugadores';
 import { AlineacionService } from '../partidos/alineacion.service';
+import {
+  CachePartidoVivoService,
+  type EstadoPartidoVivo,
+} from '../partidos/cache-partido-vivo.service';
 import { describirFecha } from '../partidos/fechas';
-import { describirMinuto } from '../partidos/minuto';
+import { calcularMinuto, describirMinuto } from '../partidos/minuto';
 import { describirMarcador, marcadorDe, type Partido } from '../partidos/partido.mapper';
 import { PartidosService } from '../partidos/partidos.service';
 import { TiemposService, type ResultadoFinTiempo } from '../partidos/tiempos.service';
@@ -47,6 +52,7 @@ import {
 } from './corregir.flujo';
 import { segundosDesde } from './dedup';
 import { admiteEquipoRival, esGol, esTipoDeEvento, type TipoEvento } from './evento.tipos';
+import { ColaEventosEnVivoService } from './cola-eventos-vivo.service';
 import { EventosService, type SolicitudEvento } from './eventos.service';
 import {
   type GanchosPostPartido,
@@ -59,6 +65,7 @@ import {
 import {
   avisoDeDuplicado,
   botonesDeOrigen,
+  etiquetaBotonJugador,
   ID_AGREGAR_ASISTENCIA,
   ID_CAMBIAR_JUGADOR,
   ID_DESHACER,
@@ -232,6 +239,9 @@ export class CargarFlujo {
     private readonly alineacion: AlineacionService,
     private readonly membresias: MembresiasService,
     private readonly resumen: ResumenService,
+    @Optional() private readonly cachePartido?: CachePartidoVivoService,
+    @Optional() private readonly colaEventos?: ColaEventosEnVivoService,
+    @Optional() private readonly identidad?: IdentidadService,
   ) {}
 
   construir(): Flujo {
@@ -408,6 +418,7 @@ export class CargarFlujo {
       id: PASOS.modo,
 
       entrar: async (ctx: ContextoFlujo): Promise<Entrada> => {
+        await this.drenarColaDePartido(ctx);
         const partido = await this.partidoDe(ctx);
 
         if (!partido) return { transicion: this.partidoPerdido() };
@@ -745,6 +756,7 @@ export class CargarFlujo {
     }
 
     if (seleccion === ID_CORREGIR) {
+      await this.drenarColaDePartido(ctx);
       const partido = await this.partidoDe(ctx);
 
       // Un callback viejo o armado a mano en un partido que nunca se
@@ -769,25 +781,35 @@ export class CargarFlujo {
     // Puede arrancar el reloj (RF-3.8), así que revalida antes de escribir.
     if (!(await this.siguePudiendoCargar(ctx))) return this.sinPermiso();
 
-    const resultado = await this.tiempos.asegurarTiempoEnCurso(
-      leerTexto(ctx.datos, CLAVE_PARTIDO_ID),
-      ctx.usuarioId ?? '',
-    );
+    const partidoId = leerTexto(ctx.datos, CLAVE_PARTIDO_ID);
+    const estadoCache = await this.cachePartido?.obtenerEstado(partidoId);
+    let aviso = '';
 
-    if (resultado.tipo === 'no_existe') return this.partidoPerdido();
+    // Si la caché ya sabe que el partido está en progreso y con tiempo en curso,
+    // evitamos abrir una transacción `FOR UPDATE` en cada toque de evento; la
+    // guarda de partido cerrado se mantiene intacta al persistir el evento.
+    if (!(
+      estadoCache &&
+      estadoCache.partido.estado === 'en_progreso' &&
+      estadoCache.partido.tiempoEstado === 'en_curso'
+    )) {
+      const resultado = await this.tiempos.asegurarTiempoEnCurso(partidoId, ctx.usuarioId ?? '');
 
-    if (resultado.tipo === 'cerrado') {
-      return this.finalizarCon(
-        'El partido se cerró mientras cargabas. Pídele a un admin /reabrir.',
-      );
+      if (resultado.tipo === 'no_existe') return this.partidoPerdido();
+
+      if (resultado.tipo === 'cerrado') {
+        return this.finalizarCon(
+          'El partido se cerró mientras cargabas. Pídele a un admin /reabrir.',
+        );
+      }
+
+      // RF-3.8: durante un partido nadie se acuerda de tocar "Iniciar Tiempo 2"
+      // antes de cargar el gol que acaba de pasar.
+      aviso =
+        resultado.tipo === 'en_curso' && resultado.recienIniciado
+          ? `▶️ Se inició el Tiempo ${resultado.partido.tiempoActual} automáticamente.`
+          : '';
     }
-
-    // RF-3.8: durante un partido nadie se acuerda de tocar "Iniciar Tiempo 2"
-    // antes de cargar el gol que acaba de pasar.
-    const aviso =
-      resultado.tipo === 'en_curso' && resultado.recienIniciado
-        ? `▶️ Se inició el Tiempo ${resultado.partido.tiempoActual} automáticamente.`
-        : '';
 
     const datos: DatosFlujo = {
       ...this.datosPanel(ctx),
@@ -846,6 +868,7 @@ export class CargarFlujo {
       id: PASOS.origen,
 
       entrar: async (ctx: ContextoFlujo): Promise<Entrada> => {
+        await this.drenarColaDePartido(ctx);
         const partido = await this.partidoDe(ctx);
 
         return partido
@@ -908,7 +931,10 @@ export class CargarFlujo {
 
       botones.push(
         ...botonesDeOpciones(
-          enCancha.map((j) => ({ id: `${PREFIJO_JUGADOR}${j.id}`, texto: describirJugador(j) })),
+          enCancha.map((j) => ({
+            id: `${PREFIJO_JUGADOR}${j.id}`,
+            texto: etiquetaBotonJugador(j),
+          })),
         ),
       );
 
@@ -930,7 +956,7 @@ export class CargarFlujo {
       return {
         texto: this.conAviso(ctx, pregunta),
         botones,
-        ...(esGolPropio ? { columnas: 2 as const } : {}),
+        columnas: 2 as const,
       };
     };
 
@@ -954,7 +980,13 @@ export class CargarFlujo {
 
           ctx.datos[CLAVE_TIPO] = tipoActual === elegido ? 'gol' : elegido;
 
-          return { tipo: 'repetir', respuesta: await preguntar(ctx) };
+          return {
+            tipo: 'repetir',
+            respuesta: {
+              ...(await preguntar(ctx)),
+              editarMensajeId: ctx.mensaje.mensajeOrigenId,
+            },
+          };
         }
 
         if (seleccion === ID_JUGADOR_OTRO) {
@@ -1057,12 +1089,15 @@ export class CargarFlujo {
     const preguntar = async (ctx: ContextoFlujo): Promise<RespuestaBot> => {
       const { enCancha } = await this.particionEnCancha(ctx);
       const botones = botonesDeOpciones(
-        enCancha.map((j) => ({ id: `${PREFIJO_JUGADOR}${j.id}`, texto: describirJugador(j) })),
+        enCancha.map((j) => ({
+          id: `${PREFIJO_JUGADOR}${j.id}`,
+          texto: etiquetaBotonJugador(j),
+        })),
       );
 
       botones.push({ id: ID_NO, texto: 'Cancelar' });
 
-      return { texto: '¿A qué jugador se lo asignamos?', botones };
+      return { texto: '¿A qué jugador se lo asignamos?', botones, columnas: 2 as const };
     };
 
     return {
@@ -1092,6 +1127,9 @@ export class CargarFlujo {
 
         const partidoId = leerTexto(ctx.datos, CLAVE_PARTIDO_ID);
         const eventoId = leerTexto(ctx.datos, CLAVE_EVENTO_REASIGNABLE);
+
+        // Barrera: garantiza que el evento optimista ya existe en Postgres antes de reasignarlo.
+        await this.colaEventos?.drenar(partidoId);
         const resultado = await this.eventos.reasignarJugador(partidoId, eventoId, jugadorId);
 
         if (resultado.tipo === 'no_existe') return this.partidoPerdido();
@@ -1127,10 +1165,13 @@ export class CargarFlujo {
     const preguntar = async (ctx: ContextoFlujo): Promise<RespuestaBot> => {
       const { enCancha } = await this.particionEnCancha(ctx);
       const botones = botonesDeOpciones(
-        enCancha.map((j) => ({ id: `${PREFIJO_JUGADOR}${j.id}`, texto: describirJugador(j) })),
+        enCancha.map((j) => ({
+          id: `${PREFIJO_JUGADOR}${j.id}`,
+          texto: etiquetaBotonJugador(j),
+        })),
       );
 
-      return { texto: this.conAviso(ctx, '¿Quién sale?'), botones };
+      return { texto: this.conAviso(ctx, '¿Quién sale?'), botones, columnas: 2 as const };
     };
 
     return {
@@ -1165,12 +1206,15 @@ export class CargarFlujo {
     const preguntar = async (ctx: ContextoFlujo): Promise<RespuestaBot> => {
       const { banca } = await this.particionEnCancha(ctx);
       const botones = botonesDeOpciones(
-        banca.map((j) => ({ id: `${PREFIJO_JUGADOR}${j.id}`, texto: describirJugador(j) })),
+        banca.map((j) => ({
+          id: `${PREFIJO_JUGADOR}${j.id}`,
+          texto: etiquetaBotonJugador(j),
+        })),
       );
 
       botones.push({ id: ID_JUGADOR_OTRO, texto: 'Otro jugador' });
 
-      return { texto: this.conAviso(ctx, '¿Quién entra?'), botones };
+      return { texto: this.conAviso(ctx, '¿Quién entra?'), botones, columnas: 2 as const };
     };
 
     return {
@@ -1432,9 +1476,24 @@ export class CargarFlujo {
     const equipoId = leerTexto(ctx.datos, CLAVE_EQUIPO_ID);
     const partidoId = leerTexto(ctx.datos, CLAVE_PARTIDO_ID);
 
+    const [plantillaCache, enCanchaCache] = await Promise.all([
+      this.cachePartido?.obtenerPlantilla(equipoId) ?? Promise.resolve(null),
+      this.cachePartido?.obtenerEnCancha(partidoId) ?? Promise.resolve(null),
+    ]);
+
     const [plantilla, idsEnCancha] = await Promise.all([
-      this.jugadores.listar(equipoId),
-      this.alineacion.enCanchaDe(partidoId),
+      plantillaCache
+        ? Promise.resolve(plantillaCache)
+        : this.jugadores.listar(equipoId).then(async (lista) => {
+            await this.cachePartido?.guardarPlantilla(equipoId, lista);
+            return lista;
+          }),
+      enCanchaCache
+        ? Promise.resolve(enCanchaCache)
+        : this.alineacion.enCanchaDe(partidoId).then(async (ids) => {
+            await this.cachePartido?.guardarEnCancha(partidoId, ids);
+            return ids;
+          }),
     ]);
 
     if (idsEnCancha.size === 0) {
@@ -1470,9 +1529,12 @@ export class CargarFlujo {
     const equipoOrigen =
       opciones.equipoOrigen ??
       (leerTexto(ctx.datos, CLAVE_ORIGEN) === 'rival' ? 'rival' : 'propio');
+    const partidoId = leerTexto(ctx.datos, CLAVE_PARTIDO_ID);
+    const equipoId = leerTexto(ctx.datos, CLAVE_EQUIPO_ID);
+    const equipoNombre = leerTexto(ctx.datos, CLAVE_EQUIPO_NOMBRE, 'Nosotros');
 
     const solicitud: SolicitudEvento = {
-      partidoId: leerTexto(ctx.datos, CLAVE_PARTIDO_ID),
+      partidoId,
       tipo,
       equipoOrigen,
       jugadorId: opciones.jugadorId,
@@ -1481,7 +1543,11 @@ export class CargarFlujo {
       forzar: opciones.forzar,
     };
 
-    const resultado = await this.eventos.registrar(solicitud);
+    // Opción B: guardado optimista en segundo plano cuando hay snapshot
+    // caliente del partido en vivo (0 ms de Postgres bloqueando la respuesta).
+    const optimista = await this.intentarRegistroOptimista(ctx, solicitud, equipoId, equipoNombre);
+
+    const resultado = optimista ?? (await this.eventos.registrar(solicitud));
 
     if (resultado.tipo === 'no_existe') return this.partidoPerdido();
 
@@ -1489,10 +1555,8 @@ export class CargarFlujo {
       return this.finalizarCon('El partido se cerró mientras cargabas; no guardé el evento.');
     }
 
-    const equipoNombre = leerTexto(ctx.datos, CLAVE_EQUIPO_NOMBRE, 'Nosotros');
-
     if (resultado.tipo === 'posible_duplicado') {
-      const partido = await this.partidoDe(ctx);
+      const estado = await this.obtenerEstadoVivo(partidoId);
 
       return {
         tipo: 'ir',
@@ -1509,10 +1573,14 @@ export class CargarFlujo {
             resultado.reciente,
             segundosDesde(resultado.reciente.creadoEn),
             equipoNombre,
-            partido?.rival ?? 'el rival',
+            estado?.partido.rival ?? 'el rival',
           ),
         },
       };
+    }
+
+    if (!optimista) {
+      await this.cachePartido?.actualizarPartido(resultado.partido);
     }
 
     const linea = lineaDeBitacora(
@@ -1543,6 +1611,60 @@ export class CargarFlujo {
       aviso: opciones.autoAsignado ? undefined : '',
       bitacora: [confirmacion],
       eventoReasignableId: opciones.autoAsignado ? resultado.evento.id : undefined,
+    });
+  }
+
+  private async intentarRegistroOptimista(
+    ctx: ContextoFlujo,
+    solicitud: SolicitudEvento,
+    equipoId: string,
+    equipoNombre: string,
+  ) {
+    if (!this.colaEventos?.modoAsincrono || !this.cachePartido?.activa) return null;
+
+    const estado = await this.cachePartido.obtenerEstado(solicitud.partidoId);
+
+    if (!estado || estado.partido.estado !== 'en_progreso') return null;
+
+    let jugador: Jugador | null = null;
+    let jugadorEntra: Jugador | null = null;
+
+    if (solicitud.jugadorId || solicitud.jugadorEntraId) {
+      const plantilla = await this.cachePartido.obtenerPlantilla(equipoId);
+
+      if (!plantilla) return null;
+
+      if (solicitud.jugadorId) {
+        jugador = plantilla.find((j) => j.id === solicitud.jugadorId) ?? null;
+        if (!jugador) return null;
+      }
+
+      if (solicitud.jugadorEntraId) {
+        jugadorEntra = plantilla.find((j) => j.id === solicitud.jugadorEntraId) ?? null;
+        if (!jugadorEntra) return null;
+      }
+    }
+
+    const reportanteNombre =
+      this.identidad?.nombreEnCache(ctx.usuarioId ?? '') ?? ctx.mensaje.nombre ?? 'Editor';
+
+    return this.colaEventos.registrarOptimista({
+      solicitud,
+      estado,
+      jugador: jugador
+        ? {
+            id: jugador.id,
+            nombre: jugador.nombre,
+            dorsal: jugador.dorsal,
+            posicion: jugador.posicion,
+          }
+        : null,
+      jugadorEntra: jugadorEntra
+        ? { id: jugadorEntra.id, nombre: jugadorEntra.nombre, dorsal: jugadorEntra.dorsal }
+        : null,
+      reportanteNombre,
+      equipoNombre,
+      destinoAviso: { canal: ctx.mensaje.canal, chatId: ctx.mensaje.chatId },
     });
   }
 
@@ -1636,6 +1758,8 @@ export class CargarFlujo {
 
         if (!(await this.siguePudiendoCargar(ctx))) return this.sinPermiso();
 
+        await this.drenarColaDePartido(ctx);
+
         const partido = await this.partidoDe(ctx);
 
         if (!partido) return this.partidoPerdido();
@@ -1722,6 +1846,7 @@ export class CargarFlujo {
       id: PASOS.finPartido,
 
       entrar: async (ctx: ContextoFlujo): Promise<Entrada> => {
+        await this.drenarColaDePartido(ctx);
         const partido = await this.partidoDe(ctx);
 
         if (!partido) return { transicion: this.partidoPerdido() };
@@ -1759,6 +1884,8 @@ export class CargarFlujo {
         }
 
         if (!(await this.siguePudiendoCargar(ctx))) return this.sinPermiso();
+
+        await this.drenarColaDePartido(ctx);
 
         const marcador = escrito ?? {
           propio: partido.marcadorPropio,
@@ -1832,6 +1959,8 @@ export class CargarFlujo {
 
     const partidoId = leerTexto(ctx.datos, CLAVE_PARTIDO_ID);
     const usuarioId = ctx.usuarioId ?? '';
+
+    await this.colaEventos?.drenar(partidoId);
     const resultado = await this.eventos.deshacerUltimo(
       partidoId,
       usuarioId,
@@ -1840,6 +1969,7 @@ export class CargarFlujo {
 
     switch (resultado.tipo) {
       case 'deshecho': {
+        this.colaEventos?.limpiarRecientesDePartido(partidoId);
         const partido = await this.partidoDe(ctx);
         const linea = lineaDeBitacora(
           resultado.evento,
@@ -1876,10 +2006,12 @@ export class CargarFlujo {
    * chat y no dos.
    */
   private async dibujarPanel(ctx: ContextoFlujo): Promise<RespuestaBot | null> {
-    const partido = await this.partidoDe(ctx);
+    const partidoId = leerTexto(ctx.datos, CLAVE_PARTIDO_ID);
+    const estado = await this.obtenerEstadoVivo(partidoId);
 
-    if (!partido) return null;
+    if (!estado) return null;
 
+    const { partido, tiempos } = estado;
     const aviso = leerTexto(ctx.datos, CLAVE_AVISO);
     const bitacora = leerLista(ctx.datos, CLAVE_BITACORA);
     const eventoReasignableId = leerTexto(ctx.datos, CLAVE_EVENTO_REASIGNABLE);
@@ -1887,11 +2019,21 @@ export class CargarFlujo {
     ctx.datos[CLAVE_AVISO] = '';
     ctx.datos[CLAVE_BITACORA] = [];
 
-    const contexto = await this.tiempos.contextoDeCarga(partido);
+    const minuto =
+      tiempos !== null
+        ? calcularMinuto(tiempos, partido)
+        : (await this.tiempos.contextoDeCarga(partido)).minuto;
+
+    // Pre-calienta plantilla + en cancha en segundo plano para que incluso el
+    // primer toque del partido encuentre el snapshot en memoria (0 ms).
+    if (this.cachePartido?.activa && partido.estado === 'en_progreso') {
+      void this.particionEnCancha(ctx).catch(() => undefined);
+    }
+
     const panel = panelEnVivo({
       partido,
       equipoNombre: leerTexto(ctx.datos, CLAVE_EQUIPO_NOMBRE, 'Tu equipo'),
-      minuto: contexto.minuto,
+      minuto,
       aviso: aviso || undefined,
       mostrarCambiarJugador: Boolean(eventoReasignableId),
     });
@@ -1899,6 +2041,36 @@ export class CargarFlujo {
     const texto = bitacora.length > 0 ? [...bitacora, '', panel.texto].join('\n') : panel.texto;
 
     return { ...panel, texto };
+  }
+
+  private async obtenerEstadoVivo(
+    partidoId: string,
+  ): Promise<{ partido: Partido; tiempos: EstadoPartidoVivo['tiempos'] | null } | null> {
+    const enCache = await this.cachePartido?.obtenerEstado(partidoId);
+
+    if (enCache) return enCache;
+
+    if (typeof this.tiempos.tiemposDe === 'function') {
+      const [partido, tiempos] = await Promise.all([
+        this.partidos.obtener(partidoId),
+        this.tiempos.tiemposDe(partidoId),
+      ]);
+
+      if (!partido) return null;
+
+      await this.cachePartido?.guardarEstado(partidoId, { partido, tiempos });
+      return { partido, tiempos };
+    }
+
+    const partido = await this.partidos.obtener(partidoId);
+
+    return partido ? { partido, tiempos: null } : null;
+  }
+
+  private async drenarColaDePartido(ctx: ContextoFlujo): Promise<void> {
+    const partidoId = leerTexto(ctx.datos, CLAVE_PARTIDO_ID);
+
+    if (partidoId) await this.colaEventos?.drenar(partidoId);
   }
 
   /**
@@ -1945,6 +2117,7 @@ export class CargarFlujo {
   }
 
   private async textoResumen(ctx: ContextoFlujo): Promise<string> {
+    await this.drenarColaDePartido(ctx);
     const partido = await this.partidoDe(ctx);
 
     if (!partido) return 'No encontré el partido.';

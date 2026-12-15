@@ -25,7 +25,8 @@ export class DbService implements OnModuleDestroy {
   constructor(config: TypedConfigService) {
     this.cliente = postgres(config.get('DATABASE_URL'), {
       max: config.esProduccion ? 10 : 5,
-      idle_timeout: 20,
+      // Mantiene conexiones calientes entre jugadas de un partido sin reconectar TLS cada 20s.
+      idle_timeout: config.esProduccion ? 120 : 20,
       connect_timeout: 10,
       // Supabase sirve la app por el pooler en modo transaction, que no
       // soporta prepared statements.

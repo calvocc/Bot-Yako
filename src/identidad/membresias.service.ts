@@ -1,6 +1,7 @@
 import { condicionJugadorVisible } from '../jugadores/visibilidad';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { and, asc, eq } from 'drizzle-orm';
+import { CacheRapidaService } from '../core/cache/cache-rapida.service';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import {
   academias,
@@ -36,11 +37,29 @@ export interface MiembroDelEquipo {
 /** Qué academias, de las dadas, están en solo lectura (lo provee facturación). */
 export type ConsultaSoloLectura = (academiaIds: string[]) => Promise<Set<string>>;
 
+const TTL_PERMISO_SEGUNDOS = 60;
+
+interface PermisoCacheado {
+  rol: Rol | null;
+  academiaId: string | null;
+}
+
+export function claveSoloLectura(academiaId: string): string {
+  return `solo-lectura:${academiaId}`;
+}
+
 @Injectable()
 export class MembresiasService {
   private soloLectura?: ConsultaSoloLectura;
 
-  constructor(private readonly db: DbService) {}
+  constructor(
+    private readonly db: DbService,
+    @Optional() private readonly cache?: CacheRapidaService,
+  ) {}
+
+  private clavePermiso(usuarioId: string, equipoId: string): string {
+    return `permiso:${usuarioId}:${equipoId}`;
+  }
 
   /**
    * Facturación avisa qué academias están en solo lectura. Es un gancho y no
@@ -180,20 +199,60 @@ export class MembresiasService {
    * flujos al volver a mirar el permiso justo antes de escribir.
    */
   async puedeEscribir(usuarioId: string, equipoId: string, rolMinimo: Rol): Promise<boolean> {
-    if (!(await this.puede(usuarioId, equipoId, rolMinimo))) return false;
+    const clave = this.clavePermiso(usuarioId, equipoId);
+    let permiso = await this.cache?.obtener<PermisoCacheado>(clave, TTL_PERMISO_SEGUNDOS);
+
+    if (!permiso) {
+      // Una sola consulta resuelve el rol directo + la academia del equipo,
+      // ahorrando el segundo SELECT sobre `equipos` en cada validación.
+      const [directo] = await this.db.db
+        .select({ rol: usuariosEquipos.rol, academiaId: equipos.academiaId })
+        .from(usuariosEquipos)
+        .innerJoin(equipos, eq(equipos.id, usuariosEquipos.equipoId))
+        .where(
+          and(eq(usuariosEquipos.usuarioId, usuarioId), eq(usuariosEquipos.equipoId, equipoId)),
+        )
+        .limit(1);
+
+      if (directo) {
+        permiso = { rol: directo.rol, academiaId: directo.academiaId };
+      } else {
+        const rol = await this.rolEn(usuarioId, equipoId);
+        const [equipo] =
+          rol !== null
+            ? await this.db.db
+                .select({ academiaId: equipos.academiaId })
+                .from(equipos)
+                .where(eq(equipos.id, equipoId))
+                .limit(1)
+            : [];
+
+        permiso = { rol, academiaId: equipo?.academiaId ?? null };
+      }
+
+      await this.cache?.escribir(clave, permiso, TTL_PERMISO_SEGUNDOS);
+    }
+
+    if (permiso.rol === null || !cumpleRol(permiso.rol, rolMinimo)) return false;
     if (!this.soloLectura) return true;
+    if (!permiso.academiaId) return false;
 
-    const [equipo] = await this.db.db
-      .select({ academiaId: equipos.academiaId })
-      .from(equipos)
-      .where(eq(equipos.id, equipoId))
-      .limit(1);
-
-    return !!equipo && !(await this.academiaEnSoloLectura(equipo.academiaId));
+    return !(await this.academiaEnSoloLectura(permiso.academiaId));
   }
 
   async academiaEnSoloLectura(academiaId: string): Promise<boolean> {
-    return this.soloLectura ? (await this.soloLectura([academiaId])).has(academiaId) : false;
+    if (!this.soloLectura) return false;
+
+    const clave = claveSoloLectura(academiaId);
+    const enCache = await this.cache?.obtener<boolean>(clave, TTL_PERMISO_SEGUNDOS);
+
+    if (enCache !== null && enCache !== undefined) return enCache;
+
+    const bloqueada = (await this.soloLectura([academiaId])).has(academiaId);
+
+    await this.cache?.escribir(clave, bloqueada, TTL_PERMISO_SEGUNDOS);
+
+    return bloqueada;
   }
 
   /** Academias que administra y donde hoy se puede escribir (no en solo lectura). */
@@ -249,6 +308,7 @@ export class MembresiasService {
         target: [usuariosEquipos.usuarioId, usuariosEquipos.equipoId],
         set: { rol },
       });
+    await this.cache?.invalidar(this.clavePermiso(usuarioId, equipoId));
   }
 
   /**
@@ -261,6 +321,7 @@ export class MembresiasService {
       .insert(usuariosJugadores)
       .values({ usuarioId, jugadorId })
       .onConflictDoNothing();
+    this.cache?.invalidarPrefijoLocal(`permiso:${usuarioId}:`);
   }
 
   /**
