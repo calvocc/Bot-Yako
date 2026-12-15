@@ -12,3 +12,4 @@ export * from './consultas-ia';
 export * from './ninos';
 export * from './facturacion';
 export * from './cobros';
+export * from './panel';

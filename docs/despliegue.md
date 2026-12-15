@@ -48,6 +48,7 @@ Dokploy sigue la rama `main` del repo (`customGitBranch: main`, `autoDeploy` ant
 | `IA_MODELO`                    |      —      | Por defecto `gpt-4o-mini` (openai) o `muse-ember-1.1` (meta). Cambiar de modelo es esto   |
 | `IA_PREGUNTAS_POR_DIA`         |      —      | Tope de preguntas y análisis del staff por equipo y por día (por defecto 30)              |
 | `IA_PREGUNTAS_FAMILIA_POR_DIA` |      —      | Tope de preguntas y análisis de cada familia por día, aparte del staff (por defecto 5)    |
+| `PANEL_ORIGEN`                 |      —      | Origen del panel web (`https://panel…`): habilita CORS con cookie solo para él            |
 
 Las cuatro obligatorias se validan al arrancar: si falta alguna, el proceso no levanta y el log dice
 cuál. Es deliberado — es preferible un despliegue que falla claro a un bot a medio configurar
@@ -213,6 +214,39 @@ solo lectura en el acto y los admins reciben el aviso. Los valores de cobro (pre
 de gracia, día de vencimiento y de solo lectura, instrucciones de pago) están en la tabla
 `parametros_facturacion` y se cambian sin desplegar. Las academias que existían al aplicar la
 migración 0026 quedaron `exentas`: nunca se facturan ni se bloquean.
+
+## API del panel (`/api/v1`)
+
+La API del panel web vive en el mismo proceso que el bot. Toda ruta pide sesión: el token va en
+`Authorization: Bearer <token>` o en la cookie httpOnly `yako_sesion`. Con cookie, los pedidos que
+escriben deben llevar además `X-Yako-Panel: 1` (defensa contra CSRF). La base guarda solo el hash
+del token. La sesión dura 30 días (academia) o 90 (familia) y se renueva al usarla.
+
+Mientras no esté el ingreso con WhatsApp (Fase 2, entrega 2), una sesión se abre a mano desde una
+máquina con acceso a la base:
+
+```bash
+pnpm build && pnpm admin:sesion <usuarioId | telegram:<id de Telegram>> [academia|familia]
+```
+
+Imprime el token una sola vez. Para cerrarla: `POST /api/v1/auth/salir` con ese token. Si el panel
+corre en otro dominio, definir `PANEL_ORIGEN` para que el navegador pueda llamar a la API con la
+cookie; sin esa variable no se habilita CORS.
+
+**El panel y la API deben ser del mismo sitio.** La cookie es `SameSite=Lax`: el navegador la manda
+entre subdominios del mismo dominio raíz (`panel.yako.co` → `api.yako.co`), pero **no** en un
+`fetch(..., { credentials: 'include' })` entre sitios distintos (por ejemplo `yako.vercel.app` →
+`api.yako.co`). Opciones válidas:
+
+- panel y API en subdominios del mismo dominio propio (recomendado), o
+- el panel reenvía `/api/*` a la API desde su propio servidor (rewrite o proxy de Next.js), así el
+  navegador solo habla con el dominio del panel.
+
+No se relaja a `SameSite=None`: abriría la puerta al CSRF que hoy frena `X-Yako-Panel` más la
+cookie `Lax`.
+
+Cuando la sesión se renueva (una vez al día de uso), la API reemite la cookie con el vencimiento
+nuevo, para que el navegador no la borre en la fecha original.
 
 ---
 

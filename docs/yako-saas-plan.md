@@ -79,7 +79,7 @@ La base de producción tiene **datos reales** del equipo con el que se probó el
 | Facturación Yako → academia         | ✅ Cuentas, gracia, factura mensual, solo lectura, `/facturacion`, pago manual y tarea diaria (PR #70)                                                  | Pago con Wompi                                                                                                                                                               |
 | 7. Satisfacción y retención         | Solo hay señales sueltas: asistencia, minutos, `/alertas` del equipo                                                                                    | Preguntas cortas, voz del niño, semáforo, encuesta de salida                                                                                                                 |
 | 8. Campeonatos                      | `competencias` = etiqueta para filtrar estadísticas. Hay un diseño previo en `docs/plan-torneos-saas.md` (entre clubes, con aprobación del organizador) | Torneo con código, calendario, **partidos ya agendados en cada equipo**, cambios de fecha que llegan solos, tablas, página pública, organizador aliado, referidos y créditos |
-| Panel web                           | Diseño publicado, esperando aprobación. Sin código                                                                                                      | API `/api/v1`, ingreso con celular y Next.js                                                                                                                                 |
+| Panel web                           | Diseño aprobado. API `/api/v1` base en curso (entrega 1)                                                                                                | API `/api/v1`, ingreso con celular y Next.js                                                                                                                                 |
 | Canal                               | Solo Telegram (WhatsApp diseñado: `whatsapp.render.ts`)                                                                                                 | WhatsApp para familias (decidido); primero solo la entrada y el ingreso                                                                                                      |
 | Legal                               | ❌                                                                                                                                                      | Autorización de los padres (Ley 1581), política y términos                                                                                                                   |
 
@@ -340,6 +340,24 @@ Migración `0029_cobros_entrega_2b`, solo aditiva: columnas nuevas `configuracio
 - **Atrasos como señal** (para la Fase 3): por niño se miran sus últimas 6 cuentas pagadas; "suele pagar tarde" si al menos 2 se pagaron después del vencimiento y son al menos la mitad. `/cartera` marca con ⏰ a los deudores que suelen pagar tarde y lista aparte a los niños activos con ese hábito (deban hoy o no), los más graves primero, con cuántas tardías y el atraso promedio. Sin tablas nuevas: sale de `cuentas_cobro` (`CobrosService.historialesDePago`), listo para el semáforo de retención.
 
 Wompi (con la cuenta de cada academia) va cuando se vincule.
+
+## 3f. Fase 2, entrega 1: API base del panel
+
+Diseño aprobado el 15 de diciembre de 2026. Entregas de la Fase 2, un PR por entrega: (1) API base con sedes, categorías y acudientes; (2) ingreso con WhatsApp, huella y sesión larga (necesita el número de empresa verificado en Meta); (3) panel en Next.js; (4) comunicados y entrenadores, y el panel para padres (`/familia/*`).
+
+Migración `0033_panel_api_base`, solo aditiva: tablas nuevas `sedes`, `categorias`, `acudientes_contacto` y `sesiones` (RLS activo sin policies), y columnas nuevas opcionales `equipos.sede_id` y `equipos.categoria_id` (null en todos los equipos existentes). Ningún valor existente cambia. Se ensayó en una copia con datos: las 37 tablas que ya había quedaron con la misma huella (en `equipos`, comparando las columnas originales).
+
+- **Sesiones** (`src/api/sesiones.service.ts`): token aleatorio de 32 bytes que viaja en `Authorization: Bearer` o en la cookie httpOnly `yako_sesion` (SameSite=Lax, Secure en producción); la base guarda solo su SHA-256. Vence a los 30 días (academia) o 90 (familia) y se renueva una vez al día al usarla. Con cookie, todo pedido que escribe exige el encabezado `X-Yako-Panel: 1` (CSRF). CORS solo para `PANEL_ORIGEN`. Mientras llega el ingreso con WhatsApp, `pnpm admin:sesion` abre una sesión a mano.
+- **Permisos** (`AccesoService`): cuenta el rol directo en `usuarios_equipos`; ser papá no abre el panel de la academia, y una sesión de familia no entra a estas rutas. Academia ajena: 404. Rol insuficiente: 403. Escribir exige además que la academia no esté en solo lectura.
+- **Endpoints**:
+  - `GET /api/v1/yo` (usuario, cara, academias con su rol) y `POST /api/v1/auth/salir`.
+  - `GET /academias/:id/equipos?q=` (cualquier rol; el admin ve todos, los demás solo los suyos): sede, categoría, niños activos y entrenadores; `q` busca sin tildes en nombre, sede, categoría y entrenador (el selector con autocompletar del diseño). `PATCH /academias/:id/equipos/:equipoId` asigna sede y categoría (admin).
+  - `GET /academias/:id/ninos?q=&pestana=&equipo=&categoria=&pagos=&pagina=` (admin): pestañas activos, salida programada e inactivos con su conteo, filtros por equipo, categoría y pagos (al día, mora, riesgo = suele pagar tarde), búsqueda por niño, equipo, acudiente o celular, 25 por página. `GET /academias/:id/ninos/:personaId`: la ficha con equipos, acudientes y pagos.
+  - `PUT /academias/:id/ninos/:personaId/acudientes` (admin): hasta 4, celular normalizado a E.164 (un número de 10 dígitos que empieza por 3 se toma como celular colombiano), sin repetidos. Quien sigue en la lista conserva su vínculo.
+  - `GET|POST /academias/:id/sedes` y `/categorias` (leer cualquier rol, crear admin).
+  - `GET /equipos/:equipoId/asistencia`: plantilla, promedio y las últimas 12 sesiones.
+  - `GET /academias/:id/cartera` (admin): la misma cartera de `/cartera`.
+- Pendiente para las entregas siguientes: el ingreso (`/auth/intento`, webhook de WhatsApp, passkeys), OpenAPI para generar el cliente de Next.js, la asistencia por niño en el directorio, y las tablas `passkeys` e `intentos_ingreso`.
 
 ## 4. Valores por definir (van en `parametros_facturacion`, no en el código)
 

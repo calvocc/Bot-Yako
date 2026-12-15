@@ -1,0 +1,68 @@
+import {
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Post,
+  Res,
+  UnauthorizedException,
+  UseGuards,
+} from '@nestjs/common';
+import type { Response } from 'express';
+import { eq } from 'drizzle-orm';
+import { TypedConfigService } from '../config/config.service';
+import { DbService } from '../db/db.service';
+import { usuarios } from '../db/schema';
+import { AccesoService } from './acceso.service';
+import { AutenticadoGuard, Sesion } from './autenticado.guard';
+import { cookieBorrada } from './sesion';
+import { type SesionActiva, SesionesService } from './sesiones.service';
+
+/** Quién soy y salir. El ingreso (WhatsApp y huella) llega en la entrega 2. */
+@Controller('api/v1')
+@UseGuards(AutenticadoGuard)
+export class YoController {
+  constructor(
+    private readonly db: DbService,
+    private readonly acceso: AccesoService,
+    private readonly sesiones: SesionesService,
+    private readonly config: TypedConfigService,
+  ) {}
+
+  @Get('yo')
+  async yo(@Sesion() sesion: SesionActiva) {
+    const [usuario] = await this.db.db
+      .select({ id: usuarios.id, nombre: usuarios.nombre })
+      .from(usuarios)
+      .where(eq(usuarios.id, sesion.usuarioId))
+      .limit(1);
+
+    if (!usuario) throw new UnauthorizedException('El usuario de la sesión ya no existe');
+
+    // Una sesión de familia no ve las academias donde el usuario es staff:
+    // la academia es otra cara (ver `staff` en `AcademiaController`).
+    const academias =
+      sesion.cara === 'academia' ? await this.acceso.academiasDe(sesion.usuarioId) : [];
+
+    return {
+      usuario,
+      cara: sesion.cara,
+      venceEn: sesion.venceEn.toISOString(),
+      academias: academias.map(({ academiaId, academiaNombre, rol }) => ({
+        id: academiaId,
+        nombre: academiaNombre,
+        rol,
+      })),
+    };
+  }
+
+  @Post('auth/salir')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async salir(
+    @Sesion() sesion: SesionActiva,
+    @Res({ passthrough: true }) respuesta: Response,
+  ): Promise<void> {
+    await this.sesiones.revocar(sesion.id);
+    respuesta.setHeader('Set-Cookie', cookieBorrada(this.config.esProduccion));
+  }
+}

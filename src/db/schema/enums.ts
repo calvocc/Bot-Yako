@@ -135,3 +135,6 @@ export const tipoDescuentoNinoEnum = pgEnum('tipo_descuento_nino', [
   'porcentaje',
   'valor_fijo',
 ]);
+
+/** Con qué cara entra alguien al panel: staff de la academia o familia. */
+export const caraSesionEnum = pgEnum('cara_sesion', ['academia', 'familia']);

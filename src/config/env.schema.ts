@@ -50,6 +50,14 @@ export const envSchema = z
       .optional(),
 
     /**
+     * Origen del panel web (por ejemplo https://panel.yako.co). Con él, la
+     * API acepta pedidos de ese origen con credenciales (CORS). Sin él no se
+     * habilita CORS: el panel debe llamar desde el mismo sitio o por su
+     * servidor.
+     */
+    PANEL_ORIGEN: z.string().url().optional(),
+
+    /**
      * Chat de Telegram (privado o grupo) del equipo de Yako para alertas
      * internas (por ejemplo, academias con muchos cambios de estado repetidos).
      * Opcional: sin él, la alerta queda igualmente guardada en BD y en el log.

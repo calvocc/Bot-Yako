@@ -23,6 +23,18 @@ async function bootstrap(): Promise<void> {
   app.enableShutdownHooks();
 
   const config = app.get(TypedConfigService);
+  const panel = config.get('PANEL_ORIGEN');
+
+  // Solo el panel, con cookie: ningún otro origen puede llamar a la API
+  // desde un navegador con la sesión del usuario.
+  if (panel) {
+    app.enableCors({
+      origin: new URL(panel).origin,
+      credentials: true,
+      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
+      allowedHeaders: ['Content-Type', 'Authorization', 'X-Yako-Panel'],
+    });
+  }
   const puerto = config.get('PORT');
 
   await app.listen(puerto, '0.0.0.0');
