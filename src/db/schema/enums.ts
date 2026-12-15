@@ -84,3 +84,36 @@ export const estadoCuentaAcademiaEnum = pgEnum('estado_cuenta_academia', [
 export const estadoFacturaEnum = pgEnum('estado_factura', ['pendiente', 'pagada', 'anulada']);
 
 export const medioPagoEnum = pgEnum('medio_pago', ['manual', 'wompi']);
+
+/** Conceptos de cobro a las familias. Por ahora se genera solo la mensualidad. */
+export const conceptoCobroEnum = pgEnum('concepto_cobro', [
+  'mensualidad',
+  'matricula',
+  'uniforme',
+  'torneo',
+  'viaje',
+  'otro',
+]);
+
+export const estadoCuentaCobroEnum = pgEnum('estado_cuenta_cobro', [
+  'pendiente',
+  'pagada',
+  'anulada',
+]);
+
+/** Cómo terminó de pagarse una cuenta: queda en la cuenta y en la cartera. */
+export const modalidadPagoEnum = pgEnum('modalidad_pago', ['pronto_pago', 'en_fecha', 'tardio']);
+
+export const medioPagoFamiliaEnum = pgEnum('medio_pago_familia', [
+  'efectivo',
+  'transferencia',
+  'otro',
+  'wompi',
+]);
+
+/** Ajuste de la mensualidad de un niño: beca total, porcentaje o valor fijo. */
+export const tipoDescuentoNinoEnum = pgEnum('tipo_descuento_nino', [
+  'beca',
+  'porcentaje',
+  'valor_fijo',
+]);

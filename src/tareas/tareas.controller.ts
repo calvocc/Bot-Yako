@@ -4,6 +4,7 @@ import {
   Headers,
   HttpCode,
   HttpStatus,
+  InternalServerErrorException,
   Logger,
   NotFoundException,
   Post,
@@ -14,6 +15,7 @@ import { FacturacionService } from '../facturacion/facturacion.service';
 import { periodoAnterior, periodoDe } from '../facturacion/periodos';
 import { NinosService } from '../ninos/ninos.service';
 import { hoyLocal } from '../partidos/fechas';
+import { TareasDiarias } from './tareas-diarias';
 
 const HEADER_SECRETO = 'x-tareas-secreto';
 
@@ -21,12 +23,14 @@ export interface ResultadoTareas {
   hoy: string;
   inactivacionesAplicadas: number;
   facturasCreadas: number;
+  /** Lo que hicieron las tareas de otros módulos (por ejemplo, mensualidades generadas). */
+  otras: Record<string, number>;
 }
 
 /**
  * Tareas diarias de facturación, disparadas por un cron externo (Dokploy):
- * aplicar inactivaciones vencidas, facturar el mes anterior y recalcular el
- * estado de cada cuenta. Todo idempotente: correrlo dos veces no duplica.
+ * aplicar inactivaciones vencidas, facturar el mes anterior, recalcular el
+ * estado de cada cuenta y correr las tareas de otros módulos (`TareasDiarias`). Todo idempotente: correrlo dos veces no duplica.
  *
  * Sin `TAREAS_SECRETO` configurado el endpoint no existe (404): así nadie lo
  * dispara en un entorno donde no se pensó facturar.
@@ -40,6 +44,7 @@ export class TareasController {
     config: TypedConfigService,
     private readonly ninos: NinosService,
     private readonly facturacion: FacturacionService,
+    private readonly otras: TareasDiarias,
   ) {
     const secreto = config.get('TAREAS_SECRETO');
     this.secreto = secreto ? Buffer.from(secreto, 'utf8') : null;
@@ -65,11 +70,23 @@ export class TareasController {
 
     await this.facturacion.actualizarEstados(hoy);
 
+    const { resultados: otras, fallidas } = await this.otras.correr(hoy);
+
     this.logger.log(
-      `Tareas del ${hoy}: ${inactivacionesAplicadas} inactivaciones, ${facturasCreadas} facturas`,
+      `Tareas del ${hoy}: ${inactivacionesAplicadas} inactivaciones, ${facturasCreadas} facturas, ${JSON.stringify(otras)}`,
     );
 
-    return { hoy, inactivacionesAplicadas, facturasCreadas };
+    const resultado = { hoy, inactivacionesAplicadas, facturasCreadas, otras };
+
+    // Lo demás ya quedó hecho; el 500 es para que el cron (`curl -f`) avise.
+    if (fallidas.length > 0) {
+      throw new InternalServerErrorException({
+        mensaje: `Fallaron tareas: ${fallidas.join(', ')}`,
+        ...resultado,
+      });
+    }
+
+    return resultado;
   }
 
   private verificarSecreto(recibido?: string): void {

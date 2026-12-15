@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TelegramModule } from './channels/telegram/telegram.module';
+import { CobrosModule } from './cobros.module';
 import { ConfigModule } from './config/config.module';
 import { ConversacionModule } from './conversacion/conversacion.module';
 import { HealthModule } from './core/health/health.module';
@@ -27,6 +28,7 @@ import { PartidosModule } from './partidos.module';
     EntrenamientosModule,
     IaModule,
     FacturacionModule,
+    CobrosModule,
     // Va último a propósito: al arrancar publica el menú de comandos, y para
     // entonces los demás módulos ya registraron los suyos.
     TelegramModule,

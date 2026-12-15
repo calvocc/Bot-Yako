@@ -53,6 +53,17 @@ export const COMANDOS: readonly DefinicionComando[] = [
   },
   { nombre: 'permisos', descripcion: '🔒 Cambiar el rol de alguien', rolMinimo: 'admin' },
   {
+    nombre: 'cobros',
+    descripcion: '💵 Mensualidades, becas y pagos de las familias',
+    rolMinimo: 'admin',
+  },
+  { nombre: 'cartera', descripcion: '📒 Quién debe y cuánto', rolMinimo: 'admin' },
+  {
+    nombre: 'mispagos',
+    descripcion: '🧾 Ver las mensualidades de tus hijos',
+    rolMinimo: 'cualquiera',
+  },
+  {
     nombre: 'ninos',
     descripcion: '👥 Activar o inactivar niños de la academia',
     rolMinimo: 'admin',

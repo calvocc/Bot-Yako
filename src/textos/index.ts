@@ -1,3 +1,4 @@
+import { textos as cobros } from './cobros';
 import { textos as comunes } from './comunes';
 import { textos as entrenamientos } from './entrenamientos';
 import { textos as equipos } from './equipos';
@@ -38,6 +39,7 @@ export const textos = {
   jugadores,
   ninos,
   facturacion,
+  cobros,
   invitaciones,
   permisos,
   partidos,

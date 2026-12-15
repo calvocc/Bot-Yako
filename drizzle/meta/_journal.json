@@ -190,6 +190,13 @@
       "when": 1797290066860,
       "tag": "0026_facturacion_academias",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1797293145522,
+      "tag": "0027_cobros_familias",
+      "breakpoints": true
     }
   ]
 }
