@@ -32,7 +32,8 @@ El diseño está publicado en un artifact (lienzo de diseño): https://claude.ai
 
 - Estilo "noche y dorado": fondo de estadio de noche, dorado como único acento, Montserrat en mayúsculas, una protagonista por pantalla. Los niños aparecen con iniciales y siluetas; solo la ficha del niño muestra la foto que suben los padres.
 - **Modo claro en todo el diseño**: cada pantalla tiene un botón "Modo claro / Modo oscuro". El claro conserva el estilo (mismo dorado, más oscuro para leerse sobre fondo claro, y el menú lateral queda oscuro). En el lienzo, la sección "Modo claro" repite todas las pantallas.
-- **Niños** es un directorio en tabla, porque pueden ser muchos: buscador por niño, acudiente o celular; filtros por categoría y por pagos (al día, mora, riesgo); vista de lista o cuadrícula; 20 por página; pestañas de activos, salida programada e inactivos. Al tocar un niño se abre su ficha.
+- **Selector de equipo con autocompletar** en todas las pantallas donde se elige un equipo (Niños, Equipos, Asistencia y Comunicados), porque una academia puede tener muchos equipos: se escribe parte del nombre, la categoría, la sede o el entrenador ("sub 11" trae Sub-11, Sub-11 B y Sub-11 C); sin texto, la lista sale agrupada por sede; se maneja con flechas, Enter y Escape. En Niños también busca categorías, y en Comunicados el destino es toda la academia, una sede, o un equipo o categoría elegido con el selector.
+- **Niños** es un directorio en tabla, porque pueden ser muchos: buscador por niño, acudiente o celular; filtros por equipo o categoría (con el selector) y por pagos (al día, mora, riesgo); vista de lista o cuadrícula; 20 por página; pestañas de activos, salida programada e inactivos. Al tocar un niño se abre su ficha.
 - **Equipos** reúne los equipos con el carrusel: primero aparecen todos los equipos (filtro por sede); al elegir uno, el carrusel muestra solo los niños de ese equipo, con su ficha, y la pestaña de estadísticas del equipo.
 - Se probó y se descartó un "modo operativo" aparte (pantallas grises más planas): se mantiene un solo estilo.
 - Pantallas de escritorio: Inicio, Niños, Equipos, Asistencia y alertas, Cartera, Configurar cobros, Facturación Yako, Sedes y entrenadores, Comunicados.
@@ -170,6 +171,7 @@ Sigue la hoja de ruta del doc (sección 12) partida en entregas que se pueden us
   - Facturación y cartera.
   - Equipos: lista de equipos y, al elegir uno, el carrusel con su plantilla y sus estadísticas.
   - Asistencia y alertas.
+  - Selector de equipo: `GET /academias/:id/equipos?q=` busca por nombre, categoría, sede o entrenador y devuelve la sede y el número de niños de cada equipo.
 - **Sedes y categorías**: `sedes` y `categorias` como entidades nuevas. `equipos` gana `sede_id` y `categoria_id`, opcionales para no romper nada.
 - **Entrenadores**: ficha con equipos y horarios, a partir de `usuarios_equipos` con rol editor.
 - **Comunicados** a la academia, a una categoría o a un equipo, por el canal.
