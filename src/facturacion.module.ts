@@ -3,6 +3,7 @@ import { ConversacionModule } from './conversacion/conversacion.module';
 import { COMANDOS, type DefinicionComando } from './conversacion/comandos';
 import { FlowRegistry } from './conversacion/flow-registry.service';
 import { Router } from './conversacion/router.service';
+import { AlertaCambiosService } from './facturacion/alerta-cambios.service';
 import { FacturacionFlujo, FLUJO_FACTURACION } from './facturacion/facturacion.flujo';
 import { FacturacionService } from './facturacion/facturacion.service';
 import { NotificadorService } from './facturacion/notificador.service';
@@ -31,8 +32,14 @@ const ROL_DE = new Map<string, DefinicionComando['rolMinimo']>(
 @Module({
   imports: [ConversacionModule, OrganizacionModule],
   controllers: [TareasController],
-  providers: [FacturacionService, NotificadorService, FacturacionFlujo, TareasDiarias],
-  exports: [FacturacionService, NotificadorService, TareasDiarias],
+  providers: [
+    FacturacionService,
+    AlertaCambiosService,
+    NotificadorService,
+    FacturacionFlujo,
+    TareasDiarias,
+  ],
+  exports: [FacturacionService, AlertaCambiosService, NotificadorService, TareasDiarias],
 })
 export class FacturacionModule implements OnModuleInit {
   constructor(
@@ -40,12 +47,17 @@ export class FacturacionModule implements OnModuleInit {
     private readonly router: Router,
     private readonly membresias: MembresiasService,
     private readonly facturacion: FacturacionService,
+    private readonly alertasCambios: AlertaCambiosService,
+    private readonly tareas: TareasDiarias,
     private readonly flujo: FacturacionFlujo,
   ) {}
 
   onModuleInit(): void {
     this.registro.registrar(this.flujo.construir());
     this.router.registrarComando('facturacion', { tipo: 'flujo', flujoId: FLUJO_FACTURACION });
+    this.tareas.registrar('alertas_cambios_estado', (hoy) =>
+      this.alertasCambios.revisarCambiosRepetidos(hoy),
+    );
 
     this.membresias.registrarConsultaSoloLectura((ids) =>
       this.facturacion.academiasEnSoloLectura(ids),

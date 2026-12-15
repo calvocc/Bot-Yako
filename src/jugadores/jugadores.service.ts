@@ -1,5 +1,5 @@
 import { Injectable, Optional } from '@nestjs/common';
-import { and, asc, eq, getTableColumns, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, isNull, ne, or, sql } from 'drizzle-orm';
 import { CacheRapidaService } from '../core/cache/cache-rapida.service';
 import { clavePlantillaActiva } from '../core/cache/claves-cache';
 import { DbService, type EjecutorDb } from '../db/db.service';
@@ -11,7 +11,13 @@ import {
   personasPeriodosActivos,
 } from '../db/schema';
 import type { EquiposService } from '../equipos/equipos.service';
+import {
+  clasificarCoincidencia,
+  normalizarNombre,
+  type TipoCoincidenciaDuplicado,
+} from '../ninos/duplicados';
 import { hoyLocal } from '../partidos/fechas';
+import { parsearFechaNacimiento } from './datos-fisicos';
 import type { Posicion } from './posicion';
 import { condicionJugadorVisible, personaActivaEn } from './visibilidad';
 
@@ -34,12 +40,22 @@ export interface Jugador {
   fechaNacimiento: string | null;
   pesoKg: number | null;
   estaturaCm: number | null;
+  /** Niño en la academia al que pertenece esta ficha. */
+  personaId?: string | null;
 }
 
 /** Fila cruda de la tabla `jugadores` -- lo que hace falta para `mapearJugador`. */
 type FilaJugador = Pick<
   typeof jugadores.$inferSelect,
-  'id' | 'nombre' | 'dorsal' | 'activo' | 'posicion' | 'fechaNacimiento' | 'pesoKg' | 'estaturaCm'
+  | 'id'
+  | 'personaId'
+  | 'nombre'
+  | 'dorsal'
+  | 'activo'
+  | 'posicion'
+  | 'fechaNacimiento'
+  | 'pesoKg'
+  | 'estaturaCm'
 >;
 
 type EstadoPersona = typeof personas.$inferSelect.estado;
@@ -48,12 +64,14 @@ function mapearJugador(
   fila: FilaJugador & {
     estadoPersona?: EstadoPersona | null;
     inactivacionProgramadaPara?: string | null;
+    fechaNacimientoPersona?: string | null;
   },
 ): Jugador {
   const personaActiva = personaActivaEn(fila.estadoPersona, fila.inactivacionProgramadaPara);
 
   return {
     id: fila.id,
+    personaId: fila.personaId,
     nombre: fila.nombre,
     dorsal: fila.dorsal,
     activo: fila.activo && personaActiva,
@@ -61,19 +79,22 @@ function mapearJugador(
     // reactivarlo acá no lo haría visible (eso se hace en /ninos).
     ...(!personaActiva ? { inactivoEnAcademia: true } : {}),
     posicion: fila.posicion,
-    fechaNacimiento: fila.fechaNacimiento,
+    fechaNacimiento: fila.fechaNacimiento ?? fila.fechaNacimientoPersona ?? null,
     pesoKg: fila.pesoKg,
     estaturaCm: fila.estaturaCm,
   };
 }
 
-/** Un jugador con el mismo nombre, en otro equipo de la misma academia. */
+/** Un jugador con el mismo nombre (y fecha compatible), en otro equipo de la misma academia. */
 export interface CandidatoAcademia {
   jugadorId: string;
+  personaId: string | null;
   nombre: string;
   dorsal: number | null;
+  fechaNacimiento: string | null;
   equipoId: string;
   equipoNombre: string;
+  coincidencia?: TipoCoincidenciaDuplicado;
 }
 
 export class DorsalOcupadoError extends Error {
@@ -120,6 +141,7 @@ export class JugadoresService {
         ...getTableColumns(jugadores),
         estadoPersona: personas.estado,
         inactivacionProgramadaPara: personas.inactivacionProgramadaPara,
+        fechaNacimientoPersona: personas.fechaNacimiento,
       })
       .from(jugadores)
       .leftJoin(personas, eq(personas.id, jugadores.personaId));
@@ -134,11 +156,12 @@ export class JugadoresService {
     ejecutor: EjecutorDb,
     nombre: string,
     academiaId: string | null,
+    fechaNacimiento?: string,
   ): Promise<string> {
     const hoy = hoyLocal();
     const [persona] = await ejecutor
       .insert(personas)
-      .values({ nombre, academiaId })
+      .values({ nombre, academiaId, fechaNacimiento: fechaNacimiento ?? null })
       .returning({ id: personas.id });
 
     await ejecutor.insert(personasPeriodosActivos).values({ personaId: persona.id, desde: hoy });
@@ -172,12 +195,13 @@ export class JugadoresService {
     dorsal?: number,
     personaId?: string,
     tx?: EjecutorDb,
+    fechaNacimiento?: string,
   ): Promise<Jugador> {
     // La persona y la ficha van juntas: si la ficha falla (dorsal, carrera),
     // no puede quedar un niño activo sin equipo que se facture.
     if (!tx) {
       const creado = await this.db.db.transaction((nueva) =>
-        this.crear(equipoId, nombre, dorsal, personaId, nueva),
+        this.crear(equipoId, nombre, dorsal, personaId, nueva, fechaNacimiento),
       );
 
       await this.cache?.invalidar(clavePlantillaActiva(equipoId));
@@ -190,11 +214,42 @@ export class JugadoresService {
       if (ocupado) throw new DorsalOcupadoError(dorsal, ocupado);
     }
 
+    let fechaFinal = fechaNacimiento ?? null;
     const persona =
-      personaId ?? (await this.crearPersona(tx, nombre, await this.academiaDeEquipo(tx, equipoId)));
+      personaId ??
+      (await this.crearPersona(
+        tx,
+        nombre,
+        await this.academiaDeEquipo(tx, equipoId),
+        fechaNacimiento,
+      ));
+
+    if (personaId) {
+      const [p] = await tx
+        .select({ fechaNacimiento: personas.fechaNacimiento })
+        .from(personas)
+        .where(eq(personas.id, personaId))
+        .limit(1);
+
+      if (!fechaFinal && p?.fechaNacimiento) {
+        fechaFinal = p.fechaNacimiento;
+      } else if (fechaFinal && p && !p.fechaNacimiento) {
+        await tx
+          .update(personas)
+          .set({ fechaNacimiento: fechaFinal })
+          .where(eq(personas.id, personaId));
+      }
+    }
+
     const [fila] = await tx
       .insert(jugadores)
-      .values({ equipoId, nombre, dorsal: dorsal ?? null, personaId: persona })
+      .values({
+        equipoId,
+        nombre,
+        dorsal: dorsal ?? null,
+        personaId: persona,
+        fechaNacimiento: fechaFinal,
+      })
       .returning();
 
     return mapearJugador(fila);
@@ -349,69 +404,140 @@ export class JugadoresService {
     academiaId: string,
     nombre: string,
     excluirEquipoId?: string,
+    fechaNacimiento?: string | null,
   ): Promise<CandidatoAcademia[]> {
-    const buscado = nombre.trim().toLowerCase();
+    const buscadoNormalizado = normalizarNombre(nombre);
 
-    if (!buscado) return [];
+    if (!buscadoNormalizado) return [];
 
     const filas = await this.db.db
       .select({
         jugadorId: jugadores.id,
+        personaId: jugadores.personaId,
         nombre: jugadores.nombre,
         dorsal: jugadores.dorsal,
+        fechaNacimiento: sql<
+          string | null
+        >`coalesce(${personas.fechaNacimiento}, ${jugadores.fechaNacimiento})`,
         equipoId: jugadores.equipoId,
         equipoNombre: equipos.nombre,
       })
       .from(jugadores)
       .innerJoin(equipos, eq(equipos.id, jugadores.equipoId))
+      .leftJoin(personas, eq(personas.id, jugadores.personaId))
       .where(
         and(
           eq(equipos.academiaId, academiaId),
           condicionJugadorVisible(),
-          sql`lower(trim(${jugadores.nombre})) = ${buscado}`,
+          sql`${nombreNormalizadoSql(jugadores.nombre)} = ${buscadoNormalizado}`,
           excluirEquipoId ? ne(jugadores.equipoId, excluirEquipoId) : undefined,
         ),
       )
       .orderBy(asc(jugadores.nombre));
 
-    return filas;
+    const objetivo = { nombre, fechaNacimiento: fechaNacimiento ?? null };
+    const coincidencias: CandidatoAcademia[] = [];
+
+    for (const fila of filas) {
+      const coincidencia = clasificarCoincidencia(objetivo, {
+        nombre: fila.nombre,
+        fechaNacimiento: fila.fechaNacimiento,
+      });
+
+      if (coincidencia) {
+        coincidencias.push({ ...fila, coincidencia });
+      }
+    }
+
+    return coincidencias.sort((a, b) => {
+      if (a.coincidencia !== b.coincidencia) {
+        return a.coincidencia === 'nombre_y_fecha' ? -1 : 1;
+      }
+
+      return a.nombre.localeCompare(b.nombre, 'es');
+    });
   }
 
   /**
-   * Como `buscarEnAcademia`, pero para varios nombres de una sola vez — una
-   * consulta para todo un lote pegado en `/plantilla`, en vez de una por
-   * jugador (`altaEnLote`, en `pasos-plantilla.ts`).
+   * Como `buscarEnAcademia`, pero para varios nombres (con fecha de nacimiento
+   * opcional) de una sola vez — una consulta para todo un lote pegado en
+   * `/plantilla`, en vez de una por jugador (`altaEnLote`, en `pasos-plantilla.ts`).
+   *
+   * Con `incluirInactivosEnAcademia: true` incluye también niños inactivos en
+   * la academia (excluyendo solo archivados), para detectar cuando se crea un
+   * niño nuevo en lugar de reactivar al anterior (sección 6.4 del producto).
    */
   async buscarVariosEnAcademia(
     academiaId: string,
-    nombres: readonly string[],
+    buscados: readonly (string | { nombre: string; fechaNacimiento?: string | null })[],
     excluirEquipoId?: string,
+    opciones?: { incluirInactivosEnAcademia?: boolean },
   ): Promise<CandidatoAcademia[]> {
-    const buscados = [...new Set(nombres.map((n) => n.trim().toLowerCase()).filter(Boolean))];
+    const consultas = buscados
+      .map((item) =>
+        typeof item === 'string'
+          ? { nombre: item, fechaNacimiento: null }
+          : { nombre: item.nombre, fechaNacimiento: item.fechaNacimiento ?? null },
+      )
+      .filter((c) => normalizarNombre(c.nombre).length > 0);
 
-    if (buscados.length === 0) return [];
+    if (consultas.length === 0) return [];
+
+    const nombresNormalizados = [...new Set(consultas.map((c) => normalizarNombre(c.nombre)))];
+    const filtroEstado = opciones?.incluirInactivosEnAcademia
+      ? or(isNull(personas.estado), ne(personas.estado, 'archivado'))
+      : condicionJugadorVisible();
 
     const filas = await this.db.db
       .select({
         jugadorId: jugadores.id,
+        personaId: jugadores.personaId,
         nombre: jugadores.nombre,
         dorsal: jugadores.dorsal,
+        fechaNacimiento: sql<
+          string | null
+        >`coalesce(${personas.fechaNacimiento}, ${jugadores.fechaNacimiento})`,
         equipoId: jugadores.equipoId,
         equipoNombre: equipos.nombre,
       })
       .from(jugadores)
       .innerJoin(equipos, eq(equipos.id, jugadores.equipoId))
+      .leftJoin(personas, eq(personas.id, jugadores.personaId))
       .where(
         and(
           eq(equipos.academiaId, academiaId),
-          condicionJugadorVisible(),
-          sql`lower(trim(${jugadores.nombre})) in ${buscados}`,
+          filtroEstado,
+          sql`${nombreNormalizadoSql(jugadores.nombre)} in ${nombresNormalizados}`,
           excluirEquipoId ? ne(jugadores.equipoId, excluirEquipoId) : undefined,
         ),
       )
       .orderBy(asc(jugadores.nombre));
 
-    return filas;
+    const resultado: CandidatoAcademia[] = [];
+
+    for (const fila of filas) {
+      let mejor: TipoCoincidenciaDuplicado | null = null;
+
+      for (const consulta of consultas) {
+        const tipo = clasificarCoincidencia(consulta, {
+          nombre: fila.nombre,
+          fechaNacimiento: fila.fechaNacimiento,
+        });
+        if (tipo === 'nombre_y_fecha') {
+          mejor = 'nombre_y_fecha';
+          break;
+        }
+        if (tipo === 'solo_nombre') {
+          mejor = 'solo_nombre';
+        }
+      }
+
+      if (mejor) {
+        resultado.push({ ...fila, coincidencia: mejor });
+      }
+    }
+
+    return resultado;
   }
 
   /**
@@ -493,6 +619,7 @@ export class JugadoresService {
       dorsalLibre ? parseado.dorsal : undefined,
       personaId,
       tx,
+      parseado.fechaNacimiento,
     );
   }
 
@@ -511,13 +638,41 @@ export class JugadoresService {
    * `jugadores_estatura_check`); acá se confía en que `datos-fisicos.ts` ya
    * validó antes de llegar, así que un error acá es un dato inconsistente,
    * no una entrada de usuario mal formada.
+   *
+   * Si cambia `fechaNacimiento`, también se sincroniza en `personas`, que es
+   * la entidad usada para detectar duplicados a nivel academia.
    */
   async actualizarDatosFisicos(
     equipoId: string,
     jugadorId: string,
     datos: { fechaNacimiento?: string; pesoKg?: number; estaturaCm?: number },
   ): Promise<boolean> {
-    return this.actualizarCampos(equipoId, jugadorId, datos);
+    if (datos.fechaNacimiento === undefined) {
+      return this.actualizarCampos(equipoId, jugadorId, datos);
+    }
+
+    const actualizado = await this.db.db.transaction(async (tx) => {
+      const [fila] = await tx
+        .update(jugadores)
+        .set(datos)
+        .where(and(eq(jugadores.id, jugadorId), eq(jugadores.equipoId, equipoId)))
+        .returning({ personaId: jugadores.personaId });
+
+      if (!fila) return false;
+
+      if (fila.personaId) {
+        await tx
+          .update(personas)
+          .set({ fechaNacimiento: datos.fechaNacimiento })
+          .where(eq(personas.id, fila.personaId));
+      }
+
+      return true;
+    });
+
+    if (actualizado) await this.cache?.invalidar(clavePlantillaActiva(equipoId));
+
+    return actualizado;
   }
 
   /**
@@ -607,9 +762,14 @@ export class JugadoresService {
   }
 }
 
+function nombreNormalizadoSql(columna: typeof jugadores.nombre) {
+  return sql`regexp_replace(translate(lower(trim(${columna})), 'áéíóúüñàèìòùâêîôûäëïöü', 'aeiouunaeiouaeiouaeiou'), '\\s+', ' ', 'g')`;
+}
+
 export interface JugadorParseado {
   nombre: string;
   dorsal?: number;
+  fechaNacimiento?: string;
 }
 
 /**
@@ -623,34 +783,58 @@ export async function candidatosDeEquipo(
   jugadores: JugadoresService,
   equipoId: string,
   nombre: string,
+  fechaNacimiento?: string | null,
 ): Promise<CandidatoAcademia[]> {
   const equipo = await equipos.obtener(equipoId);
 
-  return equipo ? jugadores.buscarEnAcademia(equipo.academiaId, nombre, equipoId) : [];
+  return equipo
+    ? jugadores.buscarEnAcademia(equipo.academiaId, nombre, equipoId, fechaNacimiento)
+    : [];
 }
 
+const FECHA_AL_FINAL = /^(.*?)[,\s]+(\d{1,2}\s*[-/.]\s*\d{1,2}\s*[-/.]\s*\d{4})$/;
+
 /**
- * Interpreta una línea de plantilla: "Jacob, 10", "Jacob 10", "10 Jacob" o
- * solo "Jacob".
+ * Interpreta una línea de plantilla: "Jacob, 10", "Jacob 10", "10 Jacob",
+ * solo "Jacob", o cualquiera de ellas con fecha de nacimiento opcional al final
+ * ("Jacob, 10, 12/05/2015" o "Jacob, 12/05/2015").
  *
  * El formato libre es deliberado: la plantilla se carga desde el teléfono, a
  * veces al borde de la cancha, y exigir una sintaxis exacta ahí es fricción.
  */
-export function parsearJugador(linea: string): JugadorParseado | null {
-  const limpia = linea.trim().replace(/\s+/g, ' ');
+export function parsearJugador(linea: string, hoy?: string): JugadorParseado | null {
+  let limpia = linea.trim().replace(/\s+/g, ' ');
 
   if (!limpia) return null;
+
+  let fechaNacimiento: string | undefined;
+  const conFecha = limpia.match(FECHA_AL_FINAL);
+
+  if (conFecha) {
+    const parseada = parsearFechaNacimiento(conFecha[2], hoy);
+    if (parseada) {
+      fechaNacimiento = parseada;
+      limpia = conFecha[1].trim().replace(/,$/, '').trim();
+      if (!limpia) return null;
+    }
+  }
+
+  const conFechaOpcional = (base: { nombre: string; dorsal?: number }): JugadorParseado =>
+    fechaNacimiento ? { ...base, fechaNacimiento } : base;
 
   // "Jacob, 10" o "Jacob 10"
   const alFinal = limpia.match(/^(.+?)[,\s]+(\d{1,2})$/);
   if (alFinal) {
-    return { nombre: alFinal[1].trim().replace(/,$/, ''), dorsal: Number(alFinal[2]) };
+    return conFechaOpcional({
+      nombre: alFinal[1].trim().replace(/,$/, ''),
+      dorsal: Number(alFinal[2]),
+    });
   }
 
   // "10 Jacob" o "10, Jacob"
   const alInicio = limpia.match(/^(\d{1,2})[,\s]+(.+)$/);
   if (alInicio) {
-    return { nombre: alInicio[2].trim(), dorsal: Number(alInicio[1]) };
+    return conFechaOpcional({ nombre: alInicio[2].trim(), dorsal: Number(alInicio[1]) });
   }
 
   const soloNombre = limpia.replace(/,$/, '').trim();
@@ -659,7 +843,7 @@ export function parsearJugador(linea: string): JugadorParseado | null {
   // quién es nadie. Tratarlo como nombre creaba un jugador literal "10".
   if (!soloNombre || /^\d+$/.test(soloNombre)) return null;
 
-  return { nombre: soloNombre };
+  return conFechaOpcional({ nombre: soloNombre });
 }
 
 /**

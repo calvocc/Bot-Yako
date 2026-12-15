@@ -4,6 +4,7 @@ import { botonesDeOpciones } from '../conversacion/pasos-comunes/opciones';
 import { CLAVE_EQUIPO_ID, pasoSelectorEquipo } from '../conversacion/pasos-comunes/selector-equipo';
 import type { ContextoFlujo, Entrada, Flujo, Paso, Transicion } from '../conversacion/flow.types';
 import { leerTexto } from '../conversacion/flow.types';
+import { EquiposService } from '../equipos/equipos.service';
 import { MembresiasService } from '../identidad/membresias.service';
 import { textos as textosComunes } from '../textos/comunes';
 import { textos } from '../textos/jugadores';
@@ -14,6 +15,7 @@ import {
   parsearPeso,
 } from './datos-fisicos';
 import {
+  candidatosDeEquipo,
   describirJugador,
   DorsalOcupadoError,
   JugadoresService,
@@ -81,6 +83,7 @@ const BOTONES_POSICION: Boton[] = POSICIONES.map((p) => ({
 export class EditarJugadorFlujo {
   constructor(
     private readonly jugadores: JugadoresService,
+    private readonly equipos: EquiposService,
     private readonly membresias: MembresiasService,
   ) {}
 
@@ -328,13 +331,33 @@ export class EditarJugadorFlujo {
 
         if (!(await this.puedeEditar(ctx))) return this.sinPermiso();
 
-        await this.jugadores.actualizarDatosFisicos(
-          leerTexto(ctx.datos, CLAVE_EQUIPO_ID),
-          leerTexto(ctx.datos, CLAVE_JUGADOR_ID),
-          { fechaNacimiento },
-        );
+        const equipoId = leerTexto(ctx.datos, CLAVE_EQUIPO_ID);
+        const jugadorId = leerTexto(ctx.datos, CLAVE_JUGADOR_ID);
+        const jugador = await this.jugadorDe(ctx);
 
-        return this.alMenuConAviso();
+        await this.jugadores.actualizarDatosFisicos(equipoId, jugadorId, { fechaNacimiento });
+
+        let avisoExtra = '';
+        if (jugador) {
+          const candidatos = await candidatosDeEquipo(
+            this.equipos,
+            this.jugadores,
+            equipoId,
+            jugador.nombre,
+            fechaNacimiento,
+          );
+          const duplicadoExacto = candidatos.find(
+            (c) =>
+              c.coincidencia === 'nombre_y_fecha' &&
+              (!jugador.personaId || !c.personaId || c.personaId !== jugador.personaId),
+          );
+
+          if (duplicadoExacto) {
+            avisoExtra = `\n${textos.editar.posibleDuplicadoFecha(jugador.nombre, duplicadoExacto.equipoNombre)}`;
+          }
+        }
+
+        return this.alMenuConAviso(avisoExtra);
       },
     };
   }
@@ -397,8 +420,12 @@ export class EditarJugadorFlujo {
 
   // --- Comunes --------------------------------------------------------------
 
-  private alMenuConAviso(): Transicion {
-    return { tipo: 'ir', pasoId: PASOS.menu, datos: { [CLAVE_AVISO]: textos.editar.guardado() } };
+  private alMenuConAviso(extra = ''): Transicion {
+    return {
+      tipo: 'ir',
+      pasoId: PASOS.menu,
+      datos: { [CLAVE_AVISO]: `${textos.editar.guardado()}${extra}` },
+    };
   }
 
   private async jugadorDe(ctx: ContextoFlujo): Promise<Jugador | null> {

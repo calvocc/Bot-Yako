@@ -108,7 +108,7 @@ interface PagosDeNino {
 
 /**
  * Las consultas del panel de la academia (Fase 2). Lee lo que ya existe
- * (`NinosService`, `CobrosService`) y suma las tablas nuevas de la 0032:
+ * (`NinosService`, `CobrosService`) y suma las tablas nuevas de la 0033:
  * sedes, categorías y acudientes. Los permisos los revisa el controlador
  * con `AccesoService` antes de llamar acá.
  */

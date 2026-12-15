@@ -1,16 +1,27 @@
-import type { MensajeEntrante, RespuestaBot } from '../channels/channel.types';
+import type { Boton, MensajeEntrante, RespuestaBot } from '../channels/channel.types';
 import { parsearComando } from '../conversacion/comandos';
 import type { ContextoFlujo, Entrada, Paso, Transicion } from '../conversacion/flow.types';
 import { leerNumero, leerTexto } from '../conversacion/flow.types';
 import type { EquiposService } from '../equipos/equipos.service';
+import { clasificarCoincidencia, type TipoCoincidenciaDuplicado } from '../ninos/duplicados';
 import { textos as textosComunes } from '../textos/comunes';
 import { textos } from '../textos/jugadores';
 import { DorsalOcupadoError, describirJugador, parsearPlantilla } from './jugadores.service';
 import type { CandidatoAcademia, Jugador, JugadoresService } from './jugadores.service';
 
 export const CLAVE_ALTAS = 'jugadoresCargados';
+export const CLAVE_AVISO_PLANTILLA = 'plantillaAviso';
+export const COMANDO_LISTO_PLANTILLA = '/listo';
 
-const COMANDO_LISTO = '/listo';
+export interface DuplicadoDetectadoEnAlta {
+  academiaId: string;
+  creadoNombre: string;
+  creadoPersonaId: string;
+  candidatoPersonaId: string;
+  candidatoEquipoNombre: string;
+  fechaNacimiento: string | null;
+  coincidencia: TipoCoincidenciaDuplicado;
+}
 
 /**
  * Reconoce el fin de carga con el mismo parser que usa el router, que quita el
@@ -19,7 +30,7 @@ const COMANDO_LISTO = '/listo';
 function esComandoDeTerminar(texto: string): boolean {
   const comando = parsearComando({ texto } as MensajeEntrante);
 
-  return comando?.nombre === COMANDO_LISTO.slice(1);
+  return comando?.nombre === COMANDO_LISTO_PLANTILLA.slice(1);
 }
 
 export interface OpcionesPasoPlantilla {
@@ -34,6 +45,16 @@ export interface OpcionesPasoPlantilla {
    * admin por construcción.
    */
   puedeEscribir?: (ctx: ContextoFlujo) => Promise<boolean>;
+  /**
+   * Permite ofrecer botones (por ejemplo, fusionar duplicados detectados en
+   * este lote) y guardar en `datos` lo necesario para manejar el clic.
+   */
+  alDetectarDuplicados?: (
+    ctx: ContextoFlujo,
+    duplicados: readonly DuplicadoDetectadoEnAlta[],
+  ) => Promise<{ botones?: Boton[]; datos?: Record<string, unknown> }>;
+  /** Maneja toques de botón en este paso antes de interpretar texto libre. */
+  alRecibirSeleccion?: (ctx: ContextoFlujo, seleccionId: string) => Promise<Transicion | null>;
 }
 
 /**
@@ -50,18 +71,32 @@ export function pasoCargarPlantilla(
   equipos: EquiposService,
   opciones: OpcionesPasoPlantilla,
 ): Paso {
-  const { claveEquipoId, alTerminar, puedeEscribir } = opciones;
+  const { claveEquipoId, alTerminar, puedeEscribir, alDetectarDuplicados, alRecibirSeleccion } =
+    opciones;
 
   return {
     id,
 
-    entrar(): Promise<Entrada> {
+    entrar(ctx: ContextoFlujo): Promise<Entrada> {
+      const aviso = leerTexto(ctx.datos, CLAVE_AVISO_PLANTILLA);
+      if (aviso) {
+        ctx.datos[CLAVE_AVISO_PLANTILLA] = '';
+        return Promise.resolve({ respuesta: { texto: aviso } });
+      }
+
       return Promise.resolve({
-        respuesta: { texto: textos.cargarPlantilla.instrucciones(COMANDO_LISTO) },
+        respuesta: { texto: textos.cargarPlantilla.instrucciones(COMANDO_LISTO_PLANTILLA) },
       });
     },
 
     async recibir(ctx: ContextoFlujo): Promise<Transicion> {
+      const seleccion = ctx.mensaje.seleccionId;
+
+      if (seleccion && alRecibirSeleccion) {
+        const manejado = await alRecibirSeleccion(ctx, seleccion);
+        if (manejado) return manejado;
+      }
+
       const texto = ctx.mensaje.texto?.trim() ?? '';
       const yaCargados = leerNumero(ctx.datos, CLAVE_ALTAS);
 
@@ -75,7 +110,7 @@ export function pasoCargarPlantilla(
       if (texto.startsWith('/')) {
         return {
           tipo: 'repetir',
-          respuesta: { texto: textos.cargarPlantilla.esComando(COMANDO_LISTO) },
+          respuesta: { texto: textos.cargarPlantilla.esComando(COMANDO_LISTO_PLANTILLA) },
         };
       }
 
@@ -92,30 +127,33 @@ export function pasoCargarPlantilla(
       if (parseados.length === 0) {
         return {
           tipo: 'repetir',
-          respuesta: { texto: textos.cargarPlantilla.noEntendido(COMANDO_LISTO) },
+          respuesta: { texto: textos.cargarPlantilla.noEntendido(COMANDO_LISTO_PLANTILLA) },
         };
       }
 
       // Se busca la academia una vez por lote, no por jugador: es la misma
       // para todos los nombres de este mensaje.
       const equipo = await equipos.obtener(equipoId);
-      const { agregados, reactivados, yaEnPlantilla, problemas, avisos } = await altaEnLote(
-        jugadores,
-        equipoId,
-        equipo?.academiaId,
-        parseados,
-      );
+      const { agregados, reactivados, yaEnPlantilla, problemas, avisos, duplicados } =
+        await altaEnLote(jugadores, equipoId, equipo?.academiaId, parseados);
       // Reactivar a alguien que estaba de baja también cuenta para el total:
       // vuelve a ser un jugador activo de la plantilla, aunque no sea una
       // ficha nueva. Uno que ya estaba activo no suma nada, porque ya contaba.
       const total = yaCargados + agregados.length + reactivados.length;
+      const extraDuplicados =
+        duplicados.length > 0 && alDetectarDuplicados
+          ? await alDetectarDuplicados(ctx, duplicados)
+          : undefined;
 
       return {
         tipo: 'repetir',
         respuesta: {
           texto: resumenDeAlta(agregados, reactivados, yaEnPlantilla, problemas, avisos, total),
+          ...(extraDuplicados?.botones && extraDuplicados.botones.length > 0
+            ? { botones: extraDuplicados.botones }
+            : {}),
         },
-        datos: { [CLAVE_ALTAS]: total },
+        datos: { [CLAVE_ALTAS]: total, ...(extraDuplicados?.datos ?? {}) },
       };
     },
   };
@@ -132,6 +170,7 @@ async function altaEnLote(
   yaEnPlantilla: string[];
   problemas: string[];
   avisos: string[];
+  duplicados: DuplicadoDetectadoEnAlta[];
 }> {
   const agregados: string[] = [];
   const reactivados: string[] = [];
@@ -166,7 +205,16 @@ async function altaEnLote(
     }
 
     try {
-      const creado = await jugadores.crear(equipoId, jugador.nombre, jugador.dorsal);
+      const creado = jugador.fechaNacimiento
+        ? await jugadores.crear(
+            equipoId,
+            jugador.nombre,
+            jugador.dorsal,
+            undefined,
+            undefined,
+            jugador.fechaNacimiento,
+          )
+        : await jugadores.crear(equipoId, jugador.nombre, jugador.dorsal);
 
       agregados.push(describirJugador(creado));
       creados.push(creado);
@@ -181,55 +229,100 @@ async function altaEnLote(
     }
   }
 
-  const avisos = academiaId
+  const { avisos, duplicados } = academiaId
     ? await avisosDeDuplicado(jugadores, academiaId, equipoId, creados)
-    : [];
+    : { avisos: [], duplicados: [] };
 
-  return { agregados, reactivados, yaEnPlantilla, problemas, avisos };
+  return { agregados, reactivados, yaEnPlantilla, problemas, avisos, duplicados };
 }
 
 /**
  * Aviso, no bloqueo: quien pega una lista de veinte no puede confirmar uno
- * por uno si son la misma persona. Se avisa y se deja para arreglar a mano
- * con "Agregar" → "Ya en otro equipo", que sí pregunta antes de vincular.
- *
- * Una sola consulta para todo el lote (`buscarVariosEnAcademia`), no una por
- * jugador: pegar veinte nombres no puede costar veinte consultas aparte de
- * las veinte altas.
+ * por uno si son la misma persona. Cruza nombre normalizado + fecha de
+ * nacimiento (si ambos tienen fecha distinta, no avisa falso positivo) y
+ * devuelve también los duplicados accionables para ofrecer fusionarlos.
  */
 async function avisosDeDuplicado(
   jugadores: JugadoresService,
   academiaId: string,
   equipoId: string,
   creados: readonly Jugador[],
-): Promise<string[]> {
-  if (creados.length === 0) return [];
+): Promise<{ avisos: string[]; duplicados: DuplicadoDetectadoEnAlta[] }> {
+  if (creados.length === 0) return { avisos: [], duplicados: [] };
 
+  const algunoConFecha = creados.some((j) => Boolean(j.fechaNacimiento));
   const candidatos = await jugadores.buscarVariosEnAcademia(
     academiaId,
-    creados.map((j) => j.nombre),
+    algunoConFecha
+      ? creados.map((j) => ({ nombre: j.nombre, fechaNacimiento: j.fechaNacimiento ?? null }))
+      : creados.map((j) => j.nombre),
     equipoId,
+    { incluirInactivosEnAcademia: true },
   );
 
-  const porNombre = new Map<string, CandidatoAcademia>();
-
-  for (const candidato of candidatos) {
-    const clave = candidato.nombre.trim().toLowerCase();
-
-    if (!porNombre.has(clave)) porNombre.set(clave, candidato);
-  }
-
   const avisos: string[] = [];
+  const duplicados: DuplicadoDetectadoEnAlta[] = [];
 
   for (const creado of creados) {
-    const candidato = porNombre.get(creado.nombre.trim().toLowerCase());
+    const mejor = elegirMejorCandidato(creado, candidatos);
 
-    if (candidato) {
-      avisos.push(textos.cargarPlantilla.posibleDuplicado(creado.nombre, candidato.equipoNombre));
+    if (!mejor) continue;
+
+    const fechaCoincidente =
+      mejor.coincidencia === 'nombre_y_fecha'
+        ? (creado.fechaNacimiento ?? mejor.candidato.fechaNacimiento)
+        : null;
+
+    avisos.push(
+      textos.cargarPlantilla.posibleDuplicado(
+        creado.nombre,
+        mejor.candidato.equipoNombre,
+        fechaCoincidente,
+      ),
+    );
+
+    if (
+      creado.personaId &&
+      mejor.candidato.personaId &&
+      creado.personaId !== mejor.candidato.personaId
+    ) {
+      duplicados.push({
+        academiaId,
+        creadoNombre: creado.nombre,
+        creadoPersonaId: creado.personaId,
+        candidatoPersonaId: mejor.candidato.personaId,
+        candidatoEquipoNombre: mejor.candidato.equipoNombre,
+        fechaNacimiento: fechaCoincidente,
+        coincidencia: mejor.coincidencia,
+      });
     }
   }
 
-  return avisos;
+  return { avisos, duplicados };
+}
+
+function elegirMejorCandidato(
+  creado: Jugador,
+  candidatos: readonly CandidatoAcademia[],
+): { candidato: CandidatoAcademia; coincidencia: TipoCoincidenciaDuplicado } | null {
+  let porNombre: CandidatoAcademia | null = null;
+
+  for (const candidato of candidatos) {
+    const coincidencia = clasificarCoincidencia(
+      { nombre: creado.nombre, fechaNacimiento: creado.fechaNacimiento ?? null },
+      { nombre: candidato.nombre, fechaNacimiento: candidato.fechaNacimiento ?? null },
+    );
+
+    if (coincidencia === 'nombre_y_fecha') {
+      return { candidato, coincidencia };
+    }
+
+    if (coincidencia === 'solo_nombre' && !porNombre) {
+      porNombre = candidato;
+    }
+  }
+
+  return porNombre ? { candidato: porNombre, coincidencia: 'solo_nombre' } : null;
 }
 
 function resumenDeAlta(
@@ -262,7 +355,7 @@ function resumenDeAlta(
     lineas.push(...avisos.map((aviso) => `❓ ${aviso}`));
   }
 
-  lineas.push('', textos.cargarPlantilla.resumenAlta(total, COMANDO_LISTO));
+  lineas.push('', textos.cargarPlantilla.resumenAlta(total, COMANDO_LISTO_PLANTILLA));
 
   return lineas.join('\n');
 }

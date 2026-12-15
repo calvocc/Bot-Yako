@@ -1,5 +1,6 @@
 import { relations, sql } from 'drizzle-orm';
 import {
+  type AnyPgColumn,
   boolean,
   check,
   date,
@@ -65,7 +66,7 @@ export const equipos = pgTable(
     nombre: text('nombre').notNull(),
     cantidadTiemposDefault: smallint('cantidad_tiempos_default').notNull().default(2),
     minutosPorTiempoDefault: smallint('minutos_por_tiempo_default').notNull().default(25),
-    /** Opcionales: los equipos anteriores a la migración 0032 quedan sin sede ni categoría. */
+    /** Opcionales: los equipos anteriores a la migración 0033 quedan sin sede ni categoría. */
     sedeId: uuid('sede_id').references(() => sedes.id, { onDelete: 'set null' }),
     categoriaId: uuid('categoria_id').references(() => categorias.id, { onDelete: 'set null' }),
     creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
@@ -101,6 +102,13 @@ export const personas = pgTable(
      * sigue activo (ese mes ya se cobra). Null = no hay nada programado.
      */
     inactivacionProgramadaPara: date('inactivacion_programada_para'),
+    /** Fecha de nacimiento del niño: sirve para detectar duplicados con el mismo nombre. */
+    fechaNacimiento: date('fecha_nacimiento'),
+    /**
+     * Si esta persona era una ficha duplicada y se fusionó en otra, apunta a
+     * la persona principal que conserva el historial. Queda en estado `archivado`.
+     */
+    fusionadaEn: uuid('fusionada_en').references((): AnyPgColumn => personas.id),
   },
   (t) => [
     index('idx_personas_academia').on(t.academiaId, t.estado),
@@ -108,6 +116,13 @@ export const personas = pgTable(
     index('idx_personas_inactivacion_programada')
       .on(t.inactivacionProgramadaPara)
       .where(sql`estado = 'activo' and inactivacion_programada_para is not null`),
+    index('idx_personas_fusionada_en')
+      .on(t.fusionadaEn)
+      .where(sql`fusionada_en is not null`),
+    check(
+      'personas_fusionada_distinta_check',
+      sql`${t.fusionadaEn} is null or ${t.fusionadaEn} <> ${t.id}`,
+    ),
   ],
 );
 
