@@ -12,6 +12,40 @@ Decisiones que siguen vigentes:
 - Panel en Next.js que consume la API de Yako (NestJS), nunca Supabase directo.
 - Postgres portable: nada de Supabase Auth, Storage ni PostgREST en código nuevo. Hoy el código no usa nada de Supabase.
 
+## Estado al 15 de diciembre de 2026: qué está listo y qué falta
+
+### Listo (fusionado en `main`)
+
+| Entrega                                              | PR                  | Qué trae                                                                                                                                                                                         | Migraciones |
+| ---------------------------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------- |
+| Fase 1A, sprint 1: niños activos por academia        | calvocc/Bot-Yako#69 | Persona por academia, estado activo o inactivo, inactivación programada al cierre del mes, historial de cambios, `/ninos`                                                                        | 0024, 0025  |
+| Fase 1A, sprint 2: facturación de Yako a la academia | calvocc/Bot-Yako#70 | Cuentas de academia (gracia, al día, vencida, solo lectura, exenta), factura mensual con detalle por niño, `/facturacion`, pago manual, avisos a los admins, tarea diaria `POST /tareas/diarias` | 0026        |
+| Fase 1B, entrega 1: mensualidades a las familias     | calvocc/Bot-Yako#71 | `/cobros`, `/cartera`, `/mispagos`, valor por equipo, becas y descuentos, pronto pago, abonos, pago manual                                                                                       | 0027        |
+| Fase 1B, entrega 2a                                  | calvocc/Bot-Yako#72 | Cobros puntuales, fecha real del pago, anular o corregir una mensualidad, recordatorios                                                                                                          | 0028        |
+| Fase 1B, entrega 2b                                  | calvocc/Bot-Yako#73 | Valor de Yako en la mensualidad, comprobante y paz y salvo en PDF, "suele pagar tarde" en la cartera                                                                                             | 0029        |
+
+Detalle de cada entrega en las secciones 3, 3b, 3c, 3d y 3e.
+
+### En curso: diseño del panel (Fase 2)
+
+El diseño está publicado en un artifact (lienzo de diseño): https://claude.ai/artifact/84CnKL7Sd3UWCH5nTeDWsx. **Espera la aprobación del usuario; no hay código de la Fase 2.**
+
+- Estilo "noche y dorado": fondo de estadio de noche, dorado como único acento, Montserrat en mayúsculas, una protagonista por pantalla. Los niños aparecen con iniciales y siluetas; solo la ficha del niño muestra la foto que suben los padres.
+- Pantallas de escritorio: Inicio, Niños (carrusel y ficha), Equipos y estadísticas, Asistencia y alertas, Cartera, Configurar cobros, Facturación Yako, Sedes y entrenadores, Comunicados.
+- Acceso: ingreso con celular (código por WhatsApp o Telegram) y acceso de invitados con enlace temporal (ver Fase 2).
+- Versión para celular de las 10 pantallas, con barra inferior (Inicio, Niños, Equipos, Cartera y "Más").
+- Página de la API: endpoints `/api/v1` por pantalla, con el rol mínimo y el servicio que reutilizan.
+
+### Falta
+
+- **Producción**: sacar el `pg_dump` (sección 0) y aplicar las migraciones 0028 y 0029, ensayadas antes en una copia.
+- **Wompi**: pago de la factura de Yako (cuenta de Yako) y de las mensualidades (cuenta de cada academia). Se hace cuando haya cuenta.
+- **Fase 2**: aprobación del diseño y después el código (API, ingreso con celular, Next.js, sedes, categorías, entrenadores, comunicados, objetivos y ejercicios en entrenamientos).
+- **Fase 3**: retención (falta agregar `yako-satisfaccion-retencion.md` al repo).
+- **Fase 4**: redefinir campeonatos (web y bot) y aprobar su diseño antes del código.
+- **Transversal**: autorización de los padres y temas legales; canal para familias (WhatsApp o PWA).
+- Valores por definir de la sección 4.
+
 ## 0. Regla obligatoria: los datos existentes no se pierden ni se modifican
 
 La base de producción tiene **datos reales** del equipo con el que se probó el prototipo: academia, equipos, jugadores, partidos, eventos, entrenamientos, asistencia, consultas a la IA y PDF. Se van a usar para **mostrarle Yako a las academias**. Aplica a todas las fases y a todos los PR:
@@ -27,21 +61,21 @@ La base de producción tiene **datos reales** del equipo con el que se probó el
 
 ## 1. Comparación: definición de producto contra código actual
 
-| Módulo (doc)                        | Lo que hay en el código                                                                                                                                                              | Brecha                                                                                                                                                                                                                                                                       |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1. Academia, equipos y entrenadores | Academia → equipos (el equipo hace de categoría), roles admin/editor/viewer, invitaciones, vínculo padre-hijo, plantilla                                                             | **Faltan** sedes, categoría como entidad separada del equipo, ficha de entrenador, panel del director y comunicados                                                                                                                                                          |
-| Niño activo/inactivo                | `jugadores.activo` **por equipo**, con efecto inmediato (`JugadoresService.desactivar/reactivar`, `jugadores.service.ts:107`). Ya filtra asistencia, membresías de padres y listados | **Falta**: estado a nivel **academia** (un niño en 2 equipos se cobra 1 vez), inactivación **programada al cierre del mes**, historial de cambios, archivar en vez de borrar y detección de duplicados. `personas` existe, pero casi nunca se llena y no tiene `academia_id` |
-| 2. Entrenamientos                   | Sesiones, recurrencia por días, asistencia                                                                                                                                           | **Falta**: objetivos y ejercicios por sesión (el doc lo da por hecho). Sugerencia de ejercicios con IA queda para después                                                                                                                                                    |
-| 3. Partidos en vivo y estadísticas  | ✅ Completo: varios registradores, reloj, minuto, deduplicación, minutos jugados, modo post partido                                                                                  | —                                                                                                                                                                                                                                                                            |
-| 4. Análisis con IA                  | ✅ Herramientas, ficha, consejos de entrenamiento, alias para menores                                                                                                                | Análisis **por academia** (hoy es por equipo y jugador)                                                                                                                                                                                                                      |
-| 5. Reportes                         | ✅ PDF de equipo y jugador, resumen de partido y por campeonato                                                                                                                      | Saber si la familia abrió el reporte (señal para retención)                                                                                                                                                                                                                  |
-| 6. Cobros a familias                | ❌ No hay nada                                                                                                                                                                       | Módulo completo                                                                                                                                                                                                                                                              |
-| Facturación Yako → academia         | ❌ No hay nada                                                                                                                                                                       | Módulo completo (sección 6 del doc)                                                                                                                                                                                                                                          |
-| 7. Satisfacción y retención         | Solo hay señales sueltas: asistencia, minutos, `/alertas` del equipo                                                                                                                 | Preguntas cortas, voz del niño, semáforo, encuesta de salida                                                                                                                                                                                                                 |
-| 8. Campeonatos                      | `competencias` = etiqueta para filtrar estadísticas. Hay un diseño previo en `docs/plan-torneos-saas.md` (entre clubes, con aprobación del organizador)                              | Torneo con código, calendario, **partidos ya agendados en cada equipo**, cambios de fecha que llegan solos, tablas, página pública, organizador aliado, referidos y créditos                                                                                                 |
-| Panel web                           | ❌ Solo hay bot de Telegram                                                                                                                                                          | API `/api/v1` y Next.js                                                                                                                                                                                                                                                      |
-| Canal                               | Solo Telegram (WhatsApp diseñado: `whatsapp.render.ts`)                                                                                                                              | WhatsApp o PWA para familias                                                                                                                                                                                                                                                 |
-| Legal                               | ❌                                                                                                                                                                                   | Autorización de los padres (Ley 1581), política y términos                                                                                                                                                                                                                   |
+| Módulo (doc)                        | Lo que hay en el código                                                                                                                                 | Brecha                                                                                                                                                                       |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. Academia, equipos y entrenadores | Academia → equipos (el equipo hace de categoría), roles admin/editor/viewer, invitaciones, vínculo padre-hijo, plantilla                                | **Faltan** sedes, categoría como entidad separada del equipo, ficha de entrenador, panel del director y comunicados                                                          |
+| Niño activo/inactivo                | ✅ Persona por academia con estado activo o inactivo, inactivación programada al cierre del mes, historial de cambios y `/ninos` (PR #69)               | Archivar y detección de duplicados                                                                                                                                           |
+| 2. Entrenamientos                   | Sesiones, recurrencia por días, asistencia                                                                                                              | **Falta**: objetivos y ejercicios por sesión (el doc lo da por hecho). Sugerencia de ejercicios con IA queda para después                                                    |
+| 3. Partidos en vivo y estadísticas  | ✅ Completo: varios registradores, reloj, minuto, deduplicación, minutos jugados, modo post partido                                                     | —                                                                                                                                                                            |
+| 4. Análisis con IA                  | ✅ Herramientas, ficha, consejos de entrenamiento, alias para menores                                                                                   | Análisis **por academia** (hoy es por equipo y jugador)                                                                                                                      |
+| 5. Reportes                         | ✅ PDF de equipo y jugador, resumen de partido y por campeonato                                                                                         | Saber si la familia abrió el reporte (señal para retención)                                                                                                                  |
+| 6. Cobros a familias                | ✅ Mensualidades, cobros puntuales, pronto pago, abonos, cartera, recordatorios, comprobante y paz y salvo, con pago manual (PR #71, #72, #73)          | Pago con Wompi (cuenta de cada academia)                                                                                                                                     |
+| Facturación Yako → academia         | ✅ Cuentas, gracia, factura mensual, solo lectura, `/facturacion`, pago manual y tarea diaria (PR #70)                                                  | Pago con Wompi                                                                                                                                                               |
+| 7. Satisfacción y retención         | Solo hay señales sueltas: asistencia, minutos, `/alertas` del equipo                                                                                    | Preguntas cortas, voz del niño, semáforo, encuesta de salida                                                                                                                 |
+| 8. Campeonatos                      | `competencias` = etiqueta para filtrar estadísticas. Hay un diseño previo en `docs/plan-torneos-saas.md` (entre clubes, con aprobación del organizador) | Torneo con código, calendario, **partidos ya agendados en cada equipo**, cambios de fecha que llegan solos, tablas, página pública, organizador aliado, referidos y créditos |
+| Panel web                           | Diseño publicado, esperando aprobación. Sin código                                                                                                      | API `/api/v1`, ingreso con celular y Next.js                                                                                                                                 |
+| Canal                               | Solo Telegram (WhatsApp diseñado: `whatsapp.render.ts`)                                                                                                 | WhatsApp o PWA para familias                                                                                                                                                 |
+| Legal                               | ❌                                                                                                                                                      | Autorización de los padres (Ley 1581), política y términos                                                                                                                   |
 
 ## 2. Orden de trabajo final
 
@@ -104,11 +138,16 @@ Sigue la hoja de ruta del doc (sección 12) partida en entregas que se pueden us
 
 ### Fase 2: API, panel del director y academia completa
 
-> **Condición para arrancar: diseño aprobado antes de escribir código.** Antes de cualquier código de esta fase (API `/api/v1`, Next.js, sedes, categorías, entrenadores, comunicados) se publica el **diseño del panel en un artifact**: mockups navegables de cada pantalla (niños activos, inactivación programada e inactivos; facturación y cartera; equipos y estadísticas; asistencia y alertas; configuración de cobros y pronto pago; sedes, categorías y entrenadores), el flujo de inicio de sesión con enlace mágico y la lista de endpoints que necesita cada pantalla.
+> **Condición para arrancar: diseño aprobado antes de escribir código.** Antes de cualquier código de esta fase (API `/api/v1`, Next.js, sedes, categorías, entrenadores, comunicados) se publica el **diseño del panel en un artifact**: mockups navegables de cada pantalla (niños activos, inactivación programada e inactivos; facturación y cartera; equipos y estadísticas; asistencia y alertas; configuración de cobros y pronto pago; sedes, categorías y entrenadores), el flujo de inicio de sesión y la lista de endpoints que necesita cada pantalla.
 > El usuario lo revisa y lo comenta en el artifact. **No se escribe código de la Fase 2 hasta que el usuario apruebe el diseño de forma explícita.** Los cambios pedidos se iteran sobre el mismo artifact. Esta regla queda escrita también en `docs/yako-saas-plan.md`.
+>
+> Estado: diseño publicado en https://claude.ai/artifact/84CnKL7Sd3UWCH5nTeDWsx (escritorio, celular, acceso y API), esperando la aprobación.
 
 - **API** `/api/v1` en el mismo NestJS (controladores encima de los servicios que ya existen):
-  - Autenticación con enlace mágico pedido desde el bot (`/panel`), canjeado por un JWT en cookie httpOnly.
+  - **Ingreso con celular** (sin correo ni contraseña): el usuario escribe su número y Yako le manda un código de 6 dígitos por WhatsApp, o por Telegram si lo prefiere. Vence en 5 minutos y admite 5 intentos. `POST /auth/codigo` responde igual exista o no el número, para no revelar quién está registrado. Al verificarlo (`POST /auth/verificar`) queda una cookie httpOnly; con "recordar este dispositivo" dura 30 días. También `POST /auth/salir` y `GET /yo`.
+  - **Hoy el bot no guarda el teléfono** de los usuarios de Telegram (solo su id). Paso nuevo en el bot, `/minumero`, con el botón de Telegram para compartir el propio contacto, así el número queda verificado. Se guarda en una columna o tabla nueva: cambio solo aditivo (sección 0).
+  - **WhatsApp** necesita la verificación de la empresa en Meta y una plantilla de autenticación aprobada, y cada mensaje tiene costo. Telegram queda como canal gratis y se puede arrancar solo con él.
+  - **Acceso de invitados** (el enlace temporal): el admin usa `/invitado` en el bot, elige un equipo y de 1 a 7 días, y recibe un enlace. El invitado ve solo ese equipo, sin poder cambiar nada, hasta que vence o el admin lo revoca. Endpoints: `POST /academias/:id/invitados`, `DELETE /academias/:id/invitados/:invId`, `POST /auth/invitado`.
   - Permisos con `MembresiasService`, `rolEn` y `cumpleRol`.
   - OpenAPI para generar el cliente.
 - **Next.js (Vercel)**, solo contra la API. Pantallas:
@@ -164,6 +203,8 @@ Ideas de partida para esa redefinición:
 5. Un e2e: activar, programar la inactivación, ver que sigue apareciendo en asistencia hasta el cierre, cerrar el mes y verificar la factura y que el niño ya no aparece.
 
 Después: cuentas de academia, gracia, `/facturacion`, Wompi, tareas diarias y solo lectura.
+
+> ✅ Sprint 1 hecho: PR calvocc/Bot-Yako#69.
 
 ## 3b. Sprint 2: facturación de Yako a la academia (pago manual; Wompi en el PR siguiente)
 
@@ -241,7 +282,7 @@ Va en su propio PR, encima del PR #69 (sprint 1). Se respeta la sección 0: migr
 - Ensayo de la migración 0026 en una copia con datos y huellas por tabla, como en el sprint 1.
 - `pnpm test`, `pnpm test:e2e`, `pnpm lint`, `pnpm format:check`, `pnpm db:check` y `pnpm build`.
 
-> ✅ Sprint 2 hecho (pago manual), en su propio PR encima del sprint 1. Falta Wompi.
+> ✅ Sprint 2 hecho (pago manual): PR calvocc/Bot-Yako#70. Falta Wompi.
 
 ## 3c. Fase 1B, entrega 1: mensualidades a las familias con pago manual
 
