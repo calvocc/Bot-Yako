@@ -211,6 +211,13 @@
       "when": 1797344906819,
       "tag": "0029_cobros_entrega_2b",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1797365731763,
+      "tag": "0030_panel_api_base",
+      "breakpoints": true
     }
   ]
 }

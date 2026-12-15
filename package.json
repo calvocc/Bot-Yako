@@ -23,7 +23,8 @@
     "db:migrate": "tsx src/db/migrate.ts",
     "db:check": "drizzle-kit check",
     "db:studio": "drizzle-kit studio",
-    "admin:pago": "node dist/scripts/registrar-pago.js"
+    "admin:pago": "node dist/scripts/registrar-pago.js",
+    "admin:sesion": "node dist/scripts/crear-sesion.js"
   },
   "dependencies": {
     "@nestjs/common": "^11.1.6",

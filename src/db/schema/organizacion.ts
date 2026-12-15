@@ -21,6 +21,40 @@ export const academias = pgTable('academias', {
   creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** Sede física de la academia (cancha). Opcional: una academia puede no usarlas. */
+export const sedes = pgTable(
+  'sedes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    academiaId: uuid('academia_id')
+      .notNull()
+      .references(() => academias.id, { onDelete: 'cascade' }),
+    nombre: text('nombre').notNull(),
+    direccion: text('direccion'),
+    creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique('sedes_academia_nombre_key').on(t.academiaId, t.nombre)],
+);
+
+/**
+ * Categoría por edad (Sub-9, Sub-11…), separada del equipo: una categoría
+ * puede tener varios equipos (Sub-11 y Sub-11 B).
+ */
+export const categorias = pgTable(
+  'categorias',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    academiaId: uuid('academia_id')
+      .notNull()
+      .references(() => academias.id, { onDelete: 'cascade' }),
+    nombre: text('nombre').notNull(),
+    /** Para listarlas de menor a mayor edad. */
+    orden: smallint('orden').notNull().default(0),
+    creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique('categorias_academia_nombre_key').on(t.academiaId, t.nombre)],
+);
+
 export const equipos = pgTable(
   'equipos',
   {
@@ -31,6 +65,9 @@ export const equipos = pgTable(
     nombre: text('nombre').notNull(),
     cantidadTiemposDefault: smallint('cantidad_tiempos_default').notNull().default(2),
     minutosPorTiempoDefault: smallint('minutos_por_tiempo_default').notNull().default(25),
+    /** Opcionales: los equipos anteriores a la migración 0030 quedan sin sede ni categoría. */
+    sedeId: uuid('sede_id').references(() => sedes.id, { onDelete: 'set null' }),
+    categoriaId: uuid('categoria_id').references(() => categorias.id, { onDelete: 'set null' }),
     creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

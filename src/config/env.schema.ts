@@ -49,6 +49,14 @@ export const envSchema = z
       .max(256)
       .optional(),
 
+    /**
+     * Origen del panel web (por ejemplo https://panel.yako.co). Con él, la
+     * API acepta pedidos de ese origen con credenciales (CORS). Sin él no se
+     * habilita CORS: el panel debe llamar desde el mismo sitio o por su
+     * servidor.
+     */
+    PANEL_ORIGEN: z.string().url().optional(),
+
     WHATSAPP_ENABLED: booleanoDesdeTexto,
     WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
     WHATSAPP_ACCESS_TOKEN: z.string().optional(),
