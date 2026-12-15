@@ -2,17 +2,21 @@ import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsOptional,
   IsString,
   IsUUID,
   Length,
+  Matches,
   Max,
   MaxLength,
   Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
+import { MAX_DIAS_INVITADO, MIN_DIAS_INVITADO } from './invitados.service';
 import { MAX_ACUDIENTES } from './panel.service';
 
 /** Recorta espacios antes de validar: "   " queda vacío y no pasa `Length(1, …)`. */
@@ -115,4 +119,209 @@ export class AsignarEquipoDto {
   @IsOptional()
   @IsUUID()
   categoriaId?: string | null;
+}
+
+export class TemporadaQuery {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(2020)
+  @Max(2100)
+  temporada?: number;
+}
+
+export class FusionarNinosDto {
+  @IsUUID()
+  principalId!: string;
+
+  @IsUUID()
+  duplicadoId!: string;
+}
+
+export class ActualizarEntrenamientoDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  objetivo?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  ejercicios?: string | null;
+}
+
+export class CrearComunicadoDto {
+  @Recortar()
+  @IsString()
+  @Length(1, 120)
+  titulo!: string;
+
+  @Recortar()
+  @IsString()
+  @Length(1, 2000)
+  cuerpo!: string;
+
+  @IsIn(['academia', 'sede', 'categoria', 'equipo'])
+  alcance!: 'academia' | 'sede' | 'categoria' | 'equipo';
+
+  @IsOptional()
+  @IsUUID()
+  sedeId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  categoriaId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  equipoId?: string;
+}
+
+export class CrearInvitadoDto {
+  @IsUUID()
+  equipoId!: string;
+
+  @Recortar()
+  @IsString()
+  @Length(1, 80)
+  nombre!: string;
+
+  @IsInt()
+  @Min(MIN_DIAS_INVITADO)
+  @Max(MAX_DIAS_INVITADO)
+  dias!: number;
+}
+
+export class CanjearInvitadoDto {
+  @Recortar()
+  @IsString()
+  @Length(43, 43)
+  token!: string;
+}
+
+export class ProntoPagoDto {
+  @IsInt()
+  @Min(1)
+  @Max(50)
+  porcentaje!: number;
+
+  @IsInt()
+  @Min(1)
+  @Max(28)
+  hastaDia!: number;
+}
+
+export class ConfigurarCobrosDto {
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  valorMensualidad?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(28)
+  diaVencimiento?: number;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => ProntoPagoDto)
+  prontoPago?: ProntoPagoDto | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  instruccionesPago?: string | null;
+
+  @IsOptional()
+  @IsBoolean()
+  sumarValorYako?: boolean;
+}
+
+export class ValorEquipoDto {
+  @ValidateIf((_, value: unknown) => value !== null)
+  @IsInt()
+  @Min(1)
+  valor!: number | null;
+}
+
+export class DescuentoNinoDto {
+  @ValidateIf((_, value: unknown) => value !== null)
+  @IsIn(['beca', 'porcentaje', 'valor_fijo'])
+  tipo!: 'beca' | 'porcentaje' | 'valor_fijo' | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  valor?: number | null;
+}
+
+export class CobroPuntualDto {
+  @IsIn(['matricula', 'uniforme', 'torneo', 'viaje', 'otro'])
+  concepto!: 'matricula' | 'uniforme' | 'torneo' | 'viaje' | 'otro';
+
+  @IsOptional()
+  @Recortar()
+  @IsString()
+  @MaxLength(100)
+  descripcion?: string | null;
+
+  @IsInt()
+  @Min(1)
+  valor!: number;
+
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  venceEn!: string;
+
+  @IsIn(['academia', 'equipo', 'nino'])
+  alcance!: 'academia' | 'equipo' | 'nino';
+
+  @IsOptional()
+  @IsUUID()
+  equipoId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  personaId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  solicitud?: string;
+}
+
+export class RegistrarPagoCobroDto {
+  @IsInt()
+  @Min(1)
+  monto!: number;
+
+  @IsIn(['efectivo', 'transferencia', 'otro'])
+  medio!: 'efectivo' | 'transferencia' | 'otro';
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  fecha?: string;
+
+  @IsOptional()
+  @Recortar()
+  @IsString()
+  @MaxLength(120)
+  referencia?: string | null;
+}
+
+export class AnularCuentaCobroDto {
+  @IsIn(['no_cobrar', 'reemitir'])
+  motivo!: 'no_cobrar' | 'reemitir';
+}
+
+export class ActualizarFotoDto {
+  @ValidateIf((_, value: unknown) => value !== null)
+  @Recortar()
+  @IsString()
+  @MaxLength(500)
+  fotoUrl!: string | null;
+
+  @IsBoolean()
+  autorizado!: boolean;
 }

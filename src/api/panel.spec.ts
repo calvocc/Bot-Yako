@@ -1,3 +1,4 @@
+import { validarFotoUrl } from './familia.service';
 import {
   celularOculto,
   coincide,
@@ -94,5 +95,23 @@ describe('promedioAsistencia', () => {
 
   it('nunca pasa de 100 aunque los datos no cuadren', () => {
     expect(promedioAsistencia(15, 1, 10)).toBe(100);
+  });
+});
+
+describe('validarFotoUrl', () => {
+  it('acepta URLs https válidas', () => {
+    expect(validarFotoUrl('https://cdn.yako.app/fotos/nino-1.jpg')).toBe(
+      'https://cdn.yako.app/fotos/nino-1.jpg',
+    );
+  });
+
+  it.each([
+    '',
+    '   ',
+    'http://inseguro.com/a.jpg',
+    'javascript:alert(1)',
+    'data:image/png;base64,x',
+  ])('rechaza %p', (url) => {
+    expect(validarFotoUrl(url)).toBeNull();
   });
 });

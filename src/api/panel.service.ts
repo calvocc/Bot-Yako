@@ -11,14 +11,22 @@ import {
   acudientesContacto,
   categorias,
   entrenamientoPresentes,
+  entrenamientoRecurrenteDias,
   entrenamientos,
+  entrenamientosRecurrentes,
   equipos,
   jugadores,
   personas,
+  personasCambiosEstado,
   sedes,
   usuarios,
   usuariosEquipos,
 } from '../db/schema';
+import { alertasDe, type Alerta } from '../estadisticas/alertas';
+import { AmbitoService } from '../estadisticas/ambito';
+import { temporadaActual } from '../estadisticas/estadisticas.service';
+import type { FilaRendimiento } from '../estadisticas/rendimiento';
+import { JugadoresService } from '../jugadores/jugadores.service';
 import { condicionJugadorVisible } from '../jugadores/visibilidad';
 import { type EstadoNino, NinosService } from '../ninos/ninos.service';
 import { hoyLocal } from '../partidos/fechas';
@@ -54,14 +62,85 @@ export interface AcudientePanel {
   vinculado: boolean;
 }
 
+export interface AsistenciaNino {
+  presentes: number;
+  total: number;
+  porcentaje: number | null;
+}
+
 export interface NinoPanel {
   personaId: string;
   nombre: string;
+  fechaNacimiento: string | null;
+  fotoUrl: string | null;
   estado: EstadoNino;
   inactivacionProgramadaPara: string | null;
   equipos: { id: string; nombre: string }[];
   acudientes: AcudientePanel[];
   pagos: { estado: EstadoPagos; saldo: number; diasAtraso: number };
+  asistencia: AsistenciaNino;
+}
+
+export interface CambioEstadoHistorial {
+  id: string;
+  accion: typeof personasCambiosEstado.$inferSelect.accion;
+  efectivoEn: string;
+  usuarioNombre: string | null;
+  creadoEn: string;
+}
+
+export interface JugadorCarrusel {
+  jugadorId: string;
+  personaId: string | null;
+  nombre: string;
+  dorsal: number | null;
+  posicion: string | null;
+  fechaNacimiento: string | null;
+  fotoUrl: string | null;
+  partidos: number;
+  goles: number;
+  asistencias: number;
+  promedio: number | null;
+}
+
+export interface EstadisticasEquipoPanel {
+  temporada: number;
+  resumen: {
+    partidos: number;
+    ganados: number;
+    empatados: number;
+    perdidos: number;
+    golesFavor: number;
+    golesContra: number;
+  };
+  jugadores: FilaRendimiento[];
+  partidos: {
+    id: string;
+    fecha: string;
+    rival: string;
+    competencia: string | null;
+    marcadorPropio: number;
+    marcadorRival: number;
+  }[];
+}
+
+export interface EntrenamientoPanel {
+  id: string;
+  fecha: string;
+  objetivo: string | null;
+  ejercicios: string | null;
+  presentes: number;
+}
+
+export interface EntrenadorPanel {
+  usuarioId: string;
+  nombre: string;
+  equipos: {
+    id: string;
+    nombre: string;
+    sede: string | null;
+    diasSemana: number[];
+  }[];
 }
 
 export interface DirectorioNinos extends Pagina<NinoPanel> {
@@ -118,6 +197,8 @@ export class PanelService {
     private readonly db: DbService,
     private readonly ninos: NinosService,
     private readonly cobros: CobrosService,
+    private readonly jugadores: JugadoresService,
+    private readonly ambitos: AmbitoService,
   ) {}
 
   /**
@@ -430,6 +511,265 @@ export class PanelService {
     };
   }
 
+  /** Historial de cambios de estado de un niño (auditoría de `personas_cambios_estado`). */
+  async historialNino(academiaId: string, personaId: string): Promise<CambioEstadoHistorial[]> {
+    const [existe] = await this.db.db
+      .select({ id: personas.id })
+      .from(personas)
+      .where(and(eq(personas.id, personaId), eq(personas.academiaId, academiaId)))
+      .limit(1);
+
+    if (!existe) throw new NotFoundException('Niño no encontrado');
+
+    const filas = await this.db.db
+      .select({
+        id: personasCambiosEstado.id,
+        accion: personasCambiosEstado.accion,
+        efectivoEn: personasCambiosEstado.efectivoEn,
+        usuarioNombre: usuarios.nombre,
+        creadoEn: personasCambiosEstado.creadoEn,
+      })
+      .from(personasCambiosEstado)
+      .leftJoin(usuarios, eq(usuarios.id, personasCambiosEstado.usuarioId))
+      .where(eq(personasCambiosEstado.personaId, personaId))
+      .orderBy(desc(personasCambiosEstado.creadoEn), desc(personasCambiosEstado.id));
+
+    return filas.map((f) => ({ ...f, creadoEn: f.creadoEn.toISOString() }));
+  }
+
+  /** Plantilla activa de un equipo con stats de temporada (para el carrusel de Equipos). */
+  async jugadoresDeEquipo(
+    equipoId: string,
+    temporada: number = temporadaActual(),
+  ): Promise<JugadorCarrusel[]> {
+    const [plantilla, datos] = await Promise.all([
+      this.jugadores.listar(equipoId),
+      this.ambitos.datosDe(equipoId, temporada, { tipo: 'temporada' }),
+    ]);
+
+    if (plantilla.length === 0) return [];
+
+    const personaIds = plantilla
+      .map((j) => j.personaId)
+      .filter((id): id is string => typeof id === 'string');
+    const fotos =
+      personaIds.length > 0
+        ? new Map(
+            (
+              await this.db.db
+                .select({ id: personas.id, fotoUrl: personas.fotoUrl })
+                .from(personas)
+                .where(inArray(personas.id, personaIds))
+            ).map((f) => [f.id, f.fotoUrl]),
+          )
+        : new Map<string, string | null>();
+    const porJugador = new Map(datos.filas.map((f) => [f.jugadorId, f]));
+
+    return plantilla.map((j) => {
+      const stats = porJugador.get(j.id);
+      return {
+        jugadorId: j.id,
+        personaId: j.personaId ?? null,
+        nombre: j.nombre,
+        dorsal: j.dorsal,
+        posicion: j.posicion,
+        fechaNacimiento: j.fechaNacimiento,
+        fotoUrl: j.personaId ? (fotos.get(j.personaId) ?? null) : null,
+        partidos: stats?.partidos ?? 0,
+        goles: stats?.goles ?? 0,
+        asistencias: stats?.asistencias ?? 0,
+        promedio: stats?.promedio ?? null,
+      };
+    });
+  }
+
+  /** Estadísticas completas de un equipo para la temporada (mismo motor que `/stats`). */
+  async estadisticasEquipo(
+    equipoId: string,
+    temporada: number = temporadaActual(),
+  ): Promise<EstadisticasEquipoPanel> {
+    const datos = await this.ambitos.datosDe(equipoId, temporada, { tipo: 'temporada' });
+    let ganados = 0;
+    let empatados = 0;
+    let perdidos = 0;
+    let golesFavor = 0;
+    let golesContra = 0;
+
+    for (const p of datos.partidos) {
+      const propio = p.marcadorPropioConfirmado ?? p.marcadorPropio;
+      const rival = p.marcadorRivalConfirmado ?? p.marcadorRival;
+      golesFavor += propio;
+      golesContra += rival;
+      if (propio > rival) ganados++;
+      else if (propio < rival) perdidos++;
+      else empatados++;
+    }
+
+    return {
+      temporada,
+      resumen: {
+        partidos: datos.partidos.length,
+        ganados,
+        empatados,
+        perdidos,
+        golesFavor,
+        golesContra,
+      },
+      jugadores: datos.filas,
+      partidos: datos.partidos.map((p) => ({
+        id: p.id,
+        fecha: p.fecha,
+        rival: p.rival,
+        competencia: p.competenciaNombre ?? null,
+        marcadorPropio: p.marcadorPropioConfirmado ?? p.marcadorPropio,
+        marcadorRival: p.marcadorRivalConfirmado ?? p.marcadorRival,
+      })),
+    };
+  }
+
+  /** Alertas de rendimiento/minutos/racha del equipo (mismo motor que `/alertas`). */
+  async alertasEquipo(
+    equipoId: string,
+    temporada: number = temporadaActual(),
+  ): Promise<{ temporada: number; alertas: Alerta[] }> {
+    const datos = await this.ambitos.datosDe(equipoId, temporada, { tipo: 'temporada' });
+
+    return { temporada, alertas: alertasDe(datos) };
+  }
+
+  /** Entrenamientos de un equipo con objetivo, ejercicios y presentes. */
+  async entrenamientosEquipo(equipoId: string, limite = 20): Promise<EntrenamientoPanel[]> {
+    const filas = await this.db.db
+      .select({
+        id: entrenamientos.id,
+        fecha: entrenamientos.fecha,
+        objetivo: entrenamientos.objetivo,
+        ejercicios: entrenamientos.ejercicios,
+        presentes: sql<number>`count(${entrenamientoPresentes.id})::int`,
+      })
+      .from(entrenamientos)
+      .leftJoin(
+        entrenamientoPresentes,
+        eq(entrenamientoPresentes.entrenamientoId, entrenamientos.id),
+      )
+      .where(eq(entrenamientos.equipoId, equipoId))
+      .groupBy(entrenamientos.id)
+      .orderBy(desc(entrenamientos.fecha))
+      .limit(limite);
+
+    return filas;
+  }
+
+  /** Actualiza objetivo y ejercicios de una sesión de entrenamiento. */
+  async actualizarEntrenamiento(
+    equipoId: string,
+    entrenamientoId: string,
+    cambios: { objetivo?: string | null; ejercicios?: string | null },
+  ): Promise<EntrenamientoPanel> {
+    const set: { objetivo?: string | null; ejercicios?: string | null } = {};
+    if (cambios.objetivo !== undefined) set.objetivo = cambios.objetivo?.trim() || null;
+    if (cambios.ejercicios !== undefined) set.ejercicios = cambios.ejercicios?.trim() || null;
+
+    const [actualizado] =
+      Object.keys(set).length > 0
+        ? await this.db.db
+            .update(entrenamientos)
+            .set(set)
+            .where(
+              and(eq(entrenamientos.id, entrenamientoId), eq(entrenamientos.equipoId, equipoId)),
+            )
+            .returning({
+              id: entrenamientos.id,
+              fecha: entrenamientos.fecha,
+              objetivo: entrenamientos.objetivo,
+              ejercicios: entrenamientos.ejercicios,
+            })
+        : await this.db.db
+            .select({
+              id: entrenamientos.id,
+              fecha: entrenamientos.fecha,
+              objetivo: entrenamientos.objetivo,
+              ejercicios: entrenamientos.ejercicios,
+            })
+            .from(entrenamientos)
+            .where(
+              and(eq(entrenamientos.id, entrenamientoId), eq(entrenamientos.equipoId, equipoId)),
+            )
+            .limit(1);
+
+    if (!actualizado) throw new NotFoundException('Entrenamiento no encontrado');
+
+    const [{ presentes } = { presentes: 0 }] = await this.db.db
+      .select({ presentes: sql<number>`count(*)::int` })
+      .from(entrenamientoPresentes)
+      .where(eq(entrenamientoPresentes.entrenamientoId, entrenamientoId));
+
+    return { ...actualizado, presentes };
+  }
+
+  /** Ficha de entrenadores (editores) de la academia con sus equipos y horarios recurrentes. */
+  async entrenadores(academiaId: string): Promise<EntrenadorPanel[]> {
+    const filas = await this.db.db
+      .select({
+        usuarioId: usuarios.id,
+        nombre: usuarios.nombre,
+        equipoId: equipos.id,
+        equipoNombre: equipos.nombre,
+        sedeNombre: sedes.nombre,
+      })
+      .from(usuariosEquipos)
+      .innerJoin(usuarios, eq(usuarios.id, usuariosEquipos.usuarioId))
+      .innerJoin(equipos, eq(equipos.id, usuariosEquipos.equipoId))
+      .leftJoin(sedes, eq(sedes.id, equipos.sedeId))
+      .where(and(eq(equipos.academiaId, academiaId), eq(usuariosEquipos.rol, 'editor')))
+      .orderBy(asc(usuarios.nombre), asc(equipos.nombre));
+
+    if (filas.length === 0) return [];
+
+    const equipoIds = [...new Set(filas.map((f) => f.equipoId))];
+    const diasFilas = await this.db.db
+      .select({
+        equipoId: entrenamientosRecurrentes.equipoId,
+        diaSemana: entrenamientoRecurrenteDias.diaSemana,
+      })
+      .from(entrenamientosRecurrentes)
+      .innerJoin(
+        entrenamientoRecurrenteDias,
+        eq(entrenamientoRecurrenteDias.recurrenteId, entrenamientosRecurrentes.id),
+      )
+      .where(
+        and(
+          inArray(entrenamientosRecurrentes.equipoId, equipoIds),
+          eq(entrenamientosRecurrentes.activo, true),
+        ),
+      );
+
+    const diasPorEquipo = new Map<string, Set<number>>();
+    for (const d of diasFilas) {
+      const set = diasPorEquipo.get(d.equipoId) ?? new Set<number>();
+      set.add(d.diaSemana);
+      diasPorEquipo.set(d.equipoId, set);
+    }
+
+    const porUsuario = new Map<string, EntrenadorPanel>();
+    for (const f of filas) {
+      const actual = porUsuario.get(f.usuarioId) ?? {
+        usuarioId: f.usuarioId,
+        nombre: f.nombre,
+        equipos: [],
+      };
+      actual.equipos.push({
+        id: f.equipoId,
+        nombre: f.equipoNombre,
+        sede: f.sedeNombre ?? null,
+        diasSemana: [...(diasPorEquipo.get(f.equipoId) ?? [])].sort((a, b) => a - b),
+      });
+      porUsuario.set(f.usuarioId, actual);
+    }
+
+    return [...porUsuario.values()];
+  }
+
   private async exigirDeAcademia(
     tabla: typeof sedes | typeof categorias,
     id: string,
@@ -458,10 +798,12 @@ export class PanelService {
     if (base.length === 0) return [];
 
     const ids = base.map((n) => n.personaId);
-    const [equiposDe, acudientes, pagosDe] = await Promise.all([
+    const [equiposDe, acudientes, pagosDe, fotosDe, asistenciaDe] = await Promise.all([
       this.equiposPorPersona(academiaId, personaId),
       this.acudientesDe(personaId ? ids : null, academiaId),
       this.pagosPorPersona(academiaId, hoy, personaId),
+      this.fotosPorPersona(ids),
+      this.asistenciaPorPersona(academiaId, hoy, personaId),
     ]);
 
     return base.map((n) => {
@@ -472,13 +814,105 @@ export class PanelService {
       return {
         personaId: n.personaId,
         nombre: n.nombre,
+        fechaNacimiento: n.fechaNacimiento,
+        fotoUrl: fotosDe.get(n.personaId) ?? null,
         estado: n.estado,
         inactivacionProgramadaPara: n.inactivacionProgramadaPara,
         equipos: equiposDe.get(n.personaId) ?? [],
         acudientes: acudientes.get(n.personaId) ?? [],
         pagos: { estado, saldo: linea?.saldo ?? 0, diasAtraso: linea?.diasAtraso ?? 0 },
+        asistencia: asistenciaDe.get(n.personaId) ?? { presentes: 0, total: 0, porcentaje: null },
       };
     });
+  }
+
+  private async fotosPorPersona(
+    personaIds: readonly string[],
+  ): Promise<Map<string, string | null>> {
+    if (personaIds.length === 0) return new Map();
+
+    const filas = await this.db.db
+      .select({ id: personas.id, fotoUrl: personas.fotoUrl })
+      .from(personas)
+      .where(inArray(personas.id, [...personaIds]));
+
+    return new Map(filas.map((f) => [f.id, f.fotoUrl]));
+  }
+
+  /** Asistencia acumulada por niño en sus equipos activos hasta `hoy`. */
+  private async asistenciaPorPersona(
+    academiaId: string,
+    hoy: string,
+    personaId?: string,
+  ): Promise<Map<string, AsistenciaNino>> {
+    const fichas = await this.db.db
+      .select({
+        jugadorId: jugadores.id,
+        personaId: jugadores.personaId,
+        equipoId: jugadores.equipoId,
+      })
+      .from(jugadores)
+      .innerJoin(equipos, eq(equipos.id, jugadores.equipoId))
+      .where(
+        and(
+          eq(equipos.academiaId, academiaId),
+          eq(jugadores.activo, true),
+          personaId ? eq(jugadores.personaId, personaId) : undefined,
+        ),
+      );
+
+    if (fichas.length === 0) return new Map();
+
+    const equipoIds = [...new Set(fichas.map((f) => f.equipoId))];
+    const jugadorIds = fichas.map((f) => f.jugadorId);
+
+    const [totalesEquipo, presentesJugador] = await Promise.all([
+      this.db.db
+        .select({
+          equipoId: entrenamientos.equipoId,
+          total: sql<number>`count(*)::int`,
+        })
+        .from(entrenamientos)
+        .where(and(inArray(entrenamientos.equipoId, equipoIds), lte(entrenamientos.fecha, hoy)))
+        .groupBy(entrenamientos.equipoId),
+      this.db.db
+        .select({
+          jugadorId: entrenamientoPresentes.jugadorId,
+          presentes: sql<number>`count(*)::int`,
+        })
+        .from(entrenamientoPresentes)
+        .innerJoin(entrenamientos, eq(entrenamientos.id, entrenamientoPresentes.entrenamientoId))
+        .where(
+          and(
+            inArray(entrenamientoPresentes.jugadorId, jugadorIds),
+            lte(entrenamientos.fecha, hoy),
+          ),
+        )
+        .groupBy(entrenamientoPresentes.jugadorId),
+    ]);
+
+    const totalPorEquipo = new Map(totalesEquipo.map((t) => [t.equipoId, t.total]));
+    const presentesPorJugador = new Map(presentesJugador.map((p) => [p.jugadorId, p.presentes]));
+    const acumulado = new Map<string, { presentes: number; total: number }>();
+
+    for (const f of fichas) {
+      if (!f.personaId) continue;
+      const actual = acumulado.get(f.personaId) ?? { presentes: 0, total: 0 };
+      actual.total += totalPorEquipo.get(f.equipoId) ?? 0;
+      actual.presentes += presentesPorJugador.get(f.jugadorId) ?? 0;
+      acumulado.set(f.personaId, actual);
+    }
+
+    const resultado = new Map<string, AsistenciaNino>();
+    for (const [id, { presentes, total }] of acumulado) {
+      resultado.set(id, {
+        presentes,
+        total,
+        porcentaje: total > 0 ? Math.min(100, Math.round((presentes / total) * 100)) : null,
+      });
+    }
+
+    return resultado;
   }
 
   /**

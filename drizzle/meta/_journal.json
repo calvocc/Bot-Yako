@@ -239,6 +239,13 @@
       "when": 1797367435848,
       "tag": "0033_panel_api_base",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797370829925,
+      "tag": "0034_panel_api_completa",
+      "breakpoints": true
     }
   ]
 }

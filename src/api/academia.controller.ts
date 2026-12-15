@@ -1,8 +1,14 @@
 import {
+  BadRequestException,
   Body,
+  ConflictException,
   Controller,
+  Delete,
   ForbiddenException,
   Get,
+  HttpCode,
+  HttpStatus,
+  NotFoundException,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -12,16 +18,24 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { CobrosService } from '../cobros/cobros.service';
+import { NinosService, type ResultadoCambio } from '../ninos/ninos.service';
 import { AccesoService } from './acceso.service';
 import { AutenticadoGuard, Sesion } from './autenticado.guard';
+import { ComunicadosService } from './comunicados.service';
 import {
+  ActualizarEntrenamientoDto,
   AsignarEquipoDto,
   BuscarEquiposQuery,
   CrearCategoriaDto,
+  CrearComunicadoDto,
+  CrearInvitadoDto,
   CrearSedeDto,
+  FusionarNinosDto,
   GuardarAcudientesDto,
   ListarNinosQuery,
+  TemporadaQuery,
 } from './dto';
+import { InvitadosService } from './invitados.service';
 import { PanelService } from './panel.service';
 import type { SesionActiva } from './sesiones.service';
 
@@ -29,21 +43,34 @@ import type { SesionActiva } from './sesiones.service';
 const uuid = new ParseUUIDPipe();
 
 /**
- * El usuario de una sesión de la academia. Una sesión de familia no entra
- * acá aunque el papá también sea entrenador: elige la cara al ingresar.
+ * El usuario de una sesión de staff de la academia. Una sesión de familia o de
+ * invitado temporal no entra a rutas administrativas/generales de la academia.
  */
 function staff(sesion: SesionActiva): string {
-  if (sesion.cara !== 'academia') throw new ForbiddenException('Entra con la cara de academia');
+  if (sesion.cara !== 'academia' || sesion.equipoInvitadoId) {
+    throw new ForbiddenException('Entra con la cara de academia');
+  }
 
   return sesion.usuarioId;
 }
 
+function resolverCambioNino(
+  resultado: ResultadoCambio,
+): Exclude<ResultadoCambio, { tipo: 'no_encontrado' }> {
+  if (resultado.tipo === 'no_encontrado') {
+    throw new NotFoundException('Niño no encontrado');
+  }
+
+  return resultado;
+}
+
 /**
  * Panel de la academia (`/api/v1`). Reglas de acceso:
- * - Equipos y asistencia: cualquier rol; el admin ve todos los equipos, los
- *   demás solo los suyos.
- * - Niños, acudientes y cartera: solo admin (tienen celulares y pagos).
- * - Escribir (acudientes, sedes, categorías): admin y academia al día.
+ * - Equipos, asistencia, jugadores, estadísticas, alertas y entrenamientos:
+ *   cualquier rol; el admin ve todos los equipos, los demás solo los suyos y
+ *   los invitados temporales solo su equipo en lectura.
+ * - Niños, acudientes, duplicados, cartera e invitados: solo admin.
+ * - Escribir: rol requerido y academia al día (no `solo_lectura`).
  */
 @Controller('api/v1')
 @UseGuards(AutenticadoGuard)
@@ -52,6 +79,9 @@ export class AcademiaController {
     private readonly acceso: AccesoService,
     private readonly panel: PanelService,
     private readonly cobros: CobrosService,
+    private readonly ninosService: NinosService,
+    private readonly comunicadosService: ComunicadosService,
+    private readonly invitadosService: InvitadosService,
   ) {}
 
   @Get('academias/:academiaId/equipos')
@@ -87,9 +117,66 @@ export class AcademiaController {
 
   @Get('equipos/:equipoId/asistencia')
   async asistencia(@Sesion() sesion: SesionActiva, @Param('equipoId', uuid) equipoId: string) {
-    await this.acceso.exigirEquipo(staff(sesion), equipoId, 'viewer');
+    await this.acceso.exigirEquipoSesion(sesion, equipoId, 'viewer');
 
     return this.panel.asistencia(equipoId);
+  }
+
+  @Get('equipos/:equipoId/jugadores')
+  async jugadoresEquipo(
+    @Sesion() sesion: SesionActiva,
+    @Param('equipoId', uuid) equipoId: string,
+    @Query() query: TemporadaQuery,
+  ) {
+    await this.acceso.exigirEquipoSesion(sesion, equipoId, 'viewer');
+
+    return { jugadores: await this.panel.jugadoresDeEquipo(equipoId, query.temporada) };
+  }
+
+  @Get('equipos/:equipoId/estadisticas')
+  async estadisticasEquipo(
+    @Sesion() sesion: SesionActiva,
+    @Param('equipoId', uuid) equipoId: string,
+    @Query() query: TemporadaQuery,
+  ) {
+    await this.acceso.exigirEquipoSesion(sesion, equipoId, 'viewer');
+
+    return this.panel.estadisticasEquipo(equipoId, query.temporada);
+  }
+
+  @Get('equipos/:equipoId/alertas')
+  async alertasEquipo(
+    @Sesion() sesion: SesionActiva,
+    @Param('equipoId', uuid) equipoId: string,
+    @Query() query: TemporadaQuery,
+  ) {
+    await this.acceso.exigirEquipoSesion(sesion, equipoId, 'viewer');
+
+    return this.panel.alertasEquipo(equipoId, query.temporada);
+  }
+
+  @Get('equipos/:equipoId/entrenamientos')
+  async entrenamientosEquipo(
+    @Sesion() sesion: SesionActiva,
+    @Param('equipoId', uuid) equipoId: string,
+  ) {
+    await this.acceso.exigirEquipoSesion(sesion, equipoId, 'viewer');
+
+    return { entrenamientos: await this.panel.entrenamientosEquipo(equipoId) };
+  }
+
+  @Patch('equipos/:equipoId/entrenamientos/:entrenamientoId')
+  async actualizarEntrenamiento(
+    @Sesion() sesion: SesionActiva,
+    @Param('equipoId', uuid) equipoId: string,
+    @Param('entrenamientoId', uuid) entrenamientoId: string,
+    @Body() cuerpo: ActualizarEntrenamientoDto,
+  ) {
+    await this.acceso.exigirEquipoSesion(sesion, equipoId, 'editor', true);
+
+    return {
+      entrenamiento: await this.panel.actualizarEntrenamiento(equipoId, entrenamientoId, cuerpo),
+    };
   }
 
   @Get('academias/:academiaId/ninos')
@@ -110,6 +197,46 @@ export class AcademiaController {
     });
   }
 
+  // Rutas estáticas antes de `ninos/:personaId` para que `:personaId` no capture "duplicados"/"fusionar".
+  @Get('academias/:academiaId/ninos/duplicados')
+  async duplicadosNinos(
+    @Sesion() sesion: SesionActiva,
+    @Param('academiaId', uuid) academiaId: string,
+  ) {
+    await this.acceso.exigirAcademia(staff(sesion), academiaId, 'admin');
+
+    return { duplicados: await this.ninosService.listarDuplicados(academiaId) };
+  }
+
+  @Post('academias/:academiaId/ninos/fusionar')
+  async fusionarNinos(
+    @Sesion() sesion: SesionActiva,
+    @Param('academiaId', uuid) academiaId: string,
+    @Body() cuerpo: FusionarNinosDto,
+  ) {
+    const usuarioId = staff(sesion);
+    await this.acceso.exigirEscritura(usuarioId, academiaId, 'admin');
+
+    const resultado = await this.ninosService.fusionar(
+      academiaId,
+      cuerpo.principalId,
+      cuerpo.duplicadoId,
+      usuarioId,
+    );
+
+    if (resultado.tipo === 'misma_persona') {
+      throw new BadRequestException('No se puede fusionar un niño consigo mismo');
+    }
+    if (resultado.tipo === 'no_encontrado') {
+      throw new NotFoundException('Alguno de los niños no pertenece a la academia');
+    }
+    if (resultado.tipo === 'ya_archivado') {
+      throw new ConflictException('Uno de los niños ya fue archivado anteriormente');
+    }
+
+    return { fusion: resultado };
+  }
+
   @Get('academias/:academiaId/ninos/:personaId')
   async nino(
     @Sesion() sesion: SesionActiva,
@@ -119,6 +246,62 @@ export class AcademiaController {
     await this.acceso.exigirAcademia(staff(sesion), academiaId, 'admin');
 
     return { nino: await this.panel.ficha(academiaId, personaId) };
+  }
+
+  @Post('academias/:academiaId/ninos/:personaId/activar')
+  async activarNino(
+    @Sesion() sesion: SesionActiva,
+    @Param('academiaId', uuid) academiaId: string,
+    @Param('personaId', uuid) personaId: string,
+  ) {
+    const usuarioId = staff(sesion);
+    await this.acceso.exigirEscritura(usuarioId, academiaId, 'admin');
+
+    const resultado = resolverCambioNino(
+      await this.ninosService.activar(academiaId, personaId, usuarioId),
+    );
+    return { resultado, nino: await this.panel.ficha(academiaId, personaId) };
+  }
+
+  @Post('academias/:academiaId/ninos/:personaId/inactivar')
+  async inactivarNino(
+    @Sesion() sesion: SesionActiva,
+    @Param('academiaId', uuid) academiaId: string,
+    @Param('personaId', uuid) personaId: string,
+  ) {
+    const usuarioId = staff(sesion);
+    await this.acceso.exigirEscritura(usuarioId, academiaId, 'admin');
+
+    const resultado = resolverCambioNino(
+      await this.ninosService.programarInactivacion(academiaId, personaId, usuarioId),
+    );
+    return { resultado, nino: await this.panel.ficha(academiaId, personaId) };
+  }
+
+  @Post('academias/:academiaId/ninos/:personaId/cancelar-inactivacion')
+  async cancelarInactivacionNino(
+    @Sesion() sesion: SesionActiva,
+    @Param('academiaId', uuid) academiaId: string,
+    @Param('personaId', uuid) personaId: string,
+  ) {
+    const usuarioId = staff(sesion);
+    await this.acceso.exigirEscritura(usuarioId, academiaId, 'admin');
+
+    const resultado = resolverCambioNino(
+      await this.ninosService.cancelarInactivacion(academiaId, personaId, usuarioId),
+    );
+    return { resultado, nino: await this.panel.ficha(academiaId, personaId) };
+  }
+
+  @Get('academias/:academiaId/ninos/:personaId/historial')
+  async historialNino(
+    @Sesion() sesion: SesionActiva,
+    @Param('academiaId', uuid) academiaId: string,
+    @Param('personaId', uuid) personaId: string,
+  ) {
+    await this.acceso.exigirAcademia(staff(sesion), academiaId, 'admin');
+
+    return { historial: await this.panel.historialNino(academiaId, personaId) };
   }
 
   @Put('academias/:academiaId/ninos/:personaId/acudientes')
@@ -183,5 +366,69 @@ export class AcademiaController {
     return {
       categoria: await this.panel.crearCategoria(academiaId, cuerpo.nombre, cuerpo.orden),
     };
+  }
+
+  @Get('academias/:academiaId/entrenadores')
+  async entrenadores(
+    @Sesion() sesion: SesionActiva,
+    @Param('academiaId', uuid) academiaId: string,
+  ) {
+    await this.acceso.exigirAcademia(staff(sesion), academiaId, 'viewer');
+
+    return { entrenadores: await this.panel.entrenadores(academiaId) };
+  }
+
+  @Get('academias/:academiaId/comunicados')
+  async comunicados(@Sesion() sesion: SesionActiva, @Param('academiaId', uuid) academiaId: string) {
+    const acceso = await this.acceso.exigirAcademia(staff(sesion), academiaId, 'viewer');
+
+    return {
+      comunicados: await this.comunicadosService.listar(
+        academiaId,
+        acceso.rol === 'admin' ? null : acceso.equipoIds,
+      ),
+    };
+  }
+
+  @Post('academias/:academiaId/comunicados')
+  async crearComunicado(
+    @Sesion() sesion: SesionActiva,
+    @Param('academiaId', uuid) academiaId: string,
+    @Body() cuerpo: CrearComunicadoDto,
+  ) {
+    const usuarioId = staff(sesion);
+    await this.acceso.exigirEscritura(usuarioId, academiaId, 'admin');
+
+    return this.comunicadosService.crear(academiaId, cuerpo, usuarioId);
+  }
+
+  @Get('academias/:academiaId/invitados')
+  async invitados(@Sesion() sesion: SesionActiva, @Param('academiaId', uuid) academiaId: string) {
+    await this.acceso.exigirAcademia(staff(sesion), academiaId, 'admin');
+
+    return { invitados: await this.invitadosService.listar(academiaId) };
+  }
+
+  @Post('academias/:academiaId/invitados')
+  async crearInvitado(
+    @Sesion() sesion: SesionActiva,
+    @Param('academiaId', uuid) academiaId: string,
+    @Body() cuerpo: CrearInvitadoDto,
+  ) {
+    const usuarioId = staff(sesion);
+    await this.acceso.exigirEscritura(usuarioId, academiaId, 'admin');
+
+    return this.invitadosService.crear(academiaId, cuerpo, usuarioId);
+  }
+
+  @Delete('academias/:academiaId/invitados/:invitadoId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async revocarInvitado(
+    @Sesion() sesion: SesionActiva,
+    @Param('academiaId', uuid) academiaId: string,
+    @Param('invitadoId', uuid) invitadoId: string,
+  ): Promise<void> {
+    await this.acceso.exigirEscritura(staff(sesion), academiaId, 'admin');
+    await this.invitadosService.revocar(academiaId, invitadoId);
   }
 }

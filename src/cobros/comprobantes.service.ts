@@ -5,6 +5,7 @@ import { botonComando } from '../conversacion/comandos';
 import { DbService } from '../db/db.service';
 import {
   academias,
+  acudientesContacto,
   cuentasCobro,
   jugadores,
   pagosCobro,
@@ -40,6 +41,15 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** `a.<academiaId>` o `a.<academiaId>.<pagina>`: la lista del admin. */
 const LISTA = /^a\.([0-9a-f-]{36})(?:\.(\d{1,3}))?$/i;
 
+export interface FiltroAccesoComprobante {
+  /** Si se indica, exige que el pago o niño pertenezca exactamente a esta academia. */
+  academiaId?: string;
+  /** Solo admite vínculos de padre/acudiente (cara `familia`), nunca rol admin. */
+  soloTutor?: boolean;
+  /** Solo admite rol admin de la academia (cara `academia`), nunca tutor de otra cara. */
+  soloAdmin?: boolean;
+}
+
 /**
  * Comprobante de cada pago y paz y salvo, en PDF. Se dibujan al tocar el
  * botón (`cmd:comprobante:<pagoId>`, `cmd:pazysalvo:<personaId>`) a partir
@@ -68,6 +78,7 @@ export class ComprobantesService {
   async documentoComprobante(
     pagoId: string | undefined,
     usuarioId?: string,
+    filtro: FiltroAccesoComprobante = {},
   ): Promise<DocumentoPdf | null> {
     if (!usuarioId || !pagoId || !UUID.test(pagoId)) return null;
 
@@ -100,7 +111,11 @@ export class ComprobantesService {
       .where(eq(pagosCobro.id, pagoId))
       .limit(1);
 
-    if (!pago || !(await this.puedeVer(usuarioId, pago.academiaId, pago.personaId))) {
+    if (
+      !pago ||
+      (filtro.academiaId && pago.academiaId !== filtro.academiaId) ||
+      !(await this.puedeVer(usuarioId, pago.academiaId, pago.personaId, filtro))
+    ) {
       return null;
     }
 
@@ -150,6 +165,32 @@ export class ComprobantesService {
     if (lista) return this.listaPazYSalvo(lista[1], Number(lista[2] ?? 0), usuarioId, hoy);
     if (!UUID.test(argumento)) return { texto: textos.noDisponible };
 
+    const resultado = await this.documentoPazYSalvo(argumento, usuarioId, hoy);
+
+    if (resultado.tipo === 'no_disponible') return { texto: textos.noDisponible };
+    if (resultado.tipo === 'con_vencido') {
+      return { texto: textos.sinPazYSalvo(resultado.nombre, resultado.vencido) };
+    }
+
+    return this.enPdf(resultado.documento);
+  }
+
+  /**
+   * El paz y salvo listo para dibujar en PDF, compartido entre el bot y la API
+   * `/api/v1` (admin y familia).
+   */
+  async documentoPazYSalvo(
+    personaId: string | undefined,
+    usuarioId?: string,
+    hoy: string = hoyLocal(),
+    filtro: FiltroAccesoComprobante = {},
+  ): Promise<
+    | { tipo: 'ok'; documento: DocumentoPdf }
+    | { tipo: 'con_vencido'; nombre: string; vencido: number }
+    | { tipo: 'no_disponible' }
+  > {
+    if (!usuarioId || !personaId || !UUID.test(personaId)) return { tipo: 'no_disponible' };
+
     const [nino] = await this.db.db
       .select({
         nombre: personas.nombre,
@@ -158,14 +199,18 @@ export class ComprobantesService {
       })
       .from(personas)
       .innerJoin(academias, eq(academias.id, personas.academiaId))
-      .where(eq(personas.id, argumento))
+      .where(eq(personas.id, personaId))
       .limit(1);
 
-    if (!nino?.academiaId || !(await this.puedeVer(usuarioId, nino.academiaId, argumento))) {
-      return { texto: textos.noDisponible };
+    if (
+      !nino?.academiaId ||
+      (filtro.academiaId && nino.academiaId !== filtro.academiaId) ||
+      !(await this.puedeVer(usuarioId, nino.academiaId, personaId, filtro))
+    ) {
+      return { tipo: 'no_disponible' };
     }
 
-    const pendientes = await this.cobros.pendientesDe(nino.academiaId, argumento, hoy);
+    const pendientes = await this.cobros.pendientesDe(nino.academiaId, personaId, hoy);
     // Saldo pleno: el paz y salvo vale después del plazo del pronto pago.
     const vigentes = pendientes.flatMap((c) =>
       c.estado.pagada
@@ -176,7 +221,7 @@ export class ComprobantesService {
     if (!puedePazYSalvo(vigentes)) {
       const vencido = vigentes.filter((c) => c.vencida).reduce((s, c) => s + c.saldo, 0);
 
-      return { texto: textos.sinPazYSalvo(nino.nombre, vencido) };
+      return { tipo: 'con_vencido', nombre: nino.nombre, vencido };
     }
 
     const pagadas = await this.db.db
@@ -189,19 +234,20 @@ export class ComprobantesService {
         pagadaEn: cuentasCobro.pagadaEn,
       })
       .from(cuentasCobro)
-      .where(and(eq(cuentasCobro.personaId, argumento), eq(cuentasCobro.estado, 'pagada')))
+      .where(and(eq(cuentasCobro.personaId, personaId), eq(cuentasCobro.estado, 'pagada')))
       .orderBy(desc(cuentasCobro.pagadaEn), desc(cuentasCobro.anio), desc(cuentasCobro.mes))
       .limit(PAGADAS_EN_PAZ_Y_SALVO);
 
-    return this.enPdf(
-      documentoPazYSalvo({
+    return {
+      tipo: 'ok',
+      documento: documentoPazYSalvo({
         academia: nino.academia,
         nino: nino.nombre,
         hoy,
         porVencer: vigentes,
         pagadas: pagadas.flatMap((p) => (p.pagadaEn ? [{ ...p, pagadaEn: p.pagadaEn }] : [])),
       }),
-    );
+    };
   }
 
   /** Los botones de comprobante y paz y salvo de `/mispagos`. */
@@ -339,8 +385,17 @@ export class ComprobantesService {
     };
   }
 
-  /** El admin de la academia, o un papá vinculado al niño. */
-  private async puedeVer(usuarioId: string, academiaId: string, personaId: string) {
+  /** El admin de la academia, o un papá vinculado al niño (por ficha o acudiente). */
+  private async puedeVer(
+    usuarioId: string,
+    academiaId: string,
+    personaId: string,
+    filtro: FiltroAccesoComprobante = {},
+  ): Promise<boolean> {
+    if (filtro.soloAdmin) {
+      return this.membresias.esAdminDeAcademia(usuarioId, academiaId);
+    }
+
     const [tutor] = await this.db.db
       .select({ jugadorId: usuariosJugadores.jugadorId })
       .from(usuariosJugadores)
@@ -348,7 +403,23 @@ export class ComprobantesService {
       .where(and(eq(usuariosJugadores.usuarioId, usuarioId), eq(jugadores.personaId, personaId)))
       .limit(1);
 
-    return Boolean(tutor) || this.membresias.esAdminDeAcademia(usuarioId, academiaId);
+    if (tutor) return true;
+
+    const [acudiente] = await this.db.db
+      .select({ id: acudientesContacto.id })
+      .from(acudientesContacto)
+      .where(
+        and(
+          eq(acudientesContacto.usuarioId, usuarioId),
+          eq(acudientesContacto.personaId, personaId),
+        ),
+      )
+      .limit(1);
+
+    if (acudiente) return true;
+    if (filtro.soloTutor) return false;
+
+    return this.membresias.esAdminDeAcademia(usuarioId, academiaId);
   }
 
   private async enPdf(documento: DocumentoPdf): Promise<RespuestaBot> {

@@ -9,6 +9,9 @@ export interface SesionActiva {
   usuarioId: string;
   cara: Cara;
   venceEn: Date;
+  /** Si existe, es una sesión de invitado temporal (solo lectura en este equipo). */
+  equipoInvitadoId?: string | null;
+  invitadoId?: string | null;
   /** `validar` corrió el vencimiento en este pedido: hay que reemitir la cookie. */
   renovada?: boolean;
 }
@@ -27,6 +30,7 @@ export class SesionesService {
     cara: Cara,
     dispositivo: string | null = null,
     ahora: Date = new Date(),
+    invitado?: { equipoId: string; invitadoId: string; venceEn: Date },
   ): Promise<{ token: string; sesion: SesionActiva }> {
     const token = generarToken();
     const [fila] = await this.db.db
@@ -35,14 +39,18 @@ export class SesionesService {
         usuarioId,
         cara,
         dispositivo: dispositivo?.slice(0, 200) ?? null,
+        equipoInvitadoId: invitado?.equipoId ?? null,
+        invitadoId: invitado?.invitadoId ?? null,
         tokenHash: hashToken(token),
-        venceEn: vencimiento(cara, ahora),
+        venceEn: invitado?.venceEn ?? vencimiento(cara, ahora),
         ultimoUsoEn: ahora,
       })
       .returning({
         id: sesiones.id,
         usuarioId: sesiones.usuarioId,
         cara: sesiones.cara,
+        equipoInvitadoId: sesiones.equipoInvitadoId,
+        invitadoId: sesiones.invitadoId,
         venceEn: sesiones.venceEn,
       });
 
@@ -56,6 +64,8 @@ export class SesionesService {
         id: sesiones.id,
         usuarioId: sesiones.usuarioId,
         cara: sesiones.cara,
+        equipoInvitadoId: sesiones.equipoInvitadoId,
+        invitadoId: sesiones.invitadoId,
         venceEn: sesiones.venceEn,
         ultimoUsoEn: sesiones.ultimoUsoEn,
       })
@@ -73,16 +83,24 @@ export class SesionesService {
 
     const { ultimoUsoEn, ...sesion } = fila;
 
-    if (!debeRenovar(ultimoUsoEn, ahora)) return sesion;
+    // Las sesiones de invitado temporal tienen vencimiento fijo (no se renuevan).
+    if (sesion.equipoInvitadoId || !debeRenovar(ultimoUsoEn, ahora)) return sesion;
 
     const venceEn = vencimiento(sesion.cara, ahora);
 
     await this.db.db
       .update(sesiones)
       .set({ ultimoUsoEn: ahora, venceEn })
-      .where(eq(sesiones.id, sesion.id));
+      .where(and(eq(sesiones.id, sesion.id), isNull(sesiones.revocadaEn)));
 
     return { ...sesion, venceEn, renovada: true };
+  }
+
+  async revocarPorInvitado(invitadoId: string, ahora: Date = new Date()): Promise<void> {
+    await this.db.db
+      .update(sesiones)
+      .set({ revocadaEn: ahora })
+      .where(and(eq(sesiones.invitadoId, invitadoId), isNull(sesiones.revocadaEn)));
   }
 
   async revocar(sesionId: string, ahora: Date = new Date()): Promise<void> {

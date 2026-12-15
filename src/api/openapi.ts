@@ -1,0 +1,733 @@
+/**
+ * Especificación OpenAPI 3.1 de la API del panel web (`/api/v1`), consumida
+ * para generar el cliente tipado en Next.js (`openapi-typescript` u otro).
+ */
+export interface OperacionOpenApi {
+  summary: string;
+  tags: string[];
+  security?: Array<Record<string, string[]>>;
+  parameters?: Array<{
+    name: string;
+    in: 'path' | 'query';
+    required: boolean;
+    schema: Record<string, unknown>;
+  }>;
+  requestBody?: {
+    required: boolean;
+    content: Record<string, { schema: Record<string, unknown> }>;
+  };
+  responses: Record<string, { description: string }>;
+}
+
+export interface DocumentoOpenApi {
+  openapi: '3.1.0';
+  info: {
+    title: string;
+    version: string;
+    description: string;
+  };
+  servers: Array<{ url: string; description: string }>;
+  components: {
+    securitySchemes: Record<string, Record<string, unknown>>;
+  };
+  paths: Record<
+    string,
+    Partial<Record<'get' | 'post' | 'put' | 'patch' | 'delete', OperacionOpenApi>>
+  >;
+}
+
+const SEGURIDAD_SESION: Array<Record<string, string[]>> = [{ bearerAuth: [] }, { cookieAuth: [] }];
+
+const paramUuid = (name: string) => ({
+  name,
+  in: 'path' as const,
+  required: true,
+  schema: { type: 'string', format: 'uuid' },
+});
+
+const jsonBody = (schema: Record<string, unknown>) => ({
+  required: true,
+  content: { 'application/json': { schema } },
+});
+
+export function documentoOpenApi(): DocumentoOpenApi {
+  return {
+    openapi: '3.1.0',
+    info: {
+      title: 'Yako Panel API',
+      version: '1.0.0',
+      description:
+        'API HTTP (`/api/v1`) del panel web de Yako: administración de academia, equipos, niños, cobros a familias, facturación Yako, comunicados, invitados temporales y portal para familias.',
+    },
+    servers: [{ url: '/api/v1', description: 'Servidor actual' }],
+    components: {
+      securitySchemes: {
+        bearerAuth: { type: 'http', scheme: 'bearer' },
+        cookieAuth: { type: 'apiKey', in: 'cookie', name: 'yako_sesion' },
+      },
+    },
+    paths: {
+      '/yo': {
+        get: {
+          summary: 'Usuario, cara activa y academias del titular de la sesión',
+          tags: ['Sesión'],
+          security: SEGURIDAD_SESION,
+          responses: {
+            '200': { description: 'Sesión activa' },
+            '401': { description: 'Sin sesión' },
+          },
+        },
+      },
+      '/auth/salir': {
+        post: {
+          summary: 'Revoca la sesión actual y borra la cookie',
+          tags: ['Sesión'],
+          security: SEGURIDAD_SESION,
+          responses: { '204': { description: 'Sesión cerrada' } },
+        },
+      },
+      '/auth/invitado': {
+        post: {
+          summary: 'Canjea un enlace temporal de invitado por sesión de solo lectura a un equipo',
+          tags: ['Sesión'],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['token'],
+            properties: { token: { type: 'string', minLength: 43, maxLength: 43 } },
+          }),
+          responses: {
+            '200': { description: 'Sesión temporal creada' },
+            '401': { description: 'Enlace inválido, revocado o vencido' },
+          },
+        },
+      },
+      '/academias/{academiaId}/equipos': {
+        get: {
+          summary: 'Lista equipos de la academia con sede, categoría, plantilla y entrenadores',
+          tags: ['Equipos'],
+          security: SEGURIDAD_SESION,
+          parameters: [
+            paramUuid('academiaId'),
+            { name: 'q', in: 'query', required: false, schema: { type: 'string' } },
+          ],
+          responses: { '200': { description: 'Lista de equipos' } },
+        },
+      },
+      '/academias/{academiaId}/equipos/{equipoId}': {
+        patch: {
+          summary: 'Asigna o quita sede y categoría de un equipo',
+          tags: ['Equipos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('equipoId')],
+          requestBody: jsonBody({
+            type: 'object',
+            properties: {
+              sedeId: { type: ['string', 'null'], format: 'uuid' },
+              categoriaId: { type: ['string', 'null'], format: 'uuid' },
+            },
+          }),
+          responses: { '200': { description: 'Equipo actualizado' } },
+        },
+      },
+      '/equipos/{equipoId}/asistencia': {
+        get: {
+          summary: 'Resumen de asistencia de las últimas sesiones del equipo',
+          tags: ['Equipos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('equipoId')],
+          responses: { '200': { description: 'Asistencia del equipo' } },
+        },
+      },
+      '/equipos/{equipoId}/jugadores': {
+        get: {
+          summary: 'Carrusel de jugadores activos del equipo con foto y stats de temporada',
+          tags: ['Equipos'],
+          security: SEGURIDAD_SESION,
+          parameters: [
+            paramUuid('equipoId'),
+            { name: 'temporada', in: 'query', required: false, schema: { type: 'integer' } },
+          ],
+          responses: { '200': { description: 'Jugadores del equipo' } },
+        },
+      },
+      '/equipos/{equipoId}/estadisticas': {
+        get: {
+          summary: 'Estadísticas agregadas de partidos y jugadores de la temporada',
+          tags: ['Equipos'],
+          security: SEGURIDAD_SESION,
+          parameters: [
+            paramUuid('equipoId'),
+            { name: 'temporada', in: 'query', required: false, schema: { type: 'integer' } },
+          ],
+          responses: { '200': { description: 'Estadísticas del equipo' } },
+        },
+      },
+      '/equipos/{equipoId}/alertas': {
+        get: {
+          summary: 'Alertas de rendimiento, minutos y racha del equipo',
+          tags: ['Equipos'],
+          security: SEGURIDAD_SESION,
+          parameters: [
+            paramUuid('equipoId'),
+            { name: 'temporada', in: 'query', required: false, schema: { type: 'integer' } },
+          ],
+          responses: { '200': { description: 'Alertas del equipo' } },
+        },
+      },
+      '/equipos/{equipoId}/entrenamientos': {
+        get: {
+          summary: 'Lista sesiones de entrenamiento con objetivo, ejercicios y presentes',
+          tags: ['Equipos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('equipoId')],
+          responses: { '200': { description: 'Sesiones de entrenamiento' } },
+        },
+      },
+      '/equipos/{equipoId}/entrenamientos/{entrenamientoId}': {
+        patch: {
+          summary: 'Actualiza objetivo y ejercicios de una sesión de entrenamiento',
+          tags: ['Equipos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('equipoId'), paramUuid('entrenamientoId')],
+          requestBody: jsonBody({
+            type: 'object',
+            properties: {
+              objetivo: { type: ['string', 'null'], maxLength: 300 },
+              ejercicios: { type: ['string', 'null'], maxLength: 2000 },
+            },
+          }),
+          responses: { '200': { description: 'Entrenamiento actualizado' } },
+        },
+      },
+      '/academias/{academiaId}/ninos': {
+        get: {
+          summary: 'Directorio paginado de niños con filtros, pagos y asistencia',
+          tags: ['Niños'],
+          security: SEGURIDAD_SESION,
+          parameters: [
+            paramUuid('academiaId'),
+            { name: 'q', in: 'query', required: false, schema: { type: 'string' } },
+            {
+              name: 'pestana',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', enum: ['activos', 'salida', 'inactivos'] },
+            },
+            {
+              name: 'equipo',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', format: 'uuid' },
+            },
+            {
+              name: 'categoria',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', format: 'uuid' },
+            },
+            {
+              name: 'pagos',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', enum: ['al_dia', 'mora', 'riesgo'] },
+            },
+            {
+              name: 'pagina',
+              in: 'query',
+              required: false,
+              schema: { type: 'integer', minimum: 1 },
+            },
+          ],
+          responses: { '200': { description: 'Directorio de niños' } },
+        },
+      },
+      '/academias/{academiaId}/ninos/duplicados': {
+        get: {
+          summary: 'Lista pares de niños posibles duplicados por nombre y fecha de nacimiento',
+          tags: ['Niños'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          responses: { '200': { description: 'Pares duplicados' } },
+        },
+      },
+      '/academias/{academiaId}/ninos/fusionar': {
+        post: {
+          summary: 'Fusiona una ficha duplicada dentro de la principal sin perder historial',
+          tags: ['Niños'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['principalId', 'duplicadoId'],
+            properties: {
+              principalId: { type: 'string', format: 'uuid' },
+              duplicadoId: { type: 'string', format: 'uuid' },
+            },
+          }),
+          responses: { '201': { description: 'Fichas fusionadas' } },
+        },
+      },
+      '/academias/{academiaId}/ninos/{personaId}': {
+        get: {
+          summary: 'Ficha completa de un niño',
+          tags: ['Niños'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('personaId')],
+          responses: { '200': { description: 'Ficha del niño' } },
+        },
+      },
+      '/academias/{academiaId}/ninos/{personaId}/activar': {
+        post: {
+          summary: 'Activa a un niño inactivo o cancela una inactivación programada',
+          tags: ['Niños'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('personaId')],
+          responses: { '201': { description: 'Estado actualizado' } },
+        },
+      },
+      '/academias/{academiaId}/ninos/{personaId}/inactivar': {
+        post: {
+          summary: 'Programa la inactivación del niño para el cierre del mes',
+          tags: ['Niños'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('personaId')],
+          responses: { '201': { description: 'Inactivación programada' } },
+        },
+      },
+      '/academias/{academiaId}/ninos/{personaId}/cancelar-inactivacion': {
+        post: {
+          summary: 'Cancela una inactivación programada antes del cierre del mes',
+          tags: ['Niños'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('personaId')],
+          responses: { '201': { description: 'Inactivación cancelada' } },
+        },
+      },
+      '/academias/{academiaId}/ninos/{personaId}/historial': {
+        get: {
+          summary: 'Historial auditado de cambios de estado del niño',
+          tags: ['Niños'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('personaId')],
+          responses: { '200': { description: 'Historial de cambios' } },
+        },
+      },
+      '/academias/{academiaId}/ninos/{personaId}/acudientes': {
+        put: {
+          summary: 'Reemplaza la lista de acudientes de un niño',
+          tags: ['Niños'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('personaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['acudientes'],
+            properties: {
+              acudientes: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  required: ['nombre', 'celular'],
+                  properties: {
+                    nombre: { type: 'string', minLength: 1, maxLength: 80 },
+                    celular: { type: 'string', minLength: 7, maxLength: 25 },
+                    parentesco: { type: ['string', 'null'], maxLength: 40 },
+                  },
+                },
+              },
+            },
+          }),
+          responses: { '200': { description: 'Acudientes guardados' } },
+        },
+      },
+      '/academias/{academiaId}/cartera': {
+        get: {
+          summary: 'Resumen de cartera y lista de niños con saldo pendiente',
+          tags: ['Cobros'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          responses: { '200': { description: 'Cartera de la academia' } },
+        },
+      },
+      '/academias/{academiaId}/cobros/configuracion': {
+        get: {
+          summary: 'Configuración actual de cobros a familias',
+          tags: ['Cobros'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          responses: { '200': { description: 'Configuración de cobros' } },
+        },
+        put: {
+          summary: 'Actualiza mensualidad, día de vencimiento, pronto pago e instrucciones',
+          tags: ['Cobros'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            properties: {
+              valorMensualidad: { type: 'integer', minimum: 1 },
+              diaVencimiento: { type: 'integer', minimum: 1, maximum: 28 },
+              prontoPago: {
+                type: ['object', 'null'],
+                required: ['porcentaje', 'hastaDia'],
+                properties: {
+                  porcentaje: { type: 'integer', minimum: 1, maximum: 50 },
+                  hastaDia: { type: 'integer', minimum: 1, maximum: 28 },
+                },
+              },
+              instruccionesPago: { type: ['string', 'null'], maxLength: 500 },
+              sumarValorYako: { type: 'boolean' },
+            },
+          }),
+          responses: { '200': { description: 'Configuración guardada' } },
+        },
+      },
+      '/academias/{academiaId}/cobros/activar': {
+        post: {
+          summary: 'Activa el módulo de cobros a familias',
+          tags: ['Cobros'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          responses: { '201': { description: 'Cobros activados' } },
+        },
+      },
+      '/academias/{academiaId}/cobros/pausar': {
+        post: {
+          summary: 'Pausa la emisión automática de mensualidades',
+          tags: ['Cobros'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          responses: { '201': { description: 'Cobros pausados' } },
+        },
+      },
+      '/academias/{academiaId}/cobros/equipos/{equipoId}': {
+        put: {
+          summary: 'Define o limpia el valor de mensualidad específico de un equipo',
+          tags: ['Cobros'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('equipoId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['valor'],
+            properties: { valor: { type: ['integer', 'null'], minimum: 1 } },
+          }),
+          responses: { '200': { description: 'Valor por equipo actualizado' } },
+        },
+      },
+      '/academias/{academiaId}/cobros/ninos/{personaId}/descuento': {
+        put: {
+          summary: 'Configura o quita beca, porcentaje o valor fijo para un niño',
+          tags: ['Cobros'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('personaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['tipo'],
+            properties: {
+              tipo: { type: ['string', 'null'], enum: ['beca', 'porcentaje', 'valor_fijo', null] },
+              valor: { type: ['integer', 'null'], minimum: 0 },
+            },
+          }),
+          responses: { '200': { description: 'Descuento guardado' } },
+        },
+      },
+      '/academias/{academiaId}/cobros/puntuales': {
+        post: {
+          summary: 'Emite un cobro puntual (matrícula, uniforme, torneo, viaje u otro)',
+          tags: ['Cobros'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['concepto', 'valor', 'venceEn', 'alcance'],
+            properties: {
+              concepto: {
+                type: 'string',
+                enum: ['matricula', 'uniforme', 'torneo', 'viaje', 'otro'],
+              },
+              descripcion: { type: ['string', 'null'], maxLength: 100 },
+              valor: { type: 'integer', minimum: 1 },
+              venceEn: { type: 'string', format: 'date' },
+              alcance: { type: 'string', enum: ['academia', 'equipo', 'nino'] },
+              equipoId: { type: 'string', format: 'uuid' },
+              personaId: { type: 'string', format: 'uuid' },
+              solicitud: { type: 'string', format: 'uuid' },
+            },
+          }),
+          responses: { '201': { description: 'Cobro puntual emitido' } },
+        },
+      },
+      '/academias/{academiaId}/cobros/cuentas/{cuentaId}/pagos': {
+        post: {
+          summary: 'Registra un pago total o abono sobre una cuenta de cobro',
+          tags: ['Cobros'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('cuentaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['monto', 'medio'],
+            properties: {
+              monto: { type: 'integer', minimum: 1 },
+              medio: { type: 'string', enum: ['efectivo', 'transferencia', 'otro'] },
+              fecha: { type: 'string', format: 'date' },
+              referencia: { type: ['string', 'null'], maxLength: 120 },
+            },
+          }),
+          responses: { '201': { description: 'Pago registrado' } },
+        },
+      },
+      '/academias/{academiaId}/cobros/cuentas/{cuentaId}/anular': {
+        post: {
+          summary: 'Anula una cuenta de cobro o la anula y reemite por error',
+          tags: ['Cobros'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('cuentaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['motivo'],
+            properties: { motivo: { type: 'string', enum: ['no_cobrar', 'reemitir'] } },
+          }),
+          responses: { '201': { description: 'Cuenta anulada' } },
+        },
+      },
+      '/academias/{academiaId}/cobros/pagos/{pagoId}/comprobante': {
+        get: {
+          summary: 'Descarga el comprobante de pago en PDF',
+          tags: ['Cobros'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('pagoId')],
+          responses: { '200': { description: 'Archivo PDF del comprobante' } },
+        },
+      },
+      '/academias/{academiaId}/cobros/ninos/{personaId}/paz-y-salvo': {
+        get: {
+          summary: 'Descarga el paz y salvo del niño en PDF si está al día',
+          tags: ['Cobros'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('personaId')],
+          responses: {
+            '200': { description: 'Archivo PDF del paz y salvo' },
+            '409': { description: 'Tiene saldo vencido pendiente' },
+          },
+        },
+      },
+      '/academias/{academiaId}/facturacion': {
+        get: {
+          summary: 'Estado de cuenta, estimado del mes e historial de facturas Yako',
+          tags: ['Facturación Yako'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          responses: { '200': { description: 'Resumen de facturación' } },
+        },
+      },
+      '/academias/{academiaId}/facturacion/facturas/{facturaId}': {
+        get: {
+          summary: 'Detalle de una factura Yako con niños facturados y pagos',
+          tags: ['Facturación Yako'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('facturaId')],
+          responses: { '200': { description: 'Detalle de factura' } },
+        },
+      },
+      '/academias/{academiaId}/sedes': {
+        get: {
+          summary: 'Lista las sedes de la academia',
+          tags: ['Estructura'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          responses: { '200': { description: 'Sedes' } },
+        },
+        post: {
+          summary: 'Crea una sede nueva',
+          tags: ['Estructura'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['nombre'],
+            properties: {
+              nombre: { type: 'string', minLength: 1, maxLength: 60 },
+              direccion: { type: ['string', 'null'], maxLength: 160 },
+            },
+          }),
+          responses: { '201': { description: 'Sede creada' } },
+        },
+      },
+      '/academias/{academiaId}/categorias': {
+        get: {
+          summary: 'Lista las categorías de la academia',
+          tags: ['Estructura'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          responses: { '200': { description: 'Categorías' } },
+        },
+        post: {
+          summary: 'Crea una categoría nueva',
+          tags: ['Estructura'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['nombre'],
+            properties: {
+              nombre: { type: 'string', minLength: 1, maxLength: 40 },
+              orden: { type: 'integer', minimum: 0, maximum: 100 },
+            },
+          }),
+          responses: { '201': { description: 'Categoría creada' } },
+        },
+      },
+      '/academias/{academiaId}/entrenadores': {
+        get: {
+          summary: 'Lista entrenadores de la academia con equipos y días de entrenamiento',
+          tags: ['Estructura'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          responses: { '200': { description: 'Entrenadores' } },
+        },
+      },
+      '/academias/{academiaId}/comunicados': {
+        get: {
+          summary: 'Lista comunicados enviados por la academia',
+          tags: ['Comunicados'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          responses: { '200': { description: 'Comunicados' } },
+        },
+        post: {
+          summary: 'Publica un comunicado para toda la academia, sede, categoría o equipo',
+          tags: ['Comunicados'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['titulo', 'cuerpo', 'alcance'],
+            properties: {
+              titulo: { type: 'string', minLength: 1, maxLength: 120 },
+              cuerpo: { type: 'string', minLength: 1, maxLength: 2000 },
+              alcance: { type: 'string', enum: ['academia', 'sede', 'categoria', 'equipo'] },
+              sedeId: { type: 'string', format: 'uuid' },
+              categoriaId: { type: 'string', format: 'uuid' },
+              equipoId: { type: 'string', format: 'uuid' },
+            },
+          }),
+          responses: { '201': { description: 'Comunicado enviado' } },
+        },
+      },
+      '/academias/{academiaId}/invitados': {
+        get: {
+          summary: 'Lista enlaces temporales de invitado de la academia',
+          tags: ['Invitados'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          responses: { '200': { description: 'Invitados' } },
+        },
+        post: {
+          summary: 'Crea un enlace temporal (1 a 7 días) de solo lectura para un equipo',
+          tags: ['Invitados'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['equipoId', 'nombre', 'dias'],
+            properties: {
+              equipoId: { type: 'string', format: 'uuid' },
+              nombre: { type: 'string', minLength: 1, maxLength: 80 },
+              dias: { type: 'integer', minimum: 1, maximum: 7 },
+            },
+          }),
+          responses: { '201': { description: 'Enlace de invitado creado' } },
+        },
+      },
+      '/academias/{academiaId}/invitados/{invitadoId}': {
+        delete: {
+          summary: 'Revoca inmediatamente un enlace de invitado y sus sesiones abiertas',
+          tags: ['Invitados'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('invitadoId')],
+          responses: { '204': { description: 'Invitado revocado' } },
+        },
+      },
+      '/familia/hijos': {
+        get: {
+          summary: 'Lista los hijos vinculados del padre o acudiente',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          responses: { '200': { description: 'Hijos vinculados' } },
+        },
+      },
+      '/familia/hijos/{personaId}': {
+        get: {
+          summary: 'Ficha deportiva y de asistencia de un hijo',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          parameters: [
+            paramUuid('personaId'),
+            { name: 'temporada', in: 'query', required: false, schema: { type: 'integer' } },
+          ],
+          responses: { '200': { description: 'Ficha del hijo' } },
+        },
+      },
+      '/familia/hijos/{personaId}/foto': {
+        put: {
+          summary: 'Actualiza o elimina la foto del hijo (exige autorización del padre)',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('personaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['fotoUrl', 'autorizado'],
+            properties: {
+              fotoUrl: { type: ['string', 'null'], format: 'uri', maxLength: 500 },
+              autorizado: { type: 'boolean' },
+            },
+          }),
+          responses: { '200': { description: 'Foto actualizada' } },
+        },
+      },
+      '/familia/pagos': {
+        get: {
+          summary: 'Cuentas pendientes e historial de pagos de los hijos vinculados',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          responses: { '200': { description: 'Pagos de la familia' } },
+        },
+      },
+      '/familia/pagos/{pagoId}/comprobante': {
+        get: {
+          summary: 'Descarga el comprobante PDF de un pago de un hijo',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('pagoId')],
+          responses: { '200': { description: 'PDF del comprobante' } },
+        },
+      },
+      '/familia/hijos/{personaId}/paz-y-salvo': {
+        get: {
+          summary: 'Descarga el paz y salvo PDF de un hijo si está al día',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('personaId')],
+          responses: {
+            '200': { description: 'PDF del paz y salvo' },
+            '409': { description: 'Tiene saldo vencido pendiente' },
+          },
+        },
+      },
+      '/familia/comunicados': {
+        get: {
+          summary: 'Comunicados relevantes para los equipos/sedes/categorías de los hijos',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          responses: { '200': { description: 'Comunicados para la familia' } },
+        },
+      },
+      '/openapi.json': {
+        get: {
+          summary: 'Documento OpenAPI 3.1 de la API del panel',
+          tags: ['Meta'],
+          responses: { '200': { description: 'Especificación OpenAPI 3.1' } },
+        },
+      },
+    },
+  };
+}

@@ -109,6 +109,9 @@ export const personas = pgTable(
      * la persona principal que conserva el historial. Queda en estado `archivado`.
      */
     fusionadaEn: uuid('fusionada_en').references((): AnyPgColumn => personas.id),
+    /** Foto de perfil del niño subida por un acudiente con autorización expresa. */
+    fotoUrl: text('foto_url'),
+    fotoAutorizadaEn: timestamp('foto_autorizada_en', { withTimezone: true }),
   },
   (t) => [
     index('idx_personas_academia').on(t.academiaId, t.estado),

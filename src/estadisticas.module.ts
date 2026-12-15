@@ -46,8 +46,8 @@ import { COMANDO_PDF, PdfService } from './pdf/pdf.service';
     PdfService,
     { provide: AlmacenPdf, useClass: AlmacenPdfPostgres },
   ],
-  // La IA (`src/ia`) lee los mismos datos que `/stats` y redacta el "🧠 Análisis" de la ficha.
-  exports: [AmbitoService, RegistroAnalisis],
+  // La IA (`src/ia`) y la API del panel (`src/api`) leen los mismos datos que `/stats`.
+  exports: [AmbitoService, EstadisticasService, RegistroAnalisis],
 })
 export class EstadisticasModule implements OnModuleInit {
   constructor(
