@@ -73,6 +73,11 @@ export const COMANDOS: readonly DefinicionComando[] = [
     descripcion: '💳 Ver la facturación de Yako y cómo pagar',
     rolMinimo: 'admin',
   },
+  {
+    nombre: 'academia',
+    descripcion: '🧠 Preguntar a la IA sobre toda la academia (finanzas, retención y equipos)',
+    rolMinimo: 'admin',
+  },
   { nombre: 'nuevopartido', descripcion: '🆚 Crear un partido', rolMinimo: 'editor' },
   { nombre: 'partidos', descripcion: '🗓️ Ver los últimos partidos', rolMinimo: 'viewer' },
   { nombre: 'cargar', descripcion: '🔴 Cargar eventos de un partido', rolMinimo: 'editor' },

@@ -3,6 +3,15 @@
 export const textos = {
   sinPermiso:
     '🔒 Ya no tienes acceso a esas preguntas. Si crees que es un error, habla con el admin del equipo.',
+  sinPermisoAcademia:
+    '🔒 Las consultas de IA sobre toda la academia son solo para administradores.',
+  elegirAcademia: '🏟️ ¿Sobre qué academia quieres consultar?',
+  elegirEquipoOAcademia: '🧠 ¿Sobre qué equipo o sobre toda la academia es tu pregunta?',
+  botonTodaLaAcademia: (nombre: string): string => `🏟️ Toda la academia (${nombre})`,
+  escribeLaPreguntaAcademia:
+    '🧠 Pregúntame sobre tu academia: finanzas y cartera, retención de familias, cómo trabajan tus entrenadores, comparación de equipos o consejos administrativos.\n\nToca ✅ Listo para salir.',
+  cuotaAcademia: (limite: number): string =>
+    `⏳ La academia ya hizo las ${limite} preguntas de dirección de hoy. Mañana se renuevan.`,
   deQuienEsLaPregunta: '🧠 ¿Sobre quién es la pregunta?',
   ayudaFamilia:
     '🧠 Y sin comando: escríbeme una pregunta sobre tu hijo o hija, como "¿cómo le fue en el último torneo?".',

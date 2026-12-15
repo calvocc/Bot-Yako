@@ -246,6 +246,13 @@
       "when": 1797370829925,
       "tag": "0034_panel_api_completa",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1797373190881,
+      "tag": "0035_consultas_ia_academia",
+      "breakpoints": true
     }
   ]
 }

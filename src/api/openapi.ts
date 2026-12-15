@@ -647,6 +647,54 @@ export function documentoOpenApi(): DocumentoOpenApi {
           responses: { '204': { description: 'Invitado revocado' } },
         },
       },
+      '/academias/{academiaId}/ia/preguntar': {
+        post: {
+          summary:
+            'Pregunta a la IA de dirección sobre toda la academia (finanzas, cartera, retención, entrenadores y equipos)',
+          tags: ['IA'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['pregunta'],
+            properties: {
+              pregunta: { type: 'string', minLength: 1, maxLength: 500 },
+              temporada: { type: 'integer', minimum: 2020, maximum: 2100 },
+              anteriores: {
+                type: 'array',
+                maxItems: 2,
+                items: {
+                  type: 'object',
+                  required: ['pregunta', 'respuesta'],
+                  properties: {
+                    pregunta: { type: 'string' },
+                    respuesta: { type: 'string' },
+                  },
+                },
+              },
+            },
+          }),
+          responses: {
+            '200': { description: 'Respuesta de la IA con consultaId para calificar' },
+            '429': { description: 'Tope diario alcanzado' },
+            '503': { description: 'Asistente de IA deshabilitado' },
+          },
+        },
+      },
+      '/academias/{academiaId}/ia/consultas/{consultaId}/calificar': {
+        post: {
+          summary: 'Califica una respuesta de la IA de academia (1 = útil, -1 = no útil)',
+          tags: ['IA'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('consultaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['calificacion'],
+            properties: { calificacion: { type: 'integer', enum: [1, -1] } },
+          }),
+          responses: { '204': { description: 'Calificación registrada' } },
+        },
+      },
       '/familia/hijos': {
         get: {
           summary: 'Lista los hijos vinculados del padre o acudiente',

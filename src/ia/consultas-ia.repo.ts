@@ -1,13 +1,26 @@
 import { Injectable } from '@nestjs/common';
 import { and, count, eq, gte } from 'drizzle-orm';
 import { DbService } from '../db/db.service';
-import { consultasIa } from '../db/schema';
+import { consultasIa, consultasIaAcademia } from '../db/schema';
 import type { AudienciaIa } from '../db/schema/consultas-ia';
 
 export interface NuevaConsultaIa {
   equipoId: string;
   usuarioId?: string;
   audiencia: AudienciaIa;
+  proveedor: string;
+  modelo: string;
+  preguntaAnonima: string;
+  respuestaAnonima: string;
+  herramientasUsadas: string[];
+  tokensEntrada: number;
+  tokensSalida: number;
+  latenciaMs: number;
+}
+
+export interface NuevaConsultaIaAcademia {
+  academiaId: string;
+  usuarioId?: string;
   proveedor: string;
   modelo: string;
   preguntaAnonima: string;
@@ -75,6 +88,43 @@ export class ConsultasIaRepo {
       .set({ calificacion })
       .where(and(eq(consultasIa.id, id), eq(consultasIa.equipoId, equipoId)))
       .returning({ id: consultasIa.id });
+
+    return filas.length > 0;
+  }
+
+  async registrarDeAcademia(consulta: NuevaConsultaIaAcademia): Promise<string> {
+    const [fila] = await this.db.db
+      .insert(consultasIaAcademia)
+      .values(consulta)
+      .returning({ id: consultasIaAcademia.id });
+
+    return fila.id;
+  }
+
+  async contarDeAcademiaDesde(academiaId: string, desde: Date): Promise<number> {
+    const [fila] = await this.db.db
+      .select({ total: count() })
+      .from(consultasIaAcademia)
+      .where(
+        and(
+          eq(consultasIaAcademia.academiaId, academiaId),
+          gte(consultasIaAcademia.creadoEn, desde),
+        ),
+      );
+
+    return fila?.total ?? 0;
+  }
+
+  async calificarDeAcademia(
+    id: string,
+    academiaId: string,
+    calificacion: 1 | -1,
+  ): Promise<boolean> {
+    const filas = await this.db.db
+      .update(consultasIaAcademia)
+      .set({ calificacion })
+      .where(and(eq(consultasIaAcademia.id, id), eq(consultasIaAcademia.academiaId, academiaId)))
+      .returning({ id: consultasIaAcademia.id });
 
     return filas.length > 0;
   }

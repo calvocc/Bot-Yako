@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import type { Boton, RespuestaBot } from '../channels/channel.types';
 import { botonComando } from '../conversacion/comandos';
 import type {
@@ -12,11 +12,11 @@ import { leerTexto } from '../conversacion/flow.types';
 import {
   CLAVE_EQUIPO_ID,
   CLAVE_EQUIPO_NOMBRE,
-  pasoSelectorEquipo,
 } from '../conversacion/pasos-comunes/selector-equipo';
 import { MembresiasService, type HijoDelUsuario } from '../identidad/membresias.service';
 import { textos } from '../textos/ia';
 import { AgenteService, type IntercambioIa } from './agente.service';
+import { AgenteAcademiaService } from './agente-academia.service';
 import { ConsultasIaRepo } from './consultas-ia.repo';
 
 export const FLUJO_PREGUNTA = 'pregunta';
@@ -33,7 +33,10 @@ export const PASOS_PREGUNTA_FAMILIA = {
 } as const;
 
 const CLAVE_JUGADOR_ID = 'jugadorId';
+const CLAVE_MODO_ACADEMIA_ID = 'preguntaModoAcademiaId';
 const PREFIJO_HIJO = 'hijo:';
+const PREFIJO_EQUIPO = 'pregeq:';
+const PREFIJO_ACADEMIA = 'pregacad:';
 
 /** El texto suelto que abrió la conversación: se responde apenas hay equipo. */
 export const CLAVE_PREGUNTA_INICIAL = 'preguntaInicial';
@@ -60,6 +63,7 @@ export class PreguntaFlujo {
     private readonly membresias: MembresiasService,
     private readonly agente: AgenteService,
     private readonly consultas: ConsultasIaRepo,
+    @Optional() private readonly agenteAcademia?: AgenteAcademiaService,
   ) {}
 
   construirParaFamilias(): Flujo {
@@ -120,13 +124,11 @@ export class PreguntaFlujo {
       id: FLUJO_PREGUNTA,
       pasoInicial: PASOS_PREGUNTA.equipo,
       pasos: [
-        pasoSelectorEquipo(PASOS_PREGUNTA.equipo, this.membresias, {
-          siguiente: PASOS_PREGUNTA.conversar,
-          rolMinimo: 'editor',
-          // Solo lee: sigue andando en solo lectura.
-          escribe: false,
-          sinEquipos: textos.sinPermiso,
-        }),
+        {
+          id: PASOS_PREGUNTA.equipo,
+          entrar: (ctx) => this.entrarAEquipoOAcademia(ctx),
+          recibir: (ctx) => this.elegirEquipoOAcademia(ctx),
+        },
         {
           id: PASOS_PREGUNTA.conversar,
           entrar: (ctx) => this.entrar(ctx),
@@ -134,6 +136,120 @@ export class PreguntaFlujo {
         },
       ],
     };
+  }
+
+  /**
+   * Con 1 equipo entra directo a él (comportamiento histórico); con 2+ equipos
+   * muestra los equipos y, si el usuario es admin, añade "🏟️ Toda la academia".
+   */
+  private async entrarAEquipoOAcademia(ctx: ContextoFlujo): Promise<Entrada> {
+    if (!ctx.usuarioId) {
+      return { transicion: { tipo: 'finalizar', respuesta: { texto: textos.sinPermiso } } };
+    }
+
+    const equipos = await this.membresias.equiposDe(ctx.usuarioId, 'editor');
+    if (equipos.length === 0) {
+      return { transicion: { tipo: 'finalizar', respuesta: { texto: textos.sinPermiso } } };
+    }
+
+    if (equipos.length === 1) {
+      return {
+        transicion: {
+          tipo: 'ir',
+          pasoId: PASOS_PREGUNTA.conversar,
+          datos: {
+            [CLAVE_EQUIPO_ID]: equipos[0].equipoId,
+            [CLAVE_EQUIPO_NOMBRE]: equipos[0].equipoNombre,
+            [CLAVE_MODO_ACADEMIA_ID]: '',
+          },
+        },
+      };
+    }
+
+    const botones = this.botonesEquipoOAcademia(equipos);
+    return { respuesta: { texto: textos.elegirEquipoOAcademia, botones } };
+  }
+
+  private async elegirEquipoOAcademia(ctx: ContextoFlujo): Promise<Transicion> {
+    if (!ctx.usuarioId) {
+      return { tipo: 'finalizar', respuesta: { texto: textos.sinPermiso } };
+    }
+
+    const equipos = await this.membresias.equiposDe(ctx.usuarioId, 'editor');
+    const seleccion = ctx.mensaje.seleccionId ?? '';
+
+    if (seleccion.startsWith(PREFIJO_ACADEMIA) && this.agenteAcademia) {
+      const academiaId = seleccion.slice(PREFIJO_ACADEMIA.length);
+      const adminEn = equipos.find((e) => e.academiaId === academiaId && e.rol === 'admin');
+      if (adminEn) {
+        return {
+          tipo: 'ir',
+          pasoId: PASOS_PREGUNTA.conversar,
+          datos: {
+            [CLAVE_MODO_ACADEMIA_ID]: adminEn.academiaId,
+            [CLAVE_EQUIPO_ID]: '',
+            [CLAVE_EQUIPO_NOMBRE]: adminEn.academiaNombre,
+          },
+        };
+      }
+    }
+
+    if (seleccion.startsWith(PREFIJO_EQUIPO)) {
+      const equipoId = seleccion.slice(PREFIJO_EQUIPO.length);
+      const elegido = equipos.find((e) => e.equipoId === equipoId);
+      if (elegido) {
+        return {
+          tipo: 'ir',
+          pasoId: PASOS_PREGUNTA.conversar,
+          datos: {
+            [CLAVE_EQUIPO_ID]: elegido.equipoId,
+            [CLAVE_EQUIPO_NOMBRE]: elegido.equipoNombre,
+            [CLAVE_MODO_ACADEMIA_ID]: '',
+          },
+        };
+      }
+    }
+
+    return {
+      tipo: 'repetir',
+      respuesta: {
+        texto: textos.elegirEquipoOAcademia,
+        botones: this.botonesEquipoOAcademia(equipos),
+      },
+    };
+  }
+
+  private botonesEquipoOAcademia(
+    equipos: {
+      equipoId: string;
+      equipoNombre: string;
+      academiaId: string;
+      academiaNombre: string;
+      rol: string;
+    }[],
+  ): Boton[] {
+    const botones: Boton[] = [];
+
+    if (this.agenteAcademia) {
+      const academiasAdmin = new Map<string, string>();
+      for (const e of equipos) {
+        if (e.rol === 'admin' && !academiasAdmin.has(e.academiaId)) {
+          academiasAdmin.set(e.academiaId, e.academiaNombre);
+        }
+      }
+      for (const [id, nombre] of academiasAdmin) {
+        botones.push({
+          id: `${PREFIJO_ACADEMIA}${id}`,
+          texto: textos.botonTodaLaAcademia(nombre),
+        });
+      }
+    }
+
+    for (const eq of equipos) {
+      botones.push({ id: `${PREFIJO_EQUIPO}${eq.equipoId}`, texto: eq.equipoNombre });
+    }
+
+    return botones;
   }
 
   private async entrar(ctx: ContextoFlujo): Promise<Entrada> {
@@ -154,8 +270,17 @@ export class PreguntaFlujo {
     if (seleccion?.startsWith(PREFIJO_CALIFICAR)) {
       const [id, valor] = seleccion.slice(PREFIJO_CALIFICAR.length).split(':');
       const positiva = valor === '1';
+      const modoAcademiaId = leerTexto(ctx.datos, CLAVE_MODO_ACADEMIA_ID);
 
-      await this.consultas.calificar(id, leerTexto(ctx.datos, CLAVE_EQUIPO_ID), positiva ? 1 : -1);
+      if (modoAcademiaId && this.agenteAcademia) {
+        await this.agenteAcademia.calificar(id, modoAcademiaId, positiva ? 1 : -1);
+      } else {
+        await this.consultas.calificar(
+          id,
+          leerTexto(ctx.datos, CLAVE_EQUIPO_ID),
+          positiva ? 1 : -1,
+        );
+      }
 
       return { tipo: 'repetir', respuesta: { texto: textos.gracias(positiva) } };
     }
@@ -174,6 +299,42 @@ export class PreguntaFlujo {
 
   private async responder(ctx: ContextoFlujo, pregunta: string): Promise<Transicion> {
     const { datos } = ctx;
+    const modoAcademiaId = leerTexto(datos, CLAVE_MODO_ACADEMIA_ID);
+
+    if (modoAcademiaId && this.agenteAcademia) {
+      const esAdmin = ctx.usuarioId
+        ? await this.membresias.esAdminDeAcademia(ctx.usuarioId, modoAcademiaId)
+        : false;
+      if (!esAdmin) {
+        return { tipo: 'finalizar', respuesta: { texto: textos.sinPermisoAcademia } };
+      }
+
+      const resultado = await this.agenteAcademia.preguntar({
+        academiaId: modoAcademiaId,
+        pregunta,
+        usuarioId: ctx.usuarioId,
+        anteriores: leerAnteriores(datos),
+      });
+
+      if (resultado.tipo === 'cuota') {
+        return { tipo: 'finalizar', respuesta: { texto: textos.cuotaAcademia(resultado.limite) } };
+      }
+      if (resultado.tipo === 'error') {
+        return { tipo: 'repetir', respuesta: { texto: textos.error, botones: [listo()] } };
+      }
+
+      const anteriores: IntercambioIa[] = [
+        ...leerAnteriores(datos),
+        { pregunta: resultado.preguntaAnonima ?? '', respuesta: resultado.respuestaAnonima ?? '' },
+      ].slice(-2);
+
+      return {
+        tipo: 'repetir',
+        respuesta: respuestaConBotones(resultado.texto, resultado.consultaId),
+        datos: { [CLAVE_PREGUNTA_INICIAL]: '', [CLAVE_ANTERIORES]: anteriores },
+      };
+    }
+
     const equipoId = leerTexto(datos, CLAVE_EQUIPO_ID);
     const jugadorId = leerTexto(datos, CLAVE_JUGADOR_ID);
 

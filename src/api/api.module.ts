@@ -3,6 +3,7 @@ import { CobrosModule } from '../cobros.module';
 import { EntrenamientosModule } from '../entrenamientos.module';
 import { EstadisticasModule } from '../estadisticas.module';
 import { FacturacionModule } from '../facturacion.module';
+import { IaModule } from '../ia/ia.module';
 import { IdentidadModule } from '../identidad/identidad.module';
 import { OrganizacionModule } from '../organizacion.module';
 import { AcademiaController } from './academia.controller';
@@ -13,6 +14,7 @@ import { ComunicadosService } from './comunicados.service';
 import { FacturacionApiController } from './facturacion.controller';
 import { FamiliaController } from './familia.controller';
 import { FamiliaService } from './familia.service';
+import { IaAcademiaController } from './ia.controller';
 import { InvitadosAuthController } from './invitados-auth.controller';
 import { InvitadosService } from './invitados.service';
 import { OpenApiController } from './openapi.controller';
@@ -33,6 +35,7 @@ import { YoController } from './yo.controller';
     CobrosModule,
     EstadisticasModule,
     EntrenamientosModule,
+    IaModule,
   ],
   controllers: [
     YoController,
@@ -40,6 +43,7 @@ import { YoController } from './yo.controller';
     CobrosApiController,
     FacturacionApiController,
     FamiliaController,
+    IaAcademiaController,
     InvitadosAuthController,
     OpenApiController,
   ],

@@ -38,6 +38,8 @@ describe('documentoOpenApi', () => {
       '/academias/{academiaId}/comunicados',
       '/academias/{academiaId}/invitados',
       '/academias/{academiaId}/invitados/{invitadoId}',
+      '/academias/{academiaId}/ia/preguntar',
+      '/academias/{academiaId}/ia/consultas/{consultaId}/calificar',
       '/familia/hijos',
       '/familia/hijos/{personaId}',
       '/familia/hijos/{personaId}/foto',
