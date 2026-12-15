@@ -1,5 +1,5 @@
-import { Injectable } from '@nestjs/common';
-import type { RespuestaBot } from '../channels/channel.types';
+import { Injectable, Logger } from '@nestjs/common';
+import type { MensajeAdicional, RespuestaBot } from '../channels/channel.types';
 import { botonesDeOpciones } from '../conversacion/pasos-comunes/opciones';
 import {
   pasoSeleccionMultiple,
@@ -33,10 +33,12 @@ import { textos as textosJugadores } from '../textos/jugadores';
 import { AlineacionService } from '../partidos/alineacion.service';
 import { describirFecha } from '../partidos/fechas';
 import { describirMinuto } from '../partidos/minuto';
-import { describirMarcador, type Partido } from '../partidos/partido.mapper';
+import { describirMarcador, marcadorDe, type Partido } from '../partidos/partido.mapper';
 import { PartidosService } from '../partidos/partidos.service';
 import { TiemposService, type ResultadoFinTiempo } from '../partidos/tiempos.service';
+import { nombreArchivoCartaMvp, renderizarCartaMvp } from '../resumen/carta-mvp';
 import { ResumenService } from '../resumen/resumen.service';
+import { describirMvp, esDestacable } from './puntaje';
 import {
   PASOS_CORREGIR,
   pasosCorregir,
@@ -44,7 +46,7 @@ import {
   type GanchosCorregir,
 } from './corregir.flujo';
 import { segundosDesde } from './dedup';
-import { admiteEquipoRival, esTipoDeEvento } from './evento.tipos';
+import { admiteEquipoRival, esGol, esTipoDeEvento, type TipoEvento } from './evento.tipos';
 import { EventosService, type SolicitudEvento } from './eventos.service';
 import {
   type GanchosPostPartido,
@@ -57,10 +59,14 @@ import {
 import {
   avisoDeDuplicado,
   botonesDeOrigen,
+  ID_AGREGAR_ASISTENCIA,
+  ID_CAMBIAR_JUGADOR,
   ID_DESHACER,
   ID_ES_OTRO,
   ID_FINALIZAR_PARTIDO,
   ID_FINALIZAR_TIEMPO,
+  ID_GOL_PENAL,
+  ID_GOL_TIRO_LIBRE,
   ID_JUGADOR_OTRO,
   ID_JUGADOR_SIN_IDENTIFICAR,
   ID_NO,
@@ -68,6 +74,7 @@ import {
   ID_CORREGIR,
   esCorregible,
   ID_SI,
+  ID_SIN_ASISTENCIA,
   ID_YA_ESTABA,
   lineaDeBitacora,
   origenDesdeBoton,
@@ -108,6 +115,8 @@ const PASOS = {
   origen: 'origen',
   jugador: 'jugador',
   jugadorLibre: 'jugador-libre',
+  asistenciaGol: 'asistencia-gol',
+  cambiarJugador: 'cambiar-jugador',
   cambioSale: 'cambio-sale',
   cambioEntra: 'cambio-entra',
   confirmarJugadorAcademia: 'confirmar-jugador-academia',
@@ -143,6 +152,19 @@ const CLAVE_CANDIDATO_EQUIPO = 'candidatoEquipoNombre';
 const CLAVE_AVISO = 'aviso';
 /** Líneas de bitácora todavía sin enviar, en camino al panel. */
 const CLAVE_BITACORA = 'bitacora';
+/** Confirmación temporal del gol propio mientras se ofrece agregar asistencia. */
+const CLAVE_CONFIRMACION_GOL = 'confirmacionGol';
+/** Último evento auto-asignado al arquero, disponible para reasignar con `[Cambiar jugador]`. */
+const CLAVE_EVENTO_REASIGNABLE = 'eventoReasignableId';
+/** Preserva si un evento pendiente de confirmar duplicado fue auto-asignado al arquero. */
+const CLAVE_AUTO_ASIGNADO_PENDIENTE = 'autoAsignadoPendiente';
+
+/** Eventos de arquero que se asignan directo si hay un único arquero en cancha. */
+const EVENTOS_ARQUERO_AUTO: ReadonlySet<TipoEvento> = new Set<TipoEvento>([
+  'atajada',
+  'penal_atajado',
+  'salida_centro',
+]);
 
 const PREFIJO_PARTIDO = 'pt:';
 const ID_MODO_VIVO = 'md:vivo';
@@ -155,6 +177,7 @@ const ID_POST_LISTO = 'pp:listo';
 interface Novedad {
   aviso?: string;
   bitacora?: string[];
+  eventoReasignableId?: string;
 }
 
 const BOTONES_MODO = [
@@ -198,6 +221,8 @@ function botonesPostReentrada(partido: Partido) {
  */
 @Injectable()
 export class CargarFlujo {
+  private readonly logger = new Logger(CargarFlujo.name);
+
   constructor(
     private readonly partidos: PartidosService,
     private readonly tiempos: TiemposService,
@@ -227,6 +252,8 @@ export class CargarFlujo {
         this.pasoOrigen(),
         this.pasoJugador(),
         this.pasoJugadorLibre(),
+        this.pasoAsistenciaGol(),
+        this.pasoCambiarJugador(),
         this.pasoCambioSale(),
         this.pasoCambioEntra(),
         this.pasoConfirmarJugadorAcademia(),
@@ -673,44 +700,66 @@ export class CargarFlujo {
 
       recibir: async (ctx: ContextoFlujo): Promise<Transicion> => {
         const seleccion = ctx.mensaje.seleccionId ?? '';
+        const accion = await this.despacharAccionDePanel(ctx, seleccion);
 
-        if (seleccion.startsWith(PREFIJO_EVENTO)) {
-          return this.arrancarEvento(ctx, seleccion.slice(PREFIJO_EVENTO.length));
-        }
+        if (accion) return accion;
 
-        if (seleccion === ID_FINALIZAR_TIEMPO) {
-          return { tipo: 'ir', pasoId: PASOS.finTiempo, datos: this.datosPanel(ctx) };
-        }
+        if (seleccion === ID_CAMBIAR_JUGADOR) {
+          const eventoId = leerTexto(ctx.datos, CLAVE_EVENTO_REASIGNABLE);
 
-        if (seleccion === ID_FINALIZAR_PARTIDO) {
-          return { tipo: 'ir', pasoId: PASOS.finPartido, datos: this.datosPanel(ctx) };
-        }
+          if (!eventoId) return this.irAlPanel(ctx, {});
 
-        if (seleccion === ID_DESHACER) {
-          const resultado = await this.deshacer(ctx);
-
-          return 'fin' in resultado ? resultado.fin : this.irAlPanel(ctx, resultado);
-        }
-
-        if (seleccion === ID_CORREGIR) {
-          const partido = await this.partidoDe(ctx);
-
-          // Un callback viejo o armado a mano en un partido que nunca se
-          // reabrió no entra: el botón solo se muestra en uno reabierto.
-          if (!partido || !esCorregible(partido)) return this.irAlPanel(ctx, {});
-          if (!(await this.esAdmin(ctx)))
-            return this.irAlPanel(ctx, { aviso: SOLO_ADMIN_CORREGIR });
-
-          return { tipo: 'ir', pasoId: PASOS_CORREGIR.menu, datos: this.datosPanel(ctx) };
-        }
-
-        if (seleccion === ID_RESUMEN) {
-          return this.irAlPanel(ctx, { bitacora: [await this.textoResumen(ctx)] });
+          return {
+            tipo: 'ir',
+            pasoId: PASOS.cambiarJugador,
+            datos: { ...this.datosPanel(ctx), [CLAVE_EVENTO_REASIGNABLE]: eventoId },
+          };
         }
 
         return this.irAlPanel(ctx, {});
       },
     };
+  }
+
+  /** Despacha botones de evento o control del panel (usado por `panel` y `asistenciaGol`). */
+  private async despacharAccionDePanel(
+    ctx: ContextoFlujo,
+    seleccion: string,
+  ): Promise<Transicion | null> {
+    if (seleccion.startsWith(PREFIJO_EVENTO)) {
+      return this.arrancarEvento(ctx, seleccion.slice(PREFIJO_EVENTO.length));
+    }
+
+    if (seleccion === ID_FINALIZAR_TIEMPO) {
+      return { tipo: 'ir', pasoId: PASOS.finTiempo, datos: this.datosPanel(ctx) };
+    }
+
+    if (seleccion === ID_FINALIZAR_PARTIDO) {
+      return { tipo: 'ir', pasoId: PASOS.finPartido, datos: this.datosPanel(ctx) };
+    }
+
+    if (seleccion === ID_DESHACER) {
+      const resultado = await this.deshacer(ctx);
+
+      return 'fin' in resultado ? resultado.fin : this.irAlPanel(ctx, resultado);
+    }
+
+    if (seleccion === ID_CORREGIR) {
+      const partido = await this.partidoDe(ctx);
+
+      // Un callback viejo o armado a mano en un partido que nunca se
+      // reabrió no entra: el botón solo se muestra en uno reabierto.
+      if (!partido || !esCorregible(partido)) return this.irAlPanel(ctx, {});
+      if (!(await this.esAdmin(ctx))) return this.irAlPanel(ctx, { aviso: SOLO_ADMIN_CORREGIR });
+
+      return { tipo: 'ir', pasoId: PASOS_CORREGIR.menu, datos: this.datosPanel(ctx) };
+    }
+
+    if (seleccion === ID_RESUMEN) {
+      return this.irAlPanel(ctx, { bitacora: [await this.textoResumen(ctx)] });
+    }
+
+    return null;
   }
 
   /** Toca un botón de evento: asegura que haya reloj y pregunta lo que falte. */
@@ -756,6 +805,27 @@ export class CargarFlujo {
 
     if (admiteEquipoRival(crudo)) {
       return { tipo: 'ir', pasoId: PASOS.origen, datos };
+    }
+
+    // Atajo 3: si el evento es de arquero y solo hay 1 arquero en cancha,
+    // se registra directo a él y se ofrece `[Cambiar jugador]` en el panel
+    // por si fue un defensa quien la sacó.
+    if (EVENTOS_ARQUERO_AUTO.has(crudo)) {
+      const { enCancha } = await this.particionEnCancha(ctx);
+      const arqueros = enCancha.filter((j) => j.posicion === 'arquero');
+
+      if (arqueros.length === 1) {
+        ctx.datos[CLAVE_TIPO] = crudo;
+        ctx.datos[CLAVE_ORIGEN] = 'propio';
+        ctx.datos[CLAVE_AVISO] = aviso;
+        ctx.datos[CLAVE_JUGADOR_SALE] = '';
+
+        return this.registrar(ctx, {
+          jugadorId: arqueros[0].id,
+          equipoOrigen: 'propio',
+          autoAsignado: true,
+        });
+      }
     }
 
     return { tipo: 'ir', pasoId: PASOS.jugador, datos: { ...datos, [CLAVE_ORIGEN]: 'propio' } };
@@ -818,9 +888,28 @@ export class CargarFlujo {
     };
 
     const preguntar = async (ctx: ContextoFlujo): Promise<RespuestaBot> => {
+      const tipo = leerTexto(ctx.datos, CLAVE_TIPO);
+      const origen = leerTexto(ctx.datos, CLAVE_ORIGEN);
+      const esGolPropio = esTipoDeEvento(tipo) && esGol(tipo) && origen !== 'rival';
       const { enCancha } = await this.particionEnCancha(ctx);
-      const botones = botonesDeOpciones(
-        enCancha.map((j) => ({ id: `${PREFIJO_JUGADOR}${j.id}`, texto: describirJugador(j) })),
+      const botones = [];
+
+      // Atajo 1: al tocar `⚽ Gol`, la primera fila ofrece los subtipos
+      // `[Penal]` y `[Tiro libre]`; tocar directo al jugador guarda `gol` normal.
+      if (esGolPropio) {
+        botones.push(
+          { id: ID_GOL_PENAL, texto: tipo === 'gol_penal' ? '✅ Penal' : 'Penal' },
+          {
+            id: ID_GOL_TIRO_LIBRE,
+            texto: tipo === 'gol_tiro_libre' ? '✅ Tiro libre' : 'Tiro libre',
+          },
+        );
+      }
+
+      botones.push(
+        ...botonesDeOpciones(
+          enCancha.map((j) => ({ id: `${PREFIJO_JUGADOR}${j.id}`, texto: describirJugador(j) })),
+        ),
       );
 
       botones.push({ id: ID_JUGADOR_OTRO, texto: 'Otro jugador' });
@@ -829,9 +918,19 @@ export class CargarFlujo {
         botones.push({ id: ID_JUGADOR_SIN_IDENTIFICAR, texto: 'Sin identificar' });
       }
 
+      const pregunta =
+        tipo === 'asistencia'
+          ? '¿Quién dio la asistencia?'
+          : tipo === 'gol_penal'
+            ? '¿Quién anotó el penal?'
+            : tipo === 'gol_tiro_libre'
+              ? '¿Quién anotó el tiro libre?'
+              : '¿Quién?';
+
       return {
-        texto: this.conAviso(ctx, '¿Quién?'),
+        texto: this.conAviso(ctx, pregunta),
         botones,
+        ...(esGolPropio ? { columnas: 2 as const } : {}),
       };
     };
 
@@ -844,6 +943,19 @@ export class CargarFlujo {
 
       recibir: async (ctx: ContextoFlujo): Promise<Transicion> => {
         const seleccion = ctx.mensaje.seleccionId ?? '';
+        const tipoActual = leerTexto(ctx.datos, CLAVE_TIPO);
+
+        if (
+          (seleccion === ID_GOL_PENAL || seleccion === ID_GOL_TIRO_LIBRE) &&
+          esTipoDeEvento(tipoActual) &&
+          esGol(tipoActual)
+        ) {
+          const elegido: TipoEvento = seleccion === ID_GOL_PENAL ? 'gol_penal' : 'gol_tiro_libre';
+
+          ctx.datos[CLAVE_TIPO] = tipoActual === elegido ? 'gol' : elegido;
+
+          return { tipo: 'repetir', respuesta: await preguntar(ctx) };
+        }
 
         if (seleccion === ID_JUGADOR_OTRO) {
           return { tipo: 'ir', pasoId: PASOS.jugadorLibre, datos: this.datosPanel(ctx) };
@@ -883,6 +995,128 @@ export class CargarFlujo {
         if (!escrito) return { tipo: 'repetir', respuesta: { texto: 'Necesito un nombre.' } };
 
         return this.resolverPorNombre(ctx, escrito);
+      },
+    };
+  }
+
+  /**
+   * Atajo 2: inmediatamente después de guardar un gol propio, ofrece agregar la
+   * asistencia en 1 toque o seguir sin asistencia.
+   */
+  private pasoAsistenciaGol(): Paso {
+    const preguntar = (ctx: ContextoFlujo): RespuestaBot => ({
+      texto: leerTexto(ctx.datos, CLAVE_CONFIRMACION_GOL, '⚽ Gol registrado.'),
+      botones: [
+        { id: ID_AGREGAR_ASISTENCIA, texto: '+ Agregar asistencia' },
+        { id: ID_SIN_ASISTENCIA, texto: 'Sin asistencia' },
+      ],
+      columnas: 2,
+    });
+
+    return {
+      id: PASOS.asistenciaGol,
+
+      entrar: (ctx: ContextoFlujo) => Promise.resolve({ respuesta: preguntar(ctx) }),
+
+      recibir: async (ctx: ContextoFlujo): Promise<Transicion> => {
+        const seleccion = ctx.mensaje.seleccionId ?? '';
+
+        if (seleccion === ID_AGREGAR_ASISTENCIA) {
+          return {
+            tipo: 'ir',
+            pasoId: PASOS.jugador,
+            datos: {
+              ...this.datosPanel(ctx),
+              [CLAVE_TIPO]: 'asistencia',
+              [CLAVE_ORIGEN]: 'propio',
+              [CLAVE_AVISO]: '',
+              [CLAVE_JUGADOR_SALE]: '',
+              [CLAVE_CONFIRMACION_GOL]: '',
+            },
+          };
+        }
+
+        if (seleccion === ID_SIN_ASISTENCIA) {
+          return this.irAlPanel(ctx, { aviso: '' });
+        }
+
+        const accionPanel = await this.despacharAccionDePanel(ctx, seleccion);
+
+        if (accionPanel) return accionPanel;
+
+        return { tipo: 'repetir', respuesta: preguntar(ctx) };
+      },
+    };
+  }
+
+  /**
+   * Atajo 3 (corrección): reasigna a otro jugador en cancha el último evento
+   * auto-asignado al arquero (p. ej. si un defensa la sacó sobre la línea).
+   */
+  private pasoCambiarJugador(): Paso {
+    const preguntar = async (ctx: ContextoFlujo): Promise<RespuestaBot> => {
+      const { enCancha } = await this.particionEnCancha(ctx);
+      const botones = botonesDeOpciones(
+        enCancha.map((j) => ({ id: `${PREFIJO_JUGADOR}${j.id}`, texto: describirJugador(j) })),
+      );
+
+      botones.push({ id: ID_NO, texto: 'Cancelar' });
+
+      return { texto: '¿A qué jugador se lo asignamos?', botones };
+    };
+
+    return {
+      id: PASOS.cambiarJugador,
+
+      entrar: async (ctx: ContextoFlujo): Promise<Entrada> => ({
+        respuesta: await preguntar(ctx),
+      }),
+
+      recibir: async (ctx: ContextoFlujo): Promise<Transicion> => {
+        const seleccion = ctx.mensaje.seleccionId ?? '';
+
+        if (seleccion === ID_NO) return this.irAlPanel(ctx, { aviso: '' });
+
+        if (!seleccion.startsWith(PREFIJO_JUGADOR)) {
+          return { tipo: 'repetir', respuesta: await preguntar(ctx) };
+        }
+
+        if (!(await this.siguePudiendoCargar(ctx))) return this.sinPermiso();
+
+        const jugadorId = seleccion.slice(PREFIJO_JUGADOR.length);
+        const { enCancha } = await this.particionEnCancha(ctx);
+
+        if (!enCancha.some((j) => j.id === jugadorId)) {
+          return { tipo: 'repetir', respuesta: await preguntar(ctx) };
+        }
+
+        const partidoId = leerTexto(ctx.datos, CLAVE_PARTIDO_ID);
+        const eventoId = leerTexto(ctx.datos, CLAVE_EVENTO_REASIGNABLE);
+        const resultado = await this.eventos.reasignarJugador(partidoId, eventoId, jugadorId);
+
+        if (resultado.tipo === 'no_existe') return this.partidoPerdido();
+        if (resultado.tipo === 'partido_cerrado') {
+          return this.finalizarCon(this.textoPartidoCerrado());
+        }
+        if (resultado.tipo === 'jugador_invalido') {
+          return { tipo: 'repetir', respuesta: await preguntar(ctx) };
+        }
+        if (resultado.tipo === 'ya_no_esta') {
+          return this.irAlPanel(ctx, { aviso: 'Ese evento ya no está disponible para cambiar.' });
+        }
+
+        const partido = await this.partidoDe(ctx);
+        const linea = lineaDeBitacora(
+          resultado.evento,
+          resultado.marcador,
+          leerTexto(ctx.datos, CLAVE_EQUIPO_NOMBRE, 'Nosotros'),
+          partido?.rival ?? 'el rival',
+        );
+
+        return this.irAlPanel(ctx, {
+          aviso: '',
+          bitacora: [`✏️ Reasignado: ${linea}`],
+        });
       },
     };
   }
@@ -1224,6 +1458,7 @@ export class CargarFlujo {
       equipoOrigen?: 'propio' | 'rival';
       forzar?: boolean;
       nota?: string;
+      autoAsignado?: boolean;
     },
   ): Promise<Transicion> {
     if (!(await this.siguePudiendoCargar(ctx))) return this.sinPermiso();
@@ -1264,10 +1499,12 @@ export class CargarFlujo {
         pasoId: PASOS.duplicado,
         datos: {
           ...this.datosPanel(ctx),
+          [CLAVE_TIPO]: tipo,
           [CLAVE_ORIGEN]: equipoOrigen,
           [CLAVE_JUGADOR_PENDIENTE]: opciones.jugadorId ?? '',
           [CLAVE_JUGADOR_ENTRA_PENDIENTE]: opciones.jugadorEntraId ?? '',
           [CLAVE_NOTA_PENDIENTE]: opciones.nota ?? '',
+          [CLAVE_AUTO_ASIGNADO_PENDIENTE]: opciones.autoAsignado ? '1' : '',
           [CLAVE_AVISO]: avisoDeDuplicado(
             resultado.reciente,
             segundosDesde(resultado.reciente.creadoEn),
@@ -1284,10 +1521,28 @@ export class CargarFlujo {
       equipoNombre,
       resultado.partido.rival,
     );
+    const confirmacion = opciones.nota ? `${linea}\n${opciones.nota}` : linea;
+
+    // Atajo 2: tras guardar un gol del equipo propio, ofrecer agregar la
+    // asistencia directamente en la confirmación.
+    if (equipoOrigen === 'propio' && esGol(resultado.evento.tipo)) {
+      const avisoPrevio = leerTexto(ctx.datos, CLAVE_AVISO);
+
+      return {
+        tipo: 'ir',
+        pasoId: PASOS.asistenciaGol,
+        datos: {
+          ...this.datosPanel(ctx),
+          [CLAVE_AVISO]: '',
+          [CLAVE_CONFIRMACION_GOL]: [avisoPrevio, confirmacion].filter(Boolean).join('\n'),
+        },
+      };
+    }
 
     return this.irAlPanel(ctx, {
-      aviso: '',
-      bitacora: [opciones.nota ? `${linea}\n${opciones.nota}` : linea],
+      aviso: opciones.autoAsignado ? undefined : '',
+      bitacora: [confirmacion],
+      eventoReasignableId: opciones.autoAsignado ? resultado.evento.id : undefined,
     });
   }
 
@@ -1324,12 +1579,14 @@ export class CargarFlujo {
 
         const pendiente = leerTexto(ctx.datos, CLAVE_JUGADOR_PENDIENTE);
         const entraPendiente = leerTexto(ctx.datos, CLAVE_JUGADOR_ENTRA_PENDIENTE);
+        const autoAsignado = leerTexto(ctx.datos, CLAVE_AUTO_ASIGNADO_PENDIENTE) === '1';
 
         return this.registrar(ctx, {
           jugadorId: pendiente || null,
           jugadorEntraId: entraPendiente || undefined,
           forzar: true,
           nota: nota || undefined,
+          autoAsignado,
         });
       },
     };
@@ -1520,16 +1777,48 @@ export class CargarFlujo {
           );
         }
 
-        const resumen = await this.resumen.generar(
+        const equipoNombre = leerTexto(ctx.datos, CLAVE_EQUIPO_NOMBRE, 'Tu equipo');
+        const { resumen, notas } = await this.resumen.cierreDelPartido(
           cierre.partido,
-          leerTexto(ctx.datos, CLAVE_EQUIPO_NOMBRE, 'Tu equipo'),
+          equipoNombre,
         );
+        const adicionales: MensajeAdicional[] = [{ texto: resumen }];
+        const mvp = notas[0];
+
+        if (esDestacable(mvp)) {
+          try {
+            const marcadorFinal = marcadorDe(cierre.partido);
+            const png = renderizarCartaMvp({
+              mvp,
+              equipoNombre,
+              rival: cierre.partido.rival,
+              marcadorPropio: marcadorFinal.propio,
+              marcadorRival: marcadorFinal.rival,
+              fecha: cierre.partido.fecha,
+              competenciaNombre: cierre.partido.competenciaNombre,
+            });
+
+            adicionales.push({
+              texto: `⭐ MVP del partido: ${describirMvp(mvp)}`,
+              foto: {
+                nombre: nombreArchivoCartaMvp(mvp.nombre),
+                contenido: png,
+              },
+            });
+          } catch (error) {
+            this.logger.warn(
+              `No se pudo renderizar la Carta MVP del partido ${cierre.partido.id}: ${
+                error instanceof Error ? error.message : String(error)
+              }`,
+            );
+          }
+        }
 
         return {
           tipo: 'finalizar',
           respuesta: {
             texto: 'Partido cerrado ✅',
-            adicionales: [{ texto: resumen }],
+            adicionales,
           },
         };
       },
@@ -1593,6 +1882,7 @@ export class CargarFlujo {
 
     const aviso = leerTexto(ctx.datos, CLAVE_AVISO);
     const bitacora = leerLista(ctx.datos, CLAVE_BITACORA);
+    const eventoReasignableId = leerTexto(ctx.datos, CLAVE_EVENTO_REASIGNABLE);
 
     ctx.datos[CLAVE_AVISO] = '';
     ctx.datos[CLAVE_BITACORA] = [];
@@ -1603,6 +1893,7 @@ export class CargarFlujo {
       equipoNombre: leerTexto(ctx.datos, CLAVE_EQUIPO_NOMBRE, 'Tu equipo'),
       minuto: contexto.minuto,
       aviso: aviso || undefined,
+      mostrarCambiarJugador: Boolean(eventoReasignableId),
     });
 
     const texto = bitacora.length > 0 ? [...bitacora, '', panel.texto].join('\n') : panel.texto;
@@ -1624,6 +1915,9 @@ export class CargarFlujo {
         ...this.datosPanel(ctx),
         [CLAVE_AVISO]: novedad.aviso ?? leerTexto(ctx.datos, CLAVE_AVISO),
         [CLAVE_BITACORA]: [...leerLista(ctx.datos, CLAVE_BITACORA), ...(novedad.bitacora ?? [])],
+        [CLAVE_CONFIRMACION_GOL]: '',
+        [CLAVE_EVENTO_REASIGNABLE]: novedad.eventoReasignableId ?? '',
+        [CLAVE_AUTO_ASIGNADO_PENDIENTE]: '',
       },
     };
   }

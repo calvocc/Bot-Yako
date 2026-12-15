@@ -94,10 +94,22 @@ export interface RespuestaBot {
    * archivos manda solo el texto.
    */
   documento?: DocumentoAdjunto;
+  /**
+   * Una imagen para mandar como foto (por ejemplo, la Carta MVP al cerrar un
+   * partido). `texto` va como pie de foto. Un canal que no sepa mandar fotos
+   * manda solo el texto.
+   */
+  foto?: ImagenAdjunta;
 }
 
 export interface DocumentoAdjunto {
   /** Con extensión: "Yako - Rendimiento Sub-11 - Temporada 2026.pdf". */
+  nombre: string;
+  contenido: Buffer;
+}
+
+export interface ImagenAdjunta {
+  /** Con extensión: "Yako - MVP - Liam Barrios.png". */
   nombre: string;
   contenido: Buffer;
 }

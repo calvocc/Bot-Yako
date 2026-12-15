@@ -211,6 +211,20 @@
       "when": 1797344906819,
       "tag": "0029_cobros_entrega_2b",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1797353348102,
+      "tag": "0030_eventos_defensivos_enum",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1797353349057,
+      "tag": "0031_estadisticas_jugador_defensivos",
+      "breakpoints": true
     }
   ]
 }

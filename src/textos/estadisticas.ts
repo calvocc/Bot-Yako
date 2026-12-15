@@ -18,6 +18,8 @@ interface CamposFicha {
   pases: number;
   recuperaciones: number;
   rechazos: number;
+  bloqueos?: number;
+  salidasCentro?: number;
   atajadas: number;
   penalesAtajados: number;
   amarillas: number;
@@ -68,6 +70,8 @@ export const textos = {
     pases: number;
     recuperaciones: number;
     rechazos: number;
+    bloqueos?: number;
+    salidasCentro?: number;
     atajadas: number;
     penalesAtajados: number;
     amarillas: number;
@@ -121,6 +125,8 @@ export const textos = {
     pases: number;
     recuperaciones: number;
     rechazos: number;
+    bloqueos?: number;
+    salidasCentro?: number;
     atajadas: number;
     penalesAtajados: number;
     amarillas: number;
@@ -160,6 +166,8 @@ export const textos = {
     pases: number;
     recuperaciones: number;
     rechazos: number;
+    bloqueos?: number;
+    salidasCentro?: number;
     atajadas: number;
     penalesAtajados: number;
     amarillas: number;
@@ -490,23 +498,40 @@ export const textos = {
     regates: number;
     recuperaciones: number;
     rechazos: number;
-  }): string[] => [
-    '👥 APORTES DEL EQUIPO',
-    `⚽ ${plural(datos.goles, 'gol', 'goles')} · 🅰️ ${plural(datos.asistencias, 'asistencia', 'asistencias')}`,
-    `🎯 ${plural(datos.tirosAlArco + datos.tirosAfuera, 'tiro', 'tiros')} · 🤹 ${plural(datos.regates, 'regate', 'regates')}`,
-    `🔄 ${plural(datos.recuperaciones, 'recuperación', 'recuperaciones')} · 🧹 ${plural(datos.rechazos, 'rechazo', 'rechazos')}`,
-    '',
-  ],
-
-  /** Solo si hubo intervenciones: en cero este grupo no informa nada. */
-  porteriaEquipo: (datos: { atajadas: number; penalesAtajados: number }): string[] => {
-    if (datos.atajadas === 0 && datos.penalesAtajados === 0) return [];
+    bloqueos?: number;
+  }): string[] => {
+    const defensa = [
+      `🔄 ${plural(datos.recuperaciones, 'recuperación', 'recuperaciones')}`,
+      `🧹 ${plural(datos.rechazos, 'rechazo', 'rechazos')}`,
+      ...(datos.bloqueos ? [`🧱 ${plural(datos.bloqueos, 'bloqueo', 'bloqueos')}`] : []),
+    ].join(' · ');
 
     return [
-      '🧤 PORTERÍA',
-      `🧤 ${plural(datos.atajadas, 'atajada', 'atajadas')} · 🥅 ${plural(datos.penalesAtajados, 'penal atajado', 'penales atajados')}`,
+      '👥 APORTES DEL EQUIPO',
+      `⚽ ${plural(datos.goles, 'gol', 'goles')} · 🅰️ ${plural(datos.asistencias, 'asistencia', 'asistencias')}`,
+      `🎯 ${plural(datos.tirosAlArco + datos.tirosAfuera, 'tiro', 'tiros')} · 🤹 ${plural(datos.regates, 'regate', 'regates')}`,
+      defensa,
       '',
     ];
+  },
+
+  /** Solo si hubo intervenciones: en cero este grupo no informa nada. */
+  porteriaEquipo: (datos: {
+    atajadas: number;
+    penalesAtajados: number;
+    salidasCentro?: number;
+  }): string[] => {
+    const salidas = datos.salidasCentro ?? 0;
+
+    if (datos.atajadas === 0 && datos.penalesAtajados === 0 && salidas === 0) return [];
+
+    const partes = [
+      `🧤 ${plural(datos.atajadas, 'atajada', 'atajadas')}`,
+      `🥅 ${plural(datos.penalesAtajados, 'penal atajado', 'penales atajados')}`,
+      ...(salidas > 0 ? [`🧤 ${plural(salidas, 'salida', 'salidas')}`] : []),
+    ];
+
+    return ['🧤 PORTERÍA', partes.join(' · '), ''];
   },
 
   /**
@@ -719,13 +744,17 @@ function lineaRitmo(datos: CamposFicha, aportes: number): string[] {
 }
 
 function bloqueDefensa(datos: CamposFicha): string[] {
-  if (datos.recuperaciones === 0 && datos.rechazos === 0) return [];
+  const bloqueos = datos.bloqueos ?? 0;
 
-  return [
-    '🛡️ DEFENSA',
-    `🔄 ${plural(datos.recuperaciones, 'recuperación', 'recuperaciones')} · 🧹 ${plural(datos.rechazos, 'rechazo', 'rechazos')}`,
-    '',
+  if (datos.recuperaciones === 0 && datos.rechazos === 0 && bloqueos === 0) return [];
+
+  const partes = [
+    `🔄 ${plural(datos.recuperaciones, 'recuperación', 'recuperaciones')}`,
+    `🧹 ${plural(datos.rechazos, 'rechazo', 'rechazos')}`,
+    ...(bloqueos > 0 ? [`🧱 ${plural(bloqueos, 'bloqueo', 'bloqueos')}`] : []),
   ];
+
+  return ['🛡️ DEFENSA', partes.join(' · '), ''];
 }
 
 /**
@@ -733,13 +762,19 @@ function bloqueDefensa(datos: CamposFicha): string[] {
  * campo sin atajadas este grupo confundiría más de lo que informa.
  */
 function bloquePorteria(datos: CamposFicha): string[] {
-  if (!datos.esArquero && datos.atajadas === 0 && datos.penalesAtajados === 0) return [];
+  const salidas = datos.salidasCentro ?? 0;
 
-  return [
-    '🧤 PORTERÍA',
-    `🧤 ${plural(datos.atajadas, 'atajada', 'atajadas')} · 🥅 ${plural(datos.penalesAtajados, 'penal atajado', 'penales atajados')}`,
-    '',
+  if (!datos.esArquero && datos.atajadas === 0 && datos.penalesAtajados === 0 && salidas === 0) {
+    return [];
+  }
+
+  const partes = [
+    `🧤 ${plural(datos.atajadas, 'atajada', 'atajadas')}`,
+    `🥅 ${plural(datos.penalesAtajados, 'penal atajado', 'penales atajados')}`,
+    ...(salidas > 0 ? [`🧤 ${plural(salidas, 'salida', 'salidas')}`] : []),
   ];
+
+  return ['🧤 PORTERÍA', partes.join(' · '), ''];
 }
 
 /** Disciplina siempre visible: un "0 amarillas · 0 rojas" también informa. */

@@ -149,7 +149,9 @@ export type BloquePdf =
       meta: { titulo: string; texto: string };
     }
   /** Texto chico en gris, en un panel: aclaraciones bajo una tabla. */
-  | { tipo: 'nota'; texto: string };
+  | { tipo: 'nota'; texto: string }
+  /** Recuadro compacto de 3 líneas con el resumen del Coach IA al cierre de la ficha individual. */
+  | { tipo: 'coachIa'; titulo?: string; texto: string };
 
 /**
  * El nombre del archivo, sin emojis ni caracteres que un sistema de archivos

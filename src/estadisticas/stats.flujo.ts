@@ -629,10 +629,12 @@ export class StatsFlujo {
         regates: total('regates'),
         recuperaciones: total('recuperaciones'),
         rechazos: total('rechazos'),
+        bloqueos: total('bloqueos'),
       }),
       ...textos.porteriaEquipo({
         atajadas: total('atajadas'),
         penalesAtajados: total('penalesAtajados'),
+        salidasCentro: total('salidasCentro'),
       }),
       ...textos.disciplinaEquipo({
         amarillas: total('amarillas'),
@@ -660,6 +662,8 @@ export class StatsFlujo {
           regates: total('regates'),
           recuperaciones: total('recuperaciones'),
           rechazos: total('rechazos'),
+          bloqueos: total('bloqueos'),
+          salidasCentro: total('salidasCentro'),
           atajadas: total('atajadas'),
           penalesAtajados: total('penalesAtajados'),
           amarillas: total('amarillas'),
@@ -993,6 +997,7 @@ export class StatsFlujo {
     ambito: Ambito,
     datos: DatosAmbito,
     fila: FilaRendimiento,
+    coachIa?: string,
   ): { texto: string; documento: DocumentoPdf } {
     const etiqueta = this.etiquetaCon(ctx, ambito, datos.partidos);
     const texto = textos.lineaJugador({
@@ -1028,6 +1033,7 @@ export class StatsFlujo {
         campos: camposFicha(fila),
         cifras,
         torneos: ambito.tipo === 'temporada' ? torneosDeJugador(datos, fila.jugadorId) : [],
+        coachIa,
       }),
     };
   }
@@ -1089,7 +1095,13 @@ export class StatsFlujo {
 
     const etiqueta = this.etiquetaCon(ctx, ambito, datos.partidos);
     // Los datos del jugador, tal como los ve el entrenador, y debajo el análisis.
-    const { texto: ficha, documento } = this.fichaDelAmbito(ctx, ambito, datos, fila);
+    const { texto: ficha, documento } = this.fichaDelAmbito(
+      ctx,
+      ambito,
+      datos,
+      fila,
+      resultado.analisis.resumen,
+    );
 
     return this.pdf.conBoton(
       {
@@ -1238,6 +1250,8 @@ function camposFicha(fila: FilaRendimiento) {
     pases: fila.pases,
     recuperaciones: fila.recuperaciones,
     rechazos: fila.rechazos,
+    bloqueos: fila.bloqueos,
+    salidasCentro: fila.salidasCentro,
     atajadas: fila.atajadas,
     penalesAtajados: fila.penalesAtajados,
     amarillas: fila.amarillas,

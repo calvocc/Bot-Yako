@@ -45,6 +45,8 @@ const CEROS = {
   penalesAtajados: 0,
   recuperaciones: 0,
   rechazos: 0,
+  bloqueos: 0,
+  salidasCentro: 0,
   regates: 0,
   tirosAlArco: 0,
   tirosAfuera: 0,
@@ -168,6 +170,7 @@ function nota(
     posicion: null,
     puntosBrutos: 0,
     nota: 6,
+    minutos: 0,
     ...cambios,
   };
 }

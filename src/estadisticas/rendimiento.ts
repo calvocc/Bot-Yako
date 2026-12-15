@@ -16,6 +16,8 @@ const CAMPOS_SUMABLES = [
   'penalesAtajados',
   'recuperaciones',
   'rechazos',
+  'bloqueos',
+  'salidasCentro',
   'regates',
   'tirosAlArco',
   'tirosAfuera',
@@ -230,6 +232,8 @@ export const JUGADAS: readonly Jugada[] = [
     ajustada: 'recuperaciones',
   },
   { id: 'rechazos', rotulo: '🧹 Rechazos', valor: (f) => f.rechazos, ajustada: 'rechazos' },
+  { id: 'bloqueos', rotulo: '🧱 Bloqueos', valor: (f) => f.bloqueos, ajustada: 'bloqueos' },
+  { id: 'salidas', rotulo: '🧤 Salidas / Centro', valor: (f) => f.salidasCentro },
   { id: 'regates', rotulo: '🤹 Regates', valor: (f) => f.regates, ajustada: 'regates' },
   { id: 'pases', rotulo: '👟 Pases', valor: (f) => f.pases, ajustada: 'pases' },
   {
@@ -272,7 +276,7 @@ export const JUGADAS: readonly Jugada[] = [
   {
     id: 'precision',
     rotulo: '🎯 Precisión',
-    valor: (f) => Math.max(f.tirosAlArco, f.goles),
+    valor: (f) => f.tirosAlArco,
     ajustada: 'precision',
   },
   { id: 'definicion', rotulo: '🎯 Definición', valor: (f) => f.goles, ajustada: 'definicion' },

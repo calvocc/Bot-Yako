@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, desc, eq, gt, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, ne, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import { eventos, jugadores, partidos, usuarios } from '../db/schema';
@@ -65,6 +65,13 @@ export type ResultadoRegistro =
 export type ResultadoBorrado =
   | { tipo: 'borrado'; evento: EventoCargado; marcador: Marcador }
   /** De otro partido, o ya borrado por alguien más. */
+  | { tipo: 'ya_no_esta' }
+  | { tipo: 'partido_cerrado' }
+  | { tipo: 'no_existe' };
+
+export type ResultadoReasignar =
+  | { tipo: 'reasignado'; evento: EventoCargado; marcador: Marcador }
+  | { tipo: 'jugador_invalido' }
   | { tipo: 'ya_no_esta' }
   | { tipo: 'partido_cerrado' }
   | { tipo: 'no_existe' };
@@ -272,6 +279,60 @@ export class EventosService {
         tipo: 'borrado' as const,
         evento: detalle,
         marcador: { propio: actualizado.marcadorPropio, rival: actualizado.marcadorRival },
+      };
+    });
+  }
+
+  /**
+   * Reasigna el jugador de un evento recién cargado (atajo "Cambiar jugador"
+   * tras auto-asignación al arquero en cancha). Mismo lock `for update` sobre
+   * el partido para no intercalarse con el cierre.
+   */
+  async reasignarJugador(
+    partidoId: string,
+    eventoId: string,
+    jugadorId: string,
+  ): Promise<ResultadoReasignar> {
+    return this.db.db.transaction(async (tx) => {
+      const partido = await this.leerPartido(tx, partidoId);
+
+      if (!partido) return { tipo: 'no_existe' as const };
+      if (partido.estado === 'cerrado') return { tipo: 'partido_cerrado' as const };
+
+      // Verifica pertenencia del jugador destino al mismo equipo del partido
+      // para evitar contaminación entre equipos/academias.
+      const [jugadorValido] = await tx
+        .select({ id: jugadores.id })
+        .from(jugadores)
+        .where(and(eq(jugadores.id, jugadorId), eq(jugadores.equipoId, partido.equipoId)))
+        .limit(1);
+
+      if (!jugadorValido) return { tipo: 'jugador_invalido' as const };
+
+      const actualizados = await tx
+        .update(eventos)
+        .set({ jugadorId })
+        .where(
+          and(
+            eq(eventos.id, eventoId),
+            eq(eventos.partidoId, partidoId),
+            eq(eventos.equipoOrigen, 'propio'),
+            ne(eventos.tipo, 'cambio'),
+            isNull(eventos.eliminadoEn),
+          ),
+        )
+        .returning({ id: eventos.id });
+
+      if (actualizados.length === 0) return { tipo: 'ya_no_esta' as const };
+
+      const detalle = await this.detalleDe(tx, eventoId);
+
+      if (!detalle) return { tipo: 'ya_no_esta' as const };
+
+      return {
+        tipo: 'reasignado' as const,
+        evento: detalle,
+        marcador: { propio: partido.marcadorPropio, rival: partido.marcadorRival },
       };
     });
   }

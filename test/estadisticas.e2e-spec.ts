@@ -452,10 +452,12 @@ describe('Estadísticas (e2e)', () => {
       expect(texto).toContain('🏆 POR CAMPEONATO');
       expect(texto).toContain('🏆 Liga');
       expect(texto).toContain('🥇 Goleador: Jacob (3 goles)');
-      expect(texto).toContain('⭐ MVP: Jacob (9 pts)');
+      // 3 goles (perfil MED: 3×1.4) + valla invicta (0.2) + victoria (0.3) = 4.7 pts.
+      expect(texto).toContain('⭐ MVP: Jacob (4.7 pts)');
       expect(texto).toContain('🏆 Sin competencia');
       expect(texto).toContain('🥇 Goleador: Andrés (5 goles)');
-      expect(texto).toContain('⭐ MVP: Andrés (15 pts)');
+      // 5 goles (perfil MED: 5×1.4) + valla invicta (0.2) + victoria (0.3) = 7.5 pts.
+      expect(texto).toContain('⭐ MVP: Andrés (7.5 pts)');
     });
 
     it('Rivales junta al mismo rival escrito distinto y abre sus partidos', async () => {
@@ -728,7 +730,7 @@ describe('Estadísticas (e2e)', () => {
       await procesador.procesar(seleccionDePrueba('st:o:equipo', canalViewer));
       await procesador.procesar(seleccionDePrueba('st:a:temporada', canalViewer));
       expect(adaptador.ultimoTexto).toContain('🥇 Goleador: Jacob (3 goles)');
-      expect(adaptador.ultimoTexto).toContain('⭐ MVP: Jacob (9 pts)');
+      expect(adaptador.ultimoTexto).toContain('⭐ MVP: Jacob (4.7 pts)');
 
       // Ninguna consulta escribió nada: un Viewer no tiene permiso de carga y
       // estas consultas no deberían necesitarlo tampoco.
