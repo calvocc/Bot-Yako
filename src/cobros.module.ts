@@ -12,7 +12,8 @@ import { textos } from './textos/cobros';
 
 /**
  * Cobros de las academias a las familias (Fase 1B): `/cobros`, `/cartera`,
- * `/mispagos` y la mensualidad que sale cada mes en la tarea diaria.
+ * `/mispagos`, y en la tarea diaria la mensualidad de cada mes y los
+ * recordatorios a los papás.
  */
 @Module({
   imports: [ConversacionModule, OrganizacionModule, FacturacionModule],
@@ -44,6 +45,8 @@ export class CobrosModule implements OnModuleInit {
       },
     });
 
+    // En orden: primero salen las mensualidades del día, después los recordatorios.
     this.tareas.registrar('mensualidades', (hoy) => this.cobros.generarMensualidades(hoy));
+    this.tareas.registrar('recordatorios_cobro', (hoy) => this.cobros.enviarRecordatorios(hoy));
   }
 }

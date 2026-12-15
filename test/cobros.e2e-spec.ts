@@ -29,7 +29,8 @@ import { textos as textosFacturacion } from '../src/textos/facturacion';
 /**
  * Cobros a las familias (Fase 1B): mensualidad por niño, mes anticipado, con
  * valor por equipo, becas y descuentos, pronto pago congelado, abonos y pago
- * manual. Las fechas del servicio se inyectan; los flujos del bot usan la
+ * manual con el día real del pago; cobros puntuales, anular o corregir una
+ * mensualidad y recordatorios. Las fechas del servicio se inyectan; los flujos del bot usan la
  * fecha real, así que los períodos que tocan son del 2099.
  */
 describe('Cobros a familias (e2e)', () => {
@@ -83,6 +84,7 @@ describe('Cobros a familias (e2e)', () => {
   const limpiar = async () => {
     const deCob = sql`(select c.id from cuentas_cobro c join academias a on a.id = c.academia_id where a.nombre like 'COB %')`;
     await db.db.execute(sql`delete from pagos_cobro where cuenta_id in ${deCob}`);
+    await db.db.execute(sql`delete from recordatorios_cobro where cuenta_id in ${deCob}`);
     await db.db.execute(sql`delete from cuentas_cobro where id in ${deCob}`);
     await db.db.execute(sql`delete from academias where nombre like 'COB %'`);
   };
@@ -151,11 +153,12 @@ describe('Cobros a familias (e2e)', () => {
 
   const cuentasDe = (academiaId: string) =>
     db.db.execute(
-      sql`select c.id, p.nombre, c.anio, c.mes, c.valor_base, c.descuento_nino, c.valor,
-                 c.valor_pronto_pago, c.pronto_pago_hasta::text, c.vence_en::text, c.estado,
-                 c.pagado, c.modalidad, c.descuento_aplicado
+      sql`select c.id, p.nombre, c.concepto, c.descripcion, c.anio, c.mes, c.valor_base,
+                 c.descuento_nino, c.valor, c.valor_pronto_pago, c.pronto_pago_hasta::text,
+                 c.vence_en::text, c.estado, c.pagado, c.modalidad, c.descuento_aplicado,
+                 c.motivo_anulacion, c.reemplaza_a
           from cuentas_cobro c join personas p on p.id = c.persona_id
-          where c.academia_id = ${academiaId} order by c.anio, c.mes, p.nombre`,
+          where c.academia_id = ${academiaId} order by c.anio, c.mes, p.nombre, c.creado_en`,
     );
 
   it('sin configurar o con los cobros apagados no sale ninguna mensualidad', async () => {
@@ -415,6 +418,10 @@ describe('Cobros a familias (e2e)', () => {
     expect(botones).toEqual(expect.arrayContaining([expect.stringContaining('Juan')]));
 
     await procesador.procesar(seleccionDePrueba(`cb:n:${juan}`, admin));
+    expect(adaptador.ultimo.respuesta.texto).toContain('¿Qué día pagó?');
+    await procesador.procesar(textoDePrueba('mañana', admin));
+    expect(adaptador.ultimo.respuesta.texto).toBe(textos.fechaInvalida);
+    await procesador.procesar(seleccionDePrueba('cb:hoy', admin));
     // Juan: 80.000 − 25% = 60.000; con pronto pago, 54.000.
     expect(adaptador.ultimo.respuesta.texto).toMatch(/Saldo con pronto pago.*54\.000/);
     await procesador.procesar(textoDePrueba('20000', admin));
@@ -468,6 +475,305 @@ describe('Cobros a familias (e2e)', () => {
     const { resultados, fallidas } = await app.get(TareasDiarias).correr('2027-03-01');
     expect(fallidas).toEqual([]);
     expect(resultados.mensualidades).toBeGreaterThanOrEqual(2);
+    expect(resultados).toHaveProperty('recordatorios_cobro');
     expect(await cuentasDe(academia.id)).toHaveLength(2);
+  });
+
+  it('el pago se registra con el día real: dentro del plazo vale el pronto pago aunque se anote después', async () => {
+    const { academia, sub13 } = await escenario('FechaReal');
+    await configurar(academia.id, sub13.id);
+    await cobros.generarMensualidades('2027-03-01', academia.id);
+    const [juan, lucas] = await cuentasDe(academia.id);
+    const pagar = (cuentaId: unknown, monto: number, fecha: string, hoy: string) =>
+      cobros.registrarPago({
+        academiaId: academia.id,
+        cuentaId: cuentaId as string,
+        monto,
+        medio: 'transferencia',
+        fecha,
+        hoy,
+      });
+
+    // Pagó el 4 (con descuento: 72.000) y el admin lo anota el 8.
+    expect(await pagar(juan.id, 72000, '2027-03-04', '2027-03-08')).toMatchObject({
+      estado: { pagada: true, modalidad: 'pronto_pago', pagadaEn: '2027-03-04' },
+    });
+
+    // Una fecha futura o de hace más de 90 días no se acepta.
+    expect(await pagar(lucas.id, 1000, '2027-03-09', '2027-03-08')).toEqual({
+      tipo: 'fecha_invalida',
+    });
+    expect(await pagar(lucas.id, 1000, '2026-12-01', '2027-03-08')).toEqual({
+      tipo: 'fecha_invalida',
+    });
+
+    // El saldo es el del día del pago: el 12 ya no hay descuento y fue tardío.
+    expect(await pagar(lucas.id, 100000, '2027-03-12', '2027-03-15')).toMatchObject({
+      estado: { pagada: true, modalidad: 'tardio', pagadaEn: '2027-03-12' },
+    });
+    const [pago] = await db.db.execute(
+      sql`select fecha::text from pagos_cobro where cuenta_id = ${lucas.id as string}`,
+    );
+    expect(pago.fecha).toBe('2027-03-12');
+  });
+
+  it('anular para no cobrar no la vuelve a generar; corregir la genera con la configuración de hoy', async () => {
+    const { academia, sub13, juan, papa } = await escenario('Reemitir');
+    await configurar(academia.id, sub13.id);
+    await cobros.generarMensualidades('2027-03-01', academia.id);
+    const [juanMarzo, lucasMarzo] = await cuentasDe(academia.id);
+
+    // Lucas: no cobrar. La tarea del día siguiente no la regenera.
+    await cobros.anular(academia.id, lucasMarzo.id as string, null);
+    expect(await cobros.generarMensualidades('2027-03-02', academia.id)).toBe(0);
+
+    // Juan salió sin su descuento: se lo ponen y la corrigen.
+    await cobros.guardarDescuento(academia.id, juan, { tipo: 'porcentaje', valor: 50 }, null);
+    adaptador.limpiar();
+    expect(await cobros.reemitir(academia.id, juanMarzo.id as string, null, '2027-03-02')).toEqual({
+      tipo: 'reemitida',
+      valor: 40000,
+      venceEn: '2027-03-10',
+    });
+    expect(textosA(papa.chatId).join('\n')).toMatch(
+      /corrigió la mensualidad de marzo de 2027 de Juan/,
+    );
+    expect(await cobros.generarMensualidades('2027-03-03', academia.id)).toBe(0);
+
+    const cuentas = await cuentasDe(academia.id);
+    expect(
+      cuentas.map((c) => [c.nombre, c.estado, c.motivo_anulacion, c.valor, c.valor_pronto_pago]),
+    ).toEqual([
+      ['Juan', 'anulada', 'reemitir', 80000, 72000],
+      ['Juan', 'pendiente', null, 40000, 36000],
+      ['Lucas', 'anulada', 'no_cobrar', 100000, 90000],
+    ]);
+    expect(cuentas[1].reemplaza_a).toBe(juanMarzo.id);
+
+    // Con abonos no se corrige; con beca completa queda anulada sin reemplazo.
+    const nueva = cuentas[1].id as string;
+    await cobros.registrarPago({
+      academiaId: academia.id,
+      cuentaId: nueva,
+      monto: 1000,
+      medio: 'efectivo',
+      hoy: '2027-03-03',
+    });
+    expect(await cobros.reemitir(academia.id, nueva, null, '2027-03-03')).toEqual({
+      tipo: 'tiene_pagos',
+    });
+
+    await cobros.generarMensualidades('2027-04-01', academia.id);
+    await cobros.guardarDescuento(academia.id, juan, { tipo: 'beca' }, null);
+    const juanAbril = (await cuentasDe(academia.id)).find(
+      (c) => c.nombre === 'Juan' && c.mes === 4,
+    );
+    expect(await cobros.reemitir(academia.id, juanAbril?.id as string, null, '2027-04-02')).toEqual(
+      { tipo: 'sin_cobro' },
+    );
+    await cobros.guardarDescuento(academia.id, juan, null, null);
+    expect(await cobros.generarMensualidades('2027-04-03', academia.id)).toBe(0);
+  });
+
+  it('cobro puntual a un equipo, a un niño o a toda la academia, con abonos y en /mispagos', async () => {
+    const { academia, sub13, juan, papa } = await escenario('Puntual');
+    const hoy = '2027-02-10';
+    const crear = (
+      destino: Parameters<CobrosService['crearCobroPuntual']>[0]['destino'],
+      extra: Partial<Parameters<CobrosService['crearCobroPuntual']>[0]> = {},
+    ) =>
+      cobros.crearCobroPuntual({
+        academiaId: academia.id,
+        concepto: 'torneo',
+        descripcion: 'Copa Navidad',
+        valor: 50000,
+        venceEn: '2027-02-28',
+        destino,
+        usuarioId: null,
+        hoy,
+        ...extra,
+      });
+
+    // Validaciones.
+    expect(await crear({ tipo: 'academia' }, { valor: 0 })).toEqual({
+      tipo: 'invalido',
+      motivo: 'valor',
+    });
+    expect(await crear({ tipo: 'academia' }, { venceEn: '2027-02-09' })).toEqual({
+      tipo: 'invalido',
+      motivo: 'vencimiento',
+    });
+    expect(await crear({ tipo: 'academia' }, { concepto: 'otro', descripcion: ' ' })).toEqual({
+      tipo: 'invalido',
+      motivo: 'descripcion',
+    });
+
+    // Al equipo Sub-13: solo Lucas.
+    expect(await crear({ tipo: 'equipo', equipoId: sub13.id })).toEqual({
+      tipo: 'creado',
+      cantidad: 1,
+    });
+    // A Juan, una matrícula sin detalle; le llega el aviso al papá.
+    adaptador.limpiar();
+    expect(
+      await crear(
+        { tipo: 'nino', personaId: juan },
+        { concepto: 'matricula', descripcion: null, valor: 150000 },
+      ),
+    ).toEqual({ tipo: 'creado', cantidad: 1 });
+    expect(textosA(papa.chatId).join('\n')).toMatch(/Matrícula, .*150\.000, vence el 28 feb 2027/);
+    // A toda la academia: también al niño activo que todavía no tiene equipo.
+    await db.db.execute(
+      sql`insert into personas (nombre, academia_id, estado) values ('Activo sin equipo', ${academia.id}, 'activo')`,
+    );
+    expect(
+      await crear({ tipo: 'academia' }, { concepto: 'uniforme', descripcion: 'Talla 10' }),
+    ).toEqual({ tipo: 'creado', cantidad: 3 });
+
+    const cuentas = await cuentasDe(academia.id);
+    expect(cuentas.map((c) => [c.nombre, c.concepto, c.descripcion, c.valor])).toEqual([
+      ['Activo sin equipo', 'uniforme', 'Talla 10', 50000],
+      ['Juan', 'matricula', null, 150000],
+      ['Juan', 'uniforme', 'Talla 10', 50000],
+      ['Lucas', 'torneo', 'Copa Navidad', 50000],
+      ['Lucas', 'uniforme', 'Talla 10', 50000],
+    ]);
+
+    // Abono a la matrícula: el aviso nombra el cobro.
+    adaptador.limpiar();
+    expect(
+      await cobros.registrarPago({
+        academiaId: academia.id,
+        cuentaId: cuentas[1].id as string,
+        monto: 50000,
+        medio: 'efectivo',
+        hoy: '2027-02-12',
+      }),
+    ).toMatchObject({ estado: { pagada: false, saldo: 100000 } });
+    expect(textosA(papa.chatId).join('\n')).toContain('abono de $ 50.000 a «Matrícula» de Juan');
+
+    // En la cartera cuentan como deuda, pero no en el resumen de mensualidades.
+    const cartera = await cobros.cartera(academia.id, '2027-02-12');
+    expect(cartera.pendientes.map((p) => [p.nombre, p.saldo, p.cuentas])).toEqual([
+      ['Juan', 150000, 2],
+      ['Lucas', 100000, 2],
+      ['Activo sin equipo', 50000, 1],
+    ]);
+    expect(cartera.mes.generadas).toBe(0);
+
+    const [hijo] = await cobros.cuentasDeUsuario(papa.usuarioId, '2027-02-12');
+    expect(hijo.pendientes.map((c) => [c.concepto, c.descripcion])).toEqual([
+      ['matricula', null],
+      ['uniforme', 'Talla 10'],
+    ]);
+  });
+
+  it('recordatorios: fin del pronto pago, vencimiento y atraso, una vez cada uno', async () => {
+    const { academia, sub13, papa } = await escenario('Recordatorios');
+    await configurar(academia.id, sub13.id);
+    await cobros.generarMensualidades('2027-03-01', academia.id);
+    const [, lucas] = await cuentasDe(academia.id);
+    const enviados = async () =>
+      (
+        await db.db.execute(
+          sql`select p.nombre, r.tipo from recordatorios_cobro r
+              join cuentas_cobro c on c.id = r.cuenta_id join personas p on p.id = c.persona_id
+              where c.academia_id = ${academia.id} order by r.enviado_en, p.nombre`,
+        )
+      ).map((r) => `${r.nombre as string}:${r.tipo as string}`);
+
+    await cobros.enviarRecordatorios('2027-03-02');
+    expect(await enviados()).toEqual([]);
+
+    adaptador.limpiar();
+    await cobros.enviarRecordatorios('2027-03-03');
+    await cobros.enviarRecordatorios('2027-03-03');
+    expect(await enviados()).toEqual(['Juan:pronto_pago', 'Lucas:pronto_pago']);
+    const avisos = textosA(papa.chatId);
+    expect(avisos).toHaveLength(1);
+    expect(avisos[0]).toMatch(/hasta el 5 mar 2027 son .*72\.000 y ahorras .*8\.000/);
+
+    // Lucas paga; Juan no.
+    await cobros.registrarPago({
+      academiaId: academia.id,
+      cuentaId: lucas.id as string,
+      monto: 90000,
+      medio: 'efectivo',
+      hoy: '2027-03-04',
+    });
+    await cobros.enviarRecordatorios('2027-03-09');
+    await cobros.enviarRecordatorios('2027-03-13');
+    await cobros.enviarRecordatorios('2027-03-20');
+
+    // En solo lectura no sale nada.
+    await db.db.execute(
+      sql`update cuentas_academia set estado = 'solo_lectura' where academia_id = ${academia.id}`,
+    );
+    await cobros.enviarRecordatorios('2027-04-15');
+
+    expect(await enviados()).toEqual([
+      'Juan:pronto_pago',
+      'Lucas:pronto_pago',
+      'Juan:vence',
+      'Juan:atraso_3',
+      'Juan:atraso_10',
+    ]);
+  });
+
+  it('por el bot: cobro puntual a un equipo, pago con fecha y corrección de una mensualidad', async () => {
+    const { academia, admin, papa, sub13, juan, lucas } = await escenario('BotPuntual');
+    await cobros.configurar(academia.id, { campo: 'valor', valor: 80000 }, null);
+    await cobros.activar(academia.id, null, '2026-12-15');
+
+    await procesador.procesar(textoDePrueba('/cobros', admin));
+    await procesador.procesar(seleccionDePrueba('cb:puntual', admin));
+    expect(adaptador.ultimo.respuesta.texto).toBe(textos.preguntaConcepto);
+    await procesador.procesar(seleccionDePrueba('cb:k:uniforme', admin));
+    await procesador.procesar(textoDePrueba('Talla 10', admin));
+    await procesador.procesar(textoDePrueba('0', admin));
+    expect(adaptador.ultimo.respuesta.texto).toBe(textos.invalidoPuntual.valor);
+    await procesador.procesar(textoDePrueba('50.000', admin));
+    await procesador.procesar(textoDePrueba('ayer', admin));
+    expect(adaptador.ultimo.respuesta.texto).toBe(textos.invalidoPuntual.vencimiento);
+    await procesador.procesar(textoDePrueba('mañana', admin));
+    expect(adaptador.ultimo.respuesta.texto).toBe(textos.preguntaDestino);
+    await procesador.procesar(seleccionDePrueba('cb:de', admin));
+    await procesador.procesar(seleccionDePrueba(`cb:e:${sub13.id}`, admin));
+    expect(adaptador.ultimo.respuesta.texto).toMatch(
+      /Uniforme: Talla 10: .*50\.000 por niño, vence mañana\.\nPara: Sub-13 \(1 niño activo, total .*50\.000\)/,
+    );
+    await procesador.procesar(seleccionDePrueba('cb:crear', admin));
+    expect(adaptador.ultimo.respuesta.texto).toContain(textos.cobroCreado(1));
+
+    // Lucas paga el uniforme: fecha de ayer, completo, en efectivo.
+    await procesador.procesar(seleccionDePrueba('cb:pago', admin));
+    await procesador.procesar(seleccionDePrueba(`cb:n:${lucas}`, admin));
+    expect(adaptador.ultimo.respuesta.texto).toContain('Uniforme: Talla 10 de Lucas');
+    await procesador.procesar(seleccionDePrueba('cb:ayer', admin));
+    expect(adaptador.ultimo.respuesta.texto).toContain('Pago ayer');
+    await procesador.procesar(seleccionDePrueba('cb:completo', admin));
+    await procesador.procesar(seleccionDePrueba('cb:m:efectivo', admin));
+    expect(adaptador.ultimo.respuesta.texto).toMatch(/Lucas quedó al día \(en fecha\)/);
+
+    // Mensualidad de Juan en un período lejano; la corrige después de darle beca parcial.
+    await cobros.generarMensualidades('2099-03-01', academia.id);
+    await cobros.guardarDescuento(academia.id, juan, { tipo: 'valor_fijo', valor: 60000 }, null);
+    adaptador.limpiar();
+    await procesador.procesar(seleccionDePrueba('cb:pago', admin));
+    await procesador.procesar(seleccionDePrueba(`cb:n:${juan}`, admin));
+    await procesador.procesar(seleccionDePrueba('cb:anular', admin));
+    expect(adaptador.ultimo.respuesta.texto).toContain(
+      '¿Por qué anulas la mensualidad de marzo de 2099 de Juan?',
+    );
+    expect(adaptador.ultimo.respuesta.botones?.map((b) => b.id)).toEqual([
+      'cb:nocobrar',
+      'cb:reemitir',
+      'cb:volver',
+    ]);
+    await procesador.procesar(seleccionDePrueba('cb:reemitir', admin));
+    expect(adaptador.ultimo.respuesta.texto).toMatch(
+      /Mensualidad corregida: ahora es de .*60\.000 y vence el 10 mar 2099/,
+    );
+    expect(textosA(papa.chatId).join('\n')).toContain('corrigió la mensualidad de marzo de 2099');
   });
 });
