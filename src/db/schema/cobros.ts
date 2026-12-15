@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
+  boolean,
   check,
   date,
   index,
@@ -48,6 +49,13 @@ export const configuracionCobros = pgTable(
     instruccionesPago: text('instrucciones_pago'),
     /** Primer día del primer mes que se cobra. Null = cobros apagados. */
     cobrosDesde: date('cobros_desde'),
+    /**
+     * Sumar a cada mensualidad lo que Yako le cobra a la academia por niño:
+     * la familia lo ve en una línea aparte y el pronto pago no lo descuenta.
+     */
+    sumarValorYako: boolean('sumar_valor_yako').notNull().default(false),
+    /** Último número de comprobante de pago usado (consecutivo de la academia). */
+    ultimoComprobante: integer('ultimo_comprobante').notNull().default(0),
     actualizadoPor: uuid('actualizado_por').references(() => usuarios.id, {
       onDelete: 'set null',
     }),
@@ -58,6 +66,7 @@ export const configuracionCobros = pgTable(
       'configuracion_cobros_valores_check',
       sql`(${t.valorMensualidad} is null or ${t.valorMensualidad} >= 0) and ${t.diaVencimiento} between 1 and 28`,
     ),
+    check('configuracion_cobros_ultimo_comprobante_check', sql`${t.ultimoComprobante} >= 0`),
     check(
       'configuracion_cobros_pronto_pago_check',
       sql`(${t.prontoPagoPorcentaje} is null and ${t.prontoPagoHastaDia} is null) or (${t.prontoPagoPorcentaje} between 1 and 50 and ${t.prontoPagoHastaDia} between 1 and ${t.diaVencimiento})`,
@@ -128,6 +137,8 @@ export const cuentasCobro = pgTable(
     /** Mensualidad del equipo (o la general) antes del descuento del niño. */
     valorBase: integer('valor_base').notNull(),
     descuentoNino: integer('descuento_nino').notNull().default(0),
+    /** Lo que se suma por la plataforma Yako (solo mensualidades); ya va dentro de `valor`. */
+    valorYako: integer('valor_yako').notNull().default(0),
     /** Lo que se cobra después de la fecha de pronto pago. */
     valor: integer('valor').notNull(),
     prontoPagoPorcentaje: smallint('pronto_pago_porcentaje'),
@@ -185,7 +196,11 @@ export const cuentasCobro = pgTable(
     ),
     check(
       'cuentas_cobro_valores_check',
-      sql`${t.valorBase} >= 0 and ${t.descuentoNino} >= 0 and ${t.valor} = ${t.valorBase} - ${t.descuentoNino} and ${t.valor} > 0 and ${t.pagado} >= 0 and ${t.descuentoAplicado} >= 0`,
+      sql`${t.valorBase} >= 0 and ${t.descuentoNino} >= 0 and ${t.valorYako} >= 0 and ${t.valor} = ${t.valorBase} - ${t.descuentoNino} + ${t.valorYako} and ${t.valor} > 0 and ${t.pagado} >= 0 and ${t.descuentoAplicado} >= 0`,
+    ),
+    check(
+      'cuentas_cobro_valor_yako_check',
+      sql`${t.valorYako} = 0 or ${t.concepto} = 'mensualidad'`,
     ),
     check(
       'cuentas_cobro_pronto_pago_check',
@@ -203,6 +218,11 @@ export const pagosCobro = pgTable(
       .notNull()
       .references(() => cuentasCobro.id),
     monto: integer('monto').notNull(),
+    /**
+     * Número del comprobante, consecutivo por academia
+     * (`configuracion_cobros.ultimo_comprobante`).
+     */
+    numero: integer('numero'),
     /** Día del pago: decide si alcanzó el pronto pago o si fue tardío. */
     fecha: date('fecha').notNull(),
     medio: medioPagoFamiliaEnum('medio').notNull(),
@@ -213,6 +233,7 @@ export const pagosCobro = pgTable(
   (t) => [
     index('idx_pagos_cobro_cuenta').on(t.cuentaId),
     check('pagos_cobro_monto_check', sql`${t.monto} > 0`),
+    check('pagos_cobro_numero_check', sql`${t.numero} is null or ${t.numero} > 0`),
   ],
 );
 

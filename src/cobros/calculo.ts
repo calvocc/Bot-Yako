@@ -17,6 +17,8 @@ export interface ProntoPago {
 export interface CondicionesCuenta {
   valorBase: number;
   descuentoNino: number;
+  /** Lo que se suma por la plataforma Yako; ya va dentro de `valor`. */
+  valorYako: number;
   valor: number;
   prontoPago: { porcentaje: number; hasta: string; valor: number } | null;
   venceEn: string;
@@ -95,7 +97,11 @@ export function descuentoDe(base: number, descuento: DescuentoNino | null): numb
 
 /**
  * Condiciones que se congelan al generar la mensualidad de `periodo`. `null`
- * si no hay nada que cobrar (beca total o mensualidad en cero).
+ * si no hay nada que cobrar (beca total o mensualidad en cero): a un niño
+ * becado tampoco se le cobra el valor de Yako.
+ *
+ * `valorYako` se suma aparte y el pronto pago no lo descuenta: es lo que la
+ * academia le paga a Yako por ese niño.
  */
 export function condicionesMensualidad(entrada: {
   periodo: Periodo;
@@ -103,29 +109,32 @@ export function condicionesMensualidad(entrada: {
   descuento: DescuentoNino | null;
   diaVencimiento: number;
   prontoPago: ProntoPago | null;
+  valorYako?: number;
 }): CondicionesCuenta | null {
   const { periodo, valorBase, descuento, diaVencimiento, prontoPago } = entrada;
+  const valorYako = Math.max(entrada.valorYako ?? 0, 0);
   const descuentoNino = descuentoDe(valorBase, descuento);
-  const valor = valorBase - descuentoNino;
+  const mensualidad = valorBase - descuentoNino;
 
-  if (valor <= 0) return null;
+  if (mensualidad <= 0) return null;
 
   // Un porcentaje chico sobre un valor chico puede no descontar nada: sin
   // descuento real no se ofrece.
   const conDescuento = prontoPago
-    ? Math.round((valor * (100 - prontoPago.porcentaje)) / 100)
-    : valor;
+    ? Math.round((mensualidad * (100 - prontoPago.porcentaje)) / 100)
+    : mensualidad;
 
   return {
     valorBase,
     descuentoNino,
-    valor,
+    valorYako,
+    valor: mensualidad + valorYako,
     prontoPago:
-      prontoPago && conDescuento > 0 && conDescuento < valor
+      prontoPago && conDescuento > 0 && conDescuento < mensualidad
         ? {
             porcentaje: prontoPago.porcentaje,
             hasta: diaDe(periodo, prontoPago.hastaDia),
-            valor: conDescuento,
+            valor: conDescuento + valorYako,
           }
         : null,
     venceEn: diaDe(periodo, diaVencimiento),
@@ -208,6 +217,41 @@ function completadoEn(pagos: PagoRegistrado[], objetivo: number): string | null 
   }
 
   return null;
+}
+
+/** Cuántas cuentas pagadas mira el historial de pago de un niño (las más recientes). */
+export const CUENTAS_EN_HISTORIAL = 6;
+
+/**
+ * Cómo viene pagando una familia por un niño: sus últimas cuentas pagadas
+ * (hasta `CUENTAS_EN_HISTORIAL`). Es una señal para la Fase 3 (retención).
+ */
+export interface HistorialPago {
+  pagadas: number;
+  /** Pagadas después del vencimiento. */
+  tardias: number;
+  /** Días promedio de atraso de las tardías (0 si no hay). */
+  atrasoPromedio: number;
+}
+
+/** Arma el historial con los días de atraso de cada cuenta pagada (0 = a tiempo). */
+export function historialDe(atrasos: readonly number[]): HistorialPago {
+  const tardias = atrasos.filter((d) => d > 0);
+
+  return {
+    pagadas: atrasos.length,
+    tardias: tardias.length,
+    atrasoPromedio:
+      tardias.length > 0 ? Math.round(tardias.reduce((s, d) => s + d, 0) / tardias.length) : 0,
+  };
+}
+
+/**
+ * "Suele pagar tarde": al menos 2 cuentas pagadas tarde y al menos la mitad
+ * de las que mira el historial. Una sola tardía es un descuido, no un hábito.
+ */
+export function suelePagarTarde(h: HistorialPago): boolean {
+  return h.tardias >= 2 && h.tardias * 2 >= h.pagadas;
 }
 
 /** Días de atraso de una cuenta sin pagar (0 si todavía no vence). */

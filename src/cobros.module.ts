@@ -2,6 +2,11 @@ import { Module, type OnModuleInit } from '@nestjs/common';
 import { CarteraFlujo, FLUJO_CARTERA } from './cobros/cartera.flujo';
 import { CobrosFlujo, FLUJO_COBROS } from './cobros/cobros.flujo';
 import { CobrosService } from './cobros/cobros.service';
+import {
+  COMANDO_COMPROBANTE,
+  COMANDO_PAZ_Y_SALVO,
+  ComprobantesService,
+} from './cobros/comprobantes.service';
 import { ConversacionModule } from './conversacion/conversacion.module';
 import { FlowRegistry } from './conversacion/flow-registry.service';
 import { Router } from './conversacion/router.service';
@@ -17,7 +22,7 @@ import { textos } from './textos/cobros';
  */
 @Module({
   imports: [ConversacionModule, OrganizacionModule, FacturacionModule],
-  providers: [CobrosService, CobrosFlujo, CarteraFlujo],
+  providers: [CobrosService, ComprobantesService, CobrosFlujo, CarteraFlujo],
   exports: [CobrosService],
 })
 export class CobrosModule implements OnModuleInit {
@@ -26,6 +31,7 @@ export class CobrosModule implements OnModuleInit {
     private readonly router: Router,
     private readonly tareas: TareasDiarias,
     private readonly cobros: CobrosService,
+    private readonly comprobantes: ComprobantesService,
     private readonly flujo: CobrosFlujo,
     private readonly cartera: CarteraFlujo,
   ) {}
@@ -41,8 +47,24 @@ export class CobrosModule implements OnModuleInit {
       ejecutar: async (_ctx, usuarioId) => {
         const hijos = usuarioId ? await this.cobros.cuentasDeUsuario(usuarioId) : [];
 
-        return { texto: hijos.length === 0 ? textos.sinHijos : textos.misPagos(hijos) };
+        if (hijos.length === 0) return { texto: textos.sinHijos };
+
+        const botones = await this.comprobantes.botonesMisPagos(hijos);
+
+        return { texto: textos.misPagos(hijos), ...(botones.length > 0 ? { botones } : {}) };
       },
+    });
+
+    // Internos, solo por botón: dibujan el PDF sin cortar el flujo en curso.
+    this.router.registrarComando(COMANDO_COMPROBANTE, {
+      tipo: 'respuesta',
+      conservaFlujo: true,
+      ejecutar: (ctx, usuarioId) => this.comprobantes.comprobante(ctx.argumento, usuarioId),
+    });
+    this.router.registrarComando(COMANDO_PAZ_Y_SALVO, {
+      tipo: 'respuesta',
+      conservaFlujo: true,
+      ejecutar: (ctx, usuarioId) => this.comprobantes.pazYSalvo(ctx.argumento, usuarioId),
     });
 
     // En orden: primero salen las mensualidades del día, después los recordatorios.

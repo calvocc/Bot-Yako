@@ -14,6 +14,7 @@ import {
   personas,
   recordatoriosCobro,
 } from '../db/schema';
+import { leerParametros } from '../facturacion/cuentas.repo';
 import { NotificadorService } from '../facturacion/notificador.service';
 import { type Periodo, periodoDe, periodoSiguiente, primerDia } from '../facturacion/periodos';
 import { condicionEstaPersonaActiva } from '../jugadores/visibilidad';
@@ -21,6 +22,10 @@ import { NinosService } from '../ninos/ninos.service';
 import { hoyLocal, ZONA_HORARIA } from '../partidos/fechas';
 import { textos } from '../textos/cobros';
 import {
+  CUENTAS_EN_HISTORIAL,
+  type HistorialPago,
+  historialDe,
+  suelePagarTarde,
   condicionesMensualidad,
   type DescuentoNino,
   diasDeAtraso,
@@ -40,13 +45,20 @@ export interface ConfiguracionCobros {
   prontoPago: { porcentaje: number; hastaDia: number } | null;
   instruccionesPago: string | null;
   cobrosDesde: string | null;
+  sumarValorYako: boolean;
+  /**
+   * Lo que se sumaría por Yako a cada mensualidad con la opción encendida:
+   * el precio por niño de la academia, o 0 si es exenta.
+   */
+  valorYako: number;
 }
 
 export type CambioConfiguracion =
   | { campo: 'valor'; valor: number }
   | { campo: 'vencimiento'; dia: number }
   | { campo: 'pronto_pago'; prontoPago: { porcentaje: number; hastaDia: number } | null }
-  | { campo: 'instrucciones'; texto: string | null };
+  | { campo: 'instrucciones'; texto: string | null }
+  | { campo: 'valor_yako'; sumar: boolean };
 
 export type ResultadoConfiguracion =
   | { tipo: 'guardado' }
@@ -95,6 +107,8 @@ export interface CuentaConEstado {
   anio: number;
   mes: number;
   valor: number;
+  /** Lo que se sumó por Yako; ya va dentro de `valor`. */
+  valorYako: number;
   valorProntoPago: number | null;
   prontoPagoHasta: string | null;
   venceEn: string;
@@ -108,10 +122,14 @@ export interface LineaCartera {
   saldo: number;
   cuentas: number;
   diasAtraso: number;
+  /** Sus últimas cuentas se pagaron tarde con frecuencia (`suelePagarTarde`). */
+  sueleTarde: boolean;
 }
 
 export interface Cartera {
   pendientes: LineaCartera[];
+  /** Niños activos que suelen pagar tarde, deban hoy o no: señal para retención. */
+  sueleTarde: { personaId: string; nombre: string; historial: HistorialPago }[];
   totalPendiente: number;
   totalVencido: number;
   mes: {
@@ -146,7 +164,7 @@ export interface CuentasDeHijo {
 export type MedioPago = 'efectivo' | 'transferencia' | 'otro';
 
 export type ResultadoPagoFamilia =
-  | { tipo: 'registrado'; estado: EstadoCalculado }
+  | { tipo: 'registrado'; estado: EstadoCalculado; pagoId: string; numero: number }
   | { tipo: 'no_existe' }
   | { tipo: 'no_pendiente' }
   | { tipo: 'monto_invalido' }
@@ -210,13 +228,31 @@ export class CobrosService {
   ) {}
 
   async configuracion(academiaId: string): Promise<ConfiguracionCobros> {
-    const [fila] = await this.db.db
-      .select()
-      .from(configuracionCobros)
-      .where(eq(configuracionCobros.academiaId, academiaId))
-      .limit(1);
+    const [[fila], [cuenta], parametros] = await Promise.all([
+      this.db.db
+        .select()
+        .from(configuracionCobros)
+        .where(eq(configuracionCobros.academiaId, academiaId))
+        .limit(1),
+      this.db.db
+        .select({ estado: cuentasAcademia.estado, precioPorNino: cuentasAcademia.precioPorNino })
+        .from(cuentasAcademia)
+        .where(eq(cuentasAcademia.academiaId, academiaId))
+        .limit(1),
+      leerParametros(this.db.db),
+    ]);
 
-    return configuracionDeFila(fila);
+    return {
+      ...configuracionDeFila(fila),
+      valorYako: valorYakoDe(
+        {
+          sumarValorYako: true,
+          estadoCuenta: cuenta?.estado ?? null,
+          precioPorNino: cuenta?.precioPorNino ?? null,
+        },
+        parametros.precioPorNino,
+      ),
+    };
   }
 
   /**
@@ -254,6 +290,7 @@ export class CobrosService {
           prontoPagoPorcentaje: nueva.prontoPago?.porcentaje ?? null,
           prontoPagoHastaDia: nueva.prontoPago?.hastaDia ?? null,
           instruccionesPago: nueva.instruccionesPago,
+          sumarValorYako: nueva.sumarValorYako,
           actualizadoPor: usuarioId,
           actualizadoEn: new Date(),
         })
@@ -483,6 +520,9 @@ export class CobrosService {
         diaVencimiento: configuracionCobros.diaVencimiento,
         prontoPagoPorcentaje: configuracionCobros.prontoPagoPorcentaje,
         prontoPagoHastaDia: configuracionCobros.prontoPagoHastaDia,
+        sumarValorYako: configuracionCobros.sumarValorYako,
+        estadoCuenta: cuentasAcademia.estado,
+        precioPorNino: cuentasAcademia.precioPorNino,
       })
       .from(configuracionCobros)
       .innerJoin(academias, eq(academias.id, configuracionCobros.academiaId))
@@ -499,8 +539,12 @@ export class CobrosService {
       );
 
     let creadas = 0;
+    const precioGeneral =
+      configuradas.length > 0 ? (await leerParametros(this.db.db)).precioPorNino : 0;
 
-    for (const config of configuradas) {
+    for (const fila of configuradas) {
+      const config = { ...fila, valorYako: valorYakoDe(fila, precioGeneral) };
+
       await this.ninos.aplicarCierres(hoy, config.academiaId);
 
       const ninos = await this.sinMensualidad(config.academiaId, periodo, hoy);
@@ -527,6 +571,7 @@ export class CobrosService {
             academia: config.nombre,
             periodo,
             valor: condiciones.valor,
+            valorYako: condiciones.valorYako,
             venceEn: condiciones.venceEn,
             prontoPago: condiciones.prontoPago,
           }),
@@ -617,14 +662,28 @@ export class CobrosService {
       if (antes.pagada) return { tipo: 'no_pendiente' as const };
       if (entrada.monto > antes.saldo) return { tipo: 'excede' as const, saldo: antes.saldo };
 
-      await tx.insert(pagosCobro).values({
-        cuentaId: entrada.cuentaId,
-        monto: entrada.monto,
-        fecha,
-        medio: entrada.medio,
-        referencia: entrada.referencia?.trim() || null,
-        registradoPor: entrada.usuarioId ?? null,
-      });
+      // Consecutivo del comprobante: el contador de la academia, con la fila
+      // bloqueada por el upsert hasta el final de la transacción.
+      const [contador] = await tx
+        .insert(configuracionCobros)
+        .values({ academiaId: entrada.academiaId, ultimoComprobante: 1 })
+        .onConflictDoUpdate({
+          target: configuracionCobros.academiaId,
+          set: { ultimoComprobante: sql`${configuracionCobros.ultimoComprobante} + 1` },
+        })
+        .returning({ numero: configuracionCobros.ultimoComprobante });
+      const [pago] = await tx
+        .insert(pagosCobro)
+        .values({
+          cuentaId: entrada.cuentaId,
+          monto: entrada.monto,
+          numero: contador.numero,
+          fecha,
+          medio: entrada.medio,
+          referencia: entrada.referencia?.trim() || null,
+          registradoPor: entrada.usuarioId ?? null,
+        })
+        .returning({ id: pagosCobro.id });
 
       const estado = estadoDeCuenta(cuenta, [...pagos, { monto: entrada.monto, fecha }], hoy);
 
@@ -643,12 +702,18 @@ export class CobrosService {
         )
         .where(eq(cuentasCobro.id, entrada.cuentaId));
 
-      return { tipo: 'registrado' as const, estado, cuenta };
+      return {
+        tipo: 'registrado' as const,
+        estado,
+        cuenta,
+        pagoId: pago.id,
+        numero: contador.numero,
+      };
     });
 
     if (resultado.tipo !== 'registrado') return resultado;
 
-    const { cuenta, estado } = resultado;
+    const { cuenta, estado, pagoId, numero } = resultado;
     const [persona] = await this.db.db
       .select({ nombre: personas.nombre })
       .from(personas)
@@ -665,7 +730,7 @@ export class CobrosService {
       }),
     );
 
-    return { tipo: 'registrado', estado };
+    return { tipo: 'registrado', estado, pagoId, numero };
   }
 
   /**
@@ -744,16 +809,28 @@ export class CobrosService {
         .where(eq(cuentasCobro.id, cuentaId));
 
       const periodo = { anio: cuenta.anio, mes: cuenta.mes };
-      const [config] = await tx
+      const [fila] = await tx
         .select({
           valorMensualidad: configuracionCobros.valorMensualidad,
           diaVencimiento: configuracionCobros.diaVencimiento,
           prontoPagoPorcentaje: configuracionCobros.prontoPagoPorcentaje,
           prontoPagoHastaDia: configuracionCobros.prontoPagoHastaDia,
+          sumarValorYako: configuracionCobros.sumarValorYako,
+          estadoCuenta: cuentasAcademia.estado,
+          precioPorNino: cuentasAcademia.precioPorNino,
         })
         .from(configuracionCobros)
+        .leftJoin(cuentasAcademia, eq(cuentasAcademia.academiaId, configuracionCobros.academiaId))
         .where(eq(configuracionCobros.academiaId, academiaId))
         .limit(1);
+      const config = fila
+        ? {
+            ...fila,
+            valorYako: fila.sumarValorYako
+              ? valorYakoDe(fila, (await leerParametros(tx)).precioPorNino)
+              : 0,
+          }
+        : undefined;
       const [nino] = config
         ? // Puede ser de un mes pasado de un niño que hoy ya está inactivo: se
           // corrige igual, con sus equipos y su descuento, sin exigir que siga activo.
@@ -795,6 +872,7 @@ export class CobrosService {
         academia: cuenta.academia,
         periodo,
         valor: condiciones.valor,
+        valorYako: condiciones.valorYako,
         venceEn: condiciones.venceEn,
         prontoPago: condiciones.prontoPago,
       }),
@@ -977,7 +1055,15 @@ export class CobrosService {
       and(eq(cuentasCobro.academiaId, academiaId), eq(cuentasCobro.estado, 'pendiente')),
       hoy,
     );
-    const equiposDe = await this.equiposPorPersona(academiaId);
+    const [equiposDe, historiales, activos] = await Promise.all([
+      this.equiposPorPersona(academiaId),
+      this.historialesDePago(academiaId),
+      this.ninosActivos(academiaId, hoy),
+    ]);
+    const tarde = (personaId: string) => {
+      const h = historiales.get(personaId);
+      return h ? suelePagarTarde(h) : false;
+    };
     const porNino = new Map<string, LineaCartera>();
     let totalPendiente = 0;
     let totalVencido = 0;
@@ -995,6 +1081,7 @@ export class CobrosService {
         saldo: 0,
         cuentas: 0,
         diasAtraso: 0,
+        sueleTarde: tarde(c.personaId),
       };
 
       linea.saldo += c.estado.saldo;
@@ -1030,10 +1117,49 @@ export class CobrosService {
         (a, b) =>
           b.diasAtraso - a.diasAtraso || b.saldo - a.saldo || a.nombre.localeCompare(b.nombre),
       ),
+      // Los más graves primero: la lista se corta en el texto.
+      sueleTarde: activos
+        .flatMap((n) => {
+          const historial = historiales.get(n.personaId);
+          return historial && suelePagarTarde(historial)
+            ? [{ personaId: n.personaId, nombre: n.nombre, historial }]
+            : [];
+        })
+        .sort(
+          (a, b) =>
+            b.historial.tardias - a.historial.tardias ||
+            b.historial.atrasoPromedio - a.historial.atrasoPromedio ||
+            a.nombre.localeCompare(b.nombre),
+        ),
       totalPendiente,
       totalVencido,
       mes: { periodo, ...mes },
     };
+  }
+
+  /**
+   * Cómo viene pagando cada niño de la academia: sus últimas
+   * `CUENTAS_EN_HISTORIAL` cuentas pagadas, con los días de atraso de cada
+   * una. Para `/cartera` y, después, el semáforo de la Fase 3.
+   */
+  async historialesDePago(academiaId: string): Promise<Map<string, HistorialPago>> {
+    const filas = await this.db.db.execute<{ persona_id: string; atrasos: number[] }>(sql`
+      select persona_id, json_agg(atraso) as atrasos
+      from (
+        select persona_id,
+               greatest(pagada_en - vence_en, 0) as atraso,
+               row_number() over (
+                 partition by persona_id
+                 order by pagada_en desc, anio desc, mes desc, id
+               ) as n
+        from cuentas_cobro
+        where academia_id = ${academiaId} and estado = 'pagada' and pagada_en is not null
+      ) ultimas
+      where n <= ${CUENTAS_EN_HISTORIAL}
+      group by persona_id
+    `);
+
+    return new Map(filas.map((f) => [f.persona_id, historialDe(f.atrasos.map(Number))]));
   }
 
   /** Las cuentas de los hijos de un papá, para `/mispagos`. */
@@ -1111,6 +1237,7 @@ export class CobrosService {
         anio: cuentasCobro.anio,
         mes: cuentasCobro.mes,
         valor: cuentasCobro.valor,
+        valorYako: cuentasCobro.valorYako,
         valorProntoPago: cuentasCobro.valorProntoPago,
         prontoPagoHasta: cuentasCobro.prontoPagoHasta,
         venceEn: cuentasCobro.venceEn,
@@ -1216,6 +1343,23 @@ interface ConfigMensualidad {
   diaVencimiento: number;
   prontoPagoPorcentaje: number | null;
   prontoPagoHastaDia: number | null;
+  /** Lo que se suma por Yako a cada mensualidad (0 si la academia no lo suma). */
+  valorYako: number;
+}
+
+/**
+ * Lo que se suma por Yako a cada mensualidad: el precio por niño que Yako le
+ * cobra a la academia (el suyo o el general). Una academia exenta no le paga
+ * nada a Yako, así que tampoco se le traslada nada a las familias.
+ */
+export function valorYakoDe(
+  fila: { sumarValorYako: boolean; estadoCuenta: string | null; precioPorNino: number | null },
+  precioGeneral: number,
+): number {
+  // Sin cuenta con Yako cuenta como exenta, igual que en `FacturacionService.estadoDe`.
+  if (!fila.sumarValorYako || !fila.estadoCuenta || fila.estadoCuenta === 'exenta') return 0;
+
+  return fila.precioPorNino ?? precioGeneral;
 }
 
 function prontoPagoDe(config: ConfigMensualidad) {
@@ -1241,6 +1385,7 @@ function condicionesDeNino(
     descuento: nino.descuento,
     diaVencimiento: config.diaVencimiento,
     prontoPago,
+    valorYako: config.valorYako,
   });
 }
 
@@ -1258,6 +1403,7 @@ function filaMensualidad(
     mes: periodo.mes,
     valorBase: condiciones.valorBase,
     descuentoNino: condiciones.descuentoNino,
+    valorYako: condiciones.valorYako,
     valor: condiciones.valor,
     prontoPagoPorcentaje: condiciones.prontoPago?.porcentaje ?? null,
     prontoPagoHasta: condiciones.prontoPago?.hasta ?? null,
@@ -1275,7 +1421,7 @@ function descuentoDeFila(tipo: string | null, valor: number | null): DescuentoNi
 
 function configuracionDeFila(
   fila: typeof configuracionCobros.$inferSelect | undefined,
-): ConfiguracionCobros {
+): Omit<ConfiguracionCobros, 'valorYako'> {
   return {
     valorMensualidad: fila?.valorMensualidad ?? null,
     diaVencimiento: fila?.diaVencimiento ?? 10,
@@ -1285,12 +1431,13 @@ function configuracionDeFila(
         : null,
     instruccionesPago: fila?.instruccionesPago ?? null,
     cobrosDesde: fila?.cobrosDesde ?? null,
+    sumarValorYako: fila?.sumarValorYako ?? false,
   };
 }
 
 /** Aplica el cambio sobre `config` (la modifica) o dice por qué no vale. */
 function aplicarCambio(
-  config: ConfiguracionCobros,
+  config: Omit<ConfiguracionCobros, 'valorYako'>,
   cambio: CambioConfiguracion,
 ): Extract<ResultadoConfiguracion, { tipo: 'invalido' }> | null {
   switch (cambio.campo) {
@@ -1320,6 +1467,9 @@ function aplicarCambio(
       break;
     case 'instrucciones':
       config.instruccionesPago = cambio.texto?.trim() || null;
+      break;
+    case 'valor_yako':
+      config.sumarValorYako = cambio.sumar;
       break;
   }
 

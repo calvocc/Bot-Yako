@@ -42,6 +42,8 @@ export interface PortadaPdf {
   dorsal?: string;
   /** Un partido: en vez del título va el marcador. */
   marcador?: MarcadorPdf;
+  /** La palabra junto a "YAKO" arriba de la portada; por defecto "ESTADÍSTICAS". */
+  marca?: string;
 }
 
 export interface MarcadorPdf {

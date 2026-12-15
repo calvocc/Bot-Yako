@@ -59,6 +59,15 @@ const enFrase = (c: CuentaNombrada): string => {
     : `«${nombre}»`;
 };
 
+/** " (mensualidad $80.000 + plataforma Yako $5.000)", o nada si no se sumó Yako. */
+const desglose = (valor: number, valorYako: number): string =>
+  valorYako > 0
+    ? ` (mensualidad ${pesos(valor - valorYako)} + plataforma Yako ${pesos(valorYako)})`
+    : '';
+
+/** Niños listados en "Suelen pagar tarde" de `/cartera`. */
+const MAXIMO_SUELE_TARDE = 10;
+
 const MODALIDAD = {
   pronto_pago: 'con pronto pago',
   en_fecha: 'en fecha',
@@ -84,6 +93,8 @@ export const textos = {
       prontoPago: { porcentaje: number; hastaDia: number } | null;
       instruccionesPago: string | null;
       cobrosDesde: string | null;
+      sumarValorYako: boolean;
+      valorYako: number;
     },
     aviso: string,
   ) =>
@@ -102,6 +113,13 @@ export const textos = {
           : 'no se usa'
       }`,
       `• Cómo pagar: ${c.instruccionesPago ?? 'sin definir'}`,
+      `• Valor de Yako: ${
+        !c.sumarValorYako
+          ? 'no se suma (lo paga la academia)'
+          : c.valorYako > 0
+            ? `se suma ${pesos(c.valorYako)} a cada mensualidad, en una línea aparte`
+            : 'tu academia no le paga a Yako, así que no se suma nada'
+      }`,
     ].join('\n'),
 
   botonPago: '💵 Registrar pago',
@@ -112,6 +130,13 @@ export const textos = {
   botonDescuentos: '🎓 Becas y descuentos',
   botonInstrucciones: '📝 Cómo pagar',
   botonCobroPuntual: '➕ Cobro puntual',
+  botonSumarYako: '➕ Sumar valor Yako',
+  botonQuitarYako: '➖ Quitar valor Yako',
+  yakoSumado:
+    '✅ Desde la próxima mensualidad se suma el valor de Yako por niño, en una línea aparte. El pronto pago no lo descuenta y a los becados no se les cobra. Las mensualidades que ya salieron no cambian.',
+  yakoExenta: 'Tu academia no le paga a Yako, así que no hay nada que sumar a las mensualidades.',
+  yakoQuitado:
+    '✅ Desde la próxima mensualidad ya no se suma el valor de Yako. Las que ya salieron no cambian.',
   botonActivar: '▶️ Activar cobros',
   botonPausar: '⏸️ Pausar cobros',
 
@@ -281,6 +306,11 @@ export const textos = {
         saldo: number;
         cuentas: number;
         diasAtraso: number;
+        sueleTarde: boolean;
+      }[];
+      sueleTarde: {
+        nombre: string;
+        historial: { pagadas: number; tardias: number; atrasoPromedio: number };
       }[];
       totalPendiente: number;
       totalVencido: number;
@@ -303,9 +333,10 @@ export const textos = {
         (p) =>
           `• ${p.nombre}${p.equipos.length ? ` (${p.equipos.join(', ')})` : ''}: ${pesos(p.saldo)}${
             p.cuentas > 1 ? `, ${p.cuentas} cobros` : ''
-          }${p.diasAtraso > 0 ? ` — ${p.diasAtraso} días de atraso` : ''}`,
+          }${p.diasAtraso > 0 ? ` — ${p.diasAtraso} días de atraso` : ''}${p.sueleTarde ? ' ⏰' : ''}`,
       );
     const resto = c.pendientes.length - maximo;
+    const tarde = c.sueleTarde.slice(0, MAXIMO_SUELE_TARDE);
 
     return [
       `📒 Cartera de ${academia}`,
@@ -319,8 +350,39 @@ export const textos = {
       `📅 ${mes(c.mes.periodo)}: ${c.mes.pagadas} de ${c.mes.generadas} mensualidades pagadas, ${pesos(c.mes.recaudado)} recaudado.`,
       `Con pronto pago: ${c.mes.prontoPago} · en fecha: ${c.mes.enFecha} · después del vencimiento: ${c.mes.tardio}`,
       ...(c.mes.descuentos > 0 ? [`Descuentos por pronto pago: ${pesos(c.mes.descuentos)}`] : []),
+      ...(tarde.length > 0
+        ? [
+            '',
+            '⏰ Suelen pagar tarde:',
+            ...tarde.map(
+              (t) =>
+                `• ${t.nombre}: ${t.historial.tardias} de ${t.historial.pagadas} cobros pagados después del vencimiento, ${t.historial.atrasoPromedio} día${t.historial.atrasoPromedio === 1 ? '' : 's'} en promedio`,
+            ),
+            ...(c.sueleTarde.length > tarde.length
+              ? [`… y ${c.sueleTarde.length - tarde.length} más.`]
+              : []),
+          ]
+        : []),
     ].join('\n');
   },
+
+  // --- Comprobante y paz y salvo ---
+  noDisponible: 'Ese documento no está disponible.',
+  pdfFallo: 'No pude generar el PDF. Inténtalo de nuevo en un momento.',
+  botonComprobante: (numero: string, monto: number, nino: string) =>
+    `🧾 ${numero} · ${pesos(monto)}${nino}`,
+  botonPazYSalvo: '📄 Paz y salvo',
+  botonComprobanteRecien: '🧾 Comprobante del pago',
+  sinPazYSalvo: (nino: string, vencido: number) =>
+    `⚠️ ${nino} tiene ${pesos(vencido)} vencidos: el paz y salvo sale cuando quede al día.`,
+  nadieEnPazYSalvo: 'Ningún niño está al día: todos tienen algo vencido.',
+  ninoInactivo: (nombre: string) => `${nombre} (inactivo)`,
+  elegirPazYSalvo: (conVencidas: number) =>
+    `¿De quién es el paz y salvo?${
+      conVencidas > 0
+        ? ` No aparecen ${conVencidas === 1 ? 'el niño' : `los ${conVencidas} niños`} con cobros vencidos.`
+        : ''
+    }`,
 
   // --- /mispagos ---
   sinHijos:
@@ -332,6 +394,7 @@ export const textos = {
       instruccionesPago: string | null;
       pendientes: (CuentaNombrada & {
         valor: number;
+        valorYako: number;
         valorProntoPago: number | null;
         prontoPagoHasta: string | null;
         venceEn: string;
@@ -359,7 +422,11 @@ export const textos = {
             // lo que se paga después del plazo, y la línea siguiente lo contrasta.
             return `⏳ ${nombreCuenta(c)}: debes ${pesos(c.valor - c.estado.pagado)}${
               c.estado.vencida ? ', ya venció' : `, vence ${fecha(c.venceEn)}`
-            }.${plazo}`;
+            }.${plazo}${
+              c.valorYako > 0
+                ? ` Incluye ${pesos(c.valorYako)} de la plataforma Yako, sin descuento.`
+                : ''
+            }`;
           }),
           ...h.pagadas.map(
             (p) =>
@@ -382,11 +449,12 @@ export const textos = {
     academia: string;
     periodo: Periodo;
     valor: number;
+    valorYako: number;
     venceEn: string;
     prontoPago: { porcentaje: number; hasta: string; valor: number } | null;
   }) =>
     [
-      `🧾 Ya está la mensualidad de ${mes(a.periodo)} de ${a.nino} en ${a.academia}: ${pesos(a.valor)}, vence ${fecha(a.venceEn)}.`,
+      `🧾 Ya está la mensualidad de ${mes(a.periodo)} de ${a.nino} en ${a.academia}: ${pesos(a.valor)}${desglose(a.valor, a.valorYako)}, vence ${fecha(a.venceEn)}.`,
       ...(a.prontoPago
         ? [
             `🏷️ Si pagas hasta ${fecha(a.prontoPago.hasta)} son ${pesos(a.prontoPago.valor)}: ahorras ${pesos(a.valor - a.prontoPago.valor)}.`,
@@ -400,23 +468,25 @@ export const textos = {
     monto: number;
     estado: EstadoCalculado;
   }) =>
-    a.estado.pagada
+    (a.estado.pagada
       ? `✅ Recibimos el pago de ${enFrase(a.cuenta)} de ${a.nino}. ¡Quedó al día${
           a.estado.descuentoAplicado > 0
             ? ` y ahorraste ${pesos(a.estado.descuentoAplicado)} por pronto pago`
             : ''
         }!`
-      : `✅ Recibimos un abono de ${pesos(a.monto)} a ${enFrase(a.cuenta)} de ${a.nino}. Saldo: ${pesos(a.estado.saldo)}.`,
+      : `✅ Recibimos un abono de ${pesos(a.monto)} a ${enFrase(a.cuenta)} de ${a.nino}. Saldo: ${pesos(a.estado.saldo)}.`) +
+    '\nEl comprobante está en /mispagos.',
   mensualidadCorregida: (a: {
     nino: string;
     academia: string;
     periodo: Periodo;
     valor: number;
+    valorYako: number;
     venceEn: string;
     prontoPago: { porcentaje: number; hasta: string; valor: number } | null;
   }) =>
     [
-      `🔁 La academia ${a.academia} corrigió la mensualidad de ${mes(a.periodo)} de ${a.nino}: ahora es de ${pesos(a.valor)} y vence ${fecha(a.venceEn)}. La anterior quedó anulada.`,
+      `🔁 La academia ${a.academia} corrigió la mensualidad de ${mes(a.periodo)} de ${a.nino}: ahora es de ${pesos(a.valor)}${desglose(a.valor, a.valorYako)} y vence ${fecha(a.venceEn)}. La anterior quedó anulada.`,
       ...(a.prontoPago
         ? [`🏷️ Si pagas hasta ${fecha(a.prontoPago.hasta)} son ${pesos(a.prontoPago.valor)}.`]
         : []),

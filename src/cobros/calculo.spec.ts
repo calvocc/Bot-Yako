@@ -4,6 +4,7 @@ import {
   descuentoDe,
   diasDeAtraso,
   estadoDeCuenta,
+  historialDe,
   leerDescuento,
   leerMonto,
   valorBaseDe,
@@ -11,6 +12,7 @@ import {
   leerFechaPago,
   leerVencimiento,
   recordatorioDe,
+  suelePagarTarde,
 } from './calculo';
 
 const ENERO = { anio: 2027, mes: 1 };
@@ -55,6 +57,7 @@ describe('condiciones congeladas de la mensualidad', () => {
     ).toEqual({
       valorBase: 80000,
       descuentoNino: 0,
+      valorYako: 0,
       valor: 80000,
       prontoPago: { porcentaje: 10, hasta: '2027-01-05', valor: 72000 },
       venceEn: '2027-01-10',
@@ -96,6 +99,69 @@ describe('condiciones congeladas de la mensualidad', () => {
         prontoPago: PRONTO,
       }),
     ).toBeNull();
+  });
+
+  describe('con el valor de Yako sumado', () => {
+    it('va en una línea aparte, dentro del valor, y el pronto pago no lo descuenta', () => {
+      expect(
+        condicionesMensualidad({
+          periodo: ENERO,
+          valorBase: 80000,
+          descuento: null,
+          diaVencimiento: 10,
+          prontoPago: PRONTO,
+          valorYako: 5000,
+        }),
+      ).toEqual({
+        valorBase: 80000,
+        descuentoNino: 0,
+        valorYako: 5000,
+        valor: 85000,
+        // 10% de 80.000, más los 5.000 completos.
+        prontoPago: { porcentaje: 10, hasta: '2027-01-05', valor: 77000 },
+        venceEn: '2027-01-10',
+      });
+    });
+
+    it('con descuento del niño, Yako se suma completo', () => {
+      const c = condicionesMensualidad({
+        periodo: ENERO,
+        valorBase: 80000,
+        descuento: { tipo: 'porcentaje', valor: 50 },
+        diaVencimiento: 10,
+        prontoPago: null,
+        valorYako: 5000,
+      });
+
+      expect(c?.valor).toBe(45000);
+      expect(c?.valorYako).toBe(5000);
+    });
+
+    it('a un niño becado no se le cobra nada, tampoco Yako', () => {
+      expect(
+        condicionesMensualidad({
+          periodo: ENERO,
+          valorBase: 80000,
+          descuento: { tipo: 'beca' },
+          diaVencimiento: 10,
+          prontoPago: null,
+          valorYako: 5000,
+        }),
+      ).toBeNull();
+    });
+
+    it('sin descuento real sobre la mensualidad no se ofrece pronto pago', () => {
+      expect(
+        condicionesMensualidad({
+          periodo: ENERO,
+          valorBase: 4,
+          descuento: null,
+          diaVencimiento: 10,
+          prontoPago: PRONTO,
+          valorYako: 5000,
+        })?.prontoPago,
+      ).toBeNull();
+    });
   });
 });
 
@@ -366,5 +432,21 @@ describe('saldo con un pago anotado tarde', () => {
   it('sin pagos posteriores, el saldo de un día dentro del plazo es el del descuento', () => {
     const alDia4 = estadoDeCuenta(cuenta, [{ monto: 20000, fecha: '2027-03-02' }], '2027-03-04');
     expect(alDia4).toMatchObject({ saldo: 52000, enProntoPago: true });
+  });
+});
+
+describe('historial de pago (señal para retención)', () => {
+  it('cuenta las tardías y su atraso promedio', () => {
+    expect(historialDe([0, 4, 0, 10])).toEqual({ pagadas: 4, tardias: 2, atrasoPromedio: 7 });
+    expect(historialDe([])).toEqual({ pagadas: 0, tardias: 0, atrasoPromedio: 0 });
+  });
+
+  it('suele pagar tarde: al menos 2 tardías y la mitad de lo pagado', () => {
+    expect(suelePagarTarde(historialDe([3, 5]))).toBe(true);
+    expect(suelePagarTarde(historialDe([3, 0, 5, 0]))).toBe(true);
+    expect(suelePagarTarde(historialDe([3, 0, 5, 0, 0]))).toBe(false);
+    // Una sola tardía es un descuido.
+    expect(suelePagarTarde(historialDe([20]))).toBe(false);
+    expect(suelePagarTarde(historialDe([0, 0, 0]))).toBe(false);
   });
 });

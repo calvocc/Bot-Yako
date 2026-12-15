@@ -525,7 +525,12 @@ function dibujarPortada(lienzo: Lienzo, portada: PortadaPdf, fecha: string): num
     pdf.restore();
   }
 
-  dibujarMarca(lienzo, 16, portada.marcador ? 'RESUMEN DE PARTIDO' : 'ESTADÍSTICAS', fecha);
+  dibujarMarca(
+    lienzo,
+    16,
+    portada.marca ?? (portada.marcador ? 'RESUMEN DE PARTIDO' : 'ESTADÍSTICAS'),
+    fecha,
+  );
 
   let y = 56;
 
