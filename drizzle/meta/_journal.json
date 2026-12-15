@@ -197,6 +197,13 @@
       "when": 1797293145522,
       "tag": "0027_cobros_familias",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1797342485143,
+      "tag": "0028_cobros_entrega_2a",
+      "breakpoints": true
     }
   ]
 }

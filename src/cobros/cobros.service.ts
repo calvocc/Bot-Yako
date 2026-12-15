@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
-import { DbService } from '../db/db.service';
+import { DbService, type EjecutorDb } from '../db/db.service';
 import {
   academias,
   configuracionCobros,
@@ -12,12 +12,13 @@ import {
   mensualidadesEquipo,
   pagosCobro,
   personas,
+  recordatoriosCobro,
 } from '../db/schema';
 import { NotificadorService } from '../facturacion/notificador.service';
 import { type Periodo, periodoDe, periodoSiguiente, primerDia } from '../facturacion/periodos';
 import { condicionEstaPersonaActiva } from '../jugadores/visibilidad';
 import { NinosService } from '../ninos/ninos.service';
-import { hoyLocal } from '../partidos/fechas';
+import { hoyLocal, ZONA_HORARIA } from '../partidos/fechas';
 import { textos } from '../textos/cobros';
 import {
   condicionesMensualidad,
@@ -25,9 +26,12 @@ import {
   diasDeAtraso,
   estadoDeCuenta,
   type EstadoCalculado,
+  fechaDePagoValida,
   type Modalidad,
   type PagoRegistrado,
+  recordatorioDe,
   valorBaseDe,
+  vencimientoValido,
 } from './calculo';
 
 export interface ConfiguracionCobros {
@@ -66,11 +70,28 @@ export interface NinoCobro {
   descuento: DescuentoNino | null;
 }
 
+export type ConceptoCobro = 'mensualidad' | ConceptoPuntual;
+
+export type ConceptoPuntual = 'matricula' | 'uniforme' | 'torneo' | 'viaje' | 'otro';
+
+export const CONCEPTOS_PUNTUALES: ConceptoPuntual[] = [
+  'matricula',
+  'uniforme',
+  'torneo',
+  'viaje',
+  'otro',
+];
+
 export interface CuentaConEstado {
   id: string;
+  academiaId: string;
+  academia: string;
   personaId: string;
   nombre: string;
-  concepto: string;
+  concepto: ConceptoCobro;
+  descripcion: string | null;
+  /** Día (hora de Colombia) en que se creó la cuenta. */
+  creadaEn: string;
   anio: number;
   mes: number;
   valor: number;
@@ -112,6 +133,8 @@ export interface CuentasDeHijo {
   instruccionesPago: string | null;
   pendientes: CuentaConEstado[];
   pagadas: {
+    concepto: ConceptoCobro;
+    descripcion: string | null;
     anio: number;
     mes: number;
     valor: number;
@@ -127,9 +150,46 @@ export type ResultadoPagoFamilia =
   | { tipo: 'no_existe' }
   | { tipo: 'no_pendiente' }
   | { tipo: 'monto_invalido' }
+  | { tipo: 'fecha_invalida' }
   | { tipo: 'excede'; saldo: number };
 
 export type ResultadoAnular = { tipo: 'anulada' } | { tipo: 'no_existe' } | { tipo: 'tiene_pagos' };
+
+export type ResultadoReemitir =
+  | { tipo: 'reemitida'; valor: number; venceEn: string }
+  /** Con la configuración de hoy no hay nada que cobrarle (beca, inactivo o sin valor). */
+  | { tipo: 'sin_cobro' }
+  | { tipo: 'no_existe' }
+  | { tipo: 'tiene_pagos' };
+
+/** A quién se le hace un cobro puntual. */
+export type DestinoCobro =
+  { tipo: 'nino'; personaId: string } | { tipo: 'equipo'; equipoId: string } | { tipo: 'academia' };
+
+export interface CobroPuntual {
+  academiaId: string;
+  concepto: ConceptoPuntual;
+  descripcion: string | null;
+  valor: number;
+  venceEn: string;
+  destino: DestinoCobro;
+  usuarioId: string | null;
+  /**
+   * Id de la confirmación (un uuid por pantalla de confirmación): si llega
+   * dos veces, el segundo intento no crea nada.
+   */
+  solicitud?: string;
+  hoy?: string;
+}
+
+export type ResultadoCobroPuntual =
+  | { tipo: 'creado'; cantidad: number }
+  | { tipo: 'ya_creado' }
+  | { tipo: 'sin_ninos' }
+  | { tipo: 'invalido'; motivo: 'valor' | 'vencimiento' | 'descripcion' };
+
+/** Tope de un cobro puntual: evita un cero de más al escribir el valor. */
+export const VALOR_MAXIMO_PUNTUAL = 20_000_000;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -444,42 +504,16 @@ export class CobrosService {
       await this.ninos.aplicarCierres(hoy, config.academiaId);
 
       const ninos = await this.sinMensualidad(config.academiaId, periodo, hoy);
-      const prontoPago =
-        config.prontoPagoPorcentaje && config.prontoPagoHastaDia
-          ? { porcentaje: config.prontoPagoPorcentaje, hastaDia: config.prontoPagoHastaDia }
-          : null;
+      const prontoPago = prontoPagoDe(config);
 
       for (const nino of ninos) {
-        const valorBase = valorBaseDe(config.valorMensualidad, nino.valoresEquipo);
-
-        if (valorBase === null) continue;
-
-        const condiciones = condicionesMensualidad({
-          periodo,
-          valorBase,
-          descuento: nino.descuento,
-          diaVencimiento: config.diaVencimiento,
-          prontoPago,
-        });
+        const condiciones = condicionesDeNino(config, prontoPago, nino, periodo);
 
         if (!condiciones) continue;
 
         const [cuenta] = await this.db.db
           .insert(cuentasCobro)
-          .values({
-            academiaId: config.academiaId,
-            personaId: nino.personaId,
-            concepto: 'mensualidad',
-            anio: periodo.anio,
-            mes: periodo.mes,
-            valorBase: condiciones.valorBase,
-            descuentoNino: condiciones.descuentoNino,
-            valor: condiciones.valor,
-            prontoPagoPorcentaje: condiciones.prontoPago?.porcentaje ?? null,
-            prontoPagoHasta: condiciones.prontoPago?.hasta ?? null,
-            valorProntoPago: condiciones.prontoPago?.valor ?? null,
-            venceEn: condiciones.venceEn,
-          })
+          .values(filaMensualidad(config.academiaId, nino.personaId, periodo, condiciones))
           .onConflictDoNothing()
           .returning({ id: cuentasCobro.id });
 
@@ -524,21 +558,26 @@ export class CobrosService {
   }
 
   /**
-   * Registra un pago (o abono) sobre una cuenta, con fecha de hoy: esa fecha
-   * decide si alcanzó el pronto pago. No acepta más que el saldo.
+   * Registra un pago (o abono) sobre una cuenta. `fecha` es el día en que
+   * pagó la familia (por defecto hoy, hasta `DIAS_ATRAS_PAGO` atrás): decide
+   * si alcanzó el pronto pago o si fue tardío. No acepta más que el saldo
+   * que había ese día.
    */
   async registrarPago(entrada: {
     academiaId: string;
     cuentaId: string;
     monto: number;
     medio: MedioPago;
+    fecha?: string;
     referencia?: string | null;
     usuarioId?: string | null;
     hoy?: string;
   }): Promise<ResultadoPagoFamilia> {
     const hoy = entrada.hoy ?? hoyLocal();
+    const fecha = entrada.fecha ?? hoy;
 
     if (!Number.isInteger(entrada.monto) || entrada.monto <= 0) return { tipo: 'monto_invalido' };
+    if (!fechaDePagoValida(fecha, hoy)) return { tipo: 'fecha_invalida' };
     if (!UUID.test(entrada.cuentaId)) return { tipo: 'no_existe' };
 
     const resultado = await this.db.db.transaction(async (tx) => {
@@ -552,6 +591,8 @@ export class CobrosService {
           valorProntoPago: cuentasCobro.valorProntoPago,
           anio: cuentasCobro.anio,
           mes: cuentasCobro.mes,
+          concepto: cuentasCobro.concepto,
+          descripcion: cuentasCobro.descripcion,
         })
         .from(cuentasCobro)
         .where(
@@ -570,7 +611,8 @@ export class CobrosService {
         .select({ monto: pagosCobro.monto, fecha: pagosCobro.fecha })
         .from(pagosCobro)
         .where(eq(pagosCobro.cuentaId, entrada.cuentaId));
-      const antes = estadoDeCuenta(cuenta, pagos, hoy);
+      // El saldo del día del pago: si fue dentro del pronto pago, con descuento.
+      const antes = estadoDeCuenta(cuenta, pagos, fecha);
 
       if (antes.pagada) return { tipo: 'no_pendiente' as const };
       if (entrada.monto > antes.saldo) return { tipo: 'excede' as const, saldo: antes.saldo };
@@ -578,13 +620,13 @@ export class CobrosService {
       await tx.insert(pagosCobro).values({
         cuentaId: entrada.cuentaId,
         monto: entrada.monto,
-        fecha: hoy,
+        fecha,
         medio: entrada.medio,
         referencia: entrada.referencia?.trim() || null,
         registradoPor: entrada.usuarioId ?? null,
       });
 
-      const estado = estadoDeCuenta(cuenta, [...pagos, { monto: entrada.monto, fecha: hoy }], hoy);
+      const estado = estadoDeCuenta(cuenta, [...pagos, { monto: entrada.monto, fecha }], hoy);
 
       await tx
         .update(cuentasCobro)
@@ -617,7 +659,7 @@ export class CobrosService {
       cuenta.personaId,
       textos.pagoRecibido({
         nino: persona?.nombre ?? '',
-        periodo: { anio: cuenta.anio, mes: cuenta.mes },
+        cuenta,
         monto: entrada.monto,
         estado,
       }),
@@ -626,7 +668,11 @@ export class CobrosService {
     return { tipo: 'registrado', estado };
   }
 
-  /** Anula una cuenta sin pagos (un cobro que no correspondía). */
+  /**
+   * Anula una cuenta sin pagos (un cobro que no correspondía). Una
+   * mensualidad anulada así no se vuelve a generar ese mes; para corregirla
+   * está `reemitir`.
+   */
   async anular(
     academiaId: string,
     cuentaId: string,
@@ -647,11 +693,282 @@ export class CobrosService {
 
       await tx
         .update(cuentasCobro)
-        .set({ estado: 'anulada', anuladaPor: usuarioId })
+        .set({ estado: 'anulada', anuladaPor: usuarioId, motivoAnulacion: 'no_cobrar' })
         .where(eq(cuentasCobro.id, cuentaId));
 
       return { tipo: 'anulada' };
     });
+  }
+
+  /**
+   * Corrige una mensualidad sin pagos: la anula y genera la del mismo mes
+   * con la configuración de hoy (valor del equipo, descuento del niño, pronto
+   * pago y vencimiento). Si con esa configuración no hay nada que cobrar, la
+   * deja anulada sin reemplazo y la tarea diaria no la vuelve a generar.
+   */
+  async reemitir(
+    academiaId: string,
+    cuentaId: string,
+    usuarioId: string | null,
+    hoy: string = hoyLocal(),
+  ): Promise<ResultadoReemitir> {
+    if (!UUID.test(cuentaId)) return { tipo: 'no_existe' };
+
+    const resultado = await this.db.db.transaction(async (tx) => {
+      const [cuenta] = await tx
+        .select({
+          personaId: cuentasCobro.personaId,
+          nombre: personas.nombre,
+          academia: academias.nombre,
+          concepto: cuentasCobro.concepto,
+          estado: cuentasCobro.estado,
+          pagado: cuentasCobro.pagado,
+          anio: cuentasCobro.anio,
+          mes: cuentasCobro.mes,
+        })
+        .from(cuentasCobro)
+        .innerJoin(personas, eq(personas.id, cuentasCobro.personaId))
+        .innerJoin(academias, eq(academias.id, cuentasCobro.academiaId))
+        .where(and(eq(cuentasCobro.id, cuentaId), eq(cuentasCobro.academiaId, academiaId)))
+        .for('update', { of: cuentasCobro })
+        .limit(1);
+
+      if (!cuenta || cuenta.estado !== 'pendiente' || cuenta.concepto !== 'mensualidad') {
+        return { tipo: 'no_existe' as const };
+      }
+      if (cuenta.pagado > 0) return { tipo: 'tiene_pagos' as const };
+
+      await tx
+        .update(cuentasCobro)
+        .set({ estado: 'anulada', anuladaPor: usuarioId, motivoAnulacion: 'reemitir' })
+        .where(eq(cuentasCobro.id, cuentaId));
+
+      const periodo = { anio: cuenta.anio, mes: cuenta.mes };
+      const [config] = await tx
+        .select({
+          valorMensualidad: configuracionCobros.valorMensualidad,
+          diaVencimiento: configuracionCobros.diaVencimiento,
+          prontoPagoPorcentaje: configuracionCobros.prontoPagoPorcentaje,
+          prontoPagoHastaDia: configuracionCobros.prontoPagoHastaDia,
+        })
+        .from(configuracionCobros)
+        .where(eq(configuracionCobros.academiaId, academiaId))
+        .limit(1);
+      const [nino] = config
+        ? // Puede ser de un mes pasado de un niño que hoy ya está inactivo: se
+          // corrige igual, con sus equipos y su descuento, sin exigir que siga activo.
+          await this.sinMensualidad(academiaId, periodo, hoy, {
+            personaId: cuenta.personaId,
+            tx,
+            exigirActivo: false,
+          })
+        : [];
+      const condiciones =
+        config && nino ? condicionesDeNino(config, prontoPagoDe(config), nino, periodo) : null;
+
+      if (!condiciones) {
+        // Nada que cobrar: queda como "no cobrar" para que la tarea no la genere.
+        await tx
+          .update(cuentasCobro)
+          .set({ motivoAnulacion: 'no_cobrar' })
+          .where(eq(cuentasCobro.id, cuentaId));
+        return { tipo: 'sin_cobro' as const };
+      }
+
+      await tx.insert(cuentasCobro).values({
+        ...filaMensualidad(academiaId, cuenta.personaId, periodo, condiciones),
+        reemplazaA: cuentaId,
+        creadoPor: usuarioId,
+      });
+
+      return { tipo: 'reemitida' as const, condiciones, cuenta, periodo };
+    });
+
+    if (resultado.tipo !== 'reemitida') return resultado;
+
+    const { condiciones, cuenta, periodo } = resultado;
+
+    await this.notificador.avisarTutores(
+      cuenta.personaId,
+      textos.mensualidadCorregida({
+        nino: cuenta.nombre,
+        academia: cuenta.academia,
+        periodo,
+        valor: condiciones.valor,
+        venceEn: condiciones.venceEn,
+        prontoPago: condiciones.prontoPago,
+      }),
+    );
+
+    return { tipo: 'reemitida', valor: condiciones.valor, venceEn: condiciones.venceEn };
+  }
+
+  /** Los niños activos a los que les llegaría un cobro puntual. */
+  async destinatarios(
+    academiaId: string,
+    destino: DestinoCobro,
+    hoy: string = hoyLocal(),
+  ): Promise<{ personaId: string; nombre: string }[]> {
+    if (destino.tipo === 'nino' && !UUID.test(destino.personaId)) return [];
+    if (destino.tipo === 'equipo' && !UUID.test(destino.equipoId)) return [];
+
+    // Igual que la mensualidad: todo niño activo de la academia, tenga o no
+    // ficha en un equipo; para un equipo, los que tienen ficha activa en él.
+    return this.db.db
+      .select({ personaId: personas.id, nombre: personas.nombre })
+      .from(personas)
+      .where(
+        and(
+          eq(personas.academiaId, academiaId),
+          condicionEstaPersonaActiva(hoy),
+          destino.tipo === 'nino' ? eq(personas.id, destino.personaId) : undefined,
+          destino.tipo === 'equipo'
+            ? sql`exists (select 1 from jugadores j join equipos e on e.id = j.equipo_id where j.persona_id = ${personas.id} and j.activo and j.equipo_id = ${destino.equipoId} and e.academia_id = ${academiaId})`
+            : undefined,
+        ),
+      )
+      .orderBy(asc(personas.nombre));
+  }
+
+  /**
+   * Cobro puntual (matrícula, uniforme, torneo, viaje u otro) a un niño, a
+   * un equipo o a toda la academia: una cuenta por niño activo, con valor y
+   * vencimiento fijos, sin pronto pago ni becas. Admite abonos como la
+   * mensualidad y avisa a los papás.
+   */
+  async crearCobroPuntual(entrada: CobroPuntual): Promise<ResultadoCobroPuntual> {
+    const hoy = entrada.hoy ?? hoyLocal();
+    const descripcion = entrada.descripcion?.trim() || null;
+
+    if (
+      !Number.isInteger(entrada.valor) ||
+      entrada.valor <= 0 ||
+      entrada.valor > VALOR_MAXIMO_PUNTUAL
+    ) {
+      return { tipo: 'invalido', motivo: 'valor' };
+    }
+    if (!vencimientoValido(entrada.venceEn, hoy))
+      return { tipo: 'invalido', motivo: 'vencimiento' };
+    if (
+      !CONCEPTOS_PUNTUALES.includes(entrada.concepto) ||
+      (entrada.concepto === 'otro' && !descripcion) ||
+      (descripcion?.length ?? 0) > 100
+    ) {
+      return { tipo: 'invalido', motivo: 'descripcion' };
+    }
+
+    const ninos = await this.destinatarios(entrada.academiaId, entrada.destino, hoy);
+
+    if (ninos.length === 0) return { tipo: 'sin_ninos' };
+
+    const periodo = periodoDe(hoy);
+    const creadas = await this.db.db
+      .insert(cuentasCobro)
+      .values(
+        ninos.map((n) => ({
+          academiaId: entrada.academiaId,
+          personaId: n.personaId,
+          concepto: entrada.concepto,
+          anio: periodo.anio,
+          mes: periodo.mes,
+          descripcion,
+          valorBase: entrada.valor,
+          valor: entrada.valor,
+          venceEn: entrada.venceEn,
+          creadoPor: entrada.usuarioId,
+          solicitud: entrada.solicitud && UUID.test(entrada.solicitud) ? entrada.solicitud : null,
+        })),
+      )
+      .onConflictDoNothing()
+      .returning({ personaId: cuentasCobro.personaId });
+
+    // La misma confirmación otra vez (doble toque o reintento del webhook).
+    if (creadas.length === 0) return { tipo: 'ya_creado' };
+
+    const [academia] = await this.db.db
+      .select({ nombre: academias.nombre })
+      .from(academias)
+      .where(eq(academias.id, entrada.academiaId))
+      .limit(1);
+    const nombres = new Map(ninos.map((n) => [n.personaId, n.nombre]));
+
+    // Toda la academia pueden ser cientos de niños: una consulta y envíos en
+    // paralelo acotado, no uno por niño en serie dentro del webhook.
+    await this.notificador.avisarTutoresVarios(
+      creadas.map((c) => ({
+        personaId: c.personaId,
+        texto: textos.cobroPuntualGenerado({
+          nino: nombres.get(c.personaId) ?? '',
+          academia: academia?.nombre ?? '',
+          cuenta: { concepto: entrada.concepto, descripcion, anio: periodo.anio, mes: periodo.mes },
+          valor: entrada.valor,
+          venceEn: entrada.venceEn,
+        }),
+      })),
+    );
+
+    this.logger.log(`Cobro puntual (${entrada.concepto}) para ${creadas.length} niños`);
+
+    return { tipo: 'creado', cantidad: creadas.length };
+  }
+
+  /**
+   * Recordatorios a los papás de las cuentas pendientes (`recordatorioDe`):
+   * fin del pronto pago, vencimiento y atrasos. Cada uno sale una sola vez
+   * por cuenta aunque la tarea corra dos veces. No salen en academias en
+   * solo lectura, igual que las mensualidades.
+   */
+  async enviarRecordatorios(hoy: string = hoyLocal()): Promise<number> {
+    const cuentas = await this.cuentasConEstado(
+      and(
+        eq(cuentasCobro.estado, 'pendiente'),
+        sql`not exists (select 1 from cuentas_academia ca where ca.academia_id = ${cuentasCobro.academiaId} and ca.estado = 'solo_lectura')`,
+      ),
+      hoy,
+    );
+    let enviados = 0;
+
+    for (const c of cuentas) {
+      const tipo = recordatorioDe(c, c.estado, hoy);
+
+      if (!tipo || c.estado.pagada) continue;
+
+      const [nuevo] = await this.db.db
+        .insert(recordatoriosCobro)
+        .values({ cuentaId: c.id, tipo, enviadoEn: hoy })
+        .onConflictDoNothing()
+        .returning({ cuentaId: recordatoriosCobro.cuentaId });
+
+      if (!nuevo) continue;
+
+      const entregados = await this.notificador.avisarTutores(
+        c.personaId,
+        textos.recordatorio(tipo, {
+          nino: c.nombre,
+          academia: c.academia,
+          cuenta: c,
+          saldo: c.estado.saldo,
+          sinDescuento: c.valor - c.estado.pagado,
+          venceEn: c.venceEn,
+          prontoPagoHasta: c.prontoPagoHasta,
+          diasAtraso: diasDeAtraso(c.venceEn, hoy),
+        }),
+      );
+
+      if (entregados > 0) {
+        enviados++;
+      } else {
+        // Sin papás que lo reciban (no vinculados o sin chat abierto con el
+        // bot): se libera para que le llegue si se vinculan antes del plazo.
+        await this.db.db
+          .delete(recordatoriosCobro)
+          .where(and(eq(recordatoriosCobro.cuentaId, c.id), eq(recordatoriosCobro.tipo, tipo)));
+      }
+    }
+
+    if (enviados > 0) this.logger.log(`Recordatorios de cobro el ${hoy}: ${enviados}`);
+
+    return enviados;
   }
 
   /** Quién debe, cuánto y desde cuándo, más cómo se pagó el mes en curso. */
@@ -701,6 +1018,7 @@ export class CobrosService {
       .where(
         and(
           eq(cuentasCobro.academiaId, academiaId),
+          eq(cuentasCobro.concepto, 'mensualidad'),
           eq(cuentasCobro.anio, periodo.anio),
           eq(cuentasCobro.mes, periodo.mes),
           ne(cuentasCobro.estado, 'anulada'),
@@ -746,6 +1064,8 @@ export class CobrosService {
     const pagadas = await this.db.db
       .select({
         personaId: cuentasCobro.personaId,
+        concepto: cuentasCobro.concepto,
+        descripcion: cuentasCobro.descripcion,
         anio: cuentasCobro.anio,
         mes: cuentasCobro.mes,
         valor: cuentasCobro.pagado,
@@ -754,7 +1074,7 @@ export class CobrosService {
       })
       .from(cuentasCobro)
       .where(and(inArray(cuentasCobro.personaId, ids), eq(cuentasCobro.estado, 'pagada')))
-      .orderBy(desc(cuentasCobro.anio), desc(cuentasCobro.mes));
+      .orderBy(desc(cuentasCobro.pagadaEn), desc(cuentasCobro.anio), desc(cuentasCobro.mes));
 
     return hijos.map((h) => ({
       ...h,
@@ -763,6 +1083,8 @@ export class CobrosService {
         .filter((p) => p.personaId === h.personaId)
         .slice(0, 3)
         .map((p) => ({
+          concepto: p.concepto,
+          descripcion: p.descripcion,
           anio: p.anio,
           mes: p.mes,
           valor: p.valor,
@@ -779,9 +1101,13 @@ export class CobrosService {
     const cuentas = await this.db.db
       .select({
         id: cuentasCobro.id,
+        academiaId: cuentasCobro.academiaId,
+        academia: academias.nombre,
         personaId: cuentasCobro.personaId,
         nombre: personas.nombre,
         concepto: cuentasCobro.concepto,
+        descripcion: cuentasCobro.descripcion,
+        creadaEn: sql<string>`(${cuentasCobro.creadoEn} at time zone ${ZONA_HORARIA})::date::text`,
         anio: cuentasCobro.anio,
         mes: cuentasCobro.mes,
         valor: cuentasCobro.valor,
@@ -791,8 +1117,15 @@ export class CobrosService {
       })
       .from(cuentasCobro)
       .innerJoin(personas, eq(personas.id, cuentasCobro.personaId))
+      .innerJoin(academias, eq(academias.id, cuentasCobro.academiaId))
       .where(condicion)
-      .orderBy(asc(cuentasCobro.anio), asc(cuentasCobro.mes), asc(personas.nombre));
+      .orderBy(
+        asc(cuentasCobro.venceEn),
+        asc(cuentasCobro.anio),
+        asc(cuentasCobro.mes),
+        asc(personas.nombre),
+        asc(cuentasCobro.creadoEn),
+      );
 
     if (cuentas.length === 0) return [];
 
@@ -818,9 +1151,17 @@ export class CobrosService {
     }));
   }
 
-  /** Niños activos hoy sin mensualidad en `periodo`, con lo que define su valor. */
-  private async sinMensualidad(academiaId: string, periodo: Periodo, hoy: string) {
-    const filas = await this.db.db
+  /**
+   * Niños activos hoy sin mensualidad en `periodo`, con lo que define su
+   * valor. Una mensualidad anulada para corregirla no cuenta.
+   */
+  private async sinMensualidad(
+    academiaId: string,
+    periodo: Periodo,
+    hoy: string,
+    opciones: { personaId?: string; tx?: EjecutorDb; exigirActivo?: boolean } = {},
+  ) {
+    const filas = await (opciones.tx ?? this.db.db)
       .select({
         personaId: personas.id,
         nombre: personas.nombre,
@@ -838,8 +1179,9 @@ export class CobrosService {
       .where(
         and(
           eq(personas.academiaId, academiaId),
-          condicionEstaPersonaActiva(hoy),
-          sql`not exists (select 1 from cuentas_cobro c where c.persona_id = ${personas.id} and c.concepto = 'mensualidad' and c.anio = ${periodo.anio} and c.mes = ${periodo.mes})`,
+          opciones.exigirActivo === false ? undefined : condicionEstaPersonaActiva(hoy),
+          opciones.personaId ? eq(personas.id, opciones.personaId) : undefined,
+          sql`not exists (select 1 from cuentas_cobro c where c.persona_id = ${personas.id} and c.concepto = 'mensualidad' and c.anio = ${periodo.anio} and c.mes = ${periodo.mes} and c.motivo_anulacion is distinct from 'reemitir')`,
         ),
       )
       .groupBy(personas.id, descuentosNino.personaId);
@@ -867,6 +1209,61 @@ export class CobrosService {
 
     return mapa;
   }
+}
+
+interface ConfigMensualidad {
+  valorMensualidad: number | null;
+  diaVencimiento: number;
+  prontoPagoPorcentaje: number | null;
+  prontoPagoHastaDia: number | null;
+}
+
+function prontoPagoDe(config: ConfigMensualidad) {
+  return config.prontoPagoPorcentaje && config.prontoPagoHastaDia
+    ? { porcentaje: config.prontoPagoPorcentaje, hastaDia: config.prontoPagoHastaDia }
+    : null;
+}
+
+/** Condiciones de la mensualidad de un niño, o `null` si no hay nada que cobrarle. */
+function condicionesDeNino(
+  config: ConfigMensualidad,
+  prontoPago: ReturnType<typeof prontoPagoDe>,
+  nino: { valoresEquipo: (number | null)[]; descuento: DescuentoNino | null },
+  periodo: Periodo,
+) {
+  const valorBase = valorBaseDe(config.valorMensualidad, nino.valoresEquipo);
+
+  if (valorBase === null) return null;
+
+  return condicionesMensualidad({
+    periodo,
+    valorBase,
+    descuento: nino.descuento,
+    diaVencimiento: config.diaVencimiento,
+    prontoPago,
+  });
+}
+
+function filaMensualidad(
+  academiaId: string,
+  personaId: string,
+  periodo: Periodo,
+  condiciones: NonNullable<ReturnType<typeof condicionesMensualidad>>,
+) {
+  return {
+    academiaId,
+    personaId,
+    concepto: 'mensualidad' as const,
+    anio: periodo.anio,
+    mes: periodo.mes,
+    valorBase: condiciones.valorBase,
+    descuentoNino: condiciones.descuentoNino,
+    valor: condiciones.valor,
+    prontoPagoPorcentaje: condiciones.prontoPago?.porcentaje ?? null,
+    prontoPagoHasta: condiciones.prontoPago?.hasta ?? null,
+    valorProntoPago: condiciones.prontoPago?.valor ?? null,
+    venceEn: condiciones.venceEn,
+  };
 }
 
 function descuentoDeFila(tipo: string | null, valor: number | null): DescuentoNino | null {

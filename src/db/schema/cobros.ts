@@ -1,10 +1,12 @@
 import { sql } from 'drizzle-orm';
 import {
+  type AnyPgColumn,
   check,
   date,
   index,
   integer,
   pgTable,
+  primaryKey,
   smallint,
   text,
   timestamp,
@@ -16,7 +18,9 @@ import {
   estadoCuentaCobroEnum,
   medioPagoFamiliaEnum,
   modalidadPagoEnum,
+  motivoAnulacionCobroEnum,
   tipoDescuentoNinoEnum,
+  tipoRecordatorioCobroEnum,
 } from './enums';
 import { usuarios } from './identidad';
 import { academias, equipos, personas } from './organizacion';
@@ -139,18 +143,46 @@ export const cuentasCobro = pgTable(
     descuentoAplicado: integer('descuento_aplicado').notNull().default(0),
     pagadaEn: date('pagada_en'),
     anuladaPor: uuid('anulada_por').references(() => usuarios.id, { onDelete: 'set null' }),
+    motivoAnulacion: motivoAnulacionCobroEnum('motivo_anulacion'),
+    /** La mensualidad anulada que esta corrige (reemitir). */
+    reemplazaA: uuid('reemplaza_a').references((): AnyPgColumn => cuentasCobro.id),
+    /** Quién creó el cobro puntual; vacío en las mensualidades de la tarea diaria. */
+    creadoPor: uuid('creado_por').references(() => usuarios.id, { onDelete: 'set null' }),
+    /**
+     * Confirmación de `/cobros` que creó este cobro puntual: un doble toque o
+     * un reintento del webhook trae la misma y no duplica el lote.
+     */
+    solicitud: uuid('solicitud'),
     creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     // La tarea diaria corre todos los días: una mensualidad por niño y mes.
+    // Una anulada para corregirla no cuenta, para que salga la corregida; una
+    // anulada para no cobrarla sí, para que la tarea no la vuelva a generar.
     uniqueIndex('cuentas_cobro_mensualidad_key')
       .on(t.personaId, t.anio, t.mes)
-      .where(sql`concepto = 'mensualidad'`),
+      .where(sql`concepto = 'mensualidad' and motivo_anulacion is distinct from 'reemitir'`),
     index('idx_cuentas_cobro_academia_estado').on(t.academiaId, t.estado),
     index('idx_cuentas_cobro_persona').on(t.personaId),
     // Resumen del mes en `/cartera` sin recorrer todo el historial de la academia.
     index('idx_cuentas_cobro_academia_periodo').on(t.academiaId, t.anio, t.mes),
+    uniqueIndex('cuentas_cobro_solicitud_key')
+      .on(t.solicitud, t.personaId)
+      .where(sql`solicitud is not null`),
+    // Para seguir la cadena de correcciones de una mensualidad.
+    index('idx_cuentas_cobro_reemplaza_a')
+      .on(t.reemplazaA)
+      .where(sql`reemplaza_a is not null`),
     check('cuentas_cobro_mes_check', sql`${t.mes} between 1 and 12`),
+    check(
+      'cuentas_cobro_motivo_anulacion_check',
+      sql`${t.motivoAnulacion} is null or ${t.estado} = 'anulada'`,
+    ),
+    // Solo una mensualidad se corrige y vuelve a generar.
+    check(
+      'cuentas_cobro_reemplaza_a_check',
+      sql`${t.reemplazaA} is null or ${t.concepto} = 'mensualidad'`,
+    ),
     check(
       'cuentas_cobro_valores_check',
       sql`${t.valorBase} >= 0 and ${t.descuentoNino} >= 0 and ${t.valor} = ${t.valorBase} - ${t.descuentoNino} and ${t.valor} > 0 and ${t.pagado} >= 0 and ${t.descuentoAplicado} >= 0`,
@@ -182,4 +214,20 @@ export const pagosCobro = pgTable(
     index('idx_pagos_cobro_cuenta').on(t.cuentaId),
     check('pagos_cobro_monto_check', sql`${t.monto} > 0`),
   ],
+);
+
+/**
+ * Recordatorios ya enviados: la tarea diaria puede correr más de una vez al
+ * día y un papá no recibe dos veces el mismo aviso de la misma cuenta.
+ */
+export const recordatoriosCobro = pgTable(
+  'recordatorios_cobro',
+  {
+    cuentaId: uuid('cuenta_id')
+      .notNull()
+      .references(() => cuentasCobro.id),
+    tipo: tipoRecordatorioCobroEnum('tipo').notNull(),
+    enviadoEn: date('enviado_en').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.cuentaId, t.tipo] })],
 );

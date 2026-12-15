@@ -246,12 +246,14 @@ Va en su propio PR, encima del PR #69 (sprint 1). Se respeta la sección 0: migr
 ## 3c. Fase 1B, entrega 1: mensualidades a las familias con pago manual
 
 Wompi todavía no se vincula: los pagos se registran a mano desde el bot. Decisiones del usuario:
+
 - **La cuenta es por niño**, no por familia. Funciona aunque los papás no usen el bot. El descuento por hermanos se carga como descuento de cada hermano.
 - **Valor por equipo con ajuste por niño**: mensualidad general de la academia, valor propio por equipo o categoría (un niño en dos equipos paga el más alto) y, por niño, beca completa, porcentaje o valor fijo.
 - **Mes anticipado**: el día 1 sale la mensualidad del mes que empieza. Vence el día que elija la academia (por defecto el 10). El pronto pago va del día 1 al día que elija la academia, que no puede pasar del vencimiento.
 - **Abonos**: se registran varios pagos por cuenta y queda el saldo. El pronto pago aplica si lo pagado hasta la fecha límite cubre el valor con descuento; si no, hay que cubrir el valor completo y la cuenta queda "en fecha" o "tardía" según el día en que se completó.
 
 Qué trae:
+
 - Migración `0027_cobros_familias`, solo tablas nuevas: `configuracion_cobros`, `mensualidades_equipo`, `descuentos_nino`, `cuentas_cobro` (condiciones congeladas, modalidad de pago y descuento aplicado) y `pagos_cobro`. **Ninguna academia cobra hasta configurar y activar `/cobros`**: la del prototipo no recibe mensualidades ni avisos.
 - `src/cobros/calculo.ts` con las reglas puras y sus specs.
 - `/cobros` (admin): mensualidad general, vencimiento, pronto pago, valor por equipo, becas y descuentos, cómo pagar, activar o pausar, registrar pagos y abonos (efectivo, transferencia u otro) y anular una mensualidad sin abonos. Activar el día 1 cobra ese mes; cualquier otro día, desde el mes siguiente.
@@ -260,7 +262,16 @@ Qué trae:
 - La tarea diaria genera las mensualidades del mes (un niño activado a mitad de mes recibe la suya al día siguiente) y avisa a los papás vinculados por el chat privado: al salir la mensualidad y al registrar un pago.
 - El pago manual vale con la fecha en que se registra.
 
-Queda para la entrega 2: recordatorios antes y después del vencimiento, cobros puntuales (matrícula, uniforme, torneo, viaje), comprobante y paz y salvo en PDF, sumar el valor de Yako a la mensualidad, fecha del pago distinta de la del registro, reemitir una mensualidad anulada (hoy anular la deja fuera de ese mes: el índice único por niño y mes no la vuelve a generar, lo que sirve para "no cobrar este mes" pero no para "corregir y reemitir") y los atrasos como señal para la Fase 3. Wompi (con la cuenta de cada academia) va cuando se vincule.
+## 3d. Fase 1B, entrega 2a: cobros puntuales, fecha real del pago, corregir una mensualidad y recordatorios
+
+Todo desde `/cobros`, sin pasarela, sobre las mismas cuentas de la entrega 1. Migración `0028_cobros_entrega_2a`, solo aditiva: columnas nuevas en `cuentas_cobro` (`motivo_anulacion`, `reemplaza_a`, `creado_por`, `solicitud`), la tabla `recordatorios_cobro`, dos índices y dos checks nuevos, y el índice único de la mensualidad recreado con una condición más amplia (no cambia ninguna fila). Se ensayó en una copia con datos y huellas por tabla: las tablas existentes quedan idénticas.
+
+- **Cobros puntuales** (➕ Cobro puntual): matrícula, uniforme, torneo, viaje u otro, con detalle opcional (obligatorio en "otro"), valor por niño y vencimiento. Se le cobra a un niño, a un equipo (los que tienen ficha activa en él) o a toda la academia (todo niño activo, como la mensualidad). Sin pronto pago ni becas; admiten abonos, salen en `/cartera` y `/mispagos` y les llega un aviso a los papás (una consulta y envíos en paralelo acotado, no uno por niño en serie). Cada pantalla de confirmación tiene su id (`solicitud`): un doble toque en Crear o un reintento del webhook no duplica el lote. El resumen del mes de `/cartera` sigue contando solo mensualidades.
+- **Fecha real del pago**: al registrar un pago se pregunta qué día pagó la familia (hoy, ayer o una fecha de hasta 90 días atrás, nunca futura). Esa fecha decide el pronto pago y si fue tardío, y el saldo que se muestra es el de ese día: un pago del día 4 anotado el 8 vale con descuento. Ese saldo nunca pasa de lo que falta para el valor completo (si ya abonaron después del plazo, el descuento no aplica).
+- **Anular o corregir**: anular pregunta el motivo. _No cobrar_ la deja anulada y la tarea diaria no la vuelve a generar. _Corregir y volver a generar_ (solo mensualidades sin abonos) la anula y genera la del mismo mes con la configuración de hoy (valor del equipo, beca o descuento, pronto pago y vencimiento), enlazada con `reemplaza_a`, y avisa a los papás. Se puede corregir la de un mes pasado aunque el niño hoy esté inactivo. Si con esa configuración no hay nada que cobrar, queda anulada como _no cobrar_.
+- **Recordatorios** (tarea diaria `recordatorios_cobro`, después de las mensualidades): en los tres últimos días del pronto pago ("si pagas hasta el 5 ahorras…"), el día antes del vencimiento y ese día, y a los 3, 10 y 30 días de atraso. Cada tipo sale una sola vez por cuenta (`recordatorios_cobro`), aunque la tarea corra dos veces; si nadie lo recibió (papás sin vincular), no queda registrado y sale cuando se vinculen. Ninguna cuenta recibe recordatorio el día en que se crea, y no salen en academias en solo lectura.
+
+Queda para la entrega 2b: comprobante y paz y salvo en PDF, sumar el valor de Yako a la mensualidad y los atrasos como señal para la Fase 3. Wompi (con la cuenta de cada academia) va cuando se vincule.
 
 ## 4. Valores por definir (van en `parametros_facturacion`, no en el código)
 

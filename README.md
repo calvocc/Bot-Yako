@@ -75,5 +75,6 @@ Desplegado en `https://yako-bot-production.up.railway.app`.
 | 5 · WhatsApp | pendiente |
 | SaaS 1A · Niños activos por academia y facturación de Yako (pago manual) | ✅ |
 | SaaS 1B · Cobros a las familias: mensualidades, pronto pago, abonos y cartera (pago manual) | ✅ entrega 1 |
+| SaaS 1B · Cobros puntuales, fecha real del pago, corregir una mensualidad y recordatorios | ✅ entrega 2a |
 
 Camino a SaaS: [definición de producto](docs/yako-saas-producto.md) y [plan de trabajo](docs/yako-saas-plan.md).

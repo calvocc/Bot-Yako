@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { ChannelRegistry } from '../channels/channel.registry';
 import { DbService } from '../db/db.service';
 import {
@@ -10,6 +10,9 @@ import {
   usuariosEquipos,
   usuariosJugadores,
 } from '../db/schema';
+
+/** Envíos simultáneos de un lote: holgado frente al límite de Telegram (30 por segundo). */
+const AVISOS_EN_PARALELO = 10;
 
 /**
  * Avisos de facturación y de cobros por el canal donde cada uno habla con el
@@ -64,6 +67,53 @@ export class NotificadorService {
       .where(eq(jugadores.personaId, personaId));
 
     return this.enviar(registro, destinos, `papás de ${personaId}`, texto);
+  }
+
+  /**
+   * Muchos avisos a los papás de varios niños (un cobro a toda la academia):
+   * una sola consulta para todos los destinos y envíos en paralelo de a
+   * `AVISOS_EN_PARALELO`, para no tardar un envío por niño en serie ni pasar
+   * el límite del canal. Devuelve cuántos mensajes salieron por niño.
+   */
+  async avisarTutoresVarios(
+    avisos: { personaId: string; texto: string }[],
+  ): Promise<Map<string, number>> {
+    const enviados = new Map<string, number>();
+    const registro = this.registro();
+
+    if (!registro || avisos.length === 0) return enviados;
+
+    const destinos = await this.db.db
+      .selectDistinct({
+        personaId: jugadores.personaId,
+        canal: identidadesUsuario.canal,
+        chatId: identidadesUsuario.canalUserId,
+      })
+      .from(jugadores)
+      .innerJoin(usuariosJugadores, eq(usuariosJugadores.jugadorId, jugadores.id))
+      .innerJoin(identidadesUsuario, eq(identidadesUsuario.usuarioId, usuariosJugadores.usuarioId))
+      .where(
+        inArray(
+          jugadores.personaId,
+          avisos.map((a) => a.personaId),
+        ),
+      );
+    const textoDe = new Map(avisos.map((a) => [a.personaId, a.texto]));
+    const pendientes = destinos.flatMap((d) => {
+      const texto = d.personaId ? textoDe.get(d.personaId) : undefined;
+      return d.personaId && texto ? [{ ...d, personaId: d.personaId, texto }] : [];
+    });
+
+    for (let i = 0; i < pendientes.length; i += AVISOS_EN_PARALELO) {
+      await Promise.all(
+        pendientes.slice(i, i + AVISOS_EN_PARALELO).map(async (d) => {
+          const n = await this.enviar(registro, [d], `papás de ${d.personaId}`, d.texto);
+          enviados.set(d.personaId, (enviados.get(d.personaId) ?? 0) + n);
+        }),
+      );
+    }
+
+    return enviados;
   }
 
   private async enviar(

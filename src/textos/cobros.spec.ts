@@ -1,4 +1,4 @@
-import { textos } from './cobros';
+import { nombreCuenta, textos } from './cobros';
 
 describe('cobros', () => {
   it('el aviso de la mensualidad dice cuánto se ahorra con pronto pago', () => {
@@ -60,9 +60,47 @@ describe('cobros', () => {
       1,
     );
 
-    expect(texto).toMatch(/Juan \(Sub-11\): .*80\.000, 2 meses — 5 días de atraso/);
+    expect(texto).toMatch(/Juan \(Sub-11\): .*80\.000, 2 cobros — 5 días de atraso/);
     expect(texto).toContain('… y 1 más.');
     expect(texto).toContain('8 de 10 mensualidades pagadas');
     expect(texto).toContain('Con pronto pago: 5');
+  });
+
+  it('nombra la mensualidad por el mes y el cobro puntual por su concepto', () => {
+    const base = { anio: 2027, mes: 1, descripcion: null };
+    expect(nombreCuenta({ ...base, concepto: 'mensualidad' })).toBe('Mensualidad de enero de 2027');
+    expect(nombreCuenta({ ...base, concepto: 'matricula' })).toBe('Matrícula');
+    expect(nombreCuenta({ ...base, concepto: 'torneo', descripcion: 'Copa Navidad' })).toBe(
+      'Torneo: Copa Navidad',
+    );
+    expect(nombreCuenta({ ...base, concepto: 'otro', descripcion: 'Rifa' })).toBe('Rifa');
+  });
+
+  it('los recordatorios dicen cuánto se ahorra, cuándo vence o cuánto lleva de atraso', () => {
+    const datos = {
+      nino: 'Juan',
+      academia: 'Academia',
+      cuenta: { concepto: 'mensualidad' as const, descripcion: null, anio: 2099, mes: 1 },
+      saldo: 72000,
+      sinDescuento: 80000,
+      venceEn: '2099-01-10',
+      prontoPagoHasta: '2099-01-05',
+      diasAtraso: 0,
+    };
+
+    expect(textos.recordatorio('pronto_pago', datos)).toMatch(
+      /si pagas la mensualidad de enero de 2099 de Juan \(Academia\) hasta el 5 ene 2099 son .*72\.000 y ahorras .*8\.000/,
+    );
+    expect(textos.recordatorio('vence', { ...datos, saldo: 80000 })).toContain(
+      'vence el 10 ene 2099',
+    );
+    expect(
+      textos.recordatorio('atraso_10', {
+        ...datos,
+        cuenta: { ...datos.cuenta, concepto: 'uniforme' },
+        saldo: 50000,
+        diasAtraso: 12,
+      }),
+    ).toMatch(/^⚠️ «Uniforme» de Juan \(Academia\) tiene 12 días de atraso/);
   });
 });

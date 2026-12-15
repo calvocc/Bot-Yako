@@ -1,4 +1,5 @@
 import { type Periodo, primerDia } from '../facturacion/periodos';
+import { parsearFecha, sumarDias } from '../partidos/fechas';
 
 /**
  * Reglas puras del cobro a las familias (Fase 1B): sin base de datos, para
@@ -175,13 +176,23 @@ export function estadoDeCuenta(
     };
   }
 
-  const enProntoPago = !!prontoPagoHasta && valorProntoPago !== null && hoy <= prontoPagoHasta;
-  const objetivo = enProntoPago && valorProntoPago !== null ? valorProntoPago : cuenta.valor;
+  // Lo que falta para el valor completo, contando todos los pagos.
+  const sinDescuento = cuenta.valor - pagado;
+  // Con pronto pago vigente en `hoy` (que puede ser la fecha de un pago
+  // anotado tarde), lo que falta para el descuento cuenta solo lo pagado
+  // hasta la fecha límite, y nunca puede pasar de lo que falta para el valor
+  // completo: si ya abonaron después del plazo, el descuento no cambia nada.
+  const conDescuento =
+    prontoPagoHasta && valorProntoPago !== null && hoy <= prontoPagoHasta
+      ? valorProntoPago -
+        ordenados.filter((p) => p.fecha <= prontoPagoHasta).reduce((s, p) => s + p.monto, 0)
+      : null;
+  const enProntoPago = conDescuento !== null && conDescuento < sinDescuento;
 
   return {
     pagada: false,
     pagado,
-    saldo: objetivo - pagado,
+    saldo: enProntoPago ? conDescuento : sinDescuento,
     enProntoPago,
     vencida: hoy > cuenta.venceEn,
   };
@@ -227,6 +238,119 @@ export function leerDescuento(texto: string): DescuentoNino | null | undefined {
   const valor = leerMonto(limpio);
 
   return valor === null ? undefined : { tipo: 'valor_fijo', valor };
+}
+
+/** Hasta cuántos días atrás se puede registrar un pago. */
+export const DIAS_ATRAS_PAGO = 90;
+
+/** Hasta cuántos días adelante puede vencer un cobro puntual. */
+export const DIAS_ADELANTE_VENCIMIENTO = 365;
+
+/**
+ * Día en que pagó la familia: "hoy", "ayer", "3" (el 3 más reciente que no
+ * sea futuro), "3/12" o "3/12/2026". `null` si no se entiende o si queda
+ * fuera del rango que se acepta (futuro o más de `DIAS_ATRAS_PAGO` atrás).
+ */
+export function leerFechaPago(texto: string, hoy: string): string | null {
+  const fecha = leerDia(texto, hoy, -1) ?? parsearFecha(texto, hoy);
+
+  return fecha && fechaDePagoValida(fecha, hoy) ? fecha : null;
+}
+
+export function fechaDePagoValida(fecha: string, hoy: string): boolean {
+  return fecha <= hoy && fecha >= sumarDias(hoy, -DIAS_ATRAS_PAGO);
+}
+
+/**
+ * Hasta cuándo se paga un cobro puntual: "20" (el próximo 20, hoy incluido),
+ * "20/12", "mañana". `null` si no se entiende, ya pasó o queda a más de
+ * `DIAS_ADELANTE_VENCIMIENTO`.
+ */
+export function leerVencimiento(texto: string, hoy: string): string | null {
+  let fecha = leerDia(texto, hoy, 1) ?? parsearFecha(texto, hoy);
+
+  // Sin año, `parsearFecha` toma el más cercano: "10/07" escrito en
+  // diciembre es julio pasado. Un vencimiento va hacia adelante.
+  if (fecha && fecha < hoy && /^\d{1,2}\s*[-/.]\s*\d{1,2}$/.test(texto.trim())) {
+    fecha = unAnioDespues(fecha);
+  }
+
+  return fecha && vencimientoValido(fecha, hoy) ? fecha : null;
+}
+
+/** Mismo día y mes del año siguiente (`null` para un 29 de febrero que no existe). */
+function unAnioDespues(iso: string): string | null {
+  const siguiente = `${Number(iso.slice(0, 4)) + 1}${iso.slice(4)}`;
+  const real = new Date(`${siguiente}T00:00:00Z`);
+
+  return !Number.isNaN(real.getTime()) && real.toISOString().slice(0, 10) === siguiente
+    ? siguiente
+    : null;
+}
+
+export function vencimientoValido(fecha: string, hoy: string): boolean {
+  return fecha >= hoy && fecha <= sumarDias(hoy, DIAS_ADELANTE_VENCIMIENTO);
+}
+
+/**
+ * Un día suelto ("3") en el mes de hoy o, si no cabe, en el anterior
+ * (`sentido` -1, para pagos) o el siguiente (+1, para vencimientos).
+ */
+function leerDia(texto: string, hoy: string, sentido: -1 | 1): string | null {
+  const limpio = texto.trim();
+
+  if (!/^\d{1,2}$/.test(limpio)) return null;
+
+  const dia = Number(limpio);
+  const hoyDia = Number(hoy.slice(8, 10));
+  let anio = Number(hoy.slice(0, 4));
+  let mes = Number(hoy.slice(5, 7));
+
+  if (sentido < 0 ? dia > hoyDia : dia < hoyDia) {
+    mes += sentido;
+    if (mes === 0) [anio, mes] = [anio - 1, 12];
+    if (mes === 13) [anio, mes] = [anio + 1, 1];
+  }
+
+  const iso = `${anio}-${String(mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}`;
+  const real = new Date(`${iso}T00:00:00Z`);
+
+  return dia >= 1 && !Number.isNaN(real.getTime()) && real.toISOString().slice(0, 10) === iso
+    ? iso
+    : null;
+}
+
+export type TipoRecordatorio = 'pronto_pago' | 'vence' | 'atraso_3' | 'atraso_10' | 'atraso_30';
+
+/**
+ * Qué recordatorio le toca hoy a una cuenta pendiente. La tarea diaria lo
+ * pide todos los días y guarda los enviados, así que cada tipo sale una vez:
+ * - `pronto_pago`: en los dos días anteriores al fin del descuento, y ese día;
+ * - `vence`: el día anterior al vencimiento y ese día (si ya no hay descuento);
+ * - `atraso_3`, `atraso_10`, `atraso_30`: desde esos días de atraso.
+ *
+ * Una cuenta creada hoy no recibe recordatorio: el aviso de la cuenta nueva
+ * ya trae el plazo.
+ */
+export function recordatorioDe(
+  cuenta: { venceEn: string; prontoPagoHasta: string | null; creadaEn: string },
+  estado: EstadoCalculado,
+  hoy: string,
+): TipoRecordatorio | null {
+  if (estado.pagada || cuenta.creadaEn >= hoy) return null;
+
+  const atraso = diasDeAtraso(cuenta.venceEn, hoy);
+
+  if (atraso >= 30) return 'atraso_30';
+  if (atraso >= 10) return 'atraso_10';
+  if (atraso >= 3) return 'atraso_3';
+  if (atraso > 0) return null;
+
+  if (estado.enProntoPago && cuenta.prontoPagoHasta) {
+    return hoy >= sumarDias(cuenta.prontoPagoHasta, -2) ? 'pronto_pago' : null;
+  }
+
+  return hoy >= sumarDias(cuenta.venceEn, -1) ? 'vence' : null;
 }
 
 /** "80.000", "$80,000", "80000" → 80000. `null` si no es un entero >= 0. */

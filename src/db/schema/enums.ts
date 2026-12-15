@@ -85,7 +85,7 @@ export const estadoFacturaEnum = pgEnum('estado_factura', ['pendiente', 'pagada'
 
 export const medioPagoEnum = pgEnum('medio_pago', ['manual', 'wompi']);
 
-/** Conceptos de cobro a las familias. Por ahora se genera solo la mensualidad. */
+/** Conceptos de cobro a las familias: la mensualidad y los cobros puntuales. */
 export const conceptoCobroEnum = pgEnum('concepto_cobro', [
   'mensualidad',
   'matricula',
@@ -109,6 +109,22 @@ export const medioPagoFamiliaEnum = pgEnum('medio_pago_familia', [
   'transferencia',
   'otro',
   'wompi',
+]);
+
+/**
+ * Por qué se anuló una cuenta: no cobrarla (la tarea diaria no la vuelve a
+ * generar) o corregirla (se generó otra con la configuración del momento).
+ * Vacío en las anuladas antes de existir el motivo: cuentan como no cobrar.
+ */
+export const motivoAnulacionCobroEnum = pgEnum('motivo_anulacion_cobro', ['no_cobrar', 'reemitir']);
+
+/** Recordatorios a los papás: uno de cada tipo por cuenta, como mucho. */
+export const tipoRecordatorioCobroEnum = pgEnum('tipo_recordatorio_cobro', [
+  'pronto_pago',
+  'vence',
+  'atraso_3',
+  'atraso_10',
+  'atraso_30',
 ]);
 
 /** Ajuste de la mensualidad de un niño: beca total, porcentaje o valor fijo. */

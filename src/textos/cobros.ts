@@ -17,6 +17,48 @@ const descripcionDescuento = (d: DescuentoNino | null): string => {
   return `paga ${pesos(d.valor)}`;
 };
 
+const CONCEPTO = {
+  mensualidad: 'Mensualidad',
+  matricula: 'Matrícula',
+  uniforme: 'Uniforme',
+  torneo: 'Torneo',
+  viaje: 'Viaje',
+  otro: 'Cobro',
+} as const;
+
+type Concepto = keyof typeof CONCEPTO;
+
+export interface CuentaNombrada {
+  concepto: Concepto;
+  descripcion: string | null;
+  anio: number;
+  mes: number;
+}
+
+/** "la mensualidad de enero de 2027", "Matrícula 2027", "Torneo: Copa Navidad". */
+export const nombreCuenta = (c: CuentaNombrada): string => {
+  if (c.concepto === 'mensualidad') return `Mensualidad de ${nombreMes(c.anio, c.mes)}`;
+  if (c.concepto === 'otro') return c.descripcion ?? CONCEPTO.otro;
+  return c.descripcion ? `${CONCEPTO[c.concepto]}: ${c.descripcion}` : CONCEPTO[c.concepto];
+};
+
+/** Rótulo corto para un botón: "ene 2027" o "Uniforme". */
+const etiquetaCuenta = (c: CuentaNombrada): string =>
+  c.concepto === 'mensualidad'
+    ? mesCorto(c.anio, c.mes)
+    : recortar(c.concepto === 'otro' ? (c.descripcion ?? CONCEPTO.otro) : CONCEPTO[c.concepto], 18);
+
+const recortar = (texto: string, maximo: number) =>
+  texto.length <= maximo ? texto : `${texto.slice(0, maximo - 1)}…`;
+
+/** "Mensualidad de enero" → "la mensualidad de enero", para meterlo en una frase. */
+const enFrase = (c: CuentaNombrada): string => {
+  const nombre = nombreCuenta(c);
+  return c.concepto === 'mensualidad'
+    ? `la ${nombre.charAt(0).toLowerCase()}${nombre.slice(1)}`
+    : `«${nombre}»`;
+};
+
 const MODALIDAD = {
   pronto_pago: 'con pronto pago',
   en_fecha: 'en fecha',
@@ -69,6 +111,7 @@ export const textos = {
   botonEquipos: '🏟️ Valor por equipo',
   botonDescuentos: '🎓 Becas y descuentos',
   botonInstrucciones: '📝 Cómo pagar',
+  botonCobroPuntual: '➕ Cobro puntual',
   botonActivar: '▶️ Activar cobros',
   botonPausar: '⏸️ Pausar cobros',
 
@@ -117,13 +160,27 @@ export const textos = {
   sinDeudas: '✅ Nadie debe nada en este momento.',
   preguntaNinoPago: '¿De qué niño es el pago? (solo los que deben)',
   botonNinoDeuda: (nombre: string, saldo: number) => `${nombre} · ${pesos(saldo)}`,
-  preguntaCuenta: (nino: string) => `¿Qué mensualidad de ${nino} paga?`,
-  botonCuenta: (p: Periodo, saldo: number) => `${mesCorto(p.anio, p.mes)} · ${pesos(saldo)}`,
+  preguntaCuenta: (nino: string) => `¿Qué cobro de ${nino} paga?`,
+  botonCuenta: (c: CuentaNombrada, saldo: number) => `${etiquetaCuenta(c)} · ${pesos(saldo)}`,
+  preguntaFechaPago: (
+    nino: string,
+    c: CuentaNombrada & { valor: number; pagado: number; venceEn: string },
+  ) =>
+    [
+      `🧾 ${nombreCuenta(c)} de ${nino}: ${pesos(c.valor)}, vence ${fecha(c.venceEn)}.`,
+      ...(c.pagado > 0 ? [`Ya abonó ${pesos(c.pagado)}.`] : []),
+      '',
+      '¿Qué día pagó? Toca un botón o escribe la fecha, por ejemplo "3" o "28/11".',
+    ].join('\n'),
+  botonHoy: '📅 Hoy',
+  botonAyer: '📅 Ayer',
+  fechaInvalida:
+    '⚠️ No entendí la fecha. Escribe el día, por ejemplo "3" o "28/11": no puede ser futura ni de hace más de 90 días.',
   preguntaMonto: (
     nino: string,
-    p: Periodo,
-    c: {
-      valor: number;
+    c: CuentaNombrada & { valor: number },
+    e: {
+      fecha: string;
       pagado: number;
       saldo: number;
       prontoPago: string | null;
@@ -131,16 +188,16 @@ export const textos = {
     },
   ) =>
     [
-      `🧾 Mensualidad de ${mes(p)} de ${nino}: ${pesos(c.valor)}`,
-      ...(c.pagado > 0 ? [`Ya abonó ${pesos(c.pagado)}.`] : []),
-      c.enPronto && c.prontoPago
-        ? `Saldo con pronto pago (hasta ${fecha(c.prontoPago)}): ${pesos(c.saldo)}`
-        : `Saldo: ${pesos(c.saldo)}`,
+      `🧾 ${nombreCuenta(c)} de ${nino}: ${pesos(c.valor)}. Pago ${fecha(e.fecha)}.`,
+      ...(e.pagado > 0 ? [`Ya abonó ${pesos(e.pagado)}.`] : []),
+      e.enPronto && e.prontoPago
+        ? `Saldo con pronto pago (hasta ${fecha(e.prontoPago)}): ${pesos(e.saldo)}`
+        : `Saldo: ${pesos(e.saldo)}`,
       '',
       '¿Cuánto pagó? Escribe el monto (puede ser un abono) o toca el botón.',
     ].join('\n'),
   botonPagoCompleto: (saldo: number) => `✅ Pagó ${pesos(saldo)}`,
-  botonAnular: '🗑️ Anular esta mensualidad',
+  botonAnular: '🗑️ Anular',
   montoExcede: (saldo: number) => `⚠️ El saldo es ${pesos(saldo)}: no se puede registrar más.`,
   preguntaMedio: (monto: number) => `¿Cómo pagó los ${pesos(monto)}?`,
   medios: { efectivo: '💵 Efectivo', transferencia: '🏦 Transferencia', otro: 'Otro' },
@@ -150,9 +207,69 @@ export const textos = {
           estado.descuentoAplicado > 0 ? `, ahorró ${pesos(estado.descuentoAplicado)}` : ''
         }).`
       : `✅ Abono de ${pesos(monto)} registrado. Saldo de ${nino}: ${pesos(estado.saldo)}.`,
-  pagoNoPendiente: '⚠️ Esa mensualidad ya no está pendiente.',
-  anulada: '🗑️ Mensualidad anulada.',
-  noSeAnula: '⚠️ Esa mensualidad tiene abonos: no se puede anular.',
+  pagoNoPendiente: '⚠️ Ese cobro ya no está pendiente.',
+  anulada: '🗑️ Anulado: no se le cobra.',
+  noSeAnula: '⚠️ Ese cobro tiene abonos: no se puede anular.',
+  preguntaAnular: (c: CuentaNombrada, nino: string) =>
+    c.concepto === 'mensualidad'
+      ? [
+          `¿Por qué anulas ${enFrase(c)} de ${nino}?`,
+          '',
+          '🚫 No cobrar: queda anulada y no vuelve a salir este mes.',
+          '🔁 Corregir: sale otra vez con la configuración de hoy (valor del equipo, beca o descuento, pronto pago y vencimiento). Si hay que cambiar algo, cámbialo antes.',
+        ].join('\n')
+      : `¿Anulas ${enFrase(c)} de ${nino}? 🚫 No cobrar lo deja anulado. Si el valor estaba mal, crea otro cobro puntual con el correcto.`,
+  botonNoCobrar: '🚫 No cobrar',
+  botonReemitir: '🔁 Corregir y volver a generar',
+  reemitida: (valor: number, venceEn: string) =>
+    `🔁 Mensualidad corregida: ahora es de ${pesos(valor)} y vence ${fecha(venceEn)}. Les llegó un aviso a los papás.`,
+  reemitidaSinCobro:
+    '🗑️ Con la configuración de hoy no hay nada que cobrarle (beca, niño inactivo o sin valor): quedó anulada.',
+
+  // --- /cobros: cobro puntual ---
+  preguntaConcepto: '➕ ¿Qué vas a cobrar?',
+  conceptos: {
+    matricula: '📝 Matrícula',
+    uniforme: '👕 Uniforme',
+    torneo: '🏆 Torneo',
+    viaje: '🚌 Viaje',
+    otro: '✏️ Otro',
+  },
+  preguntaDescripcion: (concepto: Concepto) =>
+    concepto === 'otro'
+      ? '¿Qué es? Escribe una descripción corta, por ejemplo "Rifa de diciembre".'
+      : `Escribe un detalle para ${CONCEPTO[concepto].toLowerCase()}, por ejemplo "Copa Navidad", o toca Sin detalle.`,
+  botonSinDetalle: 'Sin detalle',
+  preguntaValorPuntual: '¿Cuánto vale por niño? Escribe el valor, por ejemplo: 150000',
+  preguntaVencePuntual: '¿Hasta cuándo se paga? Escribe el día, por ejemplo "20" o "10/01".',
+  preguntaDestino: '¿A quién se le cobra?',
+  botonDestinoNino: '👦 A un niño',
+  botonDestinoEquipo: '🏟️ A un equipo',
+  botonDestinoAcademia: '🏫 A toda la academia',
+  confirmarPuntual: (
+    c: CuentaNombrada & { valor: number; venceEn: string },
+    para: string,
+    ninos: number,
+  ) =>
+    [
+      `➕ ${nombreCuenta(c)}: ${pesos(c.valor)} por niño, vence ${fecha(c.venceEn)}.`,
+      `Para: ${para} (${ninos} niño${ninos === 1 ? '' : 's'} activo${ninos === 1 ? '' : 's'}, total ${pesos(c.valor * ninos)}).`,
+      '',
+      'A los papás vinculados les llega un aviso.',
+    ].join('\n'),
+  paraAcademia: 'toda la academia',
+  botonCrear: '✅ Crear cobro',
+  cobroCreado: (n: number) =>
+    `✅ Cobro creado para ${n} niño${n === 1 ? '' : 's'}. Ya aparece en /cartera y en /mispagos.`,
+  sinDestinatarios: '⚠️ No hay niños activos a quién cobrarle.',
+  cobroYaCreado: 'Ese cobro ya estaba creado: no se duplicó.',
+  sinEquipos: 'Esta academia todavía no tiene equipos.',
+  invalidoPuntual: {
+    valor: '⚠️ El valor tiene que ser mayor que cero y razonable (hasta $20.000.000).',
+    vencimiento:
+      '⚠️ No entendí la fecha: tiene que ser de hoy en adelante y dentro de un año. Escribe el día, por ejemplo "20" o "10/01".',
+    descripcion: '⚠️ Escribe una descripción de hasta 100 letras.',
+  },
 
   // --- /cartera ---
   cartera: (
@@ -185,7 +302,7 @@ export const textos = {
       .map(
         (p) =>
           `• ${p.nombre}${p.equipos.length ? ` (${p.equipos.join(', ')})` : ''}: ${pesos(p.saldo)}${
-            p.cuentas > 1 ? `, ${p.cuentas} meses` : ''
+            p.cuentas > 1 ? `, ${p.cuentas} cobros` : ''
           }${p.diasAtraso > 0 ? ` — ${p.diasAtraso} días de atraso` : ''}`,
       );
     const resto = c.pendientes.length - maximo;
@@ -213,31 +330,25 @@ export const textos = {
       nombre: string;
       academia: string;
       instruccionesPago: string | null;
-      pendientes: {
-        anio: number;
-        mes: number;
+      pendientes: (CuentaNombrada & {
         valor: number;
         valorProntoPago: number | null;
         prontoPagoHasta: string | null;
         venceEn: string;
         estado: EstadoCalculado;
-      }[];
-      pagadas: {
-        anio: number;
-        mes: number;
+      })[];
+      pagadas: (CuentaNombrada & {
         valor: number;
         modalidad: keyof typeof MODALIDAD | null;
         descuento: number;
-      }[];
+      })[];
     }[],
   ) =>
     hijos
       .map((h) =>
         [
           `👦 ${h.nombre} — ${h.academia}`,
-          ...(h.pendientes.length === 0 && h.pagadas.length === 0
-            ? ['Sin mensualidades todavía.']
-            : []),
+          ...(h.pendientes.length === 0 && h.pagadas.length === 0 ? ['Sin cobros todavía.'] : []),
           ...h.pendientes.map((c) => {
             if (c.estado.pagada) return '';
             const plazo =
@@ -246,13 +357,13 @@ export const textos = {
                 : '';
             // Con pronto pago vigente, `saldo` ya trae el descuento: "debes" es
             // lo que se paga después del plazo, y la línea siguiente lo contrasta.
-            return `⏳ ${nombreMes(c.anio, c.mes)}: debes ${pesos(c.valor - c.estado.pagado)}${
-              c.estado.vencida ? ', vencida' : `, vence ${fecha(c.venceEn)}`
+            return `⏳ ${nombreCuenta(c)}: debes ${pesos(c.valor - c.estado.pagado)}${
+              c.estado.vencida ? ', ya venció' : `, vence ${fecha(c.venceEn)}`
             }.${plazo}`;
           }),
           ...h.pagadas.map(
             (p) =>
-              `✅ ${nombreMes(p.anio, p.mes)}: pagada ${p.modalidad ? MODALIDAD[p.modalidad] : ''}${
+              `✅ ${nombreCuenta(p)}: se pagó ${p.modalidad ? MODALIDAD[p.modalidad] : ''}${
                 p.descuento > 0 ? ` (ahorraste ${pesos(p.descuento)})` : ''
               }`,
           ),
@@ -283,12 +394,63 @@ export const textos = {
         : []),
       'Mira el detalle con /mispagos.',
     ].join('\n'),
-  pagoRecibido: (a: { nino: string; periodo: Periodo; monto: number; estado: EstadoCalculado }) =>
+  pagoRecibido: (a: {
+    nino: string;
+    cuenta: CuentaNombrada;
+    monto: number;
+    estado: EstadoCalculado;
+  }) =>
     a.estado.pagada
-      ? `✅ Recibimos el pago de la mensualidad de ${mes(a.periodo)} de ${a.nino}. ¡Quedó al día${
+      ? `✅ Recibimos el pago de ${enFrase(a.cuenta)} de ${a.nino}. ¡Quedó al día${
           a.estado.descuentoAplicado > 0
             ? ` y ahorraste ${pesos(a.estado.descuentoAplicado)} por pronto pago`
             : ''
         }!`
-      : `✅ Recibimos un abono de ${pesos(a.monto)} a la mensualidad de ${mes(a.periodo)} de ${a.nino}. Saldo: ${pesos(a.estado.saldo)}.`,
+      : `✅ Recibimos un abono de ${pesos(a.monto)} a ${enFrase(a.cuenta)} de ${a.nino}. Saldo: ${pesos(a.estado.saldo)}.`,
+  mensualidadCorregida: (a: {
+    nino: string;
+    academia: string;
+    periodo: Periodo;
+    valor: number;
+    venceEn: string;
+    prontoPago: { porcentaje: number; hasta: string; valor: number } | null;
+  }) =>
+    [
+      `🔁 La academia ${a.academia} corrigió la mensualidad de ${mes(a.periodo)} de ${a.nino}: ahora es de ${pesos(a.valor)} y vence ${fecha(a.venceEn)}. La anterior quedó anulada.`,
+      ...(a.prontoPago
+        ? [`🏷️ Si pagas hasta ${fecha(a.prontoPago.hasta)} son ${pesos(a.prontoPago.valor)}.`]
+        : []),
+      'Mira el detalle con /mispagos.',
+    ].join('\n'),
+  cobroPuntualGenerado: (a: {
+    nino: string;
+    academia: string;
+    cuenta: CuentaNombrada;
+    valor: number;
+    venceEn: string;
+  }) =>
+    `🧾 ${a.academia} le hizo un cobro a ${a.nino}: ${nombreCuenta(a.cuenta)}, ${pesos(a.valor)}, vence ${fecha(a.venceEn)}.\nMira el detalle con /mispagos.`,
+  recordatorio: (
+    tipo: 'pronto_pago' | 'vence' | 'atraso_3' | 'atraso_10' | 'atraso_30',
+    a: {
+      nino: string;
+      academia: string;
+      cuenta: CuentaNombrada;
+      saldo: number;
+      sinDescuento: number;
+      venceEn: string;
+      prontoPagoHasta: string | null;
+      diasAtraso: number;
+    },
+  ) => {
+    const que = `${enFrase(a.cuenta)} de ${a.nino} (${a.academia})`;
+    const linea =
+      tipo === 'pronto_pago' && a.prontoPagoHasta
+        ? `🏷️ Recordatorio: si pagas ${que} hasta ${fecha(a.prontoPagoHasta)} son ${pesos(a.saldo)} y ahorras ${pesos(a.sinDescuento - a.saldo)}.`
+        : tipo === 'vence'
+          ? `⏰ Recordatorio: ${que} vence ${fecha(a.venceEn)}. Saldo: ${pesos(a.saldo)}.`
+          : `⚠️ ${que.charAt(0).toUpperCase()}${que.slice(1)} tiene ${a.diasAtraso} días de atraso. Saldo: ${pesos(a.saldo)}.`;
+
+    return `${linea}\nMira cómo pagar con /mispagos.`;
+  },
 };
