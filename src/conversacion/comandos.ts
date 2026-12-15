@@ -47,6 +47,11 @@ export const COMANDOS: readonly DefinicionComando[] = [
   },
   { nombre: 'invitar', descripcion: '🔑 Generar un código de invitación', rolMinimo: 'admin' },
   {
+    nombre: 'invitado',
+    descripcion: '🔗 Enlace temporal de solo lectura para un equipo',
+    rolMinimo: 'admin',
+  },
+  {
     nombre: 'invitarjugador',
     descripcion: '🔑 Vincular a un papá/tutor con un jugador puntual',
     rolMinimo: 'editor',

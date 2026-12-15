@@ -70,6 +70,58 @@ export const textos = {
       bloqueCodigo(`🔑 Código para vincularse a *${datos.jugador}* (${datos.equipo})`, datos),
   },
 
+  invitado: {
+    preguntaEquipo: '¿Para qué equipo quieres gestionar enlaces temporales de invitado?',
+    menu: (equipo: string, activos: number): string =>
+      activos === 0
+        ? `🔗 Enlaces de invitado — ${equipo}\n\nNo hay enlaces activos en este equipo.`
+        : `🔗 Enlaces de invitado — ${equipo}\n\nHay ${activos} ${activos === 1 ? 'enlace activo' : 'enlaces activos'} de solo lectura.`,
+    botonCrear: '➕ Crear enlace temporal',
+    botonRevocar: (activos: number): string => `🚫 Revocar enlace (${activos})`,
+    botonListo: '✅ Listo',
+    botonVolver: '⬅️ Volver',
+    repetirAccion: 'Elige una opción con los botones:',
+    pedirNombre: (equipo: string): string =>
+      `¿Cómo quieres identificar este enlace para ${equipo}?\n\nEjemplo: Papá visor torneo o Scout Sub-11.`,
+    nombreInvalido: 'Escribe un nombre corto entre 1 y 80 caracteres.',
+    preguntaDias: (nombre: string): string =>
+      `⏳ ¿Cuántos días estará activo el enlace para ${nombre}?`,
+    repetirDias: 'Elige la duración con los botones (1 a 7 días):',
+    etiquetaDias: (dias: number): string => (dias === 1 ? '1 día' : `${dias} días`),
+    enlaceCreado: (datos: {
+      equipo: string;
+      nombre: string;
+      dias: number;
+      venceFecha: string;
+      token: string;
+      enlace?: string;
+    }): string => {
+      const lineas = [
+        `🔗 Enlace temporal creado — ${datos.equipo}`,
+        `Invitado: ${datos.nombre}`,
+        `Vigencia: ${datos.dias === 1 ? '1 día' : `${datos.dias} días`} (hasta ${datos.venceFecha}) · Solo lectura`,
+      ];
+
+      if (datos.enlace) {
+        lineas.push('', 'Comparte este enlace:', datos.enlace);
+      } else {
+        lineas.push('', 'Token de acceso temporal:', datos.token);
+      }
+
+      lineas.push('', 'Puedes revocarlo en cualquier momento con /invitado.');
+      return lineas.join('\n');
+    },
+    elegirARevocar: (equipo: string, mostrados?: number, total?: number): string =>
+      mostrados && total && total > mostrados
+        ? `🚫 ¿Qué enlace temporal de ${equipo} quieres revocar?\n\nMostrando los ${mostrados} más recientes de ${total} activos.`
+        : `🚫 ¿Qué enlace temporal de ${equipo} quieres revocar?`,
+    botonInvitadoActivo: (nombre: string, venceFecha: string): string =>
+      `🚫 ${nombre} (${venceFecha})`,
+    revocado: (nombre: string, equipo: string): string =>
+      `✅ Enlace revocado: ${nombre} (${equipo}). Cualquier sesión abierta se cerró al instante.`,
+    fin: 'Listo.',
+  },
+
   /**
    * Un desenlace por cada `ResultadoCanje.estado`.
    *
