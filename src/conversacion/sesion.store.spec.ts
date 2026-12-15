@@ -1,3 +1,4 @@
+import { CacheRapidaService } from '../core/cache/cache-rapida.service';
 import type { RedisService } from '../core/redis/redis.service';
 import type { DbService } from '../db/db.service';
 import { SesionStore } from './sesion.store';
@@ -119,5 +120,67 @@ describe('SesionStore', () => {
 
     expect(redis.datos.size).toBe(0);
     expect(await store.leer(ref)).toBeNull();
+  });
+
+  it('con write-behind sin Redis actualiza L1 en 0 ms y hace coalescing hacia Postgres', async () => {
+    const escrituras: string[] = [];
+    let liberarPrimera!: () => void;
+    const esperaPrimera = new Promise<void>((r) => {
+      liberarPrimera = r;
+    });
+
+    const dbLenta = {
+      db: {
+        insert: () => ({
+          values: (v: { pasoId: string }) => ({
+            onConflictDoUpdate: async () => {
+              if (escrituras.length === 0) await esperaPrimera;
+              escrituras.push(v.pasoId);
+            },
+          }),
+        }),
+        delete: () => ({ where: () => Promise.resolve() }),
+      },
+    } as unknown as DbService;
+
+    const redisSinConfigurar = {
+      configurado: false,
+      disponible: false,
+      intentar: () => Promise.resolve(null),
+      ejecutar: () => Promise.resolve({ ok: false }),
+    } as unknown as RedisService;
+
+    const cache = new CacheRapidaService(undefined, { habilitada: true });
+    const store = new SesionStore(redisSinConfigurar, dbLenta, cache, { writeBehind: true });
+
+    await store.guardar(ref, { flujoId: 'cargar', pasoId: 'panel', datos: {} });
+    await store.guardar(ref, { flujoId: 'cargar', pasoId: 'jugador', datos: {} });
+    await store.guardar(ref, { flujoId: 'cargar', pasoId: 'asistencia-gol', datos: {} });
+
+    // L1 ya tiene el último paso inmediatamente sin esperar a Postgres.
+    expect((await store.leer(ref))?.pasoId).toBe('asistencia-gol');
+
+    liberarPrimera();
+    await store.onModuleDestroy();
+
+    // La primera estaba en vuelo ('panel') y las siguientes se fusionaron en 'asistencia-gol'.
+    expect(escrituras).toEqual(['panel', 'asistencia-gol']);
+  });
+
+  it('sin Redis ni caché L1 activa cae a escritura síncrona para no devolver estado viejo', async () => {
+    const db = dbFalsa();
+    const redisSinConfigurar = {
+      configurado: false,
+      disponible: false,
+      intentar: () => Promise.resolve(null),
+      ejecutar: () => Promise.resolve({ ok: false }),
+    } as unknown as RedisService;
+
+    const store = new SesionStore(redisSinConfigurar, db.servicio, undefined, {
+      writeBehind: true,
+    });
+
+    await store.guardar(ref, { flujoId: 'cargar', pasoId: 'jugador', datos: {} });
+    expect((await store.leer(ref))?.pasoId).toBe('jugador');
   });
 });

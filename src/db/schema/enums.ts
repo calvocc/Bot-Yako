@@ -27,6 +27,8 @@ export const tipoEventoEnum = pgEnum('tipo_evento', [
   'tiro_afuera',
   'pase',
   'falta_cometida',
+  'bloqueo',
+  'salida_centro',
 ]);
 
 /**

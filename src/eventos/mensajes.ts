@@ -2,7 +2,7 @@ import type { Boton } from '../channels/channel.types';
 import { describirMinuto, type Minuto } from '../partidos/minuto';
 import type { Partido } from '../partidos/partido.mapper';
 import { describirMarcador } from '../partidos/partido.mapper';
-import { definicionDe, EVENTOS, mueveElMarcador, type EquipoOrigen } from './evento.tipos';
+import { definicionDe, EVENTOS_PANEL, mueveElMarcador, type EquipoOrigen } from './evento.tipos';
 import type { EventoCargado, Marcador } from './eventos.service';
 
 export const PREFIJO_EVENTO = 'ev:';
@@ -20,6 +20,45 @@ export const ID_ES_OTRO = 'du:otro';
 export const ID_YA_ESTABA = 'du:mismo';
 export const ID_SI = 'ok:si';
 export const ID_NO = 'ok:no';
+/** Subtipos de gol en el selector de jugador tras tocar `⚽ Gol`. */
+export const ID_GOL_PENAL = 'go:penal';
+export const ID_GOL_TIRO_LIBRE = 'go:libre';
+/** Fila inline de confirmación tras guardar un gol propio. */
+export const ID_AGREGAR_ASISTENCIA = 'pa:asistir';
+export const ID_SIN_ASISTENCIA = 'pa:sinasist';
+/** Botón temporal tras auto-asignar atajada/penal atajado/salida al único arquero en cancha. */
+export const ID_CAMBIAR_JUGADOR = 'pa:cambiarjg';
+
+const DIGITOS_NEGRITA = ['𝟬', '𝟭', '𝟮', '𝟯', '𝟰', '𝟱', '𝟲', '𝟳', '𝟴', '𝟵'] as const;
+
+function dorsalNegrita(dorsal: number): string {
+  return String(dorsal).replace(/\d/g, (d) => DIGITOS_NEGRITA[Number(d)] ?? d);
+}
+
+const MAX_LARGO_NOMBRE_BOTON = 12;
+
+/**
+ * Etiqueta compacta para los botones de selección de jugador en vivo (2 columnas):
+ * destaca el dorsal con dígitos en negrita Unicode (`𝟭𝟬 · Jacob`) y acorta
+ * nombres largos (`𝟯 · Liam B.`, `𝟭𝟰 · Maximiliano…`) para que nunca se trunque
+ * el dorsal ni el nombre en pantalla móvil.
+ */
+export function etiquetaBotonJugador(jugador: { nombre: string; dorsal: number | null }): string {
+  const limpio = jugador.nombre.trim().replace(/\s+/g, ' ');
+  const partes = limpio.split(' ');
+  const abreviado =
+    limpio.length > MAX_LARGO_NOMBRE_BOTON && partes.length >= 2
+      ? `${partes[0]} ${partes[1][0].toLocaleUpperCase('es')}.`
+      : limpio;
+  const nombreCorto =
+    abreviado.length > MAX_LARGO_NOMBRE_BOTON
+      ? `${abreviado.slice(0, MAX_LARGO_NOMBRE_BOTON - 1).trimEnd()}…`
+      : abreviado;
+
+  return jugador.dorsal !== null
+    ? `${dorsalNegrita(jugador.dorsal)} · ${nombreCorto}`
+    : `· ${nombreCorto}`;
+}
 
 export interface EstadoPanel {
   partido: Partido;
@@ -27,6 +66,8 @@ export interface EstadoPanel {
   minuto: Minuto;
   /** Nota efímera arriba del panel: "▶️ Se inició el Tiempo 2 automáticamente." */
   aviso?: string;
+  /** Muestra el atajo `[🔄 Cambiar jugador]` tras una auto-asignación al arquero. */
+  mostrarCambiarJugador?: boolean;
 }
 
 /** Un partido reabierto con `/reabrir`: se ofrece corregir lo ya cargado. */
@@ -46,7 +87,7 @@ export function panelEnVivo(estado: EstadoPanel): {
   botones: Boton[];
   columnas: 2;
 } {
-  const { partido, equipoNombre, minuto, aviso } = estado;
+  const { partido, equipoNombre, minuto, aviso, mostrarCambiarJugador } = estado;
 
   const encabezado = `⚡ ${equipoNombre} vs ${partido.rival}`;
   const reloj =
@@ -55,9 +96,14 @@ export function panelEnVivo(estado: EstadoPanel): {
       : descripcionSinReloj(partido);
 
   const lineas = [aviso, encabezado, `${reloj} · ${describirMarcador(partido)}`].filter(Boolean);
-  // Todos los eventos y, al final, los controles (Fin del tiempo, Deshacer,
-  // Ver resumen, Finalizar): sin paginar, todo a la vista en un solo teclado.
-  const botones = [...botonesDeEvento(), ...botonesDeControl(partido)];
+  // 9 filas de eventos (18 botones) + 2 filas de controles = 11 filas exactas
+  // para evitar scroll en el teléfono. Si hubo auto-asignación al arquero, el
+  // atajo `Cambiar jugador` va al final para no desplazar las 11 filas.
+  const botones = [
+    ...botonesDeEvento(),
+    ...botonesDeControl(partido),
+    ...(mostrarCambiarJugador ? [{ id: ID_CAMBIAR_JUGADOR, texto: '🔄 Cambiar jugador' }] : []),
+  ];
 
   return {
     texto: lineas.join('\n'),
@@ -76,9 +122,9 @@ function descripcionSinReloj(partido: Partido): string {
     : `Tiempo ${partido.tiempoActual} finalizado`;
 }
 
-/** Todos los tipos de evento como botones, en el orden de `EVENTOS`. */
+/** Los 18 tipos de evento visibles en el panel principal, en el orden de `EVENTOS_PANEL`. */
 export function botonesDeEvento(): Boton[] {
-  return EVENTOS.map((e) => ({ id: `${PREFIJO_EVENTO}${e.tipo}`, texto: e.boton }));
+  return EVENTOS_PANEL.map((e) => ({ id: `${PREFIJO_EVENTO}${e.tipo}`, texto: e.boton }));
 }
 
 export function botonesDeControl(partido: Partido): Boton[] {

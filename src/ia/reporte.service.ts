@@ -167,12 +167,14 @@ export function datosParaLaIa(hechos: HechosDelReporte, alias: string): Record<s
       pases: fila.pases,
       recuperaciones: fila.recuperaciones,
       rechazos: fila.rechazos,
+      bloqueos: fila.bloqueos,
       faltasRecibidas: fila.faltasRecibidas,
       faltasCometidas: fila.faltasCometidas,
       ...(fila.esArquero
         ? {
             atajadas: fila.atajadas,
             penalesAtajados: fila.penalesAtajados,
+            salidasCentro: fila.salidasCentro,
             golesRecibidos: fila.golesRecibidos,
           }
         : {}),

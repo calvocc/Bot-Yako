@@ -27,6 +27,8 @@ export interface EstadisticaJugador {
   rojas: number;
   recuperaciones: number;
   rechazos: number;
+  bloqueos: number;
+  salidasCentro: number;
   regates: number;
   tirosAlArco: number;
   faltasRecibidas: number;
@@ -101,6 +103,8 @@ function mapearEstadisticaJugador(fila: Record<string, unknown>): EstadisticaJug
     rojas: Number(fila.rojas),
     recuperaciones: Number(fila.recuperaciones),
     rechazos: Number(fila.rechazos),
+    bloqueos: Number(fila.bloqueos ?? 0),
+    salidasCentro: Number(fila.salidas_centro ?? 0),
     regates: Number(fila.regates),
     tirosAlArco: Number(fila.tiros_al_arco),
     faltasRecibidas: Number(fila.faltas_recibidas),

@@ -1,6 +1,7 @@
 import {
   calcularMinutosJugados,
   derivarEnCancha,
+  golesEnContraEnCancha,
   golesRecibidosPorArquero,
   type CambioJugado,
 } from './alineacion';
@@ -150,6 +151,37 @@ describe('golesRecibidosPorArquero', () => {
       new Map([
         ['arq1', 1],
         ['arq2', 0],
+      ]),
+    );
+  });
+});
+
+describe('golesEnContraEnCancha', () => {
+  it('cuenta solo los goles ocurridos mientras cada jugador estuvo en cancha', () => {
+    const cambios = [{ sale: 'def1', entra: 'def2', minuto: 20 }];
+    // Gol rival en min 10 (estaba def1 y arq1) y en min 35 (estaba def2 y arq1).
+    const recibidos = golesEnContraEnCancha(
+      ['arq1', 'def1', 'def2'],
+      ['arq1', 'def1'],
+      cambios,
+      [10, 35],
+      2,
+    );
+
+    expect(recibidos).toEqual(
+      new Map([
+        ['arq1', 2],
+        ['def1', 1],
+        ['def2', 1],
+      ]),
+    );
+  });
+
+  it('sin goles en contra devuelve 0 para todos los participantes', () => {
+    expect(golesEnContraEnCancha(['arq1', 'def1'], ['arq1', 'def1'], [], [], 0)).toEqual(
+      new Map([
+        ['arq1', 0],
+        ['def1', 0],
       ]),
     );
   });

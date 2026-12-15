@@ -1,5 +1,5 @@
 {
-  "id": "e7fb7a22-b81c-42ed-a144-d35faaf78c2e",
+  "id": "ebe2d54b-3c42-4983-8c94-bff8d63f0764",
   "prevId": "65e23944-a509-4d77-b8f5-812f22a336c4",
   "version": "7",
   "dialect": "postgresql",
@@ -33,75 +33,6 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.categorias": {
-      "name": "categorias",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "academia_id": {
-          "name": "academia_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "nombre": {
-          "name": "nombre",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "orden": {
-          "name": "orden",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "creado_en": {
-          "name": "creado_en",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "categorias_academia_id_academias_id_fk": {
-          "name": "categorias_academia_id_academias_id_fk",
-          "tableFrom": "categorias",
-          "tableTo": "academias",
-          "columnsFrom": [
-            "academia_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "categorias_academia_nombre_key": {
-          "name": "categorias_academia_nombre_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "academia_id",
-            "nombre"
-          ]
-        }
-      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -143,18 +74,6 @@
           "notNull": true,
           "default": 25
         },
-        "sede_id": {
-          "name": "sede_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "categoria_id": {
-          "name": "categoria_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "creado_en": {
           "name": "creado_en",
           "type": "timestamp with time zone",
@@ -192,32 +111,6 @@
             "id"
           ],
           "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "equipos_sede_id_sedes_id_fk": {
-          "name": "equipos_sede_id_sedes_id_fk",
-          "tableFrom": "equipos",
-          "tableTo": "sedes",
-          "columnsFrom": [
-            "sede_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "equipos_categoria_id_categorias_id_fk": {
-          "name": "equipos_categoria_id_categorias_id_fk",
-          "tableFrom": "equipos",
-          "tableTo": "categorias",
-          "columnsFrom": [
-            "categoria_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -627,74 +520,6 @@
           "value": "\"personas_periodos_activos\".\"hasta\" is null or \"personas_periodos_activos\".\"hasta\" >= \"personas_periodos_activos\".\"desde\""
         }
       },
-      "isRLSEnabled": false
-    },
-    "public.sedes": {
-      "name": "sedes",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "academia_id": {
-          "name": "academia_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "nombre": {
-          "name": "nombre",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "direccion": {
-          "name": "direccion",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "creado_en": {
-          "name": "creado_en",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "sedes_academia_id_academias_id_fk": {
-          "name": "sedes_academia_id_academias_id_fk",
-          "tableFrom": "sedes",
-          "tableTo": "academias",
-          "columnsFrom": [
-            "academia_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "sedes_academia_nombre_key": {
-          "name": "sedes_academia_nombre_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "academia_id",
-            "nombre"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.identidades_usuario": {
@@ -4368,243 +4193,6 @@
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
-    },
-    "public.acudientes_contacto": {
-      "name": "acudientes_contacto",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "persona_id": {
-          "name": "persona_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "celular": {
-          "name": "celular",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "nombre": {
-          "name": "nombre",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "parentesco": {
-          "name": "parentesco",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "usuario_id": {
-          "name": "usuario_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "anotado_por": {
-          "name": "anotado_por",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "creado_en": {
-          "name": "creado_en",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "idx_acudientes_contacto_celular": {
-          "name": "idx_acudientes_contacto_celular",
-          "columns": [
-            {
-              "expression": "celular",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "acudientes_contacto_persona_id_personas_id_fk": {
-          "name": "acudientes_contacto_persona_id_personas_id_fk",
-          "tableFrom": "acudientes_contacto",
-          "tableTo": "personas",
-          "columnsFrom": [
-            "persona_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "acudientes_contacto_usuario_id_usuarios_id_fk": {
-          "name": "acudientes_contacto_usuario_id_usuarios_id_fk",
-          "tableFrom": "acudientes_contacto",
-          "tableTo": "usuarios",
-          "columnsFrom": [
-            "usuario_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "acudientes_contacto_anotado_por_usuarios_id_fk": {
-          "name": "acudientes_contacto_anotado_por_usuarios_id_fk",
-          "tableFrom": "acudientes_contacto",
-          "tableTo": "usuarios",
-          "columnsFrom": [
-            "anotado_por"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "acudientes_contacto_persona_celular_key": {
-          "name": "acudientes_contacto_persona_celular_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "persona_id",
-            "celular"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.sesiones": {
-      "name": "sesiones",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "usuario_id": {
-          "name": "usuario_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "token_hash": {
-          "name": "token_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "cara": {
-          "name": "cara",
-          "type": "cara_sesion",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "dispositivo": {
-          "name": "dispositivo",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "vence_en": {
-          "name": "vence_en",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ultimo_uso_en": {
-          "name": "ultimo_uso_en",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "revocada_en": {
-          "name": "revocada_en",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "creado_en": {
-          "name": "creado_en",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "idx_sesiones_usuario": {
-          "name": "idx_sesiones_usuario",
-          "columns": [
-            {
-              "expression": "usuario_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "sesiones_usuario_id_usuarios_id_fk": {
-          "name": "sesiones_usuario_id_usuarios_id_fk",
-          "tableFrom": "sesiones",
-          "tableTo": "usuarios",
-          "columnsFrom": [
-            "usuario_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "sesiones_token_hash_unique": {
-          "name": "sesiones_token_hash_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "token_hash"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
     }
   },
   "enums": {
@@ -4625,14 +4213,6 @@
       "values": [
         "telegram",
         "whatsapp"
-      ]
-    },
-    "public.cara_sesion": {
-      "name": "cara_sesion",
-      "schema": "public",
-      "values": [
-        "academia",
-        "familia"
       ]
     },
     "public.concepto_cobro": {
@@ -4811,7 +4391,9 @@
         "gol_tiro_libre",
         "tiro_afuera",
         "pase",
-        "falta_cometida"
+        "falta_cometida",
+        "bloqueo",
+        "salida_centro"
       ]
     },
     "public.tipo_recordatorio_cobro": {

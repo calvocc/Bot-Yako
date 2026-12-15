@@ -20,6 +20,7 @@ const nota = (jugadorId: string, extra: Partial<NotaJugador> = {}): NotaJugador 
   posicion: null,
   puntosBrutos: 0,
   nota: 6,
+  minutos: 0,
   goles: 0,
   asistencias: 0,
   amarillas: 0,
@@ -27,6 +28,8 @@ const nota = (jugadorId: string, extra: Partial<NotaJugador> = {}): NotaJugador 
   autogoles: 0,
   recuperaciones: 0,
   rechazos: 0,
+  bloqueos: 0,
+  salidasCentro: 0,
   regates: 0,
   tirosAlArco: 0,
   tirosAfuera: 0,
@@ -129,11 +132,18 @@ describe('cifrasPorSesenta', () => {
 });
 
 describe('calidadDeTiro', () => {
-  it('cuenta el gol como tiro al arco aunque no se haya cargado como tal', () => {
+  it('calcula tiros estrictamente como tirosAlArco + tirosAfuera y devuelve null en porcentajes inconsistentes', () => {
+    // Goles sin tiros al arco registrados: evita reportar 0% de precisión o 100% de definición.
     expect(calidadDeTiro({ goles: 2, tirosAlArco: 0, tirosAfuera: 2 })).toEqual({
-      tiros: 4,
+      tiros: 2,
+      precision: null,
+      definicion: null,
+    });
+    // Más goles que tiros totales registrados: la precisión sigue siendo válida, la definición no.
+    expect(calidadDeTiro({ goles: 3, tirosAlArco: 1, tirosAfuera: 1 })).toEqual({
+      tiros: 2,
       precision: 50,
-      definicion: 50,
+      definicion: null,
     });
     expect(calidadDeTiro({ goles: 2, tirosAlArco: 7, tirosAfuera: 4 })).toEqual({
       tiros: 11,

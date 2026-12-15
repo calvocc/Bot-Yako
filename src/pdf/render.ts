@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import * as fontkit from 'fontkit';
 import PDFDocument from 'pdfkit';
+import { hoyLocal } from '../partidos/fechas';
 import type {
   AnilloPdf,
   BloquePdf,
@@ -172,7 +173,15 @@ class Lienzo {
   }
 
   private anchoDe(tramo: Tramo, estilo: EstiloTexto): number {
-    if ('forma' in tramo) return estilo.tamano * 1.15;
+    if ('forma' in tramo) {
+      if (tramo.forma.tipo === 'tarjeta') {
+        const alto = Math.max(estilo.tamano * 1.45, 10);
+
+        return alto * 0.72 + 2;
+      }
+
+      return estilo.tamano * 1.15;
+    }
 
     this.pdf.font(FUENTES[tramo.fuente]).fontSize(this.tamanoDe(tramo, estilo));
 
@@ -190,8 +199,11 @@ class Lienzo {
     const centroY = y + this.altoDeRenglon(estilo) / 2 - (estilo.display ? 0 : 1);
 
     if (forma.tipo === 'tarjeta') {
+      const altoTarjeta = Math.max(estilo.tamano * 1.45, 10);
+      const anchoTarjeta = altoTarjeta * 0.72;
+
       this.pdf
-        .roundedRect(x + lado * 0.2, centroY - lado / 2, lado * 0.7, lado, 1)
+        .roundedRect(x + 1, centroY - altoTarjeta / 2, anchoTarjeta, altoTarjeta, 1.4)
         .fill(forma.color);
       return;
     }
@@ -335,9 +347,8 @@ export async function renderizarPdf(
   });
 
   const lienzo = new Lienzo(pdf);
-  const fecha = generado
-    .toLocaleDateString('es-CO', { day: '2-digit', month: '2-digit', year: 'numeric' })
-    .replaceAll('/', ' · ');
+  // Formato DD/MM/YYYY explícito para evitar variaciones de locale/ICU.
+  const fecha = formatearFechaEncabezado(generado);
   const portada = documento.portada ?? portadaPorDefecto(documento);
 
   pdf.rect(0, 0, ANCHO_PAGINA, ALTO_PAGINA).fill(COLOR.fondo);
@@ -782,6 +793,8 @@ function dibujarBloque(lienzo: Lienzo, bloque: BloquePdf, cursor: Cursor): void 
       return dibujarCrecer(lienzo, bloque, cursor);
     case 'nota':
       return dibujarNota(lienzo, bloque.texto, cursor);
+    case 'coachIa':
+      return dibujarCoachIa(lienzo, bloque, cursor);
     case 'pagina':
       // La dibuja `renderizarPdf`: necesita la fecha y abrir la página.
       return;
@@ -905,6 +918,74 @@ function dibujarNota(lienzo: Lienzo, texto: string, cursor: Cursor): void {
   lienzo.pdf.rect(MARGEN, cursor.y, ANCHO, alto).fill(COLOR.panel);
   lienzo.escribir(texto, MARGEN + 12, cursor.y + 8, ANCHO - 24, TEXTO_CHICO);
   cursor.y += alto;
+}
+
+/** Recuadro compacto de hasta 3 líneas con el resumen del Coach IA al cierre de la ficha. */
+function dibujarCoachIa(
+  lienzo: Lienzo,
+  bloque: Extract<BloquePdf, { tipo: 'coachIa' }>,
+  cursor: Cursor,
+): void {
+  const anchoTexto = ANCHO - 28;
+  const estiloCuerpo: EstiloTexto = { tamano: 9.5, color: COLOR.texto };
+  const todos = lienzo.renglones(bloque.texto, anchoTexto, estiloCuerpo);
+  const renglones = todos.slice(0, 3);
+
+  if (todos.length > 3 && renglones.length === 3) {
+    renglones[2] = truncarConElipsis(lienzo, renglones[2], anchoTexto, estiloCuerpo);
+  }
+
+  const altoRenglon = lienzo.altoDeRenglon(estiloCuerpo);
+  const alto = 22 + renglones.length * altoRenglon + 12;
+
+  cursor.asegurar(alto);
+
+  const y = cursor.y;
+
+  lienzo.pdf.rect(MARGEN, y, ANCHO, alto).fill(COLOR.panel);
+  lienzo.pdf.rect(MARGEN, y, 3, alto).fill(COLOR.lima);
+  lienzo.escribir(bloque.titulo ?? 'COACH IA', MARGEN + 14, y + 8, anchoTexto, {
+    ...ROTULO,
+    color: COLOR.lima,
+  });
+  renglones.forEach((linea, i) => {
+    lienzo.escribir(linea, MARGEN + 14, y + 22 + i * altoRenglon, anchoTexto, estiloCuerpo);
+  });
+  cursor.y += alto;
+}
+
+function truncarConElipsis(
+  lienzo: Lienzo,
+  linea: string,
+  ancho: number,
+  estilo: EstiloTexto,
+): string {
+  const limpio = linea.replace(/[.,;:\s]+$/, '');
+
+  if (lienzo.medir(`${limpio}…`, estilo) <= ancho) return `${limpio}…`;
+
+  const palabras = limpio.split(' ');
+
+  while (palabras.length > 1) {
+    palabras.pop();
+    const candidato = `${palabras.join(' ').replace(/[.,;:\s]+$/, '')}…`;
+
+    if (lienzo.medir(candidato, estilo) <= ancho) return candidato;
+  }
+
+  let chars = limpio;
+
+  while (chars.length > 1 && lienzo.medir(`${chars}…`, estilo) > ancho) {
+    chars = chars.slice(0, -1);
+  }
+
+  return `${chars}…`;
+}
+
+export function formatearFechaEncabezado(fecha: Date): string {
+  const [anio, mes, dia] = hoyLocal(fecha).split('-');
+
+  return `${dia}/${mes}/${anio}`;
 }
 
 /** El título y el bloque van juntos: nunca queda un título solo al pie. */

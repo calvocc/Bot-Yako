@@ -178,6 +178,8 @@ export class StatsPartidosFlujo {
           pases: cuenta('pase'),
           recuperaciones: cuenta('recuperacion'),
           rechazos: cuenta('rechazo'),
+          bloqueos: cuenta('bloqueo'),
+          salidasCentro: cuenta('salida_centro'),
           atajadas: cuenta('atajada'),
           penalesAtajados: cuenta('penal_atajado'),
           amarillas: cuenta('tarjeta_amarilla'),

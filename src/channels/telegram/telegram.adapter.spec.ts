@@ -14,6 +14,9 @@ function construir() {
     enviar: jest
       .spyOn(telegram, 'sendMessage')
       .mockResolvedValue({ message_id: 99 } as unknown as never),
+    enviarFoto: jest
+      .spyOn(telegram, 'sendPhoto')
+      .mockResolvedValue({ message_id: 101 } as unknown as never),
   };
 }
 
@@ -102,6 +105,24 @@ describe('TelegramAdapter', () => {
 
     expect(filas(0)).toEqual([1, 1, 1]);
     expect(filas(1)).toEqual([2, 1]);
+  });
+
+  it('envía una foto con sendPhoto cuando la respuesta incluye imagen adjunta', async () => {
+    const { adaptador, enviarFoto, enviar } = construir();
+    const contenido = Buffer.from('png-falso');
+
+    const res = await adaptador.enviar(destino, {
+      texto: '⭐ MVP del partido: José Riaño (9.4)',
+      foto: { nombre: 'Yako - MVP - José Riaño.png', contenido },
+    });
+
+    expect(res.mensajeId).toBe('101');
+    expect(enviar).not.toHaveBeenCalled();
+    expect(enviarFoto).toHaveBeenCalledWith(
+      '1001',
+      { source: contenido, filename: 'Yako - MVP - José Riaño.png' },
+      expect.objectContaining({ caption: '⭐ MVP del partido: José Riaño (9.4)' }),
+    );
   });
 });
 

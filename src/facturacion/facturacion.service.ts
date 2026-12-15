@@ -1,5 +1,6 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { and, asc, desc, eq, gte, inArray, isNull, lte, or } from 'drizzle-orm';
+import { CacheRapidaService } from '../core/cache/cache-rapida.service';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import {
   academias,
@@ -10,6 +11,7 @@ import {
   personas,
   personasPeriodosActivos,
 } from '../db/schema';
+import { claveSoloLectura } from '../identidad/membresias.service';
 import { NinosService } from '../ninos/ninos.service';
 import { hoyLocal } from '../partidos/fechas';
 import { textos } from '../textos';
@@ -93,6 +95,7 @@ export class FacturacionService {
     private readonly db: DbService,
     private readonly ninos: NinosService,
     private readonly notificador: NotificadorService,
+    @Optional() private readonly cache?: CacheRapidaService,
   ) {}
 
   parametros(): Promise<ParametrosFacturacion> {
@@ -291,10 +294,10 @@ export class FacturacionService {
     const reglas = await this.parametros();
 
     for (const { academiaId: id } of await this.cuentas(academiaId)) {
-      const avisos = await this.db.db.transaction(async (tx) => {
+      const { avisos, cambioEstado } = await this.db.db.transaction(async (tx) => {
         const recalculo = await this.recalcularEn(tx, id, hoy, reglas);
 
-        if (!recalculo) return [];
+        if (!recalculo) return { avisos: [] as string[], cambioEstado: false };
 
         const { antes, nuevo, nombre } = recalculo;
         const textosAviso: string[] = [];
@@ -317,8 +320,12 @@ export class FacturacionService {
           );
         }
 
-        return textosAviso;
+        return { avisos: textosAviso, cambioEstado: nuevo !== antes };
       });
+
+      if (cambioEstado) {
+        await this.cache?.invalidar(claveSoloLectura(id));
+      }
 
       for (const texto of avisos) await this.notificador.avisarAdmins(id, texto);
     }
@@ -404,6 +411,8 @@ export class FacturacionService {
     );
 
     if (resultado.tipo !== 'registrado') return resultado;
+
+    await this.cache?.invalidar(claveSoloLectura(resultado.academiaId));
 
     const { nombre, factura, ...pago } = resultado;
 

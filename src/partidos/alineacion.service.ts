@@ -1,12 +1,17 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { CacheRapidaService } from '../core/cache/cache-rapida.service';
+import { claveEnCancha } from '../core/cache/claves-cache';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import { eventos, partidos, partidoTitulares } from '../db/schema';
 import { calcularMinutosJugados, type CambioJugado, derivarEnCancha } from './alineacion';
 
 @Injectable()
 export class AlineacionService {
-  constructor(private readonly db: DbService) {}
+  constructor(
+    private readonly db: DbService,
+    @Optional() private readonly cache?: CacheRapidaService,
+  ) {}
 
   async titularesDe(partidoId: string, tx?: EjecutorDb): Promise<string[]> {
     const filas = await (tx ?? this.db.db)
@@ -74,6 +79,7 @@ export class AlineacionService {
       await t.delete(partidoTitulares).where(eq(partidoTitulares.partidoId, partidoId));
       await t.insert(partidoTitulares).values(valores);
     });
+    await this.cache?.invalidar(claveEnCancha(partidoId));
   }
 
   /**
@@ -89,6 +95,7 @@ export class AlineacionService {
     await (tx ?? this.db.db)
       .delete(partidoTitulares)
       .where(eq(partidoTitulares.partidoId, partidoId));
+    if (!tx) await this.cache?.invalidar(claveEnCancha(partidoId));
   }
 
   /**
@@ -207,7 +214,7 @@ export class AlineacionService {
     usuarioId: string,
     cambios: { agregar: readonly string[]; quitar: readonly string[] },
   ): Promise<'ajustado' | 'partido_cerrado' | 'no_existe'> {
-    return this.db.db.transaction(async (tx) => {
+    const resultado = await this.db.db.transaction(async (tx) => {
       const [partido] = await tx
         .select({ estado: partidos.estado })
         .from(partidos)
@@ -215,8 +222,8 @@ export class AlineacionService {
         .for('update')
         .limit(1);
 
-      if (!partido) return 'no_existe';
-      if (partido.estado === 'cerrado') return 'partido_cerrado';
+      if (!partido) return 'no_existe' as const;
+      if (partido.estado === 'cerrado') return 'partido_cerrado' as const;
 
       if (cambios.quitar.length > 0) {
         await tx
@@ -238,8 +245,14 @@ export class AlineacionService {
           .onConflictDoNothing();
       }
 
-      return 'ajustado';
+      return 'ajustado' as const;
     });
+
+    if (resultado === 'ajustado') {
+      await this.cache?.invalidar(claveEnCancha(partidoId));
+    }
+
+    return resultado;
   }
 
   /**
@@ -261,6 +274,7 @@ export class AlineacionService {
       .insert(partidoTitulares)
       .values({ partidoId, jugadorId, creadoPor: usuarioId })
       .onConflictDoNothing();
+    if (!tx) await this.cache?.invalidar(claveEnCancha(partidoId));
   }
 
   private async cambiosDe(partidoId: string, tx?: EjecutorDb): Promise<CambioJugado[]> {

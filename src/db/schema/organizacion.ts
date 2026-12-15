@@ -65,7 +65,7 @@ export const equipos = pgTable(
     nombre: text('nombre').notNull(),
     cantidadTiemposDefault: smallint('cantidad_tiempos_default').notNull().default(2),
     minutosPorTiempoDefault: smallint('minutos_por_tiempo_default').notNull().default(25),
-    /** Opcionales: los equipos anteriores a la migración 0030 quedan sin sede ni categoría. */
+    /** Opcionales: los equipos anteriores a la migración 0032 quedan sin sede ni categoría. */
     sedeId: uuid('sede_id').references(() => sedes.id, { onDelete: 'set null' }),
     categoriaId: uuid('categoria_id').references(() => categorias.id, { onDelete: 'set null' }),
     creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),

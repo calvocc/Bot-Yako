@@ -1,5 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { and, asc, eq, getTableColumns, ne, sql } from 'drizzle-orm';
+import { CacheRapidaService } from '../core/cache/cache-rapida.service';
+import { clavePlantillaActiva } from '../core/cache/claves-cache';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import {
   equipos,
@@ -85,7 +87,10 @@ export class DorsalOcupadoError extends Error {
 
 @Injectable()
 export class JugadoresService {
-  constructor(private readonly db: DbService) {}
+  constructor(
+    private readonly db: DbService,
+    @Optional() private readonly cache?: CacheRapidaService,
+  ) {}
 
   async listar(equipoId: string, incluirInactivos = false, tx?: EjecutorDb): Promise<Jugador[]> {
     const filas = await this.conEstadoPersona(tx ?? this.db.db)
@@ -170,10 +175,14 @@ export class JugadoresService {
   ): Promise<Jugador> {
     // La persona y la ficha van juntas: si la ficha falla (dorsal, carrera),
     // no puede quedar un niño activo sin equipo que se facture.
-    if (!tx)
-      return this.db.db.transaction((nueva) =>
+    if (!tx) {
+      const creado = await this.db.db.transaction((nueva) =>
         this.crear(equipoId, nombre, dorsal, personaId, nueva),
       );
+
+      await this.cache?.invalidar(clavePlantillaActiva(equipoId));
+      return creado;
+    }
 
     if (dorsal !== undefined) {
       const ocupado = await this.dorsalOcupadoPor(tx, equipoId, dorsal);
@@ -230,6 +239,8 @@ export class JugadoresService {
       .where(and(eq(jugadores.id, jugadorId), eq(jugadores.equipoId, equipoId)))
       .returning({ id: jugadores.id });
 
+    if (filas.length > 0) await this.cache?.invalidar(clavePlantillaActiva(equipoId));
+
     return filas.length > 0;
   }
 
@@ -239,6 +250,8 @@ export class JugadoresService {
       .set({ activo: true })
       .where(and(eq(jugadores.id, jugadorId), eq(jugadores.equipoId, equipoId)))
       .returning({ id: jugadores.id });
+
+    if (filas.length > 0) await this.cache?.invalidar(clavePlantillaActiva(equipoId));
 
     return filas.length > 0;
   }
@@ -416,7 +429,7 @@ export class JugadoresService {
     parseado: JugadorParseado,
     jugadorOrigenId: string,
   ): Promise<Jugador> {
-    return this.db.db.transaction(async (tx) => {
+    const vinculado = await this.db.db.transaction(async (tx) => {
       const [origen] = await tx
         .select()
         .from(jugadores)
@@ -452,6 +465,9 @@ export class JugadoresService {
 
       return this.crearConDorsalSiLibre(equipoId, parseado, personaId, tx);
     });
+
+    await this.cache?.invalidar(clavePlantillaActiva(equipoId));
+    return vinculado;
   }
 
   /**
@@ -513,7 +529,7 @@ export class JugadoresService {
    * mismo equipo).
    */
   async actualizarNombre(equipoId: string, jugadorId: string, nombre: string): Promise<boolean> {
-    return this.db.db.transaction(async (tx) => {
+    const actualizado = await this.db.db.transaction(async (tx) => {
       const [fila] = await tx
         .update(jugadores)
         .set({ nombre })
@@ -531,6 +547,10 @@ export class JugadoresService {
 
       return true;
     });
+
+    if (actualizado) await this.cache?.invalidar(clavePlantillaActiva(equipoId));
+
+    return actualizado;
   }
 
   /**
@@ -580,6 +600,8 @@ export class JugadoresService {
       .set(cambios)
       .where(and(eq(jugadores.id, jugadorId), eq(jugadores.equipoId, equipoId)))
       .returning({ id: jugadores.id });
+
+    if (filas.length > 0) await this.cache?.invalidar(clavePlantillaActiva(equipoId));
 
     return filas.length > 0;
   }

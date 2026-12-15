@@ -138,3 +138,66 @@ export function golesRecibidosPorArquero(
 
   return recibidos;
 }
+
+/**
+ * Cuántos goles en contra recibió el equipo mientras cada participante estuvo
+ * en cancha, para los bonos/penalizaciones defensivas de `puntaje.ts` (valla
+ * invicta y goles recibidos en cancha para arquero, defensa y mediocampista).
+ *
+ * Con reloj (minuto conocido en cada gol y titulares cargados), reconstruye
+ * quién estaba en cancha en el minuto de cada gol (`derivarEnCancha` con los
+ * cambios hasta ese minuto). Los goles sin minuto —o la diferencia contra un
+ * marcador confirmado a mano— se cuentan a los titulares (o a todos los
+ * participantes si no hubo titular registrada). Nunca se cuentan más que
+ * `totalEnContra`.
+ */
+export function golesEnContraEnCancha(
+  participantes: readonly string[],
+  titulares: readonly string[],
+  cambios: readonly CambioJugado[],
+  minutosGolesEnContra: readonly (number | null)[],
+  totalEnContra: number,
+): Map<string, number> {
+  const conteo = new Map<string, number>(participantes.map((id) => [id, 0]));
+
+  if (participantes.length === 0 || totalEnContra <= 0) return conteo;
+
+  if (titulares.length === 0) {
+    for (const id of participantes) conteo.set(id, totalEnContra);
+
+    return conteo;
+  }
+
+  let ubicados = 0;
+
+  for (const minuto of minutosGolesEnContra) {
+    if (minuto === null || ubicados >= totalEnContra) continue;
+
+    const enCancha = derivarEnCancha(
+      titulares,
+      cambios.filter((c) => c.minuto !== null && c.minuto <= minuto),
+    );
+
+    for (const id of participantes) {
+      if (enCancha.has(id)) {
+        conteo.set(id, (conteo.get(id) ?? 0) + 1);
+      }
+    }
+
+    ubicados += 1;
+  }
+
+  const restantes = Math.max(0, totalEnContra - ubicados);
+
+  if (restantes > 0) {
+    const base = new Set(titulares);
+
+    for (const id of participantes) {
+      if (base.has(id)) {
+        conteo.set(id, (conteo.get(id) ?? 0) + restantes);
+      }
+    }
+  }
+
+  return conteo;
+}

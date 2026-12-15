@@ -4,9 +4,11 @@ import { ConversacionModule } from './conversacion/conversacion.module';
 import { FlowRegistry } from './conversacion/flow-registry.service';
 import { Router } from './conversacion/router.service';
 import { CargarFlujo, CLAVE_DESTINO, FLUJO_CARGAR } from './eventos/cargar.flujo';
+import { ColaEventosEnVivoService } from './eventos/cola-eventos-vivo.service';
 import { EventosService } from './eventos/eventos.service';
 import { OrganizacionModule } from './organizacion.module';
 import { AlineacionService } from './partidos/alineacion.service';
+import { CachePartidoVivoService } from './partidos/cache-partido-vivo.service';
 import { FLUJO_NUEVO_PARTIDO, NuevoPartidoFlujo } from './partidos/nuevo-partido.flujo';
 import { PartidosHandler } from './partidos/partidos.handler';
 import { PartidosService } from './partidos/partidos.service';
@@ -29,7 +31,9 @@ import { ResumenService } from './resumen/resumen.service';
     PartidosService,
     TiemposService,
     AlineacionService,
+    CachePartidoVivoService,
     EventosService,
+    ColaEventosEnVivoService,
     ResumenService,
     PartidosHandler,
     NuevoPartidoFlujo,
@@ -41,7 +45,9 @@ import { ResumenService } from './resumen/resumen.service';
     PartidosService,
     TiemposService,
     AlineacionService,
+    CachePartidoVivoService,
     EventosService,
+    ColaEventosEnVivoService,
     ResumenService,
   ],
 })

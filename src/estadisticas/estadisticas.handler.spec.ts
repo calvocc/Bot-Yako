@@ -64,6 +64,8 @@ function fila(jugadorId: string, equipoId: string, nombre: string): EstadisticaJ
     rojas: 0,
     recuperaciones: 0,
     rechazos: 0,
+    bloqueos: 0,
+    salidasCentro: 0,
     regates: 0,
     tirosAlArco: 0,
     faltasRecibidas: 0,

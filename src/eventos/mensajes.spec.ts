@@ -1,7 +1,14 @@
 import type { Partido } from '../partidos/partido.mapper';
-import { EVENTOS } from './evento.tipos';
+import { EVENTOS, EVENTOS_PANEL } from './evento.tipos';
 import type { EventoCargado } from './eventos.service';
-import { botonesDeEvento, lineaDeBitacora, panelEnVivo, protagonista } from './mensajes';
+import {
+  botonesDeEvento,
+  etiquetaBotonJugador,
+  ID_CAMBIAR_JUGADOR,
+  lineaDeBitacora,
+  panelEnVivo,
+  protagonista,
+} from './mensajes';
 
 const partido = (parcial: Partial<Partido> = {}): Partido => ({
   id: 'p1',
@@ -46,6 +53,23 @@ const evento = (parcial: Partial<EventoCargado> = {}): EventoCargado => ({
   reportanteNombre: 'Carlos',
   creadoEn: new Date(),
   ...parcial,
+});
+
+describe('etiquetaBotonJugador', () => {
+  it('destaca el dorsal en dígitos negrita Unicode y acorta nombres largos para 2 columnas', () => {
+    expect(etiquetaBotonJugador({ nombre: 'Jacob', dorsal: 10 })).toBe('𝟭𝟬 · Jacob');
+    expect(etiquetaBotonJugador({ nombre: 'Andrés', dorsal: 7 })).toBe('𝟳 · Andrés');
+    expect(etiquetaBotonJugador({ nombre: 'Sebastián Rodríguez', dorsal: 14 })).toBe(
+      '𝟭𝟰 · Sebastián R.',
+    );
+    expect(etiquetaBotonJugador({ nombre: 'Maximiliano Hernández', dorsal: 9 })).toBe(
+      '𝟵 · Maximiliano…',
+    );
+    expect(etiquetaBotonJugador({ nombre: 'Alejandrodelmonte', dorsal: 5 })).toBe(
+      '𝟱 · Alejandrode…',
+    );
+    expect(etiquetaBotonJugador({ nombre: 'Samuel', dorsal: null })).toBe('· Samuel');
+  });
 });
 
 describe('lineaDeBitacora', () => {
@@ -102,7 +126,7 @@ describe('panelEnVivo', () => {
     expect(panel.botones.map((b) => b.id)).toContain('ev:gol');
   });
 
-  it('muestra todos los eventos y los controles en un solo teclado, sin "Ver más"', () => {
+  it('muestra exactamente 11 filas (18 eventos + 4 controles) en el panel principal', () => {
     const panel = panelEnVivo({
       partido: partido(),
       equipoNombre: 'Ringo Amaya',
@@ -110,9 +134,24 @@ describe('panelEnVivo', () => {
     });
     const ids = panel.botones.map((b) => b.id);
 
-    expect(ids.filter((id) => id.startsWith('ev:'))).toHaveLength(EVENTOS.length);
+    expect(ids.filter((id) => id.startsWith('ev:'))).toHaveLength(EVENTOS_PANEL.length);
+    expect(ids).toHaveLength(22);
     expect(ids).not.toContain('pag:mas');
+    expect(ids).not.toContain('ev:gol_penal');
+    expect(ids).not.toContain('ev:gol_tiro_libre');
     expect(ids.slice(-4)).toEqual(['pa:fintiempo', 'pa:deshacer', 'pa:resumen', 'pa:finpartido']);
+  });
+
+  it('agrega el atajo Cambiar jugador al final cuando hubo auto-asignación al arquero', () => {
+    const panel = panelEnVivo({
+      partido: partido(),
+      equipoNombre: 'Ringo Amaya',
+      minuto: { minuto: 23, adicion: 0, baseMostrada: 23 },
+      mostrarCambiarJugador: true,
+    });
+
+    expect(panel.botones.at(-1)?.id).toBe(ID_CAMBIAR_JUGADOR);
+    expect(panel.botones).toHaveLength(23);
   });
 
   it('ofrece arrancar el siguiente tiempo cuando el actual terminó', () => {
@@ -175,18 +214,20 @@ describe('panelEnVivo', () => {
 });
 
 describe('botonesDeEvento', () => {
-  it('ofrece todos los tipos de evento, en el orden de EVENTOS', () => {
-    expect(botonesDeEvento().map((b) => b.id)).toEqual(EVENTOS.map((e) => `ev:${e.tipo}`));
+  it('ofrece los 18 tipos de evento del panel, en el orden de EVENTOS_PANEL', () => {
+    expect(botonesDeEvento().map((b) => b.id)).toEqual(EVENTOS_PANEL.map((e) => `ev:${e.tipo}`));
   });
 });
 
 describe('orden de EVENTOS', () => {
-  it('arma la grilla de dos columnas en el orden acordado, por pares', () => {
-    expect(EVENTOS.map((e) => e.tipo)).toEqual([
+  it('arma la grilla de dos columnas del panel en las 9 filas de eventos acordadas', () => {
+    expect(EVENTOS_PANEL.map((e) => e.tipo)).toEqual([
       'gol',
       'asistencia',
       'recuperacion',
       'rechazo',
+      'bloqueo',
+      'salida_centro',
       'regate',
       'pase',
       'tiro_al_arco',
@@ -199,14 +240,12 @@ describe('orden de EVENTOS', () => {
       'tarjeta_roja',
       'autogol',
       'cambio',
-      'gol_penal',
-      'gol_tiro_libre',
     ]);
   });
 
-  it('deja "Gol de penal" y "Gol de tiro libre" al final', () => {
-    const tipos = EVENTOS.map((e) => e.tipo);
+  it('mantiene gol_penal y gol_tiro_libre fuera del panel principal', () => {
+    const ocultos = EVENTOS.filter((e) => e.enPanel === false).map((e) => e.tipo);
 
-    expect(tipos.slice(-2)).toEqual(['gol_penal', 'gol_tiro_libre']);
+    expect(ocultos).toEqual(['gol_penal', 'gol_tiro_libre']);
   });
 });

@@ -12,13 +12,17 @@ export interface DefinicionEvento {
   sustantivo: string;
   /** Un evento del rival sin ficha de jugador se atribuye al equipo. */
   admiteRival: boolean;
+  /** Si aparece como botón directo en el panel principal de carga en vivo (por defecto `true`). */
+  enPanel?: boolean;
 }
 
 /**
- * Los eventos que ofrece el panel, en el orden en que aparecen.
+ * Los eventos del dominio, en el orden en que aparecen en el panel en vivo.
  *
- * El orden no es decorativo: en un partido se cargan goles todo el tiempo y
- * cambios casi nunca, y el primer botón es el que se acierta sin mirar.
+ * El orden no es decorativo: mantiene el panel principal en 11 filas exactas
+ * (9 filas de eventos + 2 de controles) para evitar scroll en el teléfono.
+ * Las variantes de gol (`gol_penal`, `gol_tiro_libre`) se seleccionan como
+ * subtipo al tocar `⚽ Gol` en lugar de ocupar botones propios en el panel.
  */
 export const EVENTOS: readonly DefinicionEvento[] = [
   { tipo: 'gol', emoji: '⚽', boton: '⚽ Gol', sustantivo: 'Gol', admiteRival: true },
@@ -29,9 +33,8 @@ export const EVENTOS: readonly DefinicionEvento[] = [
     sustantivo: 'Asistencia',
     admiteRival: false,
   },
-  // Eventos ampliados para calificar a defensores y arquero (nota por
-  // partido, ver puntaje.ts). Siempre requieren jugador propio identificado:
-  // ninguno tiene sentido atribuido al rival.
+  // Eventos defensivos y de arquero para calificar a defensores y porteros
+  // (ver puntaje.ts). Siempre requieren jugador propio identificado.
   {
     tipo: 'recuperacion',
     emoji: '🛡️',
@@ -40,6 +43,20 @@ export const EVENTOS: readonly DefinicionEvento[] = [
     admiteRival: false,
   },
   { tipo: 'rechazo', emoji: '🧹', boton: '🧹 Rechazo', sustantivo: 'Rechazo', admiteRival: false },
+  {
+    tipo: 'bloqueo',
+    emoji: '🧱',
+    boton: '🧱 Bloqueo',
+    sustantivo: 'Bloqueo',
+    admiteRival: false,
+  },
+  {
+    tipo: 'salida_centro',
+    emoji: '🧤',
+    boton: '🧤 Salida / Centro',
+    sustantivo: 'Salida / Centro',
+    admiteRival: false,
+  },
   { tipo: 'regate', emoji: '🤹', boton: '🤹 Regate', sustantivo: 'Regate', admiteRival: false },
   {
     tipo: 'pase',
@@ -100,17 +117,16 @@ export const EVENTOS: readonly DefinicionEvento[] = [
   },
   { tipo: 'autogol', emoji: '🙃', boton: '🙃 Autogol', sustantivo: 'Autogol', admiteRival: true },
   { tipo: 'cambio', emoji: '🔄', boton: '🔄 Cambio', sustantivo: 'Cambio', admiteRival: false },
-  // Variantes de gol con puntaje propio (ver PUNTOS_EVENTO en puntaje.ts):
-  // admiten rival igual que "Gol", porque sin ellos el marcador no cuadra.
-  // Van al final a propósito, no junto a "Gol": son mucho menos frecuentes
-  // que un gol de juego, así que no se ganan el lugar preferencial del
-  // principio -- y quedan juntas en la última fila de eventos del panel.
+  // Variantes de gol: se eligen como subtipo dentro del flujo de `⚽ Gol`,
+  // conservando su valor propio en BD y en la bitácora sin duplicar botones
+  // en el panel principal.
   {
     tipo: 'gol_penal',
     emoji: '⚽',
     boton: '⚽ Gol de penal',
     sustantivo: 'Gol de penal',
     admiteRival: true,
+    enPanel: false,
   },
   {
     tipo: 'gol_tiro_libre',
@@ -118,8 +134,14 @@ export const EVENTOS: readonly DefinicionEvento[] = [
     boton: '⚽ Gol tiro libre',
     sustantivo: 'Gol de tiro libre',
     admiteRival: true,
+    enPanel: false,
   },
 ];
+
+/** Los 18 eventos que se muestran en el panel en vivo (9 filas × 2 columnas). */
+export const EVENTOS_PANEL: readonly DefinicionEvento[] = EVENTOS.filter(
+  (e) => e.enPanel !== false,
+);
 
 export function definicionDe(tipo: TipoEvento): DefinicionEvento {
   const definicion = EVENTOS.find((e) => e.tipo === tipo);
