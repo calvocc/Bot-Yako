@@ -363,6 +363,30 @@ describe('calcularMvp', () => {
   it('sin MVP si el único evento no suma ni resta puntos (cambio)', () => {
     expect(calcularMvp([evento({ jugadorId: 'jacob', tipo: 'cambio' })])).toBeNull();
   });
+
+  it('sin MVP si un jugador sin eventos solo recibió el bono colectivo de victoria o empate', () => {
+    const delanteroSinEventos = [
+      participante({ jugadorId: 'jacob', nombre: 'Jacob', posicion: 'delantero' }),
+    ];
+
+    expect(
+      calcularMvp([], delanteroSinEventos, {
+        minutoFinal: 60,
+        minutos: new Map([['jacob', 60]]),
+        golesEnContraPorJugador: new Map([['jacob', 1]]),
+        resultado: 'victoria',
+      }),
+    ).toBeNull();
+
+    expect(
+      calcularMvp([], delanteroSinEventos, {
+        minutoFinal: 60,
+        minutos: new Map([['jacob', 60]]),
+        golesEnContraPorJugador: new Map([['jacob', 1]]),
+        resultado: 'empate',
+      }),
+    ).toBeNull();
+  });
 });
 
 describe('describirMvp', () => {

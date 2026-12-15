@@ -82,6 +82,28 @@ export class ResumenService {
   }
 
   /**
+   * Resumen compartible y notas calculados sobre una sola lectura en base de
+   * datos: evita duplicar consultas al cerrar un partido (texto + Carta MVP).
+   */
+  async cierreDelPartido(
+    partido: Partido,
+    equipoNombre: string,
+  ): Promise<{ resumen: string; notas: NotaJugador[] }> {
+    const { cargados, participantes, contexto } = await this.base(partido);
+
+    return {
+      resumen: componerResumen({
+        partido,
+        equipoNombre,
+        eventos: cargados,
+        participantes,
+        contexto,
+      }),
+      notas: calcularNotas(cargados, participantes, contexto),
+    };
+  }
+
+  /**
    * Lo que usa el PDF del partido y la Carta MVP: los eventos (con su minuto),
    * las notas del resumen y la duración. Mismo `base()` que `generar`, así el
    * PDF, la Carta MVP y el mensaje no pueden contar cosas distintas.
@@ -177,28 +199,37 @@ export class ResumenService {
 
     const porId = new Map(plantilla.map((j) => [j.id, j]));
     const participantes = this.participantesDesde(ids, porId);
-    const todosIds = Array.from(
-      new Set([
-        ...ids,
-        ...cargados
-          .filter((e) => e.equipoOrigen === 'propio' && e.jugadorId)
-          .map((e) => e.jugadorId as string),
-      ]),
-    );
-    const marcador = marcadorDe(partido);
-    const golesEnContraPorJugador = golesEnContraEnCancha(
-      todosIds,
-      titulares,
-      cambios,
-      minutosGolesEnContra(cargados),
-      marcador.rival,
-    );
-    const resultado: ResultadoColectivo =
-      marcador.propio > marcador.rival
-        ? 'victoria'
-        : marcador.propio === marcador.rival
-          ? 'empate'
-          : 'derrota';
+    // Los bonos y penalizaciones colectivas (valla invicta, goles recibidos en
+    // cancha y resultado) aplican únicamente al cierre del partido; mientras
+    // sigue en progreso la nota refleja solo el desempeño individual.
+    let golesEnContraPorJugador: Map<string, number> | undefined;
+    let resultado: ResultadoColectivo | undefined;
+
+    if (partido.estado === 'cerrado') {
+      const todosIds = Array.from(
+        new Set([
+          ...ids,
+          ...cargados
+            .filter((e) => e.equipoOrigen === 'propio' && e.jugadorId)
+            .map((e) => e.jugadorId as string),
+        ]),
+      );
+      const marcador = marcadorDe(partido);
+
+      golesEnContraPorJugador = golesEnContraEnCancha(
+        todosIds,
+        titulares,
+        cambios,
+        minutosGolesEnContra(cargados),
+        marcador.rival,
+      );
+      resultado =
+        marcador.propio > marcador.rival
+          ? 'victoria'
+          : marcador.propio === marcador.rival
+            ? 'empate'
+            : 'derrota';
+    }
 
     return {
       cargados,

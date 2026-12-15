@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, desc, eq, gt, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, ne, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import { eventos, jugadores, partidos, usuarios } from '../db/schema';
@@ -71,6 +71,7 @@ export type ResultadoBorrado =
 
 export type ResultadoReasignar =
   | { tipo: 'reasignado'; evento: EventoCargado; marcador: Marcador }
+  | { tipo: 'jugador_invalido' }
   | { tipo: 'ya_no_esta' }
   | { tipo: 'partido_cerrado' }
   | { tipo: 'no_existe' };
@@ -298,6 +299,16 @@ export class EventosService {
       if (!partido) return { tipo: 'no_existe' as const };
       if (partido.estado === 'cerrado') return { tipo: 'partido_cerrado' as const };
 
+      // Verifica pertenencia del jugador destino al mismo equipo del partido
+      // para evitar contaminación entre equipos/academias.
+      const [jugadorValido] = await tx
+        .select({ id: jugadores.id })
+        .from(jugadores)
+        .where(and(eq(jugadores.id, jugadorId), eq(jugadores.equipoId, partido.equipoId)))
+        .limit(1);
+
+      if (!jugadorValido) return { tipo: 'jugador_invalido' as const };
+
       const actualizados = await tx
         .update(eventos)
         .set({ jugadorId })
@@ -305,6 +316,8 @@ export class EventosService {
           and(
             eq(eventos.id, eventoId),
             eq(eventos.partidoId, partidoId),
+            eq(eventos.equipoOrigen, 'propio'),
+            ne(eventos.tipo, 'cambio'),
             isNull(eventos.eliminadoEn),
           ),
         )

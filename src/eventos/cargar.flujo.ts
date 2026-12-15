@@ -156,6 +156,8 @@ const CLAVE_BITACORA = 'bitacora';
 const CLAVE_CONFIRMACION_GOL = 'confirmacionGol';
 /** Último evento auto-asignado al arquero, disponible para reasignar con `[Cambiar jugador]`. */
 const CLAVE_EVENTO_REASIGNABLE = 'eventoReasignableId';
+/** Preserva si un evento pendiente de confirmar duplicado fue auto-asignado al arquero. */
+const CLAVE_AUTO_ASIGNADO_PENDIENTE = 'autoAsignadoPendiente';
 
 /** Eventos de arquero que se asignan directo si hay un único arquero en cancha. */
 const EVENTOS_ARQUERO_AUTO: ReadonlySet<TipoEvento> = new Set<TipoEvento>([
@@ -698,40 +700,9 @@ export class CargarFlujo {
 
       recibir: async (ctx: ContextoFlujo): Promise<Transicion> => {
         const seleccion = ctx.mensaje.seleccionId ?? '';
+        const accion = await this.despacharAccionDePanel(ctx, seleccion);
 
-        if (seleccion.startsWith(PREFIJO_EVENTO)) {
-          return this.arrancarEvento(ctx, seleccion.slice(PREFIJO_EVENTO.length));
-        }
-
-        if (seleccion === ID_FINALIZAR_TIEMPO) {
-          return { tipo: 'ir', pasoId: PASOS.finTiempo, datos: this.datosPanel(ctx) };
-        }
-
-        if (seleccion === ID_FINALIZAR_PARTIDO) {
-          return { tipo: 'ir', pasoId: PASOS.finPartido, datos: this.datosPanel(ctx) };
-        }
-
-        if (seleccion === ID_DESHACER) {
-          const resultado = await this.deshacer(ctx);
-
-          return 'fin' in resultado ? resultado.fin : this.irAlPanel(ctx, resultado);
-        }
-
-        if (seleccion === ID_CORREGIR) {
-          const partido = await this.partidoDe(ctx);
-
-          // Un callback viejo o armado a mano en un partido que nunca se
-          // reabrió no entra: el botón solo se muestra en uno reabierto.
-          if (!partido || !esCorregible(partido)) return this.irAlPanel(ctx, {});
-          if (!(await this.esAdmin(ctx)))
-            return this.irAlPanel(ctx, { aviso: SOLO_ADMIN_CORREGIR });
-
-          return { tipo: 'ir', pasoId: PASOS_CORREGIR.menu, datos: this.datosPanel(ctx) };
-        }
-
-        if (seleccion === ID_RESUMEN) {
-          return this.irAlPanel(ctx, { bitacora: [await this.textoResumen(ctx)] });
-        }
+        if (accion) return accion;
 
         if (seleccion === ID_CAMBIAR_JUGADOR) {
           const eventoId = leerTexto(ctx.datos, CLAVE_EVENTO_REASIGNABLE);
@@ -748,6 +719,47 @@ export class CargarFlujo {
         return this.irAlPanel(ctx, {});
       },
     };
+  }
+
+  /** Despacha botones de evento o control del panel (usado por `panel` y `asistenciaGol`). */
+  private async despacharAccionDePanel(
+    ctx: ContextoFlujo,
+    seleccion: string,
+  ): Promise<Transicion | null> {
+    if (seleccion.startsWith(PREFIJO_EVENTO)) {
+      return this.arrancarEvento(ctx, seleccion.slice(PREFIJO_EVENTO.length));
+    }
+
+    if (seleccion === ID_FINALIZAR_TIEMPO) {
+      return { tipo: 'ir', pasoId: PASOS.finTiempo, datos: this.datosPanel(ctx) };
+    }
+
+    if (seleccion === ID_FINALIZAR_PARTIDO) {
+      return { tipo: 'ir', pasoId: PASOS.finPartido, datos: this.datosPanel(ctx) };
+    }
+
+    if (seleccion === ID_DESHACER) {
+      const resultado = await this.deshacer(ctx);
+
+      return 'fin' in resultado ? resultado.fin : this.irAlPanel(ctx, resultado);
+    }
+
+    if (seleccion === ID_CORREGIR) {
+      const partido = await this.partidoDe(ctx);
+
+      // Un callback viejo o armado a mano en un partido que nunca se
+      // reabrió no entra: el botón solo se muestra en uno reabierto.
+      if (!partido || !esCorregible(partido)) return this.irAlPanel(ctx, {});
+      if (!(await this.esAdmin(ctx))) return this.irAlPanel(ctx, { aviso: SOLO_ADMIN_CORREGIR });
+
+      return { tipo: 'ir', pasoId: PASOS_CORREGIR.menu, datos: this.datosPanel(ctx) };
+    }
+
+    if (seleccion === ID_RESUMEN) {
+      return this.irAlPanel(ctx, { bitacora: [await this.textoResumen(ctx)] });
+    }
+
+    return null;
   }
 
   /** Toca un botón de evento: asegura que haya reloj y pregunta lo que falte. */
@@ -1028,11 +1040,11 @@ export class CargarFlujo {
           return this.irAlPanel(ctx, { aviso: '' });
         }
 
-        if (seleccion.startsWith(PREFIJO_EVENTO)) {
-          return this.arrancarEvento(ctx, seleccion.slice(PREFIJO_EVENTO.length));
-        }
+        const accionPanel = await this.despacharAccionDePanel(ctx, seleccion);
 
-        return this.irAlPanel(ctx, { aviso: '' });
+        if (accionPanel) return accionPanel;
+
+        return { tipo: 'repetir', respuesta: preguntar(ctx) };
       },
     };
   }
@@ -1071,14 +1083,23 @@ export class CargarFlujo {
 
         if (!(await this.siguePudiendoCargar(ctx))) return this.sinPermiso();
 
+        const jugadorId = seleccion.slice(PREFIJO_JUGADOR.length);
+        const { enCancha } = await this.particionEnCancha(ctx);
+
+        if (!enCancha.some((j) => j.id === jugadorId)) {
+          return { tipo: 'repetir', respuesta: await preguntar(ctx) };
+        }
+
         const partidoId = leerTexto(ctx.datos, CLAVE_PARTIDO_ID);
         const eventoId = leerTexto(ctx.datos, CLAVE_EVENTO_REASIGNABLE);
-        const jugadorId = seleccion.slice(PREFIJO_JUGADOR.length);
         const resultado = await this.eventos.reasignarJugador(partidoId, eventoId, jugadorId);
 
         if (resultado.tipo === 'no_existe') return this.partidoPerdido();
         if (resultado.tipo === 'partido_cerrado') {
           return this.finalizarCon(this.textoPartidoCerrado());
+        }
+        if (resultado.tipo === 'jugador_invalido') {
+          return { tipo: 'repetir', respuesta: await preguntar(ctx) };
         }
         if (resultado.tipo === 'ya_no_esta') {
           return this.irAlPanel(ctx, { aviso: 'Ese evento ya no está disponible para cambiar.' });
@@ -1478,10 +1499,12 @@ export class CargarFlujo {
         pasoId: PASOS.duplicado,
         datos: {
           ...this.datosPanel(ctx),
+          [CLAVE_TIPO]: tipo,
           [CLAVE_ORIGEN]: equipoOrigen,
           [CLAVE_JUGADOR_PENDIENTE]: opciones.jugadorId ?? '',
           [CLAVE_JUGADOR_ENTRA_PENDIENTE]: opciones.jugadorEntraId ?? '',
           [CLAVE_NOTA_PENDIENTE]: opciones.nota ?? '',
+          [CLAVE_AUTO_ASIGNADO_PENDIENTE]: opciones.autoAsignado ? '1' : '',
           [CLAVE_AVISO]: avisoDeDuplicado(
             resultado.reciente,
             segundosDesde(resultado.reciente.creadoEn),
@@ -1556,12 +1579,14 @@ export class CargarFlujo {
 
         const pendiente = leerTexto(ctx.datos, CLAVE_JUGADOR_PENDIENTE);
         const entraPendiente = leerTexto(ctx.datos, CLAVE_JUGADOR_ENTRA_PENDIENTE);
+        const autoAsignado = leerTexto(ctx.datos, CLAVE_AUTO_ASIGNADO_PENDIENTE) === '1';
 
         return this.registrar(ctx, {
           jugadorId: pendiente || null,
           jugadorEntraId: entraPendiente || undefined,
           forzar: true,
           nota: nota || undefined,
+          autoAsignado,
         });
       },
     };
@@ -1753,12 +1778,12 @@ export class CargarFlujo {
         }
 
         const equipoNombre = leerTexto(ctx.datos, CLAVE_EQUIPO_NOMBRE, 'Tu equipo');
-        const [resumen, datosPartido] = await Promise.all([
-          this.resumen.generar(cierre.partido, equipoNombre),
-          this.resumen.datosDelPartido(cierre.partido),
-        ]);
+        const { resumen, notas } = await this.resumen.cierreDelPartido(
+          cierre.partido,
+          equipoNombre,
+        );
         const adicionales: MensajeAdicional[] = [{ texto: resumen }];
-        const mvp = datosPartido.notas[0];
+        const mvp = notas[0];
 
         if (esDestacable(mvp)) {
           try {
@@ -1890,7 +1915,9 @@ export class CargarFlujo {
         ...this.datosPanel(ctx),
         [CLAVE_AVISO]: novedad.aviso ?? leerTexto(ctx.datos, CLAVE_AVISO),
         [CLAVE_BITACORA]: [...leerLista(ctx.datos, CLAVE_BITACORA), ...(novedad.bitacora ?? [])],
+        [CLAVE_CONFIRMACION_GOL]: '',
         [CLAVE_EVENTO_REASIGNABLE]: novedad.eventoReasignableId ?? '',
+        [CLAVE_AUTO_ASIGNADO_PENDIENTE]: '',
       },
     };
   }

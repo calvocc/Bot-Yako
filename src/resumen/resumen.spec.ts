@@ -245,6 +245,70 @@ describe('ResumenService.notasDe', () => {
     expect(notas).toHaveLength(1);
     expect(notas[0]).toMatchObject({ nombre: 'Jacob', goles: 1, puntosBrutos: 1.7, nota: 7.7 });
   });
+
+  it('en un partido en progreso no aplica bonos colectivos de cierre (valla invicta ni resultado)', async () => {
+    const servicio = new ResumenService(
+      {
+        delPartido: () => Promise.resolve([]),
+      } as unknown as EventosService,
+      {
+        datosDeParticipacion: () =>
+          Promise.resolve({
+            participantes: ['Arq'],
+            minutos: new Map([['Arq', 10]]),
+            titulares: ['Arq'],
+            cambios: [],
+          }),
+      } as unknown as AlineacionService,
+      {
+        contextoDeCarga: () => Promise.resolve({ minuto: { minuto: 10 } }),
+      } as unknown as TiemposService,
+      {
+        listar: () =>
+          Promise.resolve([
+            { id: 'Arq', nombre: 'Tomás', dorsal: 1, posicion: 'arquero' } as Jugador,
+          ]),
+      } as unknown as JugadoresService,
+    );
+
+    const notas = await servicio.notasDe(
+      partido({ estado: 'en_progreso', marcadorPropio: 1, marcadorRival: 0 }),
+    );
+
+    expect(notas).toHaveLength(1);
+    expect(notas[0]).toMatchObject({ nombre: 'Tomás', puntosBrutos: 0, nota: 6.0 });
+  });
+
+  it('cierreDelPartido devuelve resumen y notas con una sola consulta a la base de datos', async () => {
+    const delPartido = jest.fn().mockResolvedValue([gol('Jacob', 23)]);
+    const servicio = new ResumenService(
+      { delPartido } as unknown as EventosService,
+      {
+        datosDeParticipacion: () =>
+          Promise.resolve({
+            participantes: ['Jacob'],
+            minutos: new Map([['Jacob', 50]]),
+            titulares: ['Jacob'],
+            cambios: [],
+          }),
+      } as unknown as AlineacionService,
+      {
+        contextoDeCarga: () => Promise.resolve({ minuto: { minuto: 50 } }),
+      } as unknown as TiemposService,
+      {
+        listar: () =>
+          Promise.resolve([
+            { id: 'Jacob', nombre: 'Jacob', dorsal: 10, posicion: null } as Jugador,
+          ]),
+      } as unknown as JugadoresService,
+    );
+
+    const { resumen, notas } = await servicio.cierreDelPartido(partido(), 'Ringo Amaya');
+
+    expect(delPartido).toHaveBeenCalledTimes(1);
+    expect(resumen).toContain('MVP del partido: Jacob (7.7)');
+    expect(notas[0]).toMatchObject({ nombre: 'Jacob', nota: 7.7 });
+  });
 });
 
 describe('ResumenService.rendimientoDe', () => {

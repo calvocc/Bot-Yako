@@ -109,7 +109,11 @@ export function tirosTotales(fila: Pick<FilaRendimiento, 'tirosAlArco' | 'tirosA
   return fila.tirosAlArco + fila.tirosAfuera;
 }
 
-/** Precisión y definición de tiro; `null` sin tiros. */
+/**
+ * Precisión y definición de tiro; `null` sin tiros o cuando hay goles sin
+ * tiros al arco registrados (o más goles que tiros), para no reportar
+ * porcentajes engañosos (`0%` precisión / `100%` definición) a la IA.
+ */
 export function calidadDeTiro(
   fila: Pick<FilaRendimiento, 'goles' | 'tirosAlArco' | 'tirosAfuera'>,
 ): {
@@ -122,10 +126,13 @@ export function calidadDeTiro(
 
   if (tiros === 0) return { tiros: 0, precision: null, definicion: null };
 
+  const sinTirosAlArcoConGoles = alArco === 0 && fila.goles > 0;
+
   return {
     tiros,
-    precision: Math.round((alArco / tiros) * 100),
-    definicion: Math.min(100, Math.round((fila.goles / tiros) * 100)),
+    precision: sinTirosAlArcoConGoles ? null : Math.round((alArco / tiros) * 100),
+    definicion:
+      sinTirosAlArcoConGoles || tiros < fila.goles ? null : Math.round((fila.goles / tiros) * 100),
   };
 }
 

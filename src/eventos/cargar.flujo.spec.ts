@@ -22,6 +22,8 @@ import type { EventoCargado, EventosService } from './eventos.service';
 import {
   ID_AGREGAR_ASISTENCIA,
   ID_CAMBIAR_JUGADOR,
+  ID_ES_OTRO,
+  ID_FINALIZAR_PARTIDO,
   ID_GOL_PENAL,
   ID_GOL_TIRO_LIBRE,
   ID_SI,
@@ -236,6 +238,11 @@ describe('CargarFlujo — atajos rápidos y Carta MVP', () => {
       golesTiroLibre: 0,
     };
 
+    const cierreDelPartido = jest.fn().mockResolvedValue({
+      resumen: '🏆 Resumen del partido',
+      notas: [mvp],
+    });
+
     const flujo = new CargarFlujo(
       {
         obtener: jest.fn().mockResolvedValue(partidoVivo),
@@ -266,12 +273,7 @@ describe('CargarFlujo — atajos rápidos y Carta MVP', () => {
       } as unknown as MembresiasService,
       {
         generar: jest.fn().mockResolvedValue('🏆 Resumen del partido'),
-        datosDelPartido: jest.fn().mockResolvedValue({
-          eventos: [],
-          notas: [mvp],
-          minutoFinal: 50,
-          minutos: new Map([['def1', 50]]),
-        }),
+        cierreDelPartido,
       } as unknown as ResumenService,
     );
 
@@ -287,7 +289,7 @@ describe('CargarFlujo — atajos rápidos y Carta MVP', () => {
       },
     });
 
-    return { pasos, ctxCon, registrar, reasignarJugador };
+    return { pasos, ctxCon, registrar, reasignarJugador, cierreDelPartido };
   }
 
   it('Atajo 1 y 2: muestra [Penal] y [Tiro libre] en la primera fila de Gol y ofrece [+ Agregar asistencia] tras guardarlo', async () => {
@@ -368,12 +370,75 @@ describe('CargarFlujo — atajos rápidos y Carta MVP', () => {
     expect(trasReasignar).toMatchObject({ tipo: 'ir', pasoId: 'panel' });
   });
 
-  it('Al confirmar finalizar partido envía el resumen y la Carta MVP PNG como foto', async () => {
+  it('pasoCambiarJugador rechaza un jugador que no está en cancha sin invocar reasignarJugador', async () => {
+    const { pasos, ctxCon, reasignarJugador } = crearFlujo();
+    const pasoCambiar = pasos.get('cambiar-jugador')!;
+
+    const resultado = await pasoCambiar.recibir!(
+      ctxCon({ eventoReasignableId: 'ev-100' }, `${PREFIJO_JUGADOR}ajeno-999`),
+    );
+
+    expect(resultado.tipo).toBe('repetir');
+    expect(reasignarJugador).not.toHaveBeenCalled();
+  });
+
+  it('conserva el botón Cambiar jugador cuando una atajada auto-asignada pasa por confirmación de duplicado', async () => {
+    const { pasos, ctxCon, registrar } = crearFlujo();
+    const pasoPanel = pasos.get('panel')!;
+    const pasoDuplicado = pasos.get('duplicado')!;
+
+    registrar.mockResolvedValueOnce({
+      tipo: 'posible_duplicado' as const,
+      reciente: {
+        id: 'ev-prev',
+        tipo: 'atajada' as const,
+        equipoOrigen: 'propio' as const,
+        jugadorId: 'arq1',
+        jugadorNombre: 'Tomás',
+        jugadorDorsal: 1,
+        jugadorPosicion: 'arquero' as const,
+        jugadorEntraId: null,
+        jugadorEntraNombre: null,
+        jugadorEntraDorsal: null,
+        tiempo: 1,
+        minutoCalculado: 20,
+        reportadoPor: 'u2',
+        reportanteNombre: 'Otro papá',
+        creadoEn: new Date(),
+      },
+    });
+
+    const dup = await pasoPanel.recibir!(ctxCon({}, `${PREFIJO_EVENTO}atajada`));
+    expect(dup).toMatchObject({ tipo: 'ir', pasoId: 'duplicado' });
+
+    const datosDup = dup.tipo === 'ir' ? (dup.datos ?? {}) : {};
+    const confirmado = await pasoDuplicado.recibir!(ctxCon(datosDup, ID_ES_OTRO));
+
+    expect(confirmado.tipo).toBe('ir');
+    if (confirmado.tipo === 'ir') {
+      expect(confirmado.pasoId).toBe('panel');
+      expect(confirmado.datos).toMatchObject({ eventoReasignableId: 'ev-100' });
+    }
+  });
+
+  it('pasoAsistenciaGol despacha botones de control de paneles viejos y repite ante texto desconocido', async () => {
     const { pasos, ctxCon } = crearFlujo();
+    const pasoAsistencia = pasos.get('asistencia-gol')!;
+
+    const control = await pasoAsistencia.recibir!(ctxCon({}, ID_FINALIZAR_PARTIDO));
+    expect(control).toMatchObject({ tipo: 'ir', pasoId: 'fin-partido' });
+
+    const desconocido = await pasoAsistencia.recibir!(ctxCon({}, 'texto-cualquiera'));
+    expect(desconocido.tipo).toBe('repetir');
+  });
+
+  it('Al confirmar finalizar partido consulta cierreDelPartido una sola vez y envía resumen + Carta MVP', async () => {
+    const { pasos, ctxCon, cierreDelPartido } = crearFlujo();
     const pasoFin = pasos.get('fin-partido')!;
 
     const cierre = await pasoFin.recibir!(ctxCon({}, ID_SI));
 
+    expect(cierreDelPartido).toHaveBeenCalledTimes(1);
     expect(cierre.tipo).toBe('finalizar');
     if (cierre.tipo !== 'finalizar' || !cierre.respuesta) return;
 

@@ -398,15 +398,35 @@ export function compararNotasMvp(a: NotaJugador, b: NotaJugador): number {
   return a.dorsal - b.dorsal;
 }
 
+function tieneAccionPositiva(n: NotaJugador): boolean {
+  return (
+    n.goles +
+      n.asistencias +
+      n.atajadas +
+      n.penalesAtajados +
+      n.bloqueos +
+      n.salidasCentro +
+      n.recuperaciones +
+      n.rechazos +
+      n.regates +
+      n.tirosAlArco +
+      n.pases +
+      n.faltasRecibidas >
+    0
+  );
+}
+
 /**
  * ¿Corresponde destacar a este jugador? Con la base de 6.0 cualquiera queda
  * con una nota "aprobada" así no haya aportado nada bueno -- se exige puntaje
- * bruto neto positivo, no solo la nota más alta. Sin esto, quien solo estuvo
- * en cancha (nota base) o cuyo único evento no suma ni resta (un cambio)
- * terminaría "destacado" sin haber hecho nada.
+ * bruto neto positivo, no solo la nota más alta. Además, un mero bono por
+ * resultado colectivo (victoria +0.30 / empate +0.10) sin jugadas positivas
+ * ni valla invicta relevante no convierte a nadie en MVP.
  */
 export function esDestacable(candidato: NotaJugador | null | undefined): candidato is NotaJugador {
-  return candidato != null && candidato.puntosBrutos > 0;
+  if (candidato == null || candidato.puntosBrutos <= 0) return false;
+
+  return tieneAccionPositiva(candidato) || candidato.puntosBrutos > BONO_RESULTADO.victoria;
 }
 
 /** El destacado del partido: quien terminó con la nota más alta, si corresponde destacarlo. */

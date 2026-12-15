@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import * as fontkit from 'fontkit';
 import PDFDocument from 'pdfkit';
+import { hoyLocal } from '../partidos/fechas';
 import type {
   AnilloPdf,
   BloquePdf,
@@ -919,16 +920,23 @@ function dibujarNota(lienzo: Lienzo, texto: string, cursor: Cursor): void {
   cursor.y += alto;
 }
 
-/** Recuadro compacto de ~3 líneas con el resumen del Coach IA al cierre de la ficha. */
+/** Recuadro compacto de hasta 3 líneas con el resumen del Coach IA al cierre de la ficha. */
 function dibujarCoachIa(
   lienzo: Lienzo,
   bloque: Extract<BloquePdf, { tipo: 'coachIa' }>,
   cursor: Cursor,
 ): void {
+  const anchoTexto = ANCHO - 28;
   const estiloCuerpo: EstiloTexto = { tamano: 9.5, color: COLOR.texto };
-  const renglones = lienzo.renglones(bloque.texto, ANCHO - 30, estiloCuerpo).slice(0, 3);
-  const textoVisible = renglones.join(' ');
-  const alto = 22 + renglones.length * lienzo.altoDeRenglon(estiloCuerpo) + 12;
+  const todos = lienzo.renglones(bloque.texto, anchoTexto, estiloCuerpo);
+  const renglones = todos.slice(0, 3);
+
+  if (todos.length > 3 && renglones.length === 3) {
+    renglones[2] = truncarConElipsis(lienzo, renglones[2], anchoTexto, estiloCuerpo);
+  }
+
+  const altoRenglon = lienzo.altoDeRenglon(estiloCuerpo);
+  const alto = 22 + renglones.length * altoRenglon + 12;
 
   cursor.asegurar(alto);
 
@@ -936,18 +944,46 @@ function dibujarCoachIa(
 
   lienzo.pdf.rect(MARGEN, y, ANCHO, alto).fill(COLOR.panel);
   lienzo.pdf.rect(MARGEN, y, 3, alto).fill(COLOR.lima);
-  lienzo.escribir(bloque.titulo ?? 'COACH IA', MARGEN + 14, y + 8, ANCHO - 28, {
+  lienzo.escribir(bloque.titulo ?? 'COACH IA', MARGEN + 14, y + 8, anchoTexto, {
     ...ROTULO,
     color: COLOR.lima,
   });
-  lienzo.escribir(textoVisible, MARGEN + 14, y + 22, ANCHO - 28, estiloCuerpo);
+  renglones.forEach((linea, i) => {
+    lienzo.escribir(linea, MARGEN + 14, y + 22 + i * altoRenglon, anchoTexto, estiloCuerpo);
+  });
   cursor.y += alto;
 }
 
-function formatearFechaEncabezado(fecha: Date): string {
-  const dia = String(fecha.getDate()).padStart(2, '0');
-  const mes = String(fecha.getMonth() + 1).padStart(2, '0');
-  const anio = fecha.getFullYear();
+function truncarConElipsis(
+  lienzo: Lienzo,
+  linea: string,
+  ancho: number,
+  estilo: EstiloTexto,
+): string {
+  const limpio = linea.replace(/[.,;:\s]+$/, '');
+
+  if (lienzo.medir(`${limpio}…`, estilo) <= ancho) return `${limpio}…`;
+
+  const palabras = limpio.split(' ');
+
+  while (palabras.length > 1) {
+    palabras.pop();
+    const candidato = `${palabras.join(' ').replace(/[.,;:\s]+$/, '')}…`;
+
+    if (lienzo.medir(candidato, estilo) <= ancho) return candidato;
+  }
+
+  let chars = limpio;
+
+  while (chars.length > 1 && lienzo.medir(`${chars}…`, estilo) > ancho) {
+    chars = chars.slice(0, -1);
+  }
+
+  return `${chars}…`;
+}
+
+export function formatearFechaEncabezado(fecha: Date): string {
+  const [anio, mes, dia] = hoyLocal(fecha).split('-');
 
   return `${dia}/${mes}/${anio}`;
 }

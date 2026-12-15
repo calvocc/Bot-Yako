@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
@@ -90,6 +90,14 @@ export function woffATtf(woff: Buffer): Buffer {
   return out;
 }
 
+function archivoNoVacio(ruta: string): boolean {
+  try {
+    return statSync(ruta).size > 0;
+  } catch {
+    return false;
+  }
+}
+
 function cargarRutasFuentesTtf(): string[] {
   if (rutasFuentesTtfCache) return rutasFuentesTtfCache;
 
@@ -104,10 +112,12 @@ function cargarRutasFuentesTtf(): string[] {
   ].map(([origen, destino]) => {
     const rutaDestino = join(dir, destino);
 
-    if (!existsSync(rutaDestino)) {
+    if (!archivoNoVacio(rutaDestino)) {
       const ttf = woffATtf(readFileSync(join(CARPETA_FUENTES, origen)));
+      const rutaTemporal = `${rutaDestino}.${process.pid}.${Date.now()}.tmp`;
 
-      writeFileSync(rutaDestino, ttf);
+      writeFileSync(rutaTemporal, ttf);
+      renameSync(rutaTemporal, rutaDestino);
     }
 
     return rutaDestino;

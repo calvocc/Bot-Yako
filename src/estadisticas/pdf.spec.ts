@@ -1,5 +1,5 @@
 import { nombreDeArchivo, type BloquePdf, type DocumentoPdf } from '../pdf/documento';
-import { renderizarPdf } from '../pdf/render';
+import { formatearFechaEncabezado, renderizarPdf } from '../pdf/render';
 import {
   aTitleCase,
   documentoEntrenamientos,
@@ -458,6 +458,26 @@ describe('PDF de estadísticas', () => {
 
     expect(bloqueCoach.titulo).toBe('Coach IA');
     expect(bloqueCoach.texto).toContain('José tuvo un gran torneo');
+    await seRenderiza(documento);
+  });
+
+  it('formatearFechaEncabezado usa zona horaria Colombia (America/Bogota) en formato DD/MM/YYYY', () => {
+    // 2026-12-12 02:00 UTC son las 21:00 del 11/12/2026 en Colombia.
+    expect(formatearFechaEncabezado(new Date('2026-12-12T02:00:00Z'))).toBe('11/12/2026');
+  });
+
+  it('Ficha: renderiza correctamente un bloque Coach IA extenso truncado a 3 renglones con elipsis', async () => {
+    const documento = documentoFicha({
+      equipoNombre: 'Sub-11',
+      ambito: 'Temporada 2026',
+      nombre: 'josé riaño',
+      dorsal: 10,
+      campos: CAMPOS,
+      cifras: [{ valor: '8', rotulo: 'Partidos' }],
+      coachIa:
+        'José tuvo un torneo sobresaliente participando en casi todas las acciones ofensivas del equipo y aportando mucha intensidad sin balón en cada recuperación de mitad de cancha. Su lectura de juego mejoró notablemente partido a partido, conectando con sus compañeros con pases precisos y rematando con convicción cada vez que pisó el área rival. Como próximo paso conviene sostener la calma en el último toque.',
+    });
+
     await seRenderiza(documento);
   });
 });

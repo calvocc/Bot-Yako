@@ -132,11 +132,18 @@ describe('cifrasPorSesenta', () => {
 });
 
 describe('calidadDeTiro', () => {
-  it('calcula tiros estrictamente como tirosAlArco + tirosAfuera para unificar indicadores', () => {
+  it('calcula tiros estrictamente como tirosAlArco + tirosAfuera y devuelve null en porcentajes inconsistentes', () => {
+    // Goles sin tiros al arco registrados: evita reportar 0% de precisión o 100% de definición.
     expect(calidadDeTiro({ goles: 2, tirosAlArco: 0, tirosAfuera: 2 })).toEqual({
       tiros: 2,
-      precision: 0,
-      definicion: 100,
+      precision: null,
+      definicion: null,
+    });
+    // Más goles que tiros totales registrados: la precisión sigue siendo válida, la definición no.
+    expect(calidadDeTiro({ goles: 3, tirosAlArco: 1, tirosAfuera: 1 })).toEqual({
+      tiros: 2,
+      precision: 50,
+      definicion: null,
     });
     expect(calidadDeTiro({ goles: 2, tirosAlArco: 7, tirosAfuera: 4 })).toEqual({
       tiros: 11,
