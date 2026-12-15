@@ -36,6 +36,8 @@ export interface SolicitudEvento {
   resumenJugador?: { nombre: string; dorsal: number | null; posicion: Posicion | null };
   resumenJugadorEntra?: { nombre: string; dorsal: number | null };
   reportanteNombre?: string;
+  /** Cuando la cola optimista ya actualizó `enCancha`, evita invalidar cambios posteriores en vuelo. */
+  conservarCacheEnCancha?: boolean;
 }
 
 export interface EventoCargado {
@@ -137,6 +139,17 @@ export class EventosService {
       if (!esPostPartido && !solicitud.forzar) {
         const reciente = await this.eventoReciente(tx, solicitud);
 
+        // Si el evento reciente tiene exactamente el mismo UUID pre-generado,
+        // es un reintento idempotente cuyo primer intento ya commiteó.
+        if (reciente && solicitud.id && reciente.id === solicitud.id) {
+          return {
+            tipo: 'registrado' as const,
+            evento: reciente,
+            partido,
+            marcador: { propio: partido.marcadorPropio, rival: partido.marcadorRival },
+          };
+        }
+
         if (reciente && puedeSerDuplicado(comparableDe(reciente), comparableDe(solicitud))) {
           return { tipo: 'posible_duplicado' as const, reciente };
         }
@@ -155,21 +168,40 @@ export class EventosService {
             }
           : await this.tiempos.contextoDeCarga(partido, tx);
 
-      const [fila] = await tx
-        .insert(eventos)
-        .values({
-          ...(solicitud.id ? { id: solicitud.id } : {}),
-          partidoId: partido.id,
-          tipo: solicitud.tipo,
-          equipoOrigen: solicitud.equipoOrigen,
-          jugadorId: solicitud.jugadorId ?? null,
-          jugadorEntraId: solicitud.jugadorEntraId ?? null,
-          tiempo: contexto?.tiempo ?? null,
-          minutoCalculado: contexto?.minuto.minuto ?? null,
-          origen: solicitud.origen ?? 'en_vivo',
-          reportadoPor: solicitud.reportadoPor,
-        })
-        .returning({ id: eventos.id, creadoEn: eventos.creadoEn });
+      const consultaInsert = tx.insert(eventos).values({
+        ...(solicitud.id ? { id: solicitud.id } : {}),
+        partidoId: partido.id,
+        tipo: solicitud.tipo,
+        equipoOrigen: solicitud.equipoOrigen,
+        jugadorId: solicitud.jugadorId ?? null,
+        jugadorEntraId: solicitud.jugadorEntraId ?? null,
+        tiempo: contexto?.tiempo ?? null,
+        minutoCalculado: contexto?.minuto.minuto ?? null,
+        origen: solicitud.origen ?? 'en_vivo',
+        reportadoPor: solicitud.reportadoPor,
+      });
+
+      const [fila] = solicitud.id
+        ? await consultaInsert
+            .onConflictDoNothing({ target: eventos.id })
+            .returning({ id: eventos.id, creadoEn: eventos.creadoEn })
+        : await consultaInsert.returning({ id: eventos.id, creadoEn: eventos.creadoEn });
+
+      // Reintento idempotente: el UUID pre-generado ya estaba insertado.
+      if (!fila && solicitud.id) {
+        const yaGuardado = await this.detalleDe(tx, solicitud.id);
+
+        if (yaGuardado) {
+          return {
+            tipo: 'registrado' as const,
+            evento: yaGuardado,
+            partido,
+            marcador: { propio: partido.marcadorPropio, rival: partido.marcadorRival },
+          };
+        }
+      }
+
+      if (!fila) throw new Error('No se pudo insertar el evento');
 
       // El trigger solo toca `partidos` en goles y autogoles; para el resto de
       // eventos (recuperación, pase, bloqueo, atajada, etc.) nos ahorramos el
@@ -203,7 +235,11 @@ export class EventosService {
       };
     });
 
-    if (resultado.tipo === 'registrado' && solicitud.tipo === 'cambio') {
+    if (
+      resultado.tipo === 'registrado' &&
+      solicitud.tipo === 'cambio' &&
+      !solicitud.conservarCacheEnCancha
+    ) {
       await this.cache?.invalidar(claveEnCancha(solicitud.partidoId));
     }
 

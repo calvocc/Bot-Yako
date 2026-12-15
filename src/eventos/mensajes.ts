@@ -35,18 +35,25 @@ function dorsalNegrita(dorsal: number): string {
   return String(dorsal).replace(/\d/g, (d) => DIGITOS_NEGRITA[Number(d)] ?? d);
 }
 
+const MAX_LARGO_NOMBRE_BOTON = 12;
+
 /**
  * Etiqueta compacta para los botones de selección de jugador en vivo (2 columnas):
  * destaca el dorsal con dígitos en negrita Unicode (`𝟭𝟬 · Jacob`) y acorta
- * apellidos largos (`𝟯 · Liam B.`) para que nunca se trunque en pantalla móvil.
+ * nombres largos (`𝟯 · Liam B.`, `𝟭𝟰 · Maximiliano…`) para que nunca se trunque
+ * el dorsal ni el nombre en pantalla móvil.
  */
 export function etiquetaBotonJugador(jugador: { nombre: string; dorsal: number | null }): string {
   const limpio = jugador.nombre.trim().replace(/\s+/g, ' ');
   const partes = limpio.split(' ');
-  const nombreCorto =
-    limpio.length > 13 && partes.length >= 2
+  const abreviado =
+    limpio.length > MAX_LARGO_NOMBRE_BOTON && partes.length >= 2
       ? `${partes[0]} ${partes[1][0].toLocaleUpperCase('es')}.`
       : limpio;
+  const nombreCorto =
+    abreviado.length > MAX_LARGO_NOMBRE_BOTON
+      ? `${abreviado.slice(0, MAX_LARGO_NOMBRE_BOTON - 1).trimEnd()}…`
+      : abreviado;
 
   return jugador.dorsal !== null
     ? `${dorsalNegrita(jugador.dorsal)} · ${nombreCorto}`

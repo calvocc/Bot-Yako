@@ -92,29 +92,40 @@ export class CachePartidoVivoService {
     await this.cache?.escribir(claveEstadoPartido(partidoId), estado, TTL_PARTIDO_VIVO_SEGUNDOS);
   }
 
-  /** Actualiza solo el `partido` conservando `tiempos` si el estado ya estaba cacheado. */
+  /** Actualiza solo el `partido` conservando `tiempos` y `competenciaNombre` si el estado ya estaba cacheado. */
   async actualizarPartido(partido: Partido): Promise<void> {
     const actual = await this.obtenerEstado(partido.id);
 
     if (!actual) return;
 
-    await this.guardarEstado(partido.id, { partido, tiempos: actual.tiempos });
+    const partidoCombinado: Partido = {
+      ...partido,
+      competenciaNombre: partido.competenciaNombre ?? actual.partido.competenciaNombre,
+    };
+
+    await this.guardarEstado(partido.id, { partido: partidoCombinado, tiempos: actual.tiempos });
   }
 
   /**
-   * Aplica en memoria (y Redis si está disponible) el efecto inmediato de un
-   * evento aceptado en vivo: marcador para goles/autogoles y `enCancha` para
-   * cambios. Devuelve el `Partido` actualizado para dibujar el panel al toque.
+   * Aplica en memoria (y propaga en segundo plano a Redis L2 si está activo) el
+   * efecto inmediato de un evento aceptado en vivo: marcador para goles/autogoles
+   * y `enCancha` para cambios. Devuelve el `Partido` actualizado para dibujar el
+   * panel al toque.
    */
   aplicarEventoOptimista(estado: EstadoPartidoVivo, evento: EventoOptimistaCache): Partido {
     const partido = partidoConDeltaDeEvento(estado.partido, evento.tipo, evento.equipoOrigen);
 
     if (this.cache?.activa) {
+      const nuevoEstado: EstadoPartidoVivo = { partido, tiempos: estado.tiempos };
+
       this.cache.escribirLocal(
         claveEstadoPartido(partido.id),
-        { partido, tiempos: estado.tiempos },
+        nuevoEstado,
         TTL_PARTIDO_VIVO_SEGUNDOS,
       );
+      void this.cache
+        .escribir(claveEstadoPartido(partido.id), nuevoEstado, TTL_PARTIDO_VIVO_SEGUNDOS)
+        .catch(() => undefined);
 
       if (evento.tipo === 'cambio' && evento.jugadorId && evento.jugadorEntraId) {
         const actuales = this.cache.leerLocal<string[]>(claveEnCancha(partido.id));
@@ -124,11 +135,16 @@ export class CachePartidoVivoService {
 
           conjunto.delete(evento.jugadorId);
           conjunto.add(evento.jugadorEntraId);
+          const actualizados = [...conjunto];
+
           this.cache.escribirLocal(
             claveEnCancha(partido.id),
-            [...conjunto],
+            actualizados,
             TTL_PARTIDO_VIVO_SEGUNDOS,
           );
+          void this.cache
+            .escribir(claveEnCancha(partido.id), actualizados, TTL_PARTIDO_VIVO_SEGUNDOS)
+            .catch(() => undefined);
         }
       }
     }

@@ -198,7 +198,7 @@ export class PartidosService {
     usuarioId: string,
     marcador: MarcadorConfirmado,
   ): Promise<ResultadoCierre> {
-    return this.db.db.transaction(async (tx) => {
+    const resultado = await this.db.db.transaction(async (tx) => {
       const [bloqueada] = await tx
         .select()
         .from(partidos)
@@ -238,12 +238,17 @@ export class PartidosService {
       // el nombre de la competencia, y `update...returning()` no lo trae.
       const [fila] = await this.consulta(tx).where(eq(partidos.id, partidoId)).limit(1);
 
+      return { tipo: 'cerrado' as const, partido: mapearPartido(fila, fila.competenciaNombre) };
+    });
+
+    if (resultado.tipo === 'cerrado') {
       await Promise.all([
         this.cache?.invalidar(claveEstadoPartido(partidoId)),
         this.cache?.invalidar(claveEnCancha(partidoId)),
       ]);
-      return { tipo: 'cerrado' as const, partido: mapearPartido(fila, fila.competenciaNombre) };
-    });
+    }
+
+    return resultado;
   }
 
   /**
@@ -255,7 +260,7 @@ export class PartidosService {
    * cerrar de nuevo.
    */
   async reabrir(partidoId: string): Promise<ResultadoReapertura> {
-    return this.db.db.transaction(async (tx) => {
+    const resultado = await this.db.db.transaction(async (tx) => {
       const [bloqueada] = await tx
         .select()
         .from(partidos)
@@ -285,9 +290,14 @@ export class PartidosService {
 
       const [fila] = await this.consulta(tx).where(eq(partidos.id, partidoId)).limit(1);
 
-      await this.cache?.invalidar(claveEstadoPartido(partidoId));
       return { tipo: 'reabierto' as const, partido: mapearPartido(fila, fila.competenciaNombre) };
     });
+
+    if (resultado.tipo === 'reabierto') {
+      await this.cache?.invalidar(claveEstadoPartido(partidoId));
+    }
+
+    return resultado;
   }
 
   /** Nombre para mostrar de quien hizo algo: "lo inició Carlos". */

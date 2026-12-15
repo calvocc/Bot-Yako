@@ -62,4 +62,22 @@ describe('CachePartidoVivoService', () => {
     expect(await vivo.obtenerEstado('p1')).toBeNull();
     expect(await vivo.obtenerEnCancha('p1')).toBeNull();
   });
+
+  it('actualizarPartido conserva competenciaNombre cuando el partido actualizado viene sin join', async () => {
+    const cache = new CacheRapidaService(undefined, { habilitada: true });
+    const vivo = new CachePartidoVivoService(cache);
+    const conCompetencia: Partido = { ...partidoBase, competenciaNombre: 'Copa Verano' };
+
+    await vivo.guardarEstado('p1', {
+      partido: conCompetencia,
+      tiempos: [{ numero: 1, iniciadoEn: partidoBase.tiempoIniciadoEn!, finalizadoEn: null }],
+    });
+
+    await vivo.actualizarPartido({ ...partidoBase, marcadorPropio: 3, competenciaNombre: null });
+
+    const actualizado = await vivo.obtenerEstado('p1');
+
+    expect(actualizado?.partido.marcadorPropio).toBe(3);
+    expect(actualizado?.partido.competenciaNombre).toBe('Copa Verano');
+  });
 });

@@ -62,6 +62,12 @@ describe('etiquetaBotonJugador', () => {
     expect(etiquetaBotonJugador({ nombre: 'Sebastián Rodríguez', dorsal: 14 })).toBe(
       '𝟭𝟰 · Sebastián R.',
     );
+    expect(etiquetaBotonJugador({ nombre: 'Maximiliano Hernández', dorsal: 9 })).toBe(
+      '𝟵 · Maximiliano…',
+    );
+    expect(etiquetaBotonJugador({ nombre: 'Alejandrodelmonte', dorsal: 5 })).toBe(
+      '𝟱 · Alejandrode…',
+    );
     expect(etiquetaBotonJugador({ nombre: 'Samuel', dorsal: null })).toBe('· Samuel');
   });
 });

@@ -190,4 +190,106 @@ describe('ColaEventosEnVivoService (Opción B)', () => {
     expect(adaptador.enviados).toHaveLength(1);
     expect(adaptador.ultimoTexto).toContain('el partido ya estaba cerrado');
   });
+
+  it('no sobrescribe la caché con el marcador viejo de Gol #1 mientras Gol #2 sigue en cola', async () => {
+    let liberarGol1!: () => void;
+    const esperaGol1 = new Promise<void>((r) => {
+      liberarGol1 = r;
+    });
+    let liberarGol2!: () => void;
+    const esperaGol2 = new Promise<void>((r) => {
+      liberarGol2 = r;
+    });
+
+    let llamadas = 0;
+    const registrar = jest.fn().mockImplementation(async (sol: SolicitudEvento) => {
+      llamadas += 1;
+      const n = llamadas;
+
+      if (n === 1) await esperaGol1;
+      if (n === 2) await esperaGol2;
+
+      return {
+        tipo: 'registrado' as const,
+        evento: { id: sol.id ?? `ev-${n}` },
+        partido: { ...partidoVivo, marcadorPropio: n },
+        marcador: { propio: n, rival: 0 },
+      };
+    });
+
+    const { cola, cachePartido, estado } = crearEscenario(registrar);
+
+    await cachePartido.guardarEstado('p1', estado);
+
+    const res1 = await cola.registrarOptimista({
+      solicitud: {
+        partidoId: 'p1',
+        tipo: 'gol',
+        equipoOrigen: 'propio',
+        jugadorId: 'j1',
+        reportadoPor: 'u1',
+      },
+      estado,
+      jugador: { id: 'j1', nombre: 'Jacob', dorsal: 10, posicion: 'delantero' },
+      reportanteNombre: 'Carlos',
+      equipoNombre: 'Sub-11',
+    });
+
+    const estadoTrasGol1 = (await cachePartido.obtenerEstado('p1'))!;
+
+    await cola.registrarOptimista({
+      solicitud: {
+        partidoId: 'p1',
+        tipo: 'gol',
+        equipoOrigen: 'propio',
+        jugadorId: 'j2',
+        reportadoPor: 'u1',
+      },
+      estado: estadoTrasGol1,
+      jugador: { id: 'j2', nombre: 'Andrés', dorsal: 7, posicion: 'delantero' },
+      reportanteNombre: 'Carlos',
+      equipoNombre: 'Sub-11',
+    });
+
+    expect(res1.tipo).toBe('registrado');
+    // Termina Gol #1 mientras Gol #2 sigue esperando en cola.
+    liberarGol1();
+    await new Promise((r) => setTimeout(r, 15));
+
+    // La caché debe conservar el 2-0 optimista de Gol #2, nunca retroceder a 1-0.
+    expect((await cachePartido.obtenerEstado('p1'))?.partido.marcadorPropio).toBe(2);
+
+    liberarGol2();
+    await cola.drenar('p1');
+    expect((await cachePartido.obtenerEstado('p1'))?.partido.marcadorPropio).toBe(2);
+  });
+
+  it('trata 23505 en eventos_pkey como éxito idempotente sin avisar falso fallo al chat', async () => {
+    const registrar = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('connection reset'))
+      .mockRejectedValueOnce({ code: '23505', constraint_name: 'eventos_pkey' });
+
+    const { cola, adaptador, estado } = crearEscenario(registrar);
+
+    await cola.registrarOptimista({
+      solicitud: {
+        partidoId: 'p1',
+        tipo: 'gol',
+        equipoOrigen: 'propio',
+        jugadorId: 'j1',
+        reportadoPor: 'u1',
+      },
+      estado,
+      jugador: { id: 'j1', nombre: 'Jacob', dorsal: 10, posicion: 'delantero' },
+      reportanteNombre: 'Carlos',
+      equipoNombre: 'Sub-11',
+      destinoAviso: { canal: 'telegram', chatId: 'chat-1' },
+    });
+
+    await cola.drenar('p1');
+
+    expect(registrar).toHaveBeenCalledTimes(2);
+    expect(adaptador.enviados).toHaveLength(0);
+  });
 });

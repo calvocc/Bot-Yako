@@ -68,6 +68,8 @@ export class ColaEventosEnVivoService implements OnModuleDestroy {
   private readonly retrasosReintentoMs: readonly number[];
   /** Promesa de cola FIFO por `partidoId`. */
   private readonly colas = new Map<string, Promise<void>>();
+  /** Cantidad de escrituras en cola/en vuelo por `partidoId` (evita pisar deltas más nuevos). */
+  private readonly pendientesPorPartido = new Map<string, number>();
   /** Último evento aceptado por `(partidoId, tipo, equipoOrigen)` para dedup 60s en 0 ms. */
   private readonly recientes = new Map<string, EventoCargado>();
 
@@ -169,10 +171,13 @@ export class ColaEventosEnVivoService implements OnModuleDestroy {
         ? { nombre: jugadorEntra.nombre, dorsal: jugadorEntra.dorsal }
         : undefined,
       reportanteNombre,
+      // El cambio ya fue aplicado optimísticamente en `claveEnCancha`; invalidar
+      // al persistir el primer cambio borraría un segundo cambio aún en cola.
+      conservarCacheEnCancha: true,
     };
 
-    const promesa = this.encolar(solicitud.partidoId, () =>
-      this.persistirConReintento(solicitudConContexto, evento, marcador, entrada),
+    const promesa = this.encolar(solicitud.partidoId, (esUltimoEnCola) =>
+      this.persistirConReintento(solicitudConContexto, evento, marcador, entrada, esUltimoEnCola),
     );
 
     if (!this.asincrono) {
@@ -216,9 +221,24 @@ export class ColaEventosEnVivoService implements OnModuleDestroy {
     }
   }
 
-  private encolar(partidoId: string, tarea: () => Promise<void>): Promise<void> {
+  private encolar(
+    partidoId: string,
+    tarea: (esUltimoEnCola: () => boolean) => Promise<void>,
+  ): Promise<void> {
+    const pendientes = (this.pendientesPorPartido.get(partidoId) ?? 0) + 1;
+
+    this.pendientesPorPartido.set(partidoId, pendientes);
+
+    const esUltimoEnCola = (): boolean => (this.pendientesPorPartido.get(partidoId) ?? 0) <= 1;
     const previa = this.colas.get(partidoId) ?? Promise.resolve();
-    const siguiente = previa.then(tarea, tarea);
+    const ejecutar = () =>
+      tarea(esUltimoEnCola).finally(() => {
+        const restantes = (this.pendientesPorPartido.get(partidoId) ?? 1) - 1;
+
+        if (restantes <= 0) this.pendientesPorPartido.delete(partidoId);
+        else this.pendientesPorPartido.set(partidoId, restantes);
+      });
+    const siguiente = previa.then(ejecutar, ejecutar);
     const limpiada = siguiente.finally(() => {
       if (this.colas.get(partidoId) === limpiada) {
         this.colas.delete(partidoId);
@@ -234,6 +254,7 @@ export class ColaEventosEnVivoService implements OnModuleDestroy {
     eventoOptimista: EventoCargado,
     marcadorOptimista: { propio: number; rival: number },
     entrada: EntradaOptimista,
+    esUltimoEnCola: () => boolean,
   ): Promise<void> {
     let ultimoError: unknown;
 
@@ -246,9 +267,17 @@ export class ColaEventosEnVivoService implements OnModuleDestroy {
           eventoOptimista,
           marcadorOptimista,
           entrada,
+          esUltimoEnCola,
         );
         return;
       } catch (error) {
+        // Si el primer intento commiteó pero la respuesta se perdió, un
+        // reintento con el mismo UUID puede recibir 23505 en eventos_pkey:
+        // el evento ya quedó guardado de forma idempotente.
+        if (esConflictoClavePrimariaEvento(error)) {
+          return;
+        }
+
         ultimoError = error;
 
         if (intento < this.retrasosReintentoMs.length) {
@@ -282,9 +311,14 @@ export class ColaEventosEnVivoService implements OnModuleDestroy {
     eventoOptimista: EventoCargado,
     marcadorOptimista: { propio: number; rival: number },
     entrada: EntradaOptimista,
+    esUltimoEnCola: () => boolean,
   ): Promise<void> {
     if (resultado.tipo === 'registrado') {
-      await this.cachePartido.actualizarPartido(resultado.partido);
+      // Solo sincroniza el snapshot con el resultado de Postgres cuando ya no
+      // hay otros eventos optimistas esperando detrás en la cola de este partido.
+      if (esUltimoEnCola()) {
+        await this.cachePartido.actualizarPartido(resultado.partido);
+      }
       return;
     }
 
@@ -381,6 +415,22 @@ function comparableDe(evento: {
   }
 
   return { modo: 'jugador', jugadorId: evento.jugadorId ?? null };
+}
+
+function esConflictoClavePrimariaEvento(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+
+  const registro = error as { code?: unknown; constraint_name?: unknown; cause?: unknown };
+
+  if (registro.code === '23505') {
+    return (
+      registro.constraint_name === undefined ||
+      (typeof registro.constraint_name === 'string' &&
+        registro.constraint_name.includes('eventos_pkey'))
+    );
+  }
+
+  return registro.cause ? esConflictoClavePrimariaEvento(registro.cause) : false;
 }
 
 function esperar(ms: number): Promise<void> {

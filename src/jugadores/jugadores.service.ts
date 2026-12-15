@@ -175,10 +175,14 @@ export class JugadoresService {
   ): Promise<Jugador> {
     // La persona y la ficha van juntas: si la ficha falla (dorsal, carrera),
     // no puede quedar un niño activo sin equipo que se facture.
-    if (!tx)
-      return this.db.db.transaction((nueva) =>
+    if (!tx) {
+      const creado = await this.db.db.transaction((nueva) =>
         this.crear(equipoId, nombre, dorsal, personaId, nueva),
       );
+
+      await this.cache?.invalidar(clavePlantillaActiva(equipoId));
+      return creado;
+    }
 
     if (dorsal !== undefined) {
       const ocupado = await this.dorsalOcupadoPor(tx, equipoId, dorsal);
@@ -192,8 +196,6 @@ export class JugadoresService {
       .insert(jugadores)
       .values({ equipoId, nombre, dorsal: dorsal ?? null, personaId: persona })
       .returning();
-
-    await this.cache?.invalidar(clavePlantillaActiva(equipoId));
 
     return mapearJugador(fila);
   }
@@ -427,7 +429,7 @@ export class JugadoresService {
     parseado: JugadorParseado,
     jugadorOrigenId: string,
   ): Promise<Jugador> {
-    return this.db.db.transaction(async (tx) => {
+    const vinculado = await this.db.db.transaction(async (tx) => {
       const [origen] = await tx
         .select()
         .from(jugadores)
@@ -463,6 +465,9 @@ export class JugadoresService {
 
       return this.crearConDorsalSiLibre(equipoId, parseado, personaId, tx);
     });
+
+    await this.cache?.invalidar(clavePlantillaActiva(equipoId));
+    return vinculado;
   }
 
   /**
@@ -524,7 +529,7 @@ export class JugadoresService {
    * mismo equipo).
    */
   async actualizarNombre(equipoId: string, jugadorId: string, nombre: string): Promise<boolean> {
-    return this.db.db.transaction(async (tx) => {
+    const actualizado = await this.db.db.transaction(async (tx) => {
       const [fila] = await tx
         .update(jugadores)
         .set({ nombre })
@@ -540,10 +545,12 @@ export class JugadoresService {
         await tx.update(personas).set({ nombre }).where(eq(personas.id, fila.personaId));
       }
 
-      await this.cache?.invalidar(clavePlantillaActiva(equipoId));
-
       return true;
     });
+
+    if (actualizado) await this.cache?.invalidar(clavePlantillaActiva(equipoId));
+
+    return actualizado;
   }
 
   /**

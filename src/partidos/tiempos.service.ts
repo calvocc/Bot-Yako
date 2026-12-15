@@ -1,7 +1,7 @@
 import { Injectable, Optional } from '@nestjs/common';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { CacheRapidaService } from '../core/cache/cache-rapida.service';
-import { claveEstadoPartido } from '../core/cache/claves-cache';
+import { claveEnCancha, claveEstadoPartido } from '../core/cache/claves-cache';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import { partidoTiempos, partidos, usuarios } from '../db/schema';
 import { AlineacionService } from './alineacion.service';
@@ -82,7 +82,7 @@ export class TiemposService {
     usuarioId: string,
     titularesIds: readonly string[] = [],
   ): Promise<ResultadoInicio> {
-    return this.db.db.transaction(async (tx) => {
+    const resultado = await this.db.db.transaction(async (tx) => {
       const partido = await this.bloquear(tx, partidoId);
 
       if (!partido) return { tipo: 'no_existe' as const };
@@ -120,9 +120,17 @@ export class TiemposService {
         .where(eq(partidos.id, partidoId))
         .returning();
 
-      await this.cache?.invalidar(claveEstadoPartido(partidoId));
       return { tipo: 'iniciado' as const, partido: mapearPartido(fila) };
     });
+
+    if (resultado.tipo === 'iniciado') {
+      await Promise.all([
+        this.cache?.invalidar(claveEstadoPartido(partidoId)),
+        this.cache?.invalidar(claveEnCancha(partidoId)),
+      ]);
+    }
+
+    return resultado;
   }
 
   /**
@@ -135,7 +143,7 @@ export class TiemposService {
     partidoId: string,
     usuarioId: string,
   ): Promise<ResultadoInicioPostPartido> {
-    return this.db.db.transaction(async (tx) => {
+    const resultado = await this.db.db.transaction(async (tx) => {
       const partido = await this.bloquear(tx, partidoId);
 
       if (!partido) return { tipo: 'no_existe' as const };
@@ -162,9 +170,17 @@ export class TiemposService {
         .where(eq(partidos.id, partidoId))
         .returning();
 
-      await this.cache?.invalidar(claveEstadoPartido(partidoId));
       return { tipo: 'iniciado' as const, partido: mapearPartido(fila) };
     });
+
+    if (resultado.tipo === 'iniciado') {
+      await Promise.all([
+        this.cache?.invalidar(claveEstadoPartido(partidoId)),
+        this.cache?.invalidar(claveEnCancha(partidoId)),
+      ]);
+    }
+
+    return resultado;
   }
 
   /**
@@ -175,7 +191,7 @@ export class TiemposService {
    * antes de cargar el gol que acaba de pasar.
    */
   async asegurarTiempoEnCurso(partidoId: string, usuarioId: string): Promise<ResultadoTiempo> {
-    return this.db.db.transaction(async (tx) => {
+    const resultado = await this.db.db.transaction(async (tx) => {
       const partido = await this.bloquear(tx, partidoId);
 
       if (!partido) return { tipo: 'no_existe' as const };
@@ -213,13 +229,18 @@ export class TiemposService {
         .where(eq(partidos.id, partidoId))
         .returning();
 
-      await this.cache?.invalidar(claveEstadoPartido(partidoId));
       return { tipo: 'en_curso' as const, partido: mapearPartido(fila), recienIniciado: true };
     });
+
+    if (resultado.tipo === 'en_curso' && resultado.recienIniciado) {
+      await this.cache?.invalidar(claveEstadoPartido(partidoId));
+    }
+
+    return resultado;
   }
 
   async finalizarTiempo(partidoId: string, usuarioId: string): Promise<ResultadoFinTiempo> {
-    return this.db.db.transaction(async (tx) => {
+    const resultado = await this.db.db.transaction(async (tx) => {
       const partido = await this.bloquear(tx, partidoId);
 
       if (!partido) return { tipo: 'no_existe' as const };
@@ -253,7 +274,6 @@ export class TiemposService {
         .where(eq(partidos.id, partidoId))
         .returning();
 
-      await this.cache?.invalidar(claveEstadoPartido(partidoId));
       return {
         tipo: 'finalizado' as const,
         partido: mapearPartido(fila),
@@ -261,6 +281,12 @@ export class TiemposService {
         esUltimo: partido.tiempoActual >= partido.cantidadTiempos,
       };
     });
+
+    if (resultado.tipo === 'finalizado') {
+      await this.cache?.invalidar(claveEstadoPartido(partidoId));
+    }
+
+    return resultado;
   }
 
   /** Cierra el tiempo abierto, si lo hay. Lo usa el cierre del partido. */

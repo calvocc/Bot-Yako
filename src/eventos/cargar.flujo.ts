@@ -868,22 +868,21 @@ export class CargarFlujo {
       id: PASOS.origen,
 
       entrar: async (ctx: ContextoFlujo): Promise<Entrada> => {
-        await this.drenarColaDePartido(ctx);
-        const partido = await this.partidoDe(ctx);
+        const estado = await this.obtenerEstadoVivo(leerTexto(ctx.datos, CLAVE_PARTIDO_ID));
 
-        return partido
-          ? { respuesta: pregunta(ctx, partido) }
+        return estado
+          ? { respuesta: pregunta(ctx, estado.partido) }
           : { transicion: this.partidoPerdido() };
       },
 
       recibir: async (ctx: ContextoFlujo): Promise<Transicion> => {
-        const partido = await this.partidoDe(ctx);
+        const estado = await this.obtenerEstadoVivo(leerTexto(ctx.datos, CLAVE_PARTIDO_ID));
 
-        if (!partido) return this.partidoPerdido();
+        if (!estado) return this.partidoPerdido();
 
         const origen = origenDesdeBoton(ctx.mensaje.seleccionId ?? '');
 
-        if (!origen) return { tipo: 'repetir', respuesta: pregunta(ctx, partido) };
+        if (!origen) return { tipo: 'repetir', respuesta: pregunta(ctx, estado.partido) };
 
         // El rival no tiene plantilla cargada: no hay a quién elegir.
         if (origen === 'rival') {
@@ -1869,10 +1868,6 @@ export class CargarFlujo {
             : this.irAlPanel(ctx, { aviso: '' });
         }
 
-        const partido = await this.partidoDe(ctx);
-
-        if (!partido) return this.partidoPerdido();
-
         // Escribir "3-1" corrige el marcador y confirma en un solo paso: es lo
         // que ofrece el mensaje, así que tiene que funcionar.
         const escrito = parsearMarcador(ctx.mensaje.texto);
@@ -1885,7 +1880,13 @@ export class CargarFlujo {
 
         if (!(await this.siguePudiendoCargar(ctx))) return this.sinPermiso();
 
+        // Drenar ANTES de leer el partido asegura que cualquier gol optimista
+        // aún en vuelo ya actualizó `marcadorPropio`/`marcadorRival` en Postgres.
         await this.drenarColaDePartido(ctx);
+
+        const partido = await this.partidoDe(ctx);
+
+        if (!partido) return this.partidoPerdido();
 
         const marcador = escrito ?? {
           propio: partido.marcadorPropio,

@@ -166,4 +166,21 @@ describe('SesionStore', () => {
     // La primera estaba en vuelo ('panel') y las siguientes se fusionaron en 'asistencia-gol'.
     expect(escrituras).toEqual(['panel', 'asistencia-gol']);
   });
+
+  it('sin Redis ni caché L1 activa cae a escritura síncrona para no devolver estado viejo', async () => {
+    const db = dbFalsa();
+    const redisSinConfigurar = {
+      configurado: false,
+      disponible: false,
+      intentar: () => Promise.resolve(null),
+      ejecutar: () => Promise.resolve({ ok: false }),
+    } as unknown as RedisService;
+
+    const store = new SesionStore(redisSinConfigurar, db.servicio, undefined, {
+      writeBehind: true,
+    });
+
+    await store.guardar(ref, { flujoId: 'cargar', pasoId: 'jugador', datos: {} });
+    expect((await store.leer(ref))?.pasoId).toBe('jugador');
+  });
 });

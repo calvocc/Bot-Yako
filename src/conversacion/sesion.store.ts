@@ -107,9 +107,10 @@ export class SesionStore implements OnModuleDestroy {
     const expiraEn = new Date(ahora.getTime() + TTL_SESION_SEGUNDOS * 1000);
     const clave = this.clave(ref);
 
-    if (this.writeBehindHabilitado) {
-      const redisConfigurado = this.redis.configurado ?? this.redis.disponible;
+    const redisConfigurado = this.redis.configurado ?? this.redis.disponible;
+    const tieneCapaRapida = redisConfigurado || Boolean(this.cache?.activa);
 
+    if (this.writeBehindHabilitado && tieneCapaRapida) {
       if (redisConfigurado) {
         const poblada = await this.redis.ejecutar((redis) =>
           redis.set(clave, JSON.stringify(completo), 'EX', TTL_SESION_SEGUNDOS),
