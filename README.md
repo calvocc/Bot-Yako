@@ -76,5 +76,6 @@ Desplegado en `https://yako-bot-production.up.railway.app`.
 | SaaS 1A · Niños activos por academia y facturación de Yako (pago manual) | ✅ |
 | SaaS 1B · Cobros a las familias: mensualidades, pronto pago, abonos y cartera (pago manual) | ✅ entrega 1 |
 | SaaS 1B · Cobros puntuales, fecha real del pago, corregir una mensualidad y recordatorios | ✅ entrega 2a |
+| SaaS 1B · Valor de Yako en la mensualidad, comprobante y paz y salvo en PDF, atrasos en la cartera | ✅ entrega 2b |
 
 Camino a SaaS: [definición de producto](docs/yako-saas-producto.md) y [plan de trabajo](docs/yako-saas-plan.md).

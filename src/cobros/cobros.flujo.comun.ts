@@ -47,6 +47,7 @@ export const CLAVE = {
   destino: 'cbDestino',
   destinoId: 'cbDestinoId',
   destinoNombre: 'cbDestinoNombre',
+  comprobante: 'cbComprobante',
 } as const;
 
 /** Para qué se elige un niño o un equipo de la lista. */
@@ -61,6 +62,7 @@ export const ID = {
   equipos: 'cb:equipos',
   descuentos: 'cb:desc',
   puntual: 'cb:puntual',
+  yako: 'cb:yako',
   activar: 'cb:activar',
   pausar: 'cb:pausar',
   listo: 'cb:listo',
@@ -107,12 +109,17 @@ export function irMenu(
       [CLAVE.academiaId]: academia.academiaId,
       [CLAVE.academiaNombre]: academia.nombre,
       [CLAVE.aviso]: aviso,
+      [CLAVE.comprobante]: '',
     },
   };
 }
 
 export function avisar(aviso: string): Transicion {
-  return { tipo: 'ir', pasoId: PASOS.menu, datos: { [CLAVE.aviso]: aviso } };
+  return {
+    tipo: 'ir',
+    pasoId: PASOS.menu,
+    datos: { [CLAVE.aviso]: aviso, [CLAVE.comprobante]: '' },
+  };
 }
 
 export function irNinos(modo: Exclude<ModoLista, 'valor'>): Transicion {

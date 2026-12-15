@@ -1,9 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import type { ContextoFlujo, Entrada, Flujo, Transicion } from '../conversacion/flow.types';
+import { botonComando } from '../conversacion/comandos';
 import { MembresiasService } from '../identidad/membresias.service';
 import { textos } from '../textos/cobros';
 import { textos as textosComunes } from '../textos/comunes';
 import { CobrosService } from './cobros.service';
+import { COMANDO_PAZ_Y_SALVO } from './comprobantes.service';
 
 export const FLUJO_CARTERA = 'cartera';
 
@@ -77,7 +79,15 @@ export class CarteraFlujo {
   private async mostrar(academia: { academiaId: string; nombre: string }): Promise<Transicion> {
     const cartera = await this.cobros.cartera(academia.academiaId);
 
-    return finalizar(textos.cartera(academia.nombre, cartera, MAXIMO_CARTERA));
+    return {
+      tipo: 'finalizar',
+      respuesta: {
+        texto: textos.cartera(academia.nombre, cartera, MAXIMO_CARTERA),
+        botones: [
+          botonComando(COMANDO_PAZ_Y_SALVO, textos.botonPazYSalvo, `a.${academia.academiaId}`),
+        ],
+      },
+    };
   }
 }
 

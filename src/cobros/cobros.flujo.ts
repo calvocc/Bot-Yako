@@ -7,6 +7,7 @@ import type {
   Paso,
   Transicion,
 } from '../conversacion/flow.types';
+import { botonComando } from '../conversacion/comandos';
 import { leerNumero, leerTexto } from '../conversacion/flow.types';
 import { MembresiasService } from '../identidad/membresias.service';
 import { hoyLocal } from '../partidos/fechas';
@@ -35,6 +36,7 @@ import {
   recortar,
 } from './cobros.flujo.comun';
 import { CobrosService, type ResultadoConfiguracion } from './cobros.service';
+import { COMANDO_COMPROBANTE } from './comprobantes.service';
 
 export { FLUJO_COBROS, NINOS_POR_PAGINA_COBROS } from './cobros.flujo.comun';
 
@@ -123,6 +125,16 @@ export class CobrosFlujo {
               leerTexto(ctx.datos, CLAVE.aviso),
             ),
             botones: [
+              // Justo después de registrar un pago: su comprobante en PDF.
+              ...(leerTexto(ctx.datos, CLAVE.comprobante)
+                ? [
+                    botonComando(
+                      COMANDO_COMPROBANTE,
+                      textos.botonComprobanteRecien,
+                      leerTexto(ctx.datos, CLAVE.comprobante),
+                    ),
+                  ]
+                : []),
               { id: ID.pago, texto: textos.botonPago },
               { id: ID.valor, texto: textos.botonValor },
               { id: ID.vencimiento, texto: textos.botonVencimiento },
@@ -131,6 +143,10 @@ export class CobrosFlujo {
               { id: ID.descuentos, texto: textos.botonDescuentos },
               { id: ID.puntual, texto: textos.botonCobroPuntual },
               { id: ID.instrucciones, texto: textos.botonInstrucciones },
+              {
+                id: ID.yako,
+                texto: config.sumarValorYako ? textos.botonQuitarYako : textos.botonSumarYako,
+              },
               config.cobrosDesde
                 ? { id: ID.pausar, texto: textos.botonPausar }
                 : { id: ID.activar, texto: textos.botonActivar },
@@ -162,6 +178,20 @@ export class CobrosFlujo {
             return irEquipos('valor');
           case ID.puntual:
             return { tipo: 'ir', pasoId: PASOS.puntualConcepto };
+          case ID.yako: {
+            const denegado = await this.denegado(ctx);
+            if (denegado) return denegado;
+
+            const academiaId = leerTexto(ctx.datos, CLAVE.academiaId);
+            const sumar = !(await this.cobros.configuracion(academiaId)).sumarValorYako;
+
+            await this.cobros.configurar(
+              academiaId,
+              { campo: 'valor_yako', sumar },
+              ctx.usuarioId ?? null,
+            );
+            return avisar(sumar ? textos.yakoSumado : textos.yakoQuitado);
+          }
           case ID.activar:
           case ID.pausar: {
             const denegado = await this.denegado(ctx);
@@ -713,9 +743,19 @@ export class CobrosFlujo {
 
         switch (r.tipo) {
           case 'registrado':
-            return avisar(
-              textos.pagoRegistrado(leerTexto(ctx.datos, CLAVE.personaNombre), monto, r.estado),
-            );
+            // Vuelve al menú con el botón del comprobante de este pago.
+            return {
+              tipo: 'ir',
+              pasoId: PASOS.menu,
+              datos: {
+                [CLAVE.aviso]: textos.pagoRegistrado(
+                  leerTexto(ctx.datos, CLAVE.personaNombre),
+                  monto,
+                  r.estado,
+                ),
+                [CLAVE.comprobante]: r.pagoId,
+              },
+            };
           case 'excede':
             return avisar(textos.montoExcede(r.saldo));
           case 'fecha_invalida':

@@ -204,6 +204,13 @@
       "when": 1797342485143,
       "tag": "0028_cobros_entrega_2a",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1797343524947,
+      "tag": "0029_cobros_entrega_2b",
+      "breakpoints": true
     }
   ]
 }
