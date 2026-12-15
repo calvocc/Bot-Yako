@@ -132,4 +132,48 @@ export class AccesoService {
 
     return equipo;
   }
+
+  /**
+   * Como `exigirEquipo`, pero admite una sesión de invitado temporal solo para
+   * lectura (`minimo === 'viewer'`) sobre su único equipo asignado.
+   */
+  async exigirEquipoSesion(
+    sesion: { usuarioId: string; cara: 'academia' | 'familia'; equipoInvitadoId?: string | null },
+    equipoId: string,
+    minimo: Rol,
+    escritura = false,
+  ): Promise<{ academiaId: string }> {
+    if (sesion.cara !== 'academia') {
+      throw new ForbiddenException('Entra con la cara de academia');
+    }
+
+    if (sesion.equipoInvitadoId) {
+      if (sesion.equipoInvitadoId !== equipoId) {
+        throw new NotFoundException('Equipo no encontrado');
+      }
+      if (escritura || minimo !== 'viewer') {
+        throw new ForbiddenException('El acceso de invitado es de solo lectura');
+      }
+
+      const [equipo] = await this.db.db
+        .select({ academiaId: equipos.academiaId })
+        .from(equipos)
+        .where(eq(equipos.id, equipoId))
+        .limit(1);
+
+      if (!equipo) throw new NotFoundException('Equipo no encontrado');
+
+      return equipo;
+    }
+
+    const equipo = await this.exigirEquipo(sesion.usuarioId, equipoId, minimo);
+
+    if (escritura && (await this.membresias.academiaEnSoloLectura(equipo.academiaId))) {
+      throw new ForbiddenException(
+        'La academia está en solo lectura hasta pagar la factura de Yako',
+      );
+    }
+
+    return equipo;
+  }
 }

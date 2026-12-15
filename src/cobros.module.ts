@@ -23,7 +23,7 @@ import { textos } from './textos/cobros';
 @Module({
   imports: [ConversacionModule, OrganizacionModule, FacturacionModule],
   providers: [CobrosService, ComprobantesService, CobrosFlujo, CarteraFlujo],
-  exports: [CobrosService],
+  exports: [CobrosService, ComprobantesService],
 })
 export class CobrosModule implements OnModuleInit {
   constructor(

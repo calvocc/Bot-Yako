@@ -1,10 +1,21 @@
 import { Module } from '@nestjs/common';
 import { CobrosModule } from '../cobros.module';
+import { EntrenamientosModule } from '../entrenamientos.module';
+import { EstadisticasModule } from '../estadisticas.module';
+import { FacturacionModule } from '../facturacion.module';
 import { IdentidadModule } from '../identidad/identidad.module';
 import { OrganizacionModule } from '../organizacion.module';
 import { AcademiaController } from './academia.controller';
 import { AccesoService } from './acceso.service';
 import { AutenticadoGuard } from './autenticado.guard';
+import { CobrosApiController } from './cobros.controller';
+import { ComunicadosService } from './comunicados.service';
+import { FacturacionApiController } from './facturacion.controller';
+import { FamiliaController } from './familia.controller';
+import { FamiliaService } from './familia.service';
+import { InvitadosAuthController } from './invitados-auth.controller';
+import { InvitadosService } from './invitados.service';
+import { OpenApiController } from './openapi.controller';
 import { PanelService } from './panel.service';
 import { SesionesService } from './sesiones.service';
 import { YoController } from './yo.controller';
@@ -15,9 +26,32 @@ import { YoController } from './yo.controller';
  * la base.
  */
 @Module({
-  imports: [IdentidadModule, OrganizacionModule, CobrosModule],
-  controllers: [YoController, AcademiaController],
-  providers: [SesionesService, AccesoService, PanelService, AutenticadoGuard],
+  imports: [
+    IdentidadModule,
+    OrganizacionModule,
+    FacturacionModule,
+    CobrosModule,
+    EstadisticasModule,
+    EntrenamientosModule,
+  ],
+  controllers: [
+    YoController,
+    AcademiaController,
+    CobrosApiController,
+    FacturacionApiController,
+    FamiliaController,
+    InvitadosAuthController,
+    OpenApiController,
+  ],
+  providers: [
+    SesionesService,
+    AccesoService,
+    PanelService,
+    ComunicadosService,
+    InvitadosService,
+    FamiliaService,
+    AutenticadoGuard,
+  ],
   exports: [SesionesService],
 })
 export class ApiModule {}

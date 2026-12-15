@@ -6,6 +6,7 @@ import {
   index,
   pgTable,
   smallint,
+  text,
   timestamp,
   unique,
   uuid,
@@ -67,6 +68,9 @@ export const entrenamientos = pgTable(
     recurrenteId: uuid('recurrente_id').references(() => entrenamientosRecurrentes.id, {
       onDelete: 'set null',
     }),
+    /** Plan de la sesión (Fase 2): opcionales, visibles y editables desde el panel. */
+    objetivo: text('objetivo'),
+    ejercicios: text('ejercicios'),
     creadoPor: uuid('creado_por')
       .notNull()
       .references(() => usuarios.id),

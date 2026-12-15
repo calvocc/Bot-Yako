@@ -138,3 +138,11 @@ export const tipoDescuentoNinoEnum = pgEnum('tipo_descuento_nino', [
 
 /** Con qué cara entra alguien al panel: staff de la academia o familia. */
 export const caraSesionEnum = pgEnum('cara_sesion', ['academia', 'familia']);
+
+/** A qué destinatarios apunta un comunicado enviado desde el panel. */
+export const alcanceComunicadoEnum = pgEnum('alcance_comunicado', [
+  'academia',
+  'sede',
+  'categoria',
+  'equipo',
+]);

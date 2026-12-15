@@ -1,7 +1,8 @@
-import { index, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
-import { caraSesionEnum } from './enums';
+import { sql } from 'drizzle-orm';
+import { check, index, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import { alcanceComunicadoEnum, caraSesionEnum } from './enums';
 import { usuarios } from './identidad';
-import { personas } from './organizacion';
+import { academias, categorias, equipos, personas, sedes } from './organizacion';
 
 /**
  * Celular de un acudiente, anotado por la academia en la ficha del niño.
@@ -31,9 +32,34 @@ export const acudientesContacto = pgTable(
 );
 
 /**
+ * Enlace temporal de invitado (1 a 7 días) para ver un solo equipo sin poder
+ * editar nada. Solo se guarda el SHA-256 del token.
+ */
+export const invitadosAcceso = pgTable(
+  'invitados_acceso',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    academiaId: uuid('academia_id')
+      .notNull()
+      .references(() => academias.id, { onDelete: 'cascade' }),
+    equipoId: uuid('equipo_id')
+      .notNull()
+      .references(() => equipos.id, { onDelete: 'cascade' }),
+    nombre: text('nombre').notNull(),
+    tokenHash: text('token_hash').notNull().unique(),
+    expiraEn: timestamp('expira_en', { withTimezone: true }).notNull(),
+    revocadoEn: timestamp('revocado_en', { withTimezone: true }),
+    creadoPor: uuid('creado_por').references(() => usuarios.id, { onDelete: 'set null' }),
+    creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('idx_invitados_acceso_academia').on(t.academiaId, t.creadoEn.desc())],
+);
+
+/**
  * Sesión del panel web. Solo se guarda el hash del token: quien lea la base
  * no puede entrar con él. Vence a los 30 días (academia) o 90 (familia), y
- * se renueva al usarla.
+ * se renueva al usarla. Si `equipoInvitadoId` está presente, la sesión es de
+ * invitado temporal (solo lectura sobre ese único equipo).
  */
 export const sesiones = pgTable(
   'sesiones',
@@ -46,10 +72,55 @@ export const sesiones = pgTable(
     tokenHash: text('token_hash').notNull().unique(),
     cara: caraSesionEnum('cara').notNull(),
     dispositivo: text('dispositivo'),
+    /** Si existe, restringe esta sesión a modo lectura sobre un único equipo. */
+    equipoInvitadoId: uuid('equipo_invitado_id').references(() => equipos.id, {
+      onDelete: 'cascade',
+    }),
+    invitadoId: uuid('invitado_id').references(() => invitadosAcceso.id, {
+      onDelete: 'cascade',
+    }),
     venceEn: timestamp('vence_en', { withTimezone: true }).notNull(),
     ultimoUsoEn: timestamp('ultimo_uso_en', { withTimezone: true }).notNull().defaultNow(),
     revocadaEn: timestamp('revocada_en', { withTimezone: true }),
     creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('idx_sesiones_usuario').on(t.usuarioId)],
+  (t) => [
+    index('idx_sesiones_usuario').on(t.usuarioId),
+    index('idx_sesiones_invitado')
+      .on(t.invitadoId)
+      .where(sql`invitado_id is not null`),
+  ],
+);
+
+/**
+ * Comunicados enviados por la academia (a toda la academia, una sede, una
+ * categoría o un equipo). Visibles en el panel de padres y reenviados por el
+ * canal cuando hay tutores vinculados.
+ */
+export const comunicados = pgTable(
+  'comunicados',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    academiaId: uuid('academia_id')
+      .notNull()
+      .references(() => academias.id, { onDelete: 'cascade' }),
+    titulo: text('titulo').notNull(),
+    cuerpo: text('cuerpo').notNull(),
+    alcance: alcanceComunicadoEnum('alcance').notNull(),
+    sedeId: uuid('sede_id').references(() => sedes.id, { onDelete: 'set null' }),
+    categoriaId: uuid('categoria_id').references(() => categorias.id, { onDelete: 'set null' }),
+    equipoId: uuid('equipo_id').references(() => equipos.id, { onDelete: 'set null' }),
+    creadoPor: uuid('creado_por').references(() => usuarios.id, { onDelete: 'set null' }),
+    creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_comunicados_academia_fecha').on(t.academiaId, t.creadoEn.desc()),
+    check(
+      'comunicados_alcance_destino_check',
+      sql`(${t.alcance} = 'academia' and ${t.sedeId} is null and ${t.categoriaId} is null and ${t.equipoId} is null)
+        or (${t.alcance} = 'sede' and ${t.sedeId} is not null and ${t.categoriaId} is null and ${t.equipoId} is null)
+        or (${t.alcance} = 'categoria' and ${t.categoriaId} is not null and ${t.sedeId} is null and ${t.equipoId} is null)
+        or (${t.alcance} = 'equipo' and ${t.equipoId} is not null and ${t.sedeId} is null and ${t.categoriaId} is null)`,
+    ),
+  ],
 );

@@ -39,15 +39,17 @@ export class YoController {
 
     if (!usuario) throw new UnauthorizedException('El usuario de la sesión ya no existe');
 
-    // Una sesión de familia no ve las academias donde el usuario es staff:
-    // la academia es otra cara (ver `staff` en `AcademiaController`).
+    // Una sesión de familia o de invitado no lista las academias de staff.
     const academias =
-      sesion.cara === 'academia' ? await this.acceso.academiasDe(sesion.usuarioId) : [];
+      sesion.cara === 'academia' && !sesion.equipoInvitadoId
+        ? await this.acceso.academiasDe(sesion.usuarioId)
+        : [];
 
     return {
       usuario,
       cara: sesion.cara,
       venceEn: sesion.venceEn.toISOString(),
+      ...(sesion.equipoInvitadoId ? { equipoInvitadoId: sesion.equipoInvitadoId } : {}),
       academias: academias.map(({ academiaId, academiaNombre, rol }) => ({
         id: academiaId,
         nombre: academiaNombre,

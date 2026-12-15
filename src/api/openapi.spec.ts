@@ -1,0 +1,55 @@
+import { documentoOpenApi } from './openapi';
+
+describe('documentoOpenApi', () => {
+  it('expone OpenAPI 3.1.0 con esquemas de sesión y todas las áreas del panel', () => {
+    const doc = documentoOpenApi();
+
+    expect(doc.openapi).toBe('3.1.0');
+    expect(doc.components.securitySchemes).toHaveProperty('bearerAuth');
+    expect(doc.components.securitySchemes).toHaveProperty('cookieAuth');
+
+    const rutasEsperadas = [
+      '/yo',
+      '/auth/salir',
+      '/auth/invitado',
+      '/academias/{academiaId}/equipos',
+      '/equipos/{equipoId}/asistencia',
+      '/equipos/{equipoId}/jugadores',
+      '/equipos/{equipoId}/estadisticas',
+      '/equipos/{equipoId}/alertas',
+      '/equipos/{equipoId}/entrenamientos',
+      '/equipos/{equipoId}/entrenamientos/{entrenamientoId}',
+      '/academias/{academiaId}/ninos',
+      '/academias/{academiaId}/ninos/duplicados',
+      '/academias/{academiaId}/ninos/fusionar',
+      '/academias/{academiaId}/ninos/{personaId}/activar',
+      '/academias/{academiaId}/ninos/{personaId}/inactivar',
+      '/academias/{academiaId}/ninos/{personaId}/cancelar-inactivacion',
+      '/academias/{academiaId}/ninos/{personaId}/historial',
+      '/academias/{academiaId}/cobros/configuracion',
+      '/academias/{academiaId}/cobros/puntuales',
+      '/academias/{academiaId}/cobros/cuentas/{cuentaId}/pagos',
+      '/academias/{academiaId}/cobros/cuentas/{cuentaId}/anular',
+      '/academias/{academiaId}/cobros/pagos/{pagoId}/comprobante',
+      '/academias/{academiaId}/cobros/ninos/{personaId}/paz-y-salvo',
+      '/academias/{academiaId}/facturacion',
+      '/academias/{academiaId}/facturacion/facturas/{facturaId}',
+      '/academias/{academiaId}/entrenadores',
+      '/academias/{academiaId}/comunicados',
+      '/academias/{academiaId}/invitados',
+      '/academias/{academiaId}/invitados/{invitadoId}',
+      '/familia/hijos',
+      '/familia/hijos/{personaId}',
+      '/familia/hijos/{personaId}/foto',
+      '/familia/pagos',
+      '/familia/pagos/{pagoId}/comprobante',
+      '/familia/hijos/{personaId}/paz-y-salvo',
+      '/familia/comunicados',
+      '/openapi.json',
+    ];
+
+    for (const ruta of rutasEsperadas) {
+      expect(doc.paths[ruta]).toBeDefined();
+    }
+  });
+});
