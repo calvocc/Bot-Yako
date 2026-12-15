@@ -29,6 +29,37 @@ export const ID_SIN_ASISTENCIA = 'pa:sinasist';
 /** Botón temporal tras auto-asignar atajada/penal atajado/salida al único arquero en cancha. */
 export const ID_CAMBIAR_JUGADOR = 'pa:cambiarjg';
 
+const DIGITOS_NEGRITA = ['𝟬', '𝟭', '𝟮', '𝟯', '𝟰', '𝟱', '𝟲', '𝟳', '𝟴', '𝟵'] as const;
+
+function dorsalNegrita(dorsal: number): string {
+  return String(dorsal).replace(/\d/g, (d) => DIGITOS_NEGRITA[Number(d)] ?? d);
+}
+
+const MAX_LARGO_NOMBRE_BOTON = 12;
+
+/**
+ * Etiqueta compacta para los botones de selección de jugador en vivo (2 columnas):
+ * destaca el dorsal con dígitos en negrita Unicode (`𝟭𝟬 · Jacob`) y acorta
+ * nombres largos (`𝟯 · Liam B.`, `𝟭𝟰 · Maximiliano…`) para que nunca se trunque
+ * el dorsal ni el nombre en pantalla móvil.
+ */
+export function etiquetaBotonJugador(jugador: { nombre: string; dorsal: number | null }): string {
+  const limpio = jugador.nombre.trim().replace(/\s+/g, ' ');
+  const partes = limpio.split(' ');
+  const abreviado =
+    limpio.length > MAX_LARGO_NOMBRE_BOTON && partes.length >= 2
+      ? `${partes[0]} ${partes[1][0].toLocaleUpperCase('es')}.`
+      : limpio;
+  const nombreCorto =
+    abreviado.length > MAX_LARGO_NOMBRE_BOTON
+      ? `${abreviado.slice(0, MAX_LARGO_NOMBRE_BOTON - 1).trimEnd()}…`
+      : abreviado;
+
+  return jugador.dorsal !== null
+    ? `${dorsalNegrita(jugador.dorsal)} · ${nombreCorto}`
+    : `· ${nombreCorto}`;
+}
+
 export interface EstadoPanel {
   partido: Partido;
   equipoNombre: string;

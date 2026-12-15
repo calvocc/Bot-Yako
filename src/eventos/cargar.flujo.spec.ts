@@ -4,10 +4,13 @@ import {
   CLAVE_EQUIPO_ID,
   CLAVE_EQUIPO_NOMBRE,
 } from '../conversacion/pasos-comunes/selector-equipo';
+import { CacheRapidaService } from '../core/cache/cache-rapida.service';
 import type { EquiposService } from '../equipos/equipos.service';
+import type { IdentidadService } from '../identidad/identidad.service';
 import type { MembresiasService } from '../identidad/membresias.service';
 import type { Jugador, JugadoresService } from '../jugadores/jugadores.service';
 import type { AlineacionService } from '../partidos/alineacion.service';
+import { CachePartidoVivoService } from '../partidos/cache-partido-vivo.service';
 import type { Partido } from '../partidos/partido.mapper';
 import type { PartidosService } from '../partidos/partidos.service';
 import type { TiemposService } from '../partidos/tiempos.service';
@@ -18,6 +21,7 @@ import {
   idsPorDorsalONombre,
   parsearMarcador,
 } from './cargar.flujo';
+import { ColaEventosEnVivoService } from './cola-eventos-vivo.service';
 import type { EventoCargado, EventosService } from './eventos.service';
 import {
   ID_AGREGAR_ASISTENCIA,
@@ -449,5 +453,93 @@ describe('CargarFlujo — atajos rápidos y Carta MVP', () => {
     expect(cierre.respuesta.adicionales?.[1].foto?.contenido.subarray(0, 8).toString('hex')).toBe(
       '89504e470d0a1a0a',
     );
+  });
+
+  it('Con caché caliente y cola optimista (Opción B): Toque 1 y Toque 2 evitan consultas a Postgres y usan 2 columnas', async () => {
+    const cache = new CacheRapidaService(undefined, { habilitada: true });
+    const cachePartido = new CachePartidoVivoService(cache);
+    const asegurarTiempoEnCurso = jest.fn();
+    const listarJugadores = jest.fn().mockResolvedValue(plantilla);
+    const enCanchaDe = jest.fn().mockResolvedValue(new Set(['arq1', 'def1']));
+    const registrarBd = jest.fn().mockResolvedValue({
+      tipo: 'registrado' as const,
+      evento: { id: 'ev-opt' },
+      partido: partidoVivo,
+      marcador: { propio: 1, rival: 0 },
+    });
+    const cola = new ColaEventosEnVivoService(
+      { registrar: registrarBd } as unknown as EventosService,
+      cachePartido,
+      undefined,
+      { asincrono: true, retrasosReintentoMs: [] },
+    );
+
+    await cachePartido.guardarEstado('p1', {
+      partido: partidoVivo,
+      tiempos: [{ numero: 1, iniciadoEn: partidoVivo.tiempoIniciadoEn!, finalizadoEn: null }],
+    });
+    await cachePartido.guardarPlantilla('e1', plantilla);
+    await cachePartido.guardarEnCancha('p1', new Set(['arq1', 'def1']));
+
+    const flujo = new CargarFlujo(
+      { obtener: jest.fn().mockResolvedValue(partidoVivo) } as unknown as PartidosService,
+      { asegurarTiempoEnCurso } as unknown as TiemposService,
+      { registrar: registrarBd } as unknown as EventosService,
+      { listar: listarJugadores } as unknown as JugadoresService,
+      {} as unknown as EquiposService,
+      { enCanchaDe } as unknown as AlineacionService,
+      {
+        equiposDe: jest.fn().mockResolvedValue([{ equipoId: 'e1', rol: 'editor' }]),
+        puedeEscribir: jest.fn().mockResolvedValue(true),
+      } as unknown as MembresiasService,
+      { generar: jest.fn() } as unknown as ResumenService,
+      cachePartido,
+      cola,
+      { nombreEnCache: () => 'Carlos' } as unknown as IdentidadService,
+    );
+
+    const pasos = new Map<string, Paso>(flujo.construir().pasos.map((p) => [p.id, p]));
+    const ctx = (datos: Record<string, unknown>, seleccionId?: string): ContextoFlujo => ({
+      mensaje: { ...seleccionDePrueba(seleccionId ?? ''), mensajeOrigenId: 'msg-55' },
+      usuarioId: 'u1',
+      datos: {
+        [CLAVE_EQUIPO_ID]: 'e1',
+        [CLAVE_EQUIPO_NOMBRE]: 'Ringo Amaya',
+        [CLAVE_PARTIDO_ID_CARGA]: 'p1',
+        ...datos,
+      },
+    });
+
+    // Toque 1: evento con reloj ya en curso en caché → 0 llamadas a asegurarTiempoEnCurso.
+    const irJugador = await pasos.get('panel')!.recibir!(ctx({}, `${PREFIJO_EVENTO}recuperacion`));
+    expect(irJugador).toMatchObject({ tipo: 'ir', pasoId: 'jugador' });
+    expect(asegurarTiempoEnCurso).not.toHaveBeenCalled();
+
+    // Entrar al selector de jugadores usa plantilla+enCancha de caché, 2 columnas y dorsal destacado.
+    const entradaJugador = await pasos
+      .get('jugador')!
+      .entrar(ctx({ tipoEvento: 'recuperacion', origenEvento: 'propio' }));
+    expect(listarJugadores).not.toHaveBeenCalled();
+    expect(enCanchaDe).not.toHaveBeenCalled();
+    expect('respuesta' in entradaJugador && entradaJugador.respuesta.columnas).toBe(2);
+    expect('respuesta' in entradaJugador && entradaJugador.respuesta.botones?.[0].texto).toBe(
+      '𝟭 · Tomás',
+    );
+
+    // Alternar Penal edita el mensaje en sitio.
+    const ctxPenal = ctx({ tipoEvento: 'gol', origenEvento: 'propio' }, ID_GOL_PENAL);
+    const trasPenal = await pasos.get('jugador')!.recibir!(ctxPenal);
+    expect(trasPenal.tipo).toBe('repetir');
+    if (trasPenal.tipo === 'repetir') {
+      expect(trasPenal.respuesta.editarMensajeId).toBe('msg-55');
+    }
+
+    // Toque 2: registrar evento por vía optimista responde de inmediato y persiste al drenar.
+    const trasJugador = await pasos.get('jugador')!.recibir!(
+      ctx({ tipoEvento: 'recuperacion', origenEvento: 'propio' }, `${PREFIJO_JUGADOR}def1`),
+    );
+    expect(trasJugador).toMatchObject({ tipo: 'ir', pasoId: 'panel' });
+    await cola.drenar('p1');
+    expect(registrarBd).toHaveBeenCalledTimes(1);
   });
 });

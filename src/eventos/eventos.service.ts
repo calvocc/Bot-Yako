@@ -1,15 +1,20 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { and, desc, eq, gt, isNull, ne, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
+import { CacheRapidaService } from '../core/cache/cache-rapida.service';
+import { claveEnCancha, claveEstadoPartido } from '../core/cache/claves-cache';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import { eventos, jugadores, partidos, usuarios } from '../db/schema';
 import type { Posicion } from '../jugadores/posicion';
+import { calcularMinuto, type TiempoJugado } from '../partidos/minuto';
 import { mapearPartido, type Partido } from '../partidos/partido.mapper';
 import { TiemposService } from '../partidos/tiempos.service';
 import { puedeSerDuplicado, VENTANA_DEDUP_MS, type EventoComparable } from './dedup';
-import type { EquipoOrigen, TipoEvento } from './evento.tipos';
+import { mueveElMarcador, type EquipoOrigen, type TipoEvento } from './evento.tipos';
 
 export interface SolicitudEvento {
+  /** UUID pre-generado en la app (opcional, usado por el guardado optimista). */
+  id?: string;
   partidoId: string;
   tipo: TipoEvento;
   equipoOrigen: EquipoOrigen;
@@ -25,6 +30,14 @@ export interface SolicitudEvento {
    * real) y sin tiempo/minuto que calcular. Por defecto `en_vivo`.
    */
   origen?: 'en_vivo' | 'post_partido';
+  /** Tiempos cacheados para evitar un SELECT extra cuando coinciden con el partido bloqueado. */
+  tiemposCacheados?: readonly TiempoJugado[];
+  /** Datos ya conocidos del jugador para evitar el triple LEFT JOIN de `detalleDe` tras el INSERT. */
+  resumenJugador?: { nombre: string; dorsal: number | null; posicion: Posicion | null };
+  resumenJugadorEntra?: { nombre: string; dorsal: number | null };
+  reportanteNombre?: string;
+  /** Cuando la cola optimista ya actualizó `enCancha`, evita invalidar cambios posteriores en vuelo. */
+  conservarCacheEnCancha?: boolean;
 }
 
 export interface EventoCargado {
@@ -107,10 +120,11 @@ export class EventosService {
   constructor(
     private readonly db: DbService,
     private readonly tiempos: TiemposService,
+    @Optional() private readonly cache?: CacheRapidaService,
   ) {}
 
   async registrar(solicitud: SolicitudEvento): Promise<ResultadoRegistro> {
-    return this.db.db.transaction(async (tx) => {
+    const resultado = await this.db.db.transaction(async (tx) => {
       await this.tomarLock(tx, solicitud);
 
       const partido = await this.leerPartido(tx, solicitud.partidoId);
@@ -125,53 +139,111 @@ export class EventosService {
       if (!esPostPartido && !solicitud.forzar) {
         const reciente = await this.eventoReciente(tx, solicitud);
 
+        // Si el evento reciente tiene exactamente el mismo UUID pre-generado,
+        // es un reintento idempotente cuyo primer intento ya commiteó.
+        if (reciente && solicitud.id && reciente.id === solicitud.id) {
+          return {
+            tipo: 'registrado' as const,
+            evento: reciente,
+            partido,
+            marcador: { propio: partido.marcadorPropio, rival: partido.marcadorRival },
+          };
+        }
+
         if (reciente && puedeSerDuplicado(comparableDe(reciente), comparableDe(solicitud))) {
           return { tipo: 'posible_duplicado' as const, reciente };
         }
       }
 
       // Post partido no tiene reloj: `contextoDeCarga` asume un partido que
-      // se está jugando en este momento, así que acá ni se llama.
-      const contexto = esPostPartido ? null : await this.tiempos.contextoDeCarga(partido, tx);
+      // se está jugando en este momento, así que acá ni se llama. Si ya
+      // recibimos `tiemposCacheados` coherentes con el partido bloqueado,
+      // calculamos el minuto sin un SELECT extra.
+      const contexto = esPostPartido
+        ? null
+        : tiemposCoincidenConPartido(solicitud.tiemposCacheados, partido)
+          ? {
+              tiempo: Math.max(1, Math.min(partido.tiempoActual, partido.cantidadTiempos)),
+              minuto: calcularMinuto(solicitud.tiemposCacheados, partido),
+            }
+          : await this.tiempos.contextoDeCarga(partido, tx);
 
-      const [fila] = await tx
-        .insert(eventos)
-        .values({
-          partidoId: partido.id,
-          tipo: solicitud.tipo,
-          equipoOrigen: solicitud.equipoOrigen,
-          jugadorId: solicitud.jugadorId ?? null,
-          jugadorEntraId: solicitud.jugadorEntraId ?? null,
-          tiempo: contexto?.tiempo ?? null,
-          minutoCalculado: contexto?.minuto.minuto ?? null,
-          origen: solicitud.origen ?? 'en_vivo',
-          reportadoPor: solicitud.reportadoPor,
-        })
-        .returning({ id: eventos.id });
+      const consultaInsert = tx.insert(eventos).values({
+        ...(solicitud.id ? { id: solicitud.id } : {}),
+        partidoId: partido.id,
+        tipo: solicitud.tipo,
+        equipoOrigen: solicitud.equipoOrigen,
+        jugadorId: solicitud.jugadorId ?? null,
+        jugadorEntraId: solicitud.jugadorEntraId ?? null,
+        tiempo: contexto?.tiempo ?? null,
+        minutoCalculado: contexto?.minuto.minuto ?? null,
+        origen: solicitud.origen ?? 'en_vivo',
+        reportadoPor: solicitud.reportadoPor,
+      });
 
-      // El marcador lo mueve el trigger, así que se relee después de insertar
-      // en vez de calcularlo acá: dos fuentes del mismo número terminan
-      // divergiendo.
-      const [actualizado] = await tx
-        .select()
-        .from(partidos)
-        .where(eq(partidos.id, partido.id))
-        .limit(1);
+      const [fila] = solicitud.id
+        ? await consultaInsert
+            .onConflictDoNothing({ target: eventos.id })
+            .returning({ id: eventos.id, creadoEn: eventos.creadoEn })
+        : await consultaInsert.returning({ id: eventos.id, creadoEn: eventos.creadoEn });
 
-      const evento = await this.detalleDe(tx, fila.id);
+      // Reintento idempotente: el UUID pre-generado ya estaba insertado.
+      if (!fila && solicitud.id) {
+        const yaGuardado = await this.detalleDe(tx, solicitud.id);
+
+        if (yaGuardado) {
+          return {
+            tipo: 'registrado' as const,
+            evento: yaGuardado,
+            partido,
+            marcador: { propio: partido.marcadorPropio, rival: partido.marcadorRival },
+          };
+        }
+      }
+
+      if (!fila) throw new Error('No se pudo insertar el evento');
+
+      // El trigger solo toca `partidos` en goles y autogoles; para el resto de
+      // eventos (recuperación, pase, bloqueo, atajada, etc.) nos ahorramos el
+      // SELECT post-insert.
+      let partidoFinal = partido;
+
+      if (mueveElMarcador(solicitud.tipo)) {
+        const [actualizado] = await tx
+          .select()
+          .from(partidos)
+          .where(eq(partidos.id, partido.id))
+          .limit(1);
+
+        partidoFinal = mapearPartido(actualizado);
+      }
+
+      const evento =
+        this.construirEventoDesdeCache(solicitud, fila.id, fila.creadoEn, contexto) ??
+        (await this.detalleDe(tx, fila.id));
 
       if (!evento) throw new Error(`El evento ${fila.id} desapareció tras insertarlo`);
 
       return {
         tipo: 'registrado' as const,
         evento,
-        partido: mapearPartido(actualizado),
+        partido: partidoFinal,
         marcador: {
-          propio: actualizado.marcadorPropio,
-          rival: actualizado.marcadorRival,
+          propio: partidoFinal.marcadorPropio,
+          rival: partidoFinal.marcadorRival,
         },
       };
     });
+
+    if (
+      resultado.tipo === 'registrado' &&
+      solicitud.tipo === 'cambio' &&
+      !solicitud.conservarCacheEnCancha
+    ) {
+      await this.cache?.invalidar(claveEnCancha(solicitud.partidoId));
+    }
+
+    return resultado;
   }
 
   /**
@@ -186,7 +258,7 @@ export class EventosService {
     usuarioId: string,
     esAdmin: boolean,
   ): Promise<ResultadoDeshacer> {
-    return this.db.db.transaction(async (tx) => {
+    const resultado = await this.db.db.transaction(async (tx) => {
       const partido = await this.leerPartido(tx, partidoId);
 
       if (!partido) return { tipo: 'no_existe' as const };
@@ -233,6 +305,12 @@ export class EventosService {
         marcador: { propio: actualizado.marcadorPropio, rival: actualizado.marcadorRival },
       };
     });
+
+    if (resultado.tipo === 'deshecho') {
+      await this.invalidarTrasMutacion(partidoId, resultado.evento.tipo);
+    }
+
+    return resultado;
   }
 
   /**
@@ -243,7 +321,7 @@ export class EventosService {
    * `registrar()`, para no intercalarse con una carga en curso.
    */
   async borrar(partidoId: string, eventoId: string, usuarioId: string): Promise<ResultadoBorrado> {
-    return this.db.db.transaction(async (tx) => {
+    const resultado = await this.db.db.transaction(async (tx) => {
       const partido = await this.leerPartido(tx, partidoId);
 
       if (!partido) return { tipo: 'no_existe' as const };
@@ -281,6 +359,12 @@ export class EventosService {
         marcador: { propio: actualizado.marcadorPropio, rival: actualizado.marcadorRival },
       };
     });
+
+    if (resultado.tipo === 'borrado') {
+      await this.invalidarTrasMutacion(partidoId, resultado.evento.tipo);
+    }
+
+    return resultado;
   }
 
   /**
@@ -414,6 +498,47 @@ export class EventosService {
     return reciente ?? null;
   }
 
+  private construirEventoDesdeCache(
+    solicitud: SolicitudEvento,
+    id: string,
+    creadoEn: Date,
+    contexto: { tiempo: number; minuto: { minuto: number } } | null,
+  ): EventoCargado | null {
+    if (!solicitud.reportanteNombre) return null;
+    if (solicitud.jugadorId && !solicitud.resumenJugador) return null;
+    if (solicitud.jugadorEntraId && !solicitud.resumenJugadorEntra) return null;
+
+    return {
+      id,
+      tipo: solicitud.tipo,
+      equipoOrigen: solicitud.equipoOrigen,
+      jugadorId: solicitud.jugadorId ?? null,
+      jugadorNombre: solicitud.resumenJugador?.nombre ?? null,
+      jugadorDorsal: solicitud.resumenJugador?.dorsal ?? null,
+      jugadorPosicion: solicitud.resumenJugador?.posicion ?? null,
+      jugadorEntraId: solicitud.jugadorEntraId ?? null,
+      jugadorEntraNombre: solicitud.resumenJugadorEntra?.nombre ?? null,
+      jugadorEntraDorsal: solicitud.resumenJugadorEntra?.dorsal ?? null,
+      tiempo: contexto?.tiempo ?? null,
+      minutoCalculado: contexto?.minuto.minuto ?? null,
+      reportadoPor: solicitud.reportadoPor,
+      reportanteNombre: solicitud.reportanteNombre,
+      creadoEn,
+    };
+  }
+
+  private async invalidarTrasMutacion(partidoId: string, tipo: TipoEvento): Promise<void> {
+    if (!this.cache) return;
+
+    if (tipo === 'cambio') {
+      await this.cache.invalidar(claveEnCancha(partidoId));
+    }
+
+    if (mueveElMarcador(tipo)) {
+      await this.cache.invalidar(claveEstadoPartido(partidoId));
+    }
+  }
+
   private async detalleDe(tx: EjecutorDb, eventoId: string): Promise<EventoCargado | null> {
     const [fila] = await this.consulta(tx).where(eq(eventos.id, eventoId)).limit(1);
 
@@ -472,6 +597,22 @@ export class EventosService {
  * lock ya separa por `(partido, tipo, equipo)`—, así que basta con mirar
  * `tipo` para elegir el modo correcto en los dos lados.
  */
+function tiemposCoincidenConPartido(
+  tiempos: readonly TiempoJugado[] | undefined,
+  partido: Partido,
+): tiempos is readonly TiempoJugado[] {
+  if (!tiempos || tiempos.length === 0) return false;
+  if (partido.tiempoEstado !== 'en_curso' || !partido.tiempoIniciadoEn) return false;
+
+  const actual = tiempos.find((t) => t.numero === partido.tiempoActual);
+
+  return (
+    actual !== undefined &&
+    actual.finalizadoEn === null &&
+    actual.iniciadoEn.getTime() === partido.tiempoIniciadoEn.getTime()
+  );
+}
+
 function comparableDe(evento: {
   tipo: TipoEvento;
   jugadorId?: string | null;

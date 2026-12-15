@@ -1,8 +1,17 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { and, eq } from 'drizzle-orm';
 import type { MensajeEntrante } from '../channels/channel.types';
+import { CacheRapidaService } from '../core/cache/cache-rapida.service';
 import { DbService } from '../db/db.service';
 import { identidadesUsuario, usuarios } from '../db/schema';
+
+const TTL_IDENTIDAD_SEGUNDOS = 15 * 60;
+
+interface IdentidadCacheada {
+  usuarioId: string;
+  chatId: string | null;
+  nombre: string;
+}
 
 /**
  * Resuelve quién está escribiendo, sin que el resto del sistema sepa por qué
@@ -23,19 +32,81 @@ class CarreraDeIdentidad extends Error {
 export class IdentidadService {
   private readonly logger = new Logger(IdentidadService.name);
 
-  constructor(private readonly db: DbService) {}
+  constructor(
+    private readonly db: DbService,
+    @Optional() private readonly cache?: CacheRapidaService,
+  ) {}
+
+  private claveIdentidad(canal: MensajeEntrante['canal'], canalUserId: string): string {
+    return `id:${canal}:${canalUserId}`;
+  }
+
+  private claveNombre(usuarioId: string): string {
+    return `usr-nombre:${usuarioId}`;
+  }
+
+  /** Nombre en caché (0 ms), si ya se resolvió este usuario recientemente. */
+  nombreEnCache(usuarioId: string): string | null {
+    return this.cache?.leerLocal<string>(this.claveNombre(usuarioId)) ?? null;
+  }
 
   /** Devuelve el id de usuario para este mensaje, creándolo si hace falta. */
   async resolverUsuario(mensaje: MensajeEntrante): Promise<string> {
+    const clave = this.claveIdentidad(mensaje.canal, mensaje.canalUserId);
+    const enCache = await this.cache?.obtener<IdentidadCacheada>(clave, TTL_IDENTIDAD_SEGUNDOS);
+
+    if (enCache) {
+      if (enCache.chatId !== mensaje.chatId) {
+        await this.actualizarChatId(mensaje, enCache.usuarioId);
+        await this.cache?.escribir(
+          clave,
+          { ...enCache, chatId: mensaje.chatId },
+          TTL_IDENTIDAD_SEGUNDOS,
+        );
+      }
+
+      this.cache?.escribirLocal(
+        this.claveNombre(enCache.usuarioId),
+        enCache.nombre,
+        TTL_IDENTIDAD_SEGUNDOS,
+      );
+
+      return enCache.usuarioId;
+    }
+
     const existente = await this.buscarPorIdentidad(mensaje.canal, mensaje.canalUserId);
 
     if (existente) {
-      await this.actualizarChatId(mensaje, existente);
-      return existente;
+      if (existente.chatId !== mensaje.chatId) {
+        await this.actualizarChatId(mensaje, existente.usuarioId);
+      }
+
+      await this.cache?.escribir(
+        clave,
+        { ...existente, chatId: mensaje.chatId },
+        TTL_IDENTIDAD_SEGUNDOS,
+      );
+      this.cache?.escribirLocal(
+        this.claveNombre(existente.usuarioId),
+        existente.nombre,
+        TTL_IDENTIDAD_SEGUNDOS,
+      );
+
+      return existente.usuarioId;
     }
 
     try {
-      return await this.crear(mensaje);
+      const creadoId = await this.crear(mensaje);
+      const nombre = mensaje.nombre || 'Sin nombre';
+
+      await this.cache?.escribir(
+        clave,
+        { usuarioId: creadoId, chatId: mensaje.chatId, nombre },
+        TTL_IDENTIDAD_SEGUNDOS,
+      );
+      this.cache?.escribirLocal(this.claveNombre(creadoId), nombre, TTL_IDENTIDAD_SEGUNDOS);
+
+      return creadoId;
     } catch (error) {
       if (!(error instanceof CarreraDeIdentidad)) throw error;
 
@@ -45,23 +116,35 @@ export class IdentidadService {
 
       if (!ganador) throw error;
 
-      return ganador;
+      await this.cache?.escribir(clave, ganador, TTL_IDENTIDAD_SEGUNDOS);
+      this.cache?.escribirLocal(
+        this.claveNombre(ganador.usuarioId),
+        ganador.nombre,
+        TTL_IDENTIDAD_SEGUNDOS,
+      );
+
+      return ganador.usuarioId;
     }
   }
 
   private async buscarPorIdentidad(
     canal: MensajeEntrante['canal'],
     canalUserId: string,
-  ): Promise<string | null> {
+  ): Promise<IdentidadCacheada | null> {
     const [fila] = await this.db.db
-      .select({ usuarioId: identidadesUsuario.usuarioId })
+      .select({
+        usuarioId: identidadesUsuario.usuarioId,
+        chatId: identidadesUsuario.chatId,
+        nombre: usuarios.nombre,
+      })
       .from(identidadesUsuario)
+      .innerJoin(usuarios, eq(usuarios.id, identidadesUsuario.usuarioId))
       .where(
         and(eq(identidadesUsuario.canal, canal), eq(identidadesUsuario.canalUserId, canalUserId)),
       )
       .limit(1);
 
-    return fila?.usuarioId ?? null;
+    return fila ?? null;
   }
 
   private async crear(mensaje: MensajeEntrante): Promise<string> {
@@ -109,12 +192,25 @@ export class IdentidadService {
   }
 
   async nombreDe(usuarioId: string): Promise<string> {
+    const enCache = await this.cache?.obtener<string>(
+      this.claveNombre(usuarioId),
+      TTL_IDENTIDAD_SEGUNDOS,
+    );
+
+    if (enCache) return enCache;
+
     const [fila] = await this.db.db
       .select({ nombre: usuarios.nombre })
       .from(usuarios)
       .where(eq(usuarios.id, usuarioId))
       .limit(1);
 
-    return fila?.nombre ?? 'alguien';
+    const nombre = fila?.nombre ?? 'alguien';
+
+    if (fila?.nombre) {
+      await this.cache?.escribir(this.claveNombre(usuarioId), nombre, TTL_IDENTIDAD_SEGUNDOS);
+    }
+
+    return nombre;
   }
 }

@@ -1,5 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { and, desc, eq, getTableColumns, gte, lte, ne, or, sql } from 'drizzle-orm';
+import { CacheRapidaService } from '../core/cache/cache-rapida.service';
+import { claveEnCancha, claveEstadoPartido } from '../core/cache/claves-cache';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import type { FormatoPartido } from '../equipos/equipos.service';
 import { competencias, partidos, usuarios } from '../db/schema';
@@ -42,6 +44,7 @@ export class PartidosService {
   constructor(
     private readonly db: DbService,
     private readonly tiempos: TiemposService,
+    @Optional() private readonly cache?: CacheRapidaService,
   ) {}
 
   async crear(datos: NuevoPartido): Promise<Partido> {
@@ -195,7 +198,7 @@ export class PartidosService {
     usuarioId: string,
     marcador: MarcadorConfirmado,
   ): Promise<ResultadoCierre> {
-    return this.db.db.transaction(async (tx) => {
+    const resultado = await this.db.db.transaction(async (tx) => {
       const [bloqueada] = await tx
         .select()
         .from(partidos)
@@ -237,6 +240,15 @@ export class PartidosService {
 
       return { tipo: 'cerrado' as const, partido: mapearPartido(fila, fila.competenciaNombre) };
     });
+
+    if (resultado.tipo === 'cerrado') {
+      await Promise.all([
+        this.cache?.invalidar(claveEstadoPartido(partidoId)),
+        this.cache?.invalidar(claveEnCancha(partidoId)),
+      ]);
+    }
+
+    return resultado;
   }
 
   /**
@@ -248,7 +260,7 @@ export class PartidosService {
    * cerrar de nuevo.
    */
   async reabrir(partidoId: string): Promise<ResultadoReapertura> {
-    return this.db.db.transaction(async (tx) => {
+    const resultado = await this.db.db.transaction(async (tx) => {
       const [bloqueada] = await tx
         .select()
         .from(partidos)
@@ -280,6 +292,12 @@ export class PartidosService {
 
       return { tipo: 'reabierto' as const, partido: mapearPartido(fila, fila.competenciaNombre) };
     });
+
+    if (resultado.tipo === 'reabierto') {
+      await this.cache?.invalidar(claveEstadoPartido(partidoId));
+    }
+
+    return resultado;
   }
 
   /** Nombre para mostrar de quien hizo algo: "lo inició Carlos". */
