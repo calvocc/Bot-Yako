@@ -325,3 +325,38 @@ export class ActualizarFotoDto {
   @IsBoolean()
   autorizado!: boolean;
 }
+
+export class IntercambioIaDto {
+  @IsString()
+  @Length(1, 500)
+  pregunta!: string;
+
+  @IsString()
+  @Length(1, 4000)
+  respuesta!: string;
+}
+
+export class PreguntarIaAcademiaDto {
+  @Recortar()
+  @IsString()
+  @Length(1, 500)
+  pregunta!: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(2020)
+  @Max(2100)
+  temporada?: number;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(2)
+  @ValidateNested({ each: true })
+  @Type(() => IntercambioIaDto)
+  anteriores?: IntercambioIaDto[];
+}
+
+export class CalificarIaAcademiaDto {
+  @IsIn([1, -1])
+  calificacion!: 1 | -1;
+}

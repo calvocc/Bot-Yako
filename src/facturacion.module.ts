@@ -19,7 +19,13 @@ import { textos } from './textos/facturacion';
  * (`/ninos`) y consultar (`/alertas` es de editor y `/cartera` de admin, pero
  * solo leen).
  */
-const PERMITIDOS_EN_SOLO_LECTURA = new Set(['facturacion', 'ninos', 'alertas', 'cartera']);
+const PERMITIDOS_EN_SOLO_LECTURA = new Set([
+  'facturacion',
+  'ninos',
+  'alertas',
+  'cartera',
+  'academia',
+]);
 
 const ROL_DE = new Map<string, DefinicionComando['rolMinimo']>(
   COMANDOS.map((c) => [c.nombre, c.rolMinimo]),

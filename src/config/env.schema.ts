@@ -85,6 +85,8 @@ export const envSchema = z
     IA_ESFUERZO: z.enum(['minimal', 'low', 'medium', 'high', 'xhigh', 'max']).default('low'),
     /** Preguntas del staff por equipo y por día: tope de costo. */
     IA_PREGUNTAS_POR_DIA: z.coerce.number().int().positive().default(30),
+    /** Preguntas del director a nivel academia por día: tope de costo. */
+    IA_PREGUNTAS_ACADEMIA_POR_DIA: z.coerce.number().int().positive().default(20),
     /** Preguntas de cada familia por día (sobre su hijo), aparte del tope del staff. */
     IA_PREGUNTAS_FAMILIA_POR_DIA: z.coerce.number().int().positive().default(5),
   })
