@@ -1,4 +1,4 @@
-import type { DescuentoNino, EstadoCalculado } from '../cobros/calculo';
+import { conArticulo, type DescuentoNino, type EstadoCalculado } from '../cobros/calculo';
 import type { Periodo } from '../facturacion/periodos';
 import { describirFecha } from '../partidos/fechas';
 import { mesCorto, nombreMes, pesos } from './facturacion';
@@ -6,6 +6,9 @@ import { mesCorto, nombreMes, pesos } from './facturacion';
 /** Textos de los cobros a las familias: `/cobros`, `/cartera`, `/mispagos` y avisos. */
 
 const mes = (p: Periodo) => nombreMes(p.anio, p.mes);
+
+/** "el 5 mar", o "hoy" / "mañana" sin artículo. */
+const fecha = (iso: string) => conArticulo(describirFecha(iso));
 
 const descripcionDescuento = (d: DescuentoNino | null): string => {
   if (!d) return 'sin descuento';
@@ -47,7 +50,7 @@ export const textos = {
       `💵 Cobros de ${academia}`,
       '',
       c.cobrosDesde
-        ? `▶️ Activos: las mensualidades salen el día 1 de cada mes (desde el ${describirFecha(c.cobrosDesde)}).`
+        ? `▶️ Activos: las mensualidades salen el día 1 de cada mes (desde ${fecha(c.cobrosDesde)}).`
         : '⏸️ Apagados: no sale ninguna mensualidad.',
       `• Mensualidad general: ${c.valorMensualidad ? pesos(c.valorMensualidad) : 'sin definir'}`,
       `• Vence el día ${c.diaVencimiento} de cada mes`,
@@ -90,9 +93,11 @@ export const textos = {
       '⚠️ El pronto pago tiene que terminar el día del vencimiento o antes.',
     valor: '⚠️ La mensualidad tiene que ser mayor que cero.',
   },
-  activado: (desde: string) =>
-    `▶️ Cobros activos. La primera mensualidad sale el ${describirFecha(desde)} para cada niño activo, y les llega un aviso a los papás vinculados.`,
-  yaActivo: (desde: string) => `Los cobros ya estaban activos desde el ${describirFecha(desde)}.`,
+  activado: (desde: string, generadas: number) =>
+    generadas > 0
+      ? `▶️ Cobros activos. Ya salió la mensualidad de este mes para ${generadas} niño${generadas === 1 ? '' : 's'}, y les llegó un aviso a los papás vinculados.`
+      : `▶️ Cobros activos. La primera mensualidad sale ${fecha(desde)} para cada niño activo, y les llega un aviso a los papás vinculados.`,
+  yaActivo: (desde: string) => `Los cobros ya estaban activos desde ${fecha(desde)}.`,
   sinValor: '⚠️ Primero define la mensualidad general o la de algún equipo.',
   pausado: '⏸️ Cobros pausados: no salen más mensualidades. Las que ya salieron siguen pendientes.',
 
@@ -129,7 +134,7 @@ export const textos = {
       `🧾 Mensualidad de ${mes(p)} de ${nino}: ${pesos(c.valor)}`,
       ...(c.pagado > 0 ? [`Ya abonó ${pesos(c.pagado)}.`] : []),
       c.enPronto && c.prontoPago
-        ? `Saldo con pronto pago (hasta el ${describirFecha(c.prontoPago)}): ${pesos(c.saldo)}`
+        ? `Saldo con pronto pago (hasta ${fecha(c.prontoPago)}): ${pesos(c.saldo)}`
         : `Saldo: ${pesos(c.saldo)}`,
       '',
       '¿Cuánto pagó? Escribe el monto (puede ser un abono) o toca el botón.',
@@ -237,10 +242,12 @@ export const textos = {
             if (c.estado.pagada) return '';
             const plazo =
               c.estado.enProntoPago && c.prontoPagoHasta && c.valorProntoPago !== null
-                ? ` Si pagas hasta el ${describirFecha(c.prontoPagoHasta)} son ${pesos(c.estado.saldo)} (ahorras ${pesos(c.valor - c.valorProntoPago)}).`
+                ? ` Si pagas hasta ${fecha(c.prontoPagoHasta)} son ${pesos(c.estado.saldo)} (ahorras ${pesos(c.valor - c.valorProntoPago)}).`
                 : '';
-            return `⏳ ${nombreMes(c.anio, c.mes)}: debes ${pesos(c.estado.saldo)}${
-              c.estado.vencida ? ', vencida' : `, vence el ${describirFecha(c.venceEn)}`
+            // Con pronto pago vigente, `saldo` ya trae el descuento: "debes" es
+            // lo que se paga después del plazo, y la línea siguiente lo contrasta.
+            return `⏳ ${nombreMes(c.anio, c.mes)}: debes ${pesos(c.valor - c.estado.pagado)}${
+              c.estado.vencida ? ', vencida' : `, vence ${fecha(c.venceEn)}`
             }.${plazo}`;
           }),
           ...h.pagadas.map(
@@ -268,10 +275,10 @@ export const textos = {
     prontoPago: { porcentaje: number; hasta: string; valor: number } | null;
   }) =>
     [
-      `🧾 Ya está la mensualidad de ${mes(a.periodo)} de ${a.nino} en ${a.academia}: ${pesos(a.valor)}, vence el ${describirFecha(a.venceEn)}.`,
+      `🧾 Ya está la mensualidad de ${mes(a.periodo)} de ${a.nino} en ${a.academia}: ${pesos(a.valor)}, vence ${fecha(a.venceEn)}.`,
       ...(a.prontoPago
         ? [
-            `🏷️ Si pagas hasta el ${describirFecha(a.prontoPago.hasta)} son ${pesos(a.prontoPago.valor)}: ahorras ${pesos(a.valor - a.prontoPago.valor)}.`,
+            `🏷️ Si pagas hasta ${fecha(a.prontoPago.hasta)} son ${pesos(a.prontoPago.valor)}: ahorras ${pesos(a.valor - a.prontoPago.valor)}.`,
           ]
         : []),
       'Mira el detalle con /mispagos.',

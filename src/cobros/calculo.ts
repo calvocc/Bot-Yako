@@ -58,13 +58,24 @@ export function diaDe(periodo: Periodo, dia: number): string {
 }
 
 /**
- * Mensualidad de un niño: la del equipo (la más alta si juega en varios) o la
- * general. `null` si no hay ninguna configurada.
+ * Mensualidad de un niño: la más alta entre sus equipos activos, donde un
+ * equipo sin valor propio (`null`) vale la general. Sin equipos activos, la
+ * general. `null` si no hay ningún valor configurado.
  */
-export function valorBaseDe(general: number | null, deEquipos: number[]): number | null {
-  if (deEquipos.length > 0) return Math.max(...deEquipos);
+export function valorBaseDe(
+  general: number | null,
+  deEquipos: readonly (number | null)[],
+): number | null {
+  const valores = (deEquipos.length > 0 ? deEquipos : [null])
+    .map((v) => v ?? general)
+    .filter((v): v is number => v !== null);
 
-  return general;
+  return valores.length > 0 ? Math.max(...valores) : null;
+}
+
+/** "el 12 oct", pero "hoy", "mañana" y "ayer" sin artículo. */
+export function conArticulo(fechaDescrita: string): string {
+  return ['hoy', 'ayer', 'mañana'].includes(fechaDescrita) ? fechaDescrita : `el ${fechaDescrita}`;
 }
 
 /** Cuánto se le descuenta al niño sobre la mensualidad base. */

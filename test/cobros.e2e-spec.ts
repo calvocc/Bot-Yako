@@ -137,7 +137,7 @@ describe('Cobros a familias (e2e)', () => {
     };
   };
 
-  /** Mensualidad de $80.000, Sub-13 a $100.000, vence el 10, 10% hasta el 5, activos desde enero. */
+  /** Mensualidad de $80.000, Sub-13 a $100.000, vence el 10, 10% hasta el 5, activos desde enero de 2027. */
   const configurar = async (academiaId: string, sub13Id: string) => {
     await cobros.configurar(academiaId, { campo: 'valor', valor: 80000 }, null);
     await cobros.configurar(
@@ -146,7 +146,7 @@ describe('Cobros a familias (e2e)', () => {
       null,
     );
     await cobros.guardarValorEquipo(academiaId, sub13Id, 100000);
-    await cobros.activar(academiaId, null, '2027-01-01');
+    await cobros.activar(academiaId, null, '2026-12-15');
   };
 
   const cuentasDe = (academiaId: string) =>
@@ -159,7 +159,7 @@ describe('Cobros a familias (e2e)', () => {
     );
 
   it('sin configurar o con los cobros apagados no sale ninguna mensualidad', async () => {
-    const { academia, sub13 } = await escenario('Apagada');
+    const { academia } = await escenario('Apagada');
 
     expect(await cobros.generarMensualidades('2027-03-01', academia.id)).toBe(0);
 
@@ -170,13 +170,13 @@ describe('Cobros a familias (e2e)', () => {
     expect(await cobros.activar(academia.id, null, '2027-03-15')).toEqual({
       tipo: 'activado',
       desde: '2027-04-01',
+      generadas: 0,
     });
     expect(await cobros.generarMensualidades('2027-03-16', academia.id)).toBe(0);
     expect(await cobros.generarMensualidades('2027-04-01', academia.id)).toBe(2);
 
     await cobros.pausar(academia.id, null);
     expect(await cobros.generarMensualidades('2027-05-01', academia.id)).toBe(0);
-    expect(sub13).toBeDefined();
   });
 
   it('genera la mensualidad del mes con el valor del equipo, congela el pronto pago y avisa al papá', async () => {
@@ -209,6 +209,73 @@ describe('Cobros a familias (e2e)', () => {
     await cobros.configurar(academia.id, { campo: 'pronto_pago', prontoPago: null }, null);
     const [despues] = await cuentasDe(academia.id);
     expect(despues.valor_pronto_pago).toBe(72000);
+  });
+
+  it('un equipo con tarifa propia menor no rebaja a quien también juega en uno con la general', async () => {
+    const { academia, sub11 } = await escenario('Tarifas');
+    await cobros.configurar(academia.id, { campo: 'valor', valor: 80000 }, null);
+    // Sub-11 rebajado a 60.000; Sub-13 sin valor propio (usa la general).
+    await cobros.guardarValorEquipo(academia.id, sub11.id, 60000);
+    expect(await cobros.guardarValorEquipo(academia.id, sub11.id, 0)).toBe(false);
+    await cobros.activar(academia.id, null, '2026-12-15');
+
+    await cobros.generarMensualidades('2027-03-01', academia.id);
+    const [juan, lucas] = await cuentasDe(academia.id);
+
+    expect(juan).toMatchObject({ nombre: 'Juan', valor_base: 60000 });
+    expect(lucas).toMatchObject({ nombre: 'Lucas', valor_base: 80000 });
+  });
+
+  it('no cobra a un niño inactivo sin ficha en un equipo, ni en una academia en solo lectura', async () => {
+    const { academia, sub13 } = await escenario('Inactivos');
+    await configurar(academia.id, sub13.id);
+    await db.db.execute(
+      sql`insert into personas (nombre, academia_id, estado) values ('Sin ficha', ${academia.id}, 'inactivo'), ('Activo sin equipo', ${academia.id}, 'activo')`,
+    );
+
+    await db.db.execute(
+      sql`update cuentas_academia set estado = 'solo_lectura' where academia_id = ${academia.id}`,
+    );
+    expect(await cobros.generarMensualidades('2027-03-01', academia.id)).toBe(0);
+
+    await db.db.execute(
+      sql`update cuentas_academia set estado = 'al_dia' where academia_id = ${academia.id}`,
+    );
+    expect(await cobros.generarMensualidades('2027-03-01', academia.id)).toBe(3);
+    const nombres = (await cuentasDe(academia.id)).map((c) => c.nombre);
+    expect(nombres).toEqual(['Activo sin equipo', 'Juan', 'Lucas']);
+  });
+
+  it('activar el día 1 genera la mensualidad de ese mes en el acto', async () => {
+    const { academia } = await escenario('DiaUno');
+    await cobros.configurar(academia.id, { campo: 'valor', valor: 80000 }, null);
+
+    expect(await cobros.activar(academia.id, null, '2027-06-01')).toEqual({
+      tipo: 'activado',
+      desde: '2027-06-01',
+      generadas: 2,
+    });
+  });
+
+  it('la configuración rechaza valores fuera de rango sin tocar lo guardado', async () => {
+    const { academia, juan } = await escenario('Rangos');
+    await cobros.configurar(academia.id, { campo: 'vencimiento', dia: 5 }, null);
+
+    expect(
+      await cobros.configurar(
+        academia.id,
+        { campo: 'pronto_pago', prontoPago: { porcentaje: 10, hastaDia: 8 } },
+        null,
+      ),
+    ).toEqual({ tipo: 'invalido', motivo: 'pronto_despues_de_vencer' });
+    expect(await cobros.configurar(academia.id, { campo: 'valor', valor: 0 }, null)).toEqual({
+      tipo: 'invalido',
+      motivo: 'valor',
+    });
+    expect(
+      await cobros.guardarDescuento(academia.id, juan, { tipo: 'porcentaje', valor: 120 }, null),
+    ).toBe(false);
+    expect((await cobros.configuracion(academia.id)).diaVencimiento).toBe(5);
   });
 
   it('becas y descuentos: se congelan en la cuenta; la beca completa no genera cobro', async () => {
@@ -311,6 +378,8 @@ describe('Cobros a familias (e2e)', () => {
     expect(adaptador.ultimo.respuesta.texto).toContain('Apagados');
 
     await procesador.procesar(seleccionDePrueba('cb:valor', admin));
+    await procesador.procesar(textoDePrueba('0', admin));
+    expect(adaptador.ultimo.respuesta.texto).toBe(textos.invalido.valor);
     await procesador.procesar(textoDePrueba('80.000', admin));
     expect(adaptador.ultimo.respuesta.texto).toContain(textos.guardado);
 
@@ -365,7 +434,10 @@ describe('Cobros a familias (e2e)', () => {
     await procesador.procesar(textoDePrueba('/mispagos', papa));
     const mios = adaptador.ultimo.respuesta.texto ?? '';
     expect(mios).toContain('Juan — COB Bot');
-    expect(mios).toMatch(/marzo de 2099: debes .*34\.000/);
+    // Debe 40.000 (60.000 − 20.000) si se pasa el plazo; 34.000 con pronto pago.
+    expect(mios).toMatch(
+      /marzo de 2099: debes [^.]*40\.000, vence el 10 mar 2099\. Si pagas hasta el 5 mar 2099 son [^.]*34\.000/,
+    );
     expect(mios).not.toContain('Lucas');
   });
 
@@ -393,8 +465,9 @@ describe('Cobros a familias (e2e)', () => {
     const { academia, sub13 } = await escenario('Tarea');
     await configurar(academia.id, sub13.id);
 
-    const resultado = await app.get(TareasDiarias).correr('2027-03-01');
-    expect(resultado.mensualidades).toBeGreaterThanOrEqual(2);
+    const { resultados, fallidas } = await app.get(TareasDiarias).correr('2027-03-01');
+    expect(fallidas).toEqual([]);
+    expect(resultados.mensualidades).toBeGreaterThanOrEqual(2);
     expect(await cuentasDe(academia.id)).toHaveLength(2);
   });
 });

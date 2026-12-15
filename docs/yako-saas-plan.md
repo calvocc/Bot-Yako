@@ -260,7 +260,7 @@ Qué trae:
 - La tarea diaria genera las mensualidades del mes (un niño activado a mitad de mes recibe la suya al día siguiente) y avisa a los papás vinculados por el chat privado: al salir la mensualidad y al registrar un pago.
 - El pago manual vale con la fecha en que se registra.
 
-Queda para la entrega 2: recordatorios antes y después del vencimiento, cobros puntuales (matrícula, uniforme, torneo, viaje), comprobante y paz y salvo en PDF, sumar el valor de Yako a la mensualidad, fecha del pago distinta de la del registro y los atrasos como señal para la Fase 3. Wompi (con la cuenta de cada academia) va cuando se vincule.
+Queda para la entrega 2: recordatorios antes y después del vencimiento, cobros puntuales (matrícula, uniforme, torneo, viaje), comprobante y paz y salvo en PDF, sumar el valor de Yako a la mensualidad, fecha del pago distinta de la del registro, reemitir una mensualidad anulada (hoy anular la deja fuera de ese mes: el índice único por niño y mes no la vuelve a generar, lo que sirve para "no cobrar este mes" pero no para "corregir y reemitir") y los atrasos como señal para la Fase 3. Wompi (con la cuenta de cada academia) va cuando se vincule.
 
 ## 4. Valores por definir (van en `parametros_facturacion`, no en el código)
 

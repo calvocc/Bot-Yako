@@ -194,8 +194,12 @@ sin duplicar) y recalcula el estado de cada cuenta (recordatorios, vencida, solo
 curl -fsS -X POST -H "X-Tareas-Secreto: $TAREAS_SECRETO" https://<dominio-del-bot>/tareas/diarias
 ```
 
-La respuesta dice qué se hizo: `{"hoy":"…","inactivacionesAplicadas":0,"facturasCreadas":0}`. Correrlo
-dos veces el mismo día no duplica facturas; solo repite los recordatorios de ese día.
+La respuesta dice qué se hizo:
+`{"hoy":"…","inactivacionesAplicadas":0,"facturasCreadas":0,"otras":{"mensualidades":0}}` (`otras`
+son las tareas de otros módulos, como las mensualidades de las familias). Correrlo dos veces el mismo
+día no duplica facturas, mensualidades ni recordatorios. Si alguna tarea falla, las demás igual corren
+y el endpoint responde **500** con el nombre de la que falló: con `curl -f` el cron lo marca como
+error (el detalle queda en el log del bot).
 
 **Pagos manuales** (transferencia, mientras no esté Wompi), desde una máquina con acceso a la base:
 

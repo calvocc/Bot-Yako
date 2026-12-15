@@ -4,6 +4,7 @@ import {
   Headers,
   HttpCode,
   HttpStatus,
+  InternalServerErrorException,
   Logger,
   NotFoundException,
   Post,
@@ -69,13 +70,23 @@ export class TareasController {
 
     await this.facturacion.actualizarEstados(hoy);
 
-    const otras = await this.otras.correr(hoy);
+    const { resultados: otras, fallidas } = await this.otras.correr(hoy);
 
     this.logger.log(
       `Tareas del ${hoy}: ${inactivacionesAplicadas} inactivaciones, ${facturasCreadas} facturas, ${JSON.stringify(otras)}`,
     );
 
-    return { hoy, inactivacionesAplicadas, facturasCreadas, otras };
+    const resultado = { hoy, inactivacionesAplicadas, facturasCreadas, otras };
+
+    // Lo demás ya quedó hecho; el 500 es para que el cron (`curl -f`) avise.
+    if (fallidas.length > 0) {
+      throw new InternalServerErrorException({
+        mensaje: `Fallaron tareas: ${fallidas.join(', ')}`,
+        ...resultado,
+      });
+    }
+
+    return resultado;
   }
 
   private verificarSecreto(recibido?: string): void {

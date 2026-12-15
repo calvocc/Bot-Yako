@@ -1,4 +1,4 @@
-import { and, eq, sql, type SQL } from 'drizzle-orm';
+import { and, eq, gte, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { jugadores, personas } from '../db/schema';
 import { hoyLocal } from '../partidos/fechas';
 
@@ -17,6 +17,18 @@ import { hoyLocal } from '../partidos/fechas';
  */
 export function condicionPersonaActiva(hoy: string = hoyLocal()): SQL {
   return sql`not exists (select 1 from ${personas} p_vis where p_vis.id = ${jugadores.personaId} and (p_vis.estado <> 'activo' or p_vis.inactivacion_programada_para < ${hoy}::date))`;
+}
+
+/**
+ * La misma regla, para consultas que parten de `personas` (no de
+ * `jugadores`): un niño sin ninguna ficha en un equipo también cuenta, y el
+ * filtro usa `idx_personas_academia`.
+ */
+export function condicionEstaPersonaActiva(hoy: string = hoyLocal()): SQL {
+  return and(
+    eq(personas.estado, 'activo'),
+    or(isNull(personas.inactivacionProgramadaPara), gte(personas.inactivacionProgramadaPara, hoy)),
+  ) as SQL;
 }
 
 export function condicionJugadorVisible(hoy: string = hoyLocal()): SQL {

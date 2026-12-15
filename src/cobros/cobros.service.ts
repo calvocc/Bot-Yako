@@ -1,9 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, isNotNull, lte, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { DbService } from '../db/db.service';
 import {
   academias,
   configuracionCobros,
+  cuentasAcademia,
   cuentasCobro,
   descuentosNino,
   equipos,
@@ -14,7 +15,7 @@ import {
 } from '../db/schema';
 import { NotificadorService } from '../facturacion/notificador.service';
 import { type Periodo, periodoDe, periodoSiguiente, primerDia } from '../facturacion/periodos';
-import { condicionPersonaActiva } from '../jugadores/visibilidad';
+import { condicionEstaPersonaActiva } from '../jugadores/visibilidad';
 import { NinosService } from '../ninos/ninos.service';
 import { hoyLocal } from '../partidos/fechas';
 import { textos } from '../textos/cobros';
@@ -25,6 +26,7 @@ import {
   estadoDeCuenta,
   type EstadoCalculado,
   type Modalidad,
+  type PagoRegistrado,
   valorBaseDe,
 } from './calculo';
 
@@ -47,7 +49,7 @@ export type ResultadoConfiguracion =
   | { tipo: 'invalido'; motivo: 'dia' | 'porcentaje' | 'pronto_despues_de_vencer' | 'valor' };
 
 export type ResultadoActivar =
-  | { tipo: 'activado'; desde: string }
+  | { tipo: 'activado'; desde: string; generadas: number }
   | { tipo: 'sin_valor' }
   | { tipo: 'ya_activo'; desde: string };
 
@@ -154,16 +156,7 @@ export class CobrosService {
       .where(eq(configuracionCobros.academiaId, academiaId))
       .limit(1);
 
-    return {
-      valorMensualidad: fila?.valorMensualidad ?? null,
-      diaVencimiento: fila?.diaVencimiento ?? 10,
-      prontoPago:
-        fila?.prontoPagoPorcentaje && fila.prontoPagoHastaDia
-          ? { porcentaje: fila.prontoPagoPorcentaje, hastaDia: fila.prontoPagoHastaDia }
-          : null,
-      instruccionesPago: fila?.instruccionesPago ?? null,
-      cobrosDesde: fila?.cobrosDesde ?? null,
-    };
+    return configuracionDeFila(fila);
   }
 
   /**
@@ -175,64 +168,46 @@ export class CobrosService {
     cambio: CambioConfiguracion,
     usuarioId: string | null,
   ): Promise<ResultadoConfiguracion> {
-    const actual = await this.configuracion(academiaId);
-    const nueva = { ...actual };
+    // Leer, validar y guardar con la fila bloqueada: dos admins cambiando
+    // campos distintos a la vez no se pisan, y la validación cruzada
+    // (pronto pago <= vencimiento) mira el valor que de verdad queda.
+    return this.db.db.transaction(async (tx) => {
+      await tx.insert(configuracionCobros).values({ academiaId }).onConflictDoNothing();
 
-    switch (cambio.campo) {
-      case 'valor':
-        if (!Number.isInteger(cambio.valor) || cambio.valor <= 0) {
-          return { tipo: 'invalido', motivo: 'valor' };
-        }
-        nueva.valorMensualidad = cambio.valor;
-        break;
-      case 'vencimiento':
-        if (!Number.isInteger(cambio.dia) || cambio.dia < 1 || cambio.dia > 28) {
-          return { tipo: 'invalido', motivo: 'dia' };
-        }
-        nueva.diaVencimiento = cambio.dia;
-        break;
-      case 'pronto_pago':
-        nueva.prontoPago = cambio.prontoPago;
-        if (cambio.prontoPago) {
-          const { porcentaje, hastaDia } = cambio.prontoPago;
-          if (!Number.isInteger(porcentaje) || porcentaje < 1 || porcentaje > 50) {
-            return { tipo: 'invalido', motivo: 'porcentaje' };
-          }
-          if (!Number.isInteger(hastaDia) || hastaDia < 1 || hastaDia > 28) {
-            return { tipo: 'invalido', motivo: 'dia' };
-          }
-        }
-        break;
-      case 'instrucciones':
-        nueva.instruccionesPago = cambio.texto?.trim() || null;
-        break;
-    }
+      const [fila] = await tx
+        .select()
+        .from(configuracionCobros)
+        .where(eq(configuracionCobros.academiaId, academiaId))
+        .for('update')
+        .limit(1);
 
-    if (nueva.prontoPago && nueva.prontoPago.hastaDia > nueva.diaVencimiento) {
-      return { tipo: 'invalido', motivo: 'pronto_despues_de_vencer' };
-    }
+      const nueva = configuracionDeFila(fila);
+      const invalido = aplicarCambio(nueva, cambio);
 
-    const valores = {
-      valorMensualidad: nueva.valorMensualidad,
-      diaVencimiento: nueva.diaVencimiento,
-      prontoPagoPorcentaje: nueva.prontoPago?.porcentaje ?? null,
-      prontoPagoHastaDia: nueva.prontoPago?.hastaDia ?? null,
-      instruccionesPago: nueva.instruccionesPago,
-      actualizadoPor: usuarioId,
-      actualizadoEn: new Date(),
-    };
+      if (invalido) return invalido;
 
-    await this.db.db
-      .insert(configuracionCobros)
-      .values({ academiaId, ...valores })
-      .onConflictDoUpdate({ target: configuracionCobros.academiaId, set: valores });
+      await tx
+        .update(configuracionCobros)
+        .set({
+          valorMensualidad: nueva.valorMensualidad,
+          diaVencimiento: nueva.diaVencimiento,
+          prontoPagoPorcentaje: nueva.prontoPago?.porcentaje ?? null,
+          prontoPagoHastaDia: nueva.prontoPago?.hastaDia ?? null,
+          instruccionesPago: nueva.instruccionesPago,
+          actualizadoPor: usuarioId,
+          actualizadoEn: new Date(),
+        })
+        .where(eq(configuracionCobros.academiaId, academiaId));
 
-    return { tipo: 'guardado' };
+      return { tipo: 'guardado' as const };
+    });
   }
 
   /**
-   * Enciende los cobros. El día 1 empieza por el mes en curso; cualquier otro
-   * día, por el mes siguiente: no se cobra un mes ya empezado sin avisar.
+   * Enciende los cobros. El día 1 empieza por el mes en curso, y esas
+   * mensualidades salen en el acto (el cron del día pudo haber corrido ya);
+   * cualquier otro día, por el mes siguiente: no se cobra un mes ya empezado
+   * sin avisar.
    */
   async activar(
     academiaId: string,
@@ -263,7 +238,10 @@ export class CobrosService {
         set: { cobrosDesde: desde, actualizadoPor: usuarioId, actualizadoEn: new Date() },
       });
 
-    return { tipo: 'activado', desde };
+    const generadas =
+      desde === primerDia(periodo) ? await this.generarMensualidades(hoy, academiaId) : 0;
+
+    return { tipo: 'activado', desde, generadas };
   }
 
   /** Apaga los cobros: no salen más mensualidades. Las que ya salieron siguen. */
@@ -283,7 +261,10 @@ export class CobrosService {
       .orderBy(asc(equipos.nombre));
   }
 
-  /** Mensualidad propia del equipo; `null` vuelve a la general. */
+  /**
+   * Mensualidad propia del equipo; `null` vuelve a la general. Mayor que
+   * cero, como la general: para no cobrarle a alguien está la beca.
+   */
   async guardarValorEquipo(
     academiaId: string,
     equipoId: string,
@@ -306,7 +287,7 @@ export class CobrosService {
       return true;
     }
 
-    if (!Number.isInteger(valor) || valor < 0) return false;
+    if (!Number.isInteger(valor) || valor <= 0) return false;
 
     await this.db.db
       .insert(mensualidadesEquipo)
@@ -323,6 +304,14 @@ export class CobrosService {
   async ninosActivos(academiaId: string, hoy: string = hoyLocal()): Promise<NinoCobro[]> {
     await this.ninos.aplicarCierres(hoy, academiaId);
 
+    return this.consultarNinos(academiaId, hoy);
+  }
+
+  private async consultarNinos(
+    academiaId: string,
+    hoy: string,
+    personaId?: string,
+  ): Promise<NinoCobro[]> {
     const filas = await this.db.db
       .select({
         personaId: personas.id,
@@ -337,7 +326,13 @@ export class CobrosService {
       .leftJoin(jugadores, eq(jugadores.personaId, personas.id))
       .leftJoin(equipos, eq(equipos.id, jugadores.equipoId))
       .leftJoin(descuentosNino, eq(descuentosNino.personaId, personas.id))
-      .where(and(eq(personas.academiaId, academiaId), condicionPersonaActiva(hoy)))
+      .where(
+        and(
+          eq(personas.academiaId, academiaId),
+          condicionEstaPersonaActiva(hoy),
+          personaId ? eq(personas.id, personaId) : undefined,
+        ),
+      )
       .groupBy(personas.id, descuentosNino.personaId)
       .orderBy(asc(personas.nombre));
 
@@ -347,6 +342,18 @@ export class CobrosService {
       equipos: (f.equipos ?? []).sort(),
       descuento: descuentoDeFila(f.tipo, f.valor),
     }));
+  }
+
+  /** Un niño activo, filtrado en SQL (para no listar toda la academia por uno). */
+  async ninoActivo(
+    academiaId: string,
+    personaId: string,
+    hoy: string = hoyLocal(),
+  ): Promise<NinoCobro | null> {
+    if (!UUID.test(personaId)) return null;
+
+    const [nino] = await this.consultarNinos(academiaId, hoy, personaId);
+    return nino ?? null;
   }
 
   /** Beca o descuento del niño; `null` lo quita. Vale para las próximas mensualidades. */
@@ -365,6 +372,18 @@ export class CobrosService {
       .limit(1);
 
     if (!persona) return false;
+
+    // Mismas reglas que el check de la tabla: un caller que no sea el bot
+    // (la API del panel) recibe `false` y no un error de Postgres.
+    if (
+      descuento &&
+      ((descuento.tipo === 'porcentaje' &&
+        (!Number.isInteger(descuento.valor) || descuento.valor < 1 || descuento.valor > 99)) ||
+        (descuento.tipo === 'valor_fijo' &&
+          (!Number.isInteger(descuento.valor) || descuento.valor < 0)))
+    ) {
+      return false;
+    }
 
     if (!descuento) {
       await this.db.db.delete(descuentosNino).where(eq(descuentosNino.personaId, personaId));
@@ -407,8 +426,12 @@ export class CobrosService {
       })
       .from(configuracionCobros)
       .innerJoin(academias, eq(academias.id, configuracionCobros.academiaId))
+      .leftJoin(cuentasAcademia, eq(cuentasAcademia.academiaId, configuracionCobros.academiaId))
       .where(
         and(
+          // Una academia en solo lectura no puede registrar pagos ni pausar
+          // `/cobros`: tampoco le salen mensualidades ni avisos nuevos.
+          or(isNull(cuentasAcademia.estado), ne(cuentasAcademia.estado, 'solo_lectura')),
           isNotNull(configuracionCobros.cobrosDesde),
           lte(configuracionCobros.cobrosDesde, inicio),
           academiaId ? eq(configuracionCobros.academiaId, academiaId) : undefined,
@@ -783,13 +806,15 @@ export class CobrosService {
         ),
       );
 
+    const porCuenta = new Map<string, PagoRegistrado[]>();
+
+    for (const p of pagos) {
+      porCuenta.set(p.cuentaId, [...(porCuenta.get(p.cuentaId) ?? []), p]);
+    }
+
     return cuentas.map((c) => ({
       ...c,
-      estado: estadoDeCuenta(
-        c,
-        pagos.filter((p) => p.cuentaId === c.id),
-        hoy,
-      ),
+      estado: estadoDeCuenta(c, porCuenta.get(c.id) ?? [], hoy),
     }));
   }
 
@@ -799,9 +824,10 @@ export class CobrosService {
       .select({
         personaId: personas.id,
         nombre: personas.nombre,
+        // Un valor por equipo activo; `null` = ese equipo usa la general.
         valoresEquipo: sql<
-          number[] | null
-        >`array_agg(${mensualidadesEquipo.valor}) filter (where ${jugadores.activo} and ${mensualidadesEquipo.valor} is not null)`,
+          (number | null)[] | null
+        >`json_agg(${mensualidadesEquipo.valor}) filter (where ${jugadores.activo})`,
         tipo: descuentosNino.tipo,
         valor: descuentosNino.valor,
       })
@@ -812,7 +838,7 @@ export class CobrosService {
       .where(
         and(
           eq(personas.academiaId, academiaId),
-          condicionPersonaActiva(hoy),
+          condicionEstaPersonaActiva(hoy),
           sql`not exists (select 1 from cuentas_cobro c where c.persona_id = ${personas.id} and c.concepto = 'mensualidad' and c.anio = ${periodo.anio} and c.mes = ${periodo.mes})`,
         ),
       )
@@ -821,7 +847,7 @@ export class CobrosService {
     return filas.map((f) => ({
       personaId: f.personaId,
       nombre: f.nombre,
-      valoresEquipo: f.valoresEquipo ?? [],
+      valoresEquipo: (f.valoresEquipo ?? []).map((v) => (v === null ? null : Number(v))),
       descuento: descuentoDeFila(f.tipo, f.valor),
     }));
   }
@@ -847,5 +873,62 @@ function descuentoDeFila(tipo: string | null, valor: number | null): DescuentoNi
   if (tipo === 'beca') return { tipo: 'beca' };
   if (tipo === 'porcentaje' && valor !== null) return { tipo: 'porcentaje', valor };
   if (tipo === 'valor_fijo' && valor !== null) return { tipo: 'valor_fijo', valor };
+  return null;
+}
+
+function configuracionDeFila(
+  fila: typeof configuracionCobros.$inferSelect | undefined,
+): ConfiguracionCobros {
+  return {
+    valorMensualidad: fila?.valorMensualidad ?? null,
+    diaVencimiento: fila?.diaVencimiento ?? 10,
+    prontoPago:
+      fila?.prontoPagoPorcentaje && fila.prontoPagoHastaDia
+        ? { porcentaje: fila.prontoPagoPorcentaje, hastaDia: fila.prontoPagoHastaDia }
+        : null,
+    instruccionesPago: fila?.instruccionesPago ?? null,
+    cobrosDesde: fila?.cobrosDesde ?? null,
+  };
+}
+
+/** Aplica el cambio sobre `config` (la modifica) o dice por qué no vale. */
+function aplicarCambio(
+  config: ConfiguracionCobros,
+  cambio: CambioConfiguracion,
+): Extract<ResultadoConfiguracion, { tipo: 'invalido' }> | null {
+  switch (cambio.campo) {
+    case 'valor':
+      if (!Number.isInteger(cambio.valor) || cambio.valor <= 0) {
+        return { tipo: 'invalido', motivo: 'valor' };
+      }
+      config.valorMensualidad = cambio.valor;
+      break;
+    case 'vencimiento':
+      if (!Number.isInteger(cambio.dia) || cambio.dia < 1 || cambio.dia > 28) {
+        return { tipo: 'invalido', motivo: 'dia' };
+      }
+      config.diaVencimiento = cambio.dia;
+      break;
+    case 'pronto_pago':
+      if (cambio.prontoPago) {
+        const { porcentaje, hastaDia } = cambio.prontoPago;
+        if (!Number.isInteger(porcentaje) || porcentaje < 1 || porcentaje > 50) {
+          return { tipo: 'invalido', motivo: 'porcentaje' };
+        }
+        if (!Number.isInteger(hastaDia) || hastaDia < 1 || hastaDia > 28) {
+          return { tipo: 'invalido', motivo: 'dia' };
+        }
+      }
+      config.prontoPago = cambio.prontoPago;
+      break;
+    case 'instrucciones':
+      config.instruccionesPago = cambio.texto?.trim() || null;
+      break;
+  }
+
+  if (config.prontoPago && config.prontoPago.hastaDia > config.diaVencimiento) {
+    return { tipo: 'invalido', motivo: 'pronto_despues_de_vencer' };
+  }
+
   return null;
 }

@@ -15,9 +15,13 @@ export class TareasDiarias {
     this.tareas.set(nombre, tarea);
   }
 
-  /** Corre todas; una que falla no frena a las demás. */
-  async correr(hoy: string): Promise<Record<string, number>> {
+  /**
+   * Corre todas; una que falla no frena a las demás, pero queda en
+   * `fallidas` para que el endpoint responda con error y el cron lo note.
+   */
+  async correr(hoy: string): Promise<{ resultados: Record<string, number>; fallidas: string[] }> {
     const resultados: Record<string, number> = {};
+    const fallidas: string[] = [];
 
     for (const [nombre, tarea] of this.tareas) {
       try {
@@ -25,11 +29,12 @@ export class TareasDiarias {
       } catch (error) {
         this.logger.error(
           `Falló la tarea ${nombre} del ${hoy}: ${error instanceof Error ? error.message : String(error)}`,
+          error instanceof Error ? error.stack : undefined,
         );
-        resultados[nombre] = -1;
+        fallidas.push(nombre);
       }
     }
 
-    return resultados;
+    return { resultados, fallidas };
   }
 }

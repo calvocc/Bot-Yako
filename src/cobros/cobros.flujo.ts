@@ -210,7 +210,7 @@ export class CobrosFlujo {
 
             return avisar(
               r.tipo === 'activado'
-                ? textos.activado(r.desde)
+                ? textos.activado(r.desde, r.generadas)
                 : r.tipo === 'ya_activo'
                   ? textos.yaActivo(r.desde)
                   : textos.sinValor,
@@ -249,10 +249,10 @@ export class CobrosFlujo {
             pregunta = textos.preguntaValorEquipo(leerTexto(ctx.datos, CLAVE.equipoNombre));
             break;
           case 'descuento': {
-            const personaId = leerTexto(ctx.datos, CLAVE.personaId);
-            const nino = (
-              await this.cobros.ninosActivos(leerTexto(ctx.datos, CLAVE.academiaId))
-            ).find((n) => n.personaId === personaId);
+            const nino = await this.cobros.ninoActivo(
+              leerTexto(ctx.datos, CLAVE.academiaId),
+              leerTexto(ctx.datos, CLAVE.personaId),
+            );
 
             if (!nino) return { transicion: avisar(textos.sinNinos) };
 
@@ -285,7 +285,8 @@ export class CobrosFlujo {
         switch (campo) {
           case 'valor': {
             const valor = leerMonto(texto);
-            if (!valor) return noEntendido();
+            // 0 llega al servicio, que explica por qué no vale.
+            if (valor === null) return noEntendido();
             return this.resultado(
               await this.cobros.configurar(academiaId, { campo: 'valor', valor }, usuarioId),
             );
@@ -460,9 +461,7 @@ export class CobrosFlujo {
 
         if (!seleccion.startsWith(PREFIJO.nino)) return avisar('');
 
-        const elegido = (await this.opcionesNinos(ctx)).find(
-          (o) => `${PREFIJO.nino}${o.personaId}` === seleccion,
-        );
+        const elegido = await this.ninoElegido(ctx, seleccion.slice(PREFIJO.nino.length));
 
         if (!elegido) return avisar('');
 
@@ -684,6 +683,27 @@ export class CobrosFlujo {
       nombre: n.nombre,
       texto: textos.botonNinoDescuento(n.nombre, n.descuento),
     }));
+  }
+
+  /**
+   * Valida el niño tocado con una consulta puntual: el que debe (para un
+   * pago) o el activo (para un descuento), sin recalcular toda la cartera.
+   */
+  private async ninoElegido(
+    ctx: ContextoFlujo,
+    personaId: string,
+  ): Promise<{ personaId: string; nombre: string } | null> {
+    const academiaId = leerTexto(ctx.datos, CLAVE.academiaId);
+
+    if (leerTexto(ctx.datos, CLAVE.modo) === 'pago') {
+      const [cuenta] = (await this.cobros.pendientesDe(academiaId, personaId)).filter(
+        (c) => !c.estado.pagada,
+      );
+      return cuenta ? { personaId, nombre: cuenta.nombre } : null;
+    }
+
+    const nino = await this.cobros.ninoActivo(academiaId, personaId);
+    return nino ? { personaId, nombre: nino.nombre } : null;
   }
 
   private async pendientes(ctx: ContextoFlujo) {

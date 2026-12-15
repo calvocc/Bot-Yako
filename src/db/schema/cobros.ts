@@ -148,6 +148,8 @@ export const cuentasCobro = pgTable(
       .where(sql`concepto = 'mensualidad'`),
     index('idx_cuentas_cobro_academia_estado').on(t.academiaId, t.estado),
     index('idx_cuentas_cobro_persona').on(t.personaId),
+    // Resumen del mes en `/cartera` sin recorrer todo el historial de la academia.
+    index('idx_cuentas_cobro_academia_periodo').on(t.academiaId, t.anio, t.mes),
     check('cuentas_cobro_mes_check', sql`${t.mes} between 1 and 12`),
     check(
       'cuentas_cobro_valores_check',

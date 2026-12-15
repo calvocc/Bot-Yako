@@ -1,5 +1,5 @@
 {
-  "id": "67afce9d-da7e-4275-9e9f-4089e430938a",
+  "id": "3f9582e4-c5b5-4d96-8870-a45a28f2cac3",
   "prevId": "4bb35422-7b06-47e1-8fdb-470525bd8f4f",
   "version": "7",
   "dialect": "postgresql",
@@ -3660,6 +3660,33 @@
           "columns": [
             {
               "expression": "persona_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_cuentas_cobro_academia_periodo": {
+          "name": "idx_cuentas_cobro_academia_periodo",
+          "columns": [
+            {
+              "expression": "academia_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "anio",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "mes",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

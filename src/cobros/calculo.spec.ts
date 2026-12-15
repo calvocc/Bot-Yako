@@ -7,6 +7,7 @@ import {
   leerDescuento,
   leerMonto,
   valorBaseDe,
+  conArticulo,
 } from './calculo';
 
 const ENERO = { anio: 2027, mes: 1 };
@@ -18,6 +19,14 @@ describe('valor de la mensualidad', () => {
     expect(valorBaseDe(80000, [90000])).toBe(90000);
     expect(valorBaseDe(80000, [90000, 100000])).toBe(100000);
     expect(valorBaseDe(null, [])).toBeNull();
+  });
+
+  it('un equipo sin valor propio vale la general al comparar', () => {
+    // Iniciación rebajada a 60.000 y Sub-9 con la general de 100.000: paga 100.000.
+    expect(valorBaseDe(100000, [60000, null])).toBe(100000);
+    expect(valorBaseDe(100000, [60000])).toBe(60000);
+    expect(valorBaseDe(null, [null, 70000])).toBe(70000);
+    expect(valorBaseDe(null, [null])).toBeNull();
   });
 
   it('aplica la beca, el porcentaje o el valor fijo del niño', () => {
@@ -200,5 +209,13 @@ describe('pronto pago escrito por el admin', () => {
     expect(leerProntoPago('10% hasta el 5')).toEqual({ porcentaje: 10, hastaDia: 5 });
     expect(leerProntoPago('No')).toBeNull();
     expect(leerProntoPago('diez')).toBeUndefined();
+  });
+});
+
+describe('fechas con artículo', () => {
+  it('no dice "el hoy"', () => {
+    expect(conArticulo('hoy')).toBe('hoy');
+    expect(conArticulo('mañana')).toBe('mañana');
+    expect(conArticulo('12 oct')).toBe('el 12 oct');
   });
 });

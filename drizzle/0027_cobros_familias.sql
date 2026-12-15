@@ -86,6 +86,7 @@ ALTER TABLE "pagos_cobro" ADD CONSTRAINT "pagos_cobro_registrado_por_usuarios_id
 CREATE UNIQUE INDEX "cuentas_cobro_mensualidad_key" ON "cuentas_cobro" USING btree ("persona_id","anio","mes") WHERE concepto = 'mensualidad';--> statement-breakpoint
 CREATE INDEX "idx_cuentas_cobro_academia_estado" ON "cuentas_cobro" USING btree ("academia_id","estado");--> statement-breakpoint
 CREATE INDEX "idx_cuentas_cobro_persona" ON "cuentas_cobro" USING btree ("persona_id");--> statement-breakpoint
+CREATE INDEX "idx_cuentas_cobro_academia_periodo" ON "cuentas_cobro" USING btree ("academia_id","anio","mes");--> statement-breakpoint
 CREATE INDEX "idx_pagos_cobro_cuenta" ON "pagos_cobro" USING btree ("cuenta_id");--> statement-breakpoint
 -- Escrito a mano: RLS activo sin policies, como las demás tablas (el bot
 -- entra con el rol dueño; nadie más lee estas tablas por la API de Supabase).
