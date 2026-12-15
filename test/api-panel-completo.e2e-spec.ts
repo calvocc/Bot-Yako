@@ -615,9 +615,13 @@ describe('API del panel completa (e2e)', () => {
       expect(canje.headers['set-cookie']?.[0]).toContain(`${COOKIE_SESION}=`);
       const tokenInvitado = (canje.body as { token: string; equipo: { id: string } }).token;
 
-      // En /yo se ve equipoInvitadoId y sin lista de academias de staff.
+      // En /yo se ve la identidad del invitado (no del admin) y sin academias de staff.
       const yoInv = await get('/yo', tokenInvitado).expect(200);
-      expect(yoInv.body).toMatchObject({ academias: [], equipoInvitadoId: sub11 });
+      expect(yoInv.body).toMatchObject({
+        usuario: { id: invitado.id, nombre: 'Papá visor torneo' },
+        academias: [],
+        equipoInvitadoId: sub11,
+      });
 
       // Puede leer su equipo (asistencia y estadísticas).
       await get(`/equipos/${sub11}/asistencia`, tokenInvitado).expect(200);
@@ -637,6 +641,127 @@ describe('API del panel completa (e2e)', () => {
         tokenAdmin,
       ).expect(204);
       await get(`/equipos/${sub11}/asistencia`, tokenInvitado).expect(401);
+    });
+  });
+
+  describe('regresiones de seguridad, atomicidad e integridad', () => {
+    it('aísla PDFs por cara y academia: un admin con cara familia no ve niños ajenos ni PDFs de otra academia', async () => {
+      const tokenAdminComoFamilia = (await sesiones.crear(adminId, 'familia', 'test')).token;
+      const [pagoJuan] = await db.db.select({ id: pagosCobro.id }).from(pagosCobro).limit(1);
+
+      // Admin con cara familia NO puede pedir paz y salvo ni comprobante de un niño que no es su hijo.
+      await get(`/familia/hijos/${juanPersona}/paz-y-salvo`, tokenAdminComoFamilia).expect(404);
+      if (pagoJuan) {
+        await get(`/familia/pagos/${pagoJuan.id}/comprobante`, tokenAdminComoFamilia).expect(404);
+      }
+
+      // Admin en otra academia NO puede pedir PDFs de la academia original usando la ruta de la otra academia.
+      const otraAcadId = (await app.get(AcademiasService).crear('Academia API Otra')).id;
+      academiasCreadas.push(otraAcadId);
+      await app.get(EquiposService).crear(otraAcadId, 'Sub-9', formato, adminId);
+
+      await get(
+        `/academias/${otraAcadId}/cobros/ninos/${juanPersona}/paz-y-salvo`,
+        tokenAdmin,
+      ).expect(404);
+      if (pagoJuan) {
+        await get(
+          `/academias/${otraAcadId}/cobros/pagos/${pagoJuan.id}/comprobante`,
+          tokenAdmin,
+        ).expect(404);
+      }
+    });
+
+    it('actualiza configuración de cobros de forma atómica sin dejar mutaciones parciales', async () => {
+      // Intento con prontoPago inválido no debe mutar valorMensualidad.
+      await enviar('put', `/academias/${academiaId}/cobros/configuracion`, tokenAdmin, {
+        valorMensualidad: 999999,
+        diaVencimiento: 8,
+        prontoPago: { porcentaje: 10, hastaDia: 12 },
+      }).expect(400);
+
+      const cfgDespuesError = await get(
+        `/academias/${academiaId}/cobros/configuracion`,
+        tokenAdmin,
+      ).expect(200);
+      expect(
+        (cfgDespuesError.body as { configuracion: { valorMensualidad: number } }).configuracion
+          .valorMensualidad,
+      ).toBe(120000);
+
+      // Bajar diaVencimiento y prontoPago.hastaDia en el mismo PUT debe funcionar atómicamente.
+      await enviar('put', `/academias/${academiaId}/cobros/configuracion`, tokenAdmin, {
+        diaVencimiento: 4,
+        prontoPago: { porcentaje: 10, hastaDia: 3 },
+      }).expect(200);
+    });
+
+    it('rechaza con 400 campos nulables omitidos (undefined) en DTOs sin provocar 500', async () => {
+      await enviar('put', `/familia/hijos/${juanPersona}/foto`, tokenPadre, {
+        autorizado: true,
+      }).expect(400);
+      await enviar(
+        'put',
+        `/academias/${academiaId}/cobros/equipos/${sub11}`,
+        tokenAdmin,
+        {},
+      ).expect(400);
+      await enviar(
+        'put',
+        `/academias/${academiaId}/cobros/ninos/${juanPersona}/descuento`,
+        tokenAdmin,
+        {},
+      ).expect(400);
+    });
+
+    it('filtra comunicados para entrenadores por sus equipos, rechaza alcances ambiguos y borra equipo en cascada', async () => {
+      // Destino ambiguo en comunicado → 400.
+      await enviar('post', `/academias/${academiaId}/comunicados`, tokenAdmin, {
+        titulo: 'Ambiguo',
+        cuerpo: 'No debería guardarse',
+        alcance: 'academia',
+        equipoId: sub11,
+      }).expect(400);
+
+      // Comunicado exclusivo de sub13 NO lo ve el entrenador que solo tiene rol en sub11.
+      await enviar('post', `/academias/${academiaId}/comunicados`, tokenAdmin, {
+        titulo: 'Solo Sub-13',
+        cuerpo: 'Entrenamiento especial',
+        alcance: 'equipo',
+        equipoId: sub13,
+      }).expect(201);
+
+      const comsEntrenador = await get(
+        `/academias/${academiaId}/comunicados`,
+        tokenEntrenador,
+      ).expect(200);
+      expect(
+        (comsEntrenador.body as { comunicados: Array<{ titulo: string }> }).comunicados.map(
+          (c) => c.titulo,
+        ),
+      ).not.toContain('Solo Sub-13');
+
+      // Crear un equipo temporal con comunicado dirigido a él y borrarlo sin violar CHECK.
+      const eqTemp = (await app.get(EquiposService).crear(academiaId, 'Sub-Temp', formato, adminId))
+        .id;
+      await enviar('post', `/academias/${academiaId}/comunicados`, tokenAdmin, {
+        titulo: 'Aviso temporal',
+        cuerpo: 'Se borra en cascada',
+        alcance: 'equipo',
+        equipoId: eqTemp,
+      }).expect(201);
+      await db.db.execute(sql`delete from equipos where id = ${eqTemp}`);
+    });
+
+    it('mantiene historial de pagos en /familia/pagos cuando el hijo pasa a inactivo', async () => {
+      await db.db.update(personas).set({ estado: 'inactivo' }).where(eq(personas.id, juanPersona));
+      try {
+        const pagosFam = await get('/familia/pagos', tokenPadre).expect(200);
+        const hijos = (pagosFam.body as { hijos: Array<{ personaId: string }> }).hijos;
+        expect(hijos.some((h) => h.personaId === juanPersona)).toBe(true);
+      } finally {
+        await db.db.update(personas).set({ estado: 'activo' }).where(eq(personas.id, juanPersona));
+      }
     });
   });
 });

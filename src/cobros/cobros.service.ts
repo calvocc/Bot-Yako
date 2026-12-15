@@ -264,9 +264,21 @@ export class CobrosService {
     cambio: CambioConfiguracion,
     usuarioId: string | null,
   ): Promise<ResultadoConfiguracion> {
-    // Leer, validar y guardar con la fila bloqueada: dos admins cambiando
-    // campos distintos a la vez no se pisan, y la validación cruzada
-    // (pronto pago <= vencimiento) mira el valor que de verdad queda.
+    return this.configurarVarios(academiaId, [cambio], usuarioId);
+  }
+
+  /**
+   * Aplica varios cambios de configuración de forma atómica en una sola
+   * transacción `FOR UPDATE`, validando reglas cruzadas (`prontoPago <=
+   * diaVencimiento`) sobre el estado final combinado.
+   */
+  async configurarVarios(
+    academiaId: string,
+    cambios: readonly CambioConfiguracion[],
+    usuarioId: string | null,
+  ): Promise<ResultadoConfiguracion> {
+    if (cambios.length === 0) return { tipo: 'guardado' };
+
     return this.db.db.transaction(async (tx) => {
       await tx.insert(configuracionCobros).values({ academiaId }).onConflictDoNothing();
 
@@ -278,9 +290,15 @@ export class CobrosService {
         .limit(1);
 
       const nueva = configuracionDeFila(fila);
-      const invalido = aplicarCambio(nueva, cambio);
 
-      if (invalido) return invalido;
+      for (const cambio of cambios) {
+        const invalido = aplicarCambioCampo(nueva, cambio);
+        if (invalido) return invalido;
+      }
+
+      if (nueva.prontoPago && nueva.prontoPago.hastaDia > nueva.diaVencimiento) {
+        return { tipo: 'invalido' as const, motivo: 'pronto_despues_de_vencer' as const };
+      }
 
       await tx
         .update(configuracionCobros)
@@ -1479,8 +1497,8 @@ function configuracionDeFila(
   };
 }
 
-/** Aplica el cambio sobre `config` (la modifica) o dice por qué no vale. */
-function aplicarCambio(
+/** Aplica el cambio individual sobre `config` (sin validar cruce con vencimiento). */
+function aplicarCambioCampo(
   config: Omit<ConfiguracionCobros, 'valorYako'>,
   cambio: CambioConfiguracion,
 ): Extract<ResultadoConfiguracion, { tipo: 'invalido' }> | null {
@@ -1515,10 +1533,6 @@ function aplicarCambio(
     case 'valor_yako':
       config.sumarValorYako = cambio.sumar;
       break;
-  }
-
-  if (config.prontoPago && config.prontoPago.hastaDia > config.diaVencimiento) {
-    return { tipo: 'invalido', motivo: 'pronto_despues_de_vencer' };
   }
 
   return null;

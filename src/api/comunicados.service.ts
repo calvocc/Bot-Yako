@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { and, desc, eq, inArray, or } from 'drizzle-orm';
 import { DbService } from '../db/db.service';
 import {
@@ -45,12 +45,59 @@ export interface CrearComunicadoEntrada {
  */
 @Injectable()
 export class ComunicadosService {
+  private readonly logger = new Logger(ComunicadosService.name);
+
   constructor(
     private readonly db: DbService,
     private readonly notificador: NotificadorService,
   ) {}
 
-  async listar(academiaId: string, limite = 50): Promise<ComunicadoPanel[]> {
+  /**
+   * Lista comunicados de la academia. Si `equipoIds` es una lista (rol editor
+   * o viewer), filtra solo los de alcance `academia` y los dirigidos a esos
+   * equipos o a sus sedes/categorías; con `null` (admin) devuelve todos.
+   */
+  async listar(
+    academiaId: string,
+    equipoIds: readonly string[] | null = null,
+    limite = 50,
+  ): Promise<ComunicadoPanel[]> {
+    let filtroAlcance = undefined;
+
+    if (equipoIds !== null) {
+      const contextos =
+        equipoIds.length > 0
+          ? await this.db.db
+              .select({
+                id: equipos.id,
+                sedeId: equipos.sedeId,
+                categoriaId: equipos.categoriaId,
+              })
+              .from(equipos)
+              .where(and(eq(equipos.academiaId, academiaId), inArray(equipos.id, [...equipoIds])))
+          : [];
+      const eqIds = contextos.map((c) => c.id);
+      const sedeIds = [
+        ...new Set(contextos.map((c) => c.sedeId).filter((x): x is string => Boolean(x))),
+      ];
+      const catIds = [
+        ...new Set(contextos.map((c) => c.categoriaId).filter((x): x is string => Boolean(x))),
+      ];
+
+      filtroAlcance = or(
+        eq(comunicados.alcance, 'academia'),
+        ...(eqIds.length > 0
+          ? [and(eq(comunicados.alcance, 'equipo'), inArray(comunicados.equipoId, eqIds))]
+          : []),
+        ...(sedeIds.length > 0
+          ? [and(eq(comunicados.alcance, 'sede'), inArray(comunicados.sedeId, sedeIds))]
+          : []),
+        ...(catIds.length > 0
+          ? [and(eq(comunicados.alcance, 'categoria'), inArray(comunicados.categoriaId, catIds))]
+          : []),
+      );
+    }
+
     const filas = await this.db.db
       .select({
         id: comunicados.id,
@@ -72,7 +119,7 @@ export class ComunicadosService {
       .leftJoin(categorias, eq(categorias.id, comunicados.categoriaId))
       .leftJoin(equipos, eq(equipos.id, comunicados.equipoId))
       .leftJoin(usuarios, eq(usuarios.id, comunicados.creadoPor))
-      .where(eq(comunicados.academiaId, academiaId))
+      .where(and(eq(comunicados.academiaId, academiaId), filtroAlcance))
       .orderBy(desc(comunicados.creadoEn))
       .limit(limite);
 
@@ -117,11 +164,17 @@ export class ComunicadosService {
     let notificados = 0;
 
     if (personaIds.length > 0) {
-      const texto = `📣 ${academia?.nombre ?? 'Yako'} · ${titulo}\n\n${cuerpo}`;
-      const resultado = await this.notificador.avisarTutoresVarios(
-        personaIds.map((personaId) => ({ personaId, texto })),
-      );
-      for (const n of resultado.values()) notificados += n;
+      try {
+        const texto = `📣 ${academia?.nombre ?? 'Yako'} · ${titulo}\n\n${cuerpo}`;
+        const resultado = await this.notificador.avisarTutoresVarios(
+          personaIds.map((personaId) => ({ personaId, texto })),
+        );
+        for (const n of resultado.values()) notificados += n;
+      } catch (error) {
+        this.logger.warn(
+          `El comunicado ${creado.id} se guardó pero falló el envío de avisos: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
     }
 
     const [autor] = await this.db.db
@@ -229,11 +282,18 @@ export class ComunicadosService {
     etiqueta: { id: string; nombre: string } | null;
   }> {
     if (entrada.alcance === 'academia') {
+      if (entrada.sedeId || entrada.categoriaId || entrada.equipoId) {
+        throw new BadRequestException(
+          'Un comunicado para toda la academia no debe incluir sedeId, categoriaId ni equipoId',
+        );
+      }
       return { sedeId: null, categoriaId: null, equipoId: null, etiqueta: null };
     }
 
     if (entrada.alcance === 'sede') {
-      if (!entrada.sedeId) throw new BadRequestException('Falta sedeId para este alcance');
+      if (!entrada.sedeId || entrada.categoriaId || entrada.equipoId) {
+        throw new BadRequestException('Este alcance requiere solo sedeId');
+      }
       const [sede] = await this.db.db
         .select({ id: sedes.id, nombre: sedes.nombre })
         .from(sedes)
@@ -244,8 +304,9 @@ export class ComunicadosService {
     }
 
     if (entrada.alcance === 'categoria') {
-      if (!entrada.categoriaId)
-        throw new BadRequestException('Falta categoriaId para este alcance');
+      if (!entrada.categoriaId || entrada.sedeId || entrada.equipoId) {
+        throw new BadRequestException('Este alcance requiere solo categoriaId');
+      }
       const [cat] = await this.db.db
         .select({ id: categorias.id, nombre: categorias.nombre })
         .from(categorias)
@@ -255,7 +316,9 @@ export class ComunicadosService {
       return { sedeId: null, categoriaId: cat.id, equipoId: null, etiqueta: cat };
     }
 
-    if (!entrada.equipoId) throw new BadRequestException('Falta equipoId para este alcance');
+    if (!entrada.equipoId || entrada.sedeId || entrada.categoriaId) {
+      throw new BadRequestException('Este alcance requiere solo equipoId');
+    }
     const [equipo] = await this.db.db
       .select({ id: equipos.id, nombre: equipos.nombre })
       .from(equipos)

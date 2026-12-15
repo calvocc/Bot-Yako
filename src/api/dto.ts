@@ -13,6 +13,7 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { MAX_DIAS_INVITADO, MIN_DIAS_INVITADO } from './invitados.service';
@@ -238,14 +239,14 @@ export class ConfigurarCobrosDto {
 }
 
 export class ValorEquipoDto {
-  @IsOptional()
+  @ValidateIf((_, value: unknown) => value !== null)
   @IsInt()
   @Min(1)
   valor!: number | null;
 }
 
 export class DescuentoNinoDto {
-  @IsOptional()
+  @ValidateIf((_, value: unknown) => value !== null)
   @IsIn(['beca', 'porcentaje', 'valor_fijo'])
   tipo!: 'beca' | 'porcentaje' | 'valor_fijo' | null;
 
@@ -315,7 +316,7 @@ export class AnularCuentaCobroDto {
 }
 
 export class ActualizarFotoDto {
-  @IsOptional()
+  @ValidateIf((_, value: unknown) => value !== null)
   @Recortar()
   @IsString()
   @MaxLength(500)

@@ -36,9 +36,9 @@ ALTER TABLE "entrenamientos" ADD COLUMN "ejercicios" text;--> statement-breakpoi
 ALTER TABLE "sesiones" ADD COLUMN "equipo_invitado_id" uuid;--> statement-breakpoint
 ALTER TABLE "sesiones" ADD COLUMN "invitado_id" uuid;--> statement-breakpoint
 ALTER TABLE "comunicados" ADD CONSTRAINT "comunicados_academia_id_academias_id_fk" FOREIGN KEY ("academia_id") REFERENCES "public"."academias"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "comunicados" ADD CONSTRAINT "comunicados_sede_id_sedes_id_fk" FOREIGN KEY ("sede_id") REFERENCES "public"."sedes"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "comunicados" ADD CONSTRAINT "comunicados_categoria_id_categorias_id_fk" FOREIGN KEY ("categoria_id") REFERENCES "public"."categorias"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "comunicados" ADD CONSTRAINT "comunicados_equipo_id_equipos_id_fk" FOREIGN KEY ("equipo_id") REFERENCES "public"."equipos"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "comunicados" ADD CONSTRAINT "comunicados_sede_id_sedes_id_fk" FOREIGN KEY ("sede_id") REFERENCES "public"."sedes"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "comunicados" ADD CONSTRAINT "comunicados_categoria_id_categorias_id_fk" FOREIGN KEY ("categoria_id") REFERENCES "public"."categorias"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "comunicados" ADD CONSTRAINT "comunicados_equipo_id_equipos_id_fk" FOREIGN KEY ("equipo_id") REFERENCES "public"."equipos"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "comunicados" ADD CONSTRAINT "comunicados_creado_por_usuarios_id_fk" FOREIGN KEY ("creado_por") REFERENCES "public"."usuarios"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "invitados_acceso" ADD CONSTRAINT "invitados_acceso_academia_id_academias_id_fk" FOREIGN KEY ("academia_id") REFERENCES "public"."academias"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "invitados_acceso" ADD CONSTRAINT "invitados_acceso_equipo_id_equipos_id_fk" FOREIGN KEY ("equipo_id") REFERENCES "public"."equipos"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -47,7 +47,7 @@ CREATE INDEX "idx_comunicados_academia_fecha" ON "comunicados" USING btree ("aca
 CREATE INDEX "idx_invitados_acceso_academia" ON "invitados_acceso" USING btree ("academia_id","creado_en" DESC NULLS LAST);--> statement-breakpoint
 ALTER TABLE "sesiones" ADD CONSTRAINT "sesiones_equipo_invitado_id_equipos_id_fk" FOREIGN KEY ("equipo_invitado_id") REFERENCES "public"."equipos"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "sesiones" ADD CONSTRAINT "sesiones_invitado_id_invitados_acceso_id_fk" FOREIGN KEY ("invitado_id") REFERENCES "public"."invitados_acceso"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-CREATE INDEX "idx_sesiones_invitado" ON "sesiones" USING btree ("invitado_id") WHERE invitado_id is not null;--> statement-breakpoint
+CREATE INDEX "idx_sesiones_invitado" ON "sesiones" USING btree ("invitado_id") WHERE invitado_id is not null;
 -- Coherente con C10: RLS activo sin policies, solo el backend accede.
 ALTER TABLE "comunicados" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 ALTER TABLE "invitados_acceso" ENABLE ROW LEVEL SECURITY;

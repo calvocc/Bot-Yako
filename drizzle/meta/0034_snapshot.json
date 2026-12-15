@@ -1,5 +1,5 @@
 {
-  "id": "f679c73d-a934-4409-9dfd-1dcfc8a85590",
+  "id": "be131c1c-b100-4e21-90ec-e1e55c30a98e",
   "prevId": "632711ae-5686-4509-a186-7c3e68bce992",
   "version": "7",
   "dialect": "postgresql",
@@ -4796,7 +4796,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         },
         "comunicados_categoria_id_categorias_id_fk": {
@@ -4809,7 +4809,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         },
         "comunicados_equipo_id_equipos_id_fk": {
@@ -4822,7 +4822,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         },
         "comunicados_creado_por_usuarios_id_fk": {

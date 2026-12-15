@@ -41,6 +41,15 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** `a.<academiaId>` o `a.<academiaId>.<pagina>`: la lista del admin. */
 const LISTA = /^a\.([0-9a-f-]{36})(?:\.(\d{1,3}))?$/i;
 
+export interface FiltroAccesoComprobante {
+  /** Si se indica, exige que el pago o niño pertenezca exactamente a esta academia. */
+  academiaId?: string;
+  /** Solo admite vínculos de padre/acudiente (cara `familia`), nunca rol admin. */
+  soloTutor?: boolean;
+  /** Solo admite rol admin de la academia (cara `academia`), nunca tutor de otra cara. */
+  soloAdmin?: boolean;
+}
+
 /**
  * Comprobante de cada pago y paz y salvo, en PDF. Se dibujan al tocar el
  * botón (`cmd:comprobante:<pagoId>`, `cmd:pazysalvo:<personaId>`) a partir
@@ -69,6 +78,7 @@ export class ComprobantesService {
   async documentoComprobante(
     pagoId: string | undefined,
     usuarioId?: string,
+    filtro: FiltroAccesoComprobante = {},
   ): Promise<DocumentoPdf | null> {
     if (!usuarioId || !pagoId || !UUID.test(pagoId)) return null;
 
@@ -101,7 +111,11 @@ export class ComprobantesService {
       .where(eq(pagosCobro.id, pagoId))
       .limit(1);
 
-    if (!pago || !(await this.puedeVer(usuarioId, pago.academiaId, pago.personaId))) {
+    if (
+      !pago ||
+      (filtro.academiaId && pago.academiaId !== filtro.academiaId) ||
+      !(await this.puedeVer(usuarioId, pago.academiaId, pago.personaId, filtro))
+    ) {
       return null;
     }
 
@@ -169,6 +183,7 @@ export class ComprobantesService {
     personaId: string | undefined,
     usuarioId?: string,
     hoy: string = hoyLocal(),
+    filtro: FiltroAccesoComprobante = {},
   ): Promise<
     | { tipo: 'ok'; documento: DocumentoPdf }
     | { tipo: 'con_vencido'; nombre: string; vencido: number }
@@ -187,7 +202,11 @@ export class ComprobantesService {
       .where(eq(personas.id, personaId))
       .limit(1);
 
-    if (!nino?.academiaId || !(await this.puedeVer(usuarioId, nino.academiaId, personaId))) {
+    if (
+      !nino?.academiaId ||
+      (filtro.academiaId && nino.academiaId !== filtro.academiaId) ||
+      !(await this.puedeVer(usuarioId, nino.academiaId, personaId, filtro))
+    ) {
       return { tipo: 'no_disponible' };
     }
 
@@ -367,7 +386,16 @@ export class ComprobantesService {
   }
 
   /** El admin de la academia, o un papá vinculado al niño (por ficha o acudiente). */
-  private async puedeVer(usuarioId: string, academiaId: string, personaId: string) {
+  private async puedeVer(
+    usuarioId: string,
+    academiaId: string,
+    personaId: string,
+    filtro: FiltroAccesoComprobante = {},
+  ): Promise<boolean> {
+    if (filtro.soloAdmin) {
+      return this.membresias.esAdminDeAcademia(usuarioId, academiaId);
+    }
+
     const [tutor] = await this.db.db
       .select({ jugadorId: usuariosJugadores.jugadorId })
       .from(usuariosJugadores)
@@ -388,7 +416,10 @@ export class ComprobantesService {
       )
       .limit(1);
 
-    return Boolean(acudiente) || this.membresias.esAdminDeAcademia(usuarioId, academiaId);
+    if (acudiente) return true;
+    if (filtro.soloTutor) return false;
+
+    return this.membresias.esAdminDeAcademia(usuarioId, academiaId);
   }
 
   private async enPdf(documento: DocumentoPdf): Promise<RespuestaBot> {

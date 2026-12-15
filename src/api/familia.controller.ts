@@ -77,7 +77,9 @@ export class FamiliaController {
     @Param('pagoId', uuid) pagoId: string,
     @Res() respuesta: Response,
   ): Promise<void> {
-    const doc = await this.comprobantes.documentoComprobante(pagoId, padre(sesion));
+    const doc = await this.comprobantes.documentoComprobante(pagoId, padre(sesion), {
+      soloTutor: true,
+    });
     if (!doc) throw new NotFoundException('Comprobante no encontrado');
 
     const pdf = await renderizarPdf(doc);
@@ -92,7 +94,9 @@ export class FamiliaController {
     @Param('personaId', uuid) personaId: string,
     @Res() respuesta: Response,
   ): Promise<void> {
-    const res = await this.comprobantes.documentoPazYSalvo(personaId, padre(sesion));
+    const res = await this.comprobantes.documentoPazYSalvo(personaId, padre(sesion), undefined, {
+      soloTutor: true,
+    });
     if (res.tipo === 'no_disponible') throw new NotFoundException('Hijo no encontrado');
     if (res.tipo === 'con_vencido') {
       throw new ConflictException(

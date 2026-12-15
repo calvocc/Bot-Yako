@@ -232,7 +232,7 @@ export class FamiliaService {
 
       const rendimientoPorPartido = new Map(datos.porPartido.map((r) => [r.partidoId, r]));
 
-      for (const partido of datos.partidos.slice(0, 6)) {
+      for (const partido of datos.partidos) {
         const rend = rendimientoPorPartido.get(partido.id);
         const notaJugador = rend?.notas.find((n) => n.jugadorId === ficha.jugadorId);
         const minutosJugados = rend?.minutos.get(ficha.jugadorId) ?? 0;
@@ -266,7 +266,9 @@ export class FamiliaService {
   }
 
   async pagos(usuarioId: string, hoy: string = hoyLocal()): Promise<PagosHijoFamilia[]> {
-    const vinculos = await this.hijosVinculados(usuarioId);
+    // Incluye inactivos (no archivados) para que los padres vean saldos pendientes
+    // e historial de pagos de un hijo recién retirado.
+    const vinculos = await this.hijosVinculados(usuarioId, undefined, true);
 
     if (vinculos.length === 0) return [];
 
@@ -292,6 +294,8 @@ export class FamiliaService {
           .orderBy(desc(pagosCobro.fecha), desc(pagosCobro.creadoEn))
           .limit(10),
       ]);
+
+      if (hijo.estado !== 'activo' && pendientes.length === 0 && pagos.length === 0) continue;
 
       resultado.push({
         personaId: hijo.personaId,
@@ -359,7 +363,11 @@ export class FamiliaService {
     return mejor;
   }
 
-  private async hijosVinculados(usuarioId: string, personaFiltro?: string) {
+  private async hijosVinculados(
+    usuarioId: string,
+    personaFiltro?: string,
+    incluirInactivos = false,
+  ) {
     const [porFicha, porAcudiente] = await Promise.all([
       this.db.db
         .selectDistinct({ personaId: jugadores.personaId })
@@ -385,6 +393,7 @@ export class FamiliaService {
       .select({
         personaId: personas.id,
         nombre: personas.nombre,
+        estado: personas.estado,
         academiaId: personas.academiaId,
         academiaNombre: academias.nombre,
         fechaNacimiento: personas.fechaNacimiento,
@@ -393,7 +402,14 @@ export class FamiliaService {
       })
       .from(personas)
       .innerJoin(academias, eq(academias.id, personas.academiaId))
-      .where(and(inArray(personas.id, ids), eq(personas.estado, 'activo')))
+      .where(
+        and(
+          inArray(personas.id, ids),
+          incluirInactivos
+            ? inArray(personas.estado, ['activo', 'inactivo'])
+            : eq(personas.estado, 'activo'),
+        ),
+      )
       .orderBy(asc(personas.nombre));
 
     if (filasPersonas.length === 0) return [];

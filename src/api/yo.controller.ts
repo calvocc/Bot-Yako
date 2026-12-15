@@ -12,7 +12,7 @@ import type { Response } from 'express';
 import { eq } from 'drizzle-orm';
 import { TypedConfigService } from '../config/config.service';
 import { DbService } from '../db/db.service';
-import { usuarios } from '../db/schema';
+import { invitadosAcceso, usuarios } from '../db/schema';
 import { AccesoService } from './acceso.service';
 import { AutenticadoGuard, Sesion } from './autenticado.guard';
 import { cookieBorrada } from './sesion';
@@ -31,6 +31,24 @@ export class YoController {
 
   @Get('yo')
   async yo(@Sesion() sesion: SesionActiva) {
+    if (sesion.invitadoId && sesion.equipoInvitadoId) {
+      const [invitado] = await this.db.db
+        .select({ id: invitadosAcceso.id, nombre: invitadosAcceso.nombre })
+        .from(invitadosAcceso)
+        .where(eq(invitadosAcceso.id, sesion.invitadoId))
+        .limit(1);
+
+      if (!invitado) throw new UnauthorizedException('El acceso de invitado ya no existe');
+
+      return {
+        usuario: invitado,
+        cara: sesion.cara,
+        venceEn: sesion.venceEn.toISOString(),
+        equipoInvitadoId: sesion.equipoInvitadoId,
+        academias: [],
+      };
+    }
+
     const [usuario] = await this.db.db
       .select({ id: usuarios.id, nombre: usuarios.nombre })
       .from(usuarios)
@@ -39,17 +57,14 @@ export class YoController {
 
     if (!usuario) throw new UnauthorizedException('El usuario de la sesión ya no existe');
 
-    // Una sesión de familia o de invitado no lista las academias de staff.
+    // Una sesión de familia no lista las academias de staff.
     const academias =
-      sesion.cara === 'academia' && !sesion.equipoInvitadoId
-        ? await this.acceso.academiasDe(sesion.usuarioId)
-        : [];
+      sesion.cara === 'academia' ? await this.acceso.academiasDe(sesion.usuarioId) : [];
 
     return {
       usuario,
       cara: sesion.cara,
       venceEn: sesion.venceEn.toISOString(),
-      ...(sesion.equipoInvitadoId ? { equipoInvitadoId: sesion.equipoInvitadoId } : {}),
       academias: academias.map(({ academiaId, academiaNombre, rol }) => ({
         id: academiaId,
         nombre: academiaNombre,

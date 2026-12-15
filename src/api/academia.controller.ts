@@ -380,9 +380,14 @@ export class AcademiaController {
 
   @Get('academias/:academiaId/comunicados')
   async comunicados(@Sesion() sesion: SesionActiva, @Param('academiaId', uuid) academiaId: string) {
-    await this.acceso.exigirAcademia(staff(sesion), academiaId, 'viewer');
+    const acceso = await this.acceso.exigirAcademia(staff(sesion), academiaId, 'viewer');
 
-    return { comunicados: await this.comunicadosService.listar(academiaId) };
+    return {
+      comunicados: await this.comunicadosService.listar(
+        academiaId,
+        acceso.rol === 'admin' ? null : acceso.equipoIds,
+      ),
+    };
   }
 
   @Post('academias/:academiaId/comunicados')

@@ -79,28 +79,27 @@ export class CobrosApiController {
     const usuarioId = adminStaff(sesion);
     await this.acceso.exigirEscritura(usuarioId, academiaId, 'admin');
 
-    const aplicar = async (cambio: Parameters<CobrosService['configurar']>[1]): Promise<void> => {
-      const res = await this.cobros.configurar(academiaId, cambio, usuarioId);
-      if (res.tipo === 'invalido') {
-        throw new BadRequestException(`Valor inválido en configuración (${res.motivo})`);
-      }
-    };
+    const cambios: Parameters<CobrosService['configurar']>[1][] = [];
 
-    // Orden: vencimiento antes que pronto pago para respetar la validación cruzada.
     if (cuerpo.valorMensualidad !== undefined) {
-      await aplicar({ campo: 'valor', valor: cuerpo.valorMensualidad });
+      cambios.push({ campo: 'valor', valor: cuerpo.valorMensualidad });
     }
     if (cuerpo.diaVencimiento !== undefined) {
-      await aplicar({ campo: 'vencimiento', dia: cuerpo.diaVencimiento });
+      cambios.push({ campo: 'vencimiento', dia: cuerpo.diaVencimiento });
     }
     if (cuerpo.prontoPago !== undefined) {
-      await aplicar({ campo: 'pronto_pago', prontoPago: cuerpo.prontoPago });
+      cambios.push({ campo: 'pronto_pago', prontoPago: cuerpo.prontoPago });
     }
     if (cuerpo.instruccionesPago !== undefined) {
-      await aplicar({ campo: 'instrucciones', texto: cuerpo.instruccionesPago });
+      cambios.push({ campo: 'instrucciones', texto: cuerpo.instruccionesPago });
     }
     if (cuerpo.sumarValorYako !== undefined) {
-      await aplicar({ campo: 'valor_yako', sumar: cuerpo.sumarValorYako });
+      cambios.push({ campo: 'valor_yako', sumar: cuerpo.sumarValorYako });
+    }
+
+    const res = await this.cobros.configurarVarios(academiaId, cambios, usuarioId);
+    if (res.tipo === 'invalido') {
+      throw new BadRequestException(`Valor inválido en configuración (${res.motivo})`);
     }
 
     return { configuracion: await this.cobros.configuracion(academiaId) };
@@ -138,7 +137,7 @@ export class CobrosApiController {
     await this.acceso.exigirEscritura(adminStaff(sesion), academiaId, 'admin');
 
     const ok = await this.cobros.guardarValorEquipo(academiaId, equipoId, cuerpo.valor);
-    if (!ok) throw new NotFoundException('Equipo no encontrado o valor inválido');
+    if (!ok) throw new NotFoundException('Equipo no encontrado');
 
     return { equipoId, valor: cuerpo.valor };
   }
@@ -276,7 +275,10 @@ export class CobrosApiController {
     const usuarioId = adminStaff(sesion);
     await this.acceso.exigirAcademia(usuarioId, academiaId, 'admin');
 
-    const doc = await this.comprobantes.documentoComprobante(pagoId, usuarioId);
+    const doc = await this.comprobantes.documentoComprobante(pagoId, usuarioId, {
+      academiaId,
+      soloAdmin: true,
+    });
     if (!doc) throw new NotFoundException('Comprobante no encontrado');
 
     const pdf = await renderizarPdf(doc);
@@ -295,7 +297,10 @@ export class CobrosApiController {
     const usuarioId = adminStaff(sesion);
     await this.acceso.exigirAcademia(usuarioId, academiaId, 'admin');
 
-    const res = await this.comprobantes.documentoPazYSalvo(personaId, usuarioId);
+    const res = await this.comprobantes.documentoPazYSalvo(personaId, usuarioId, undefined, {
+      academiaId,
+      soloAdmin: true,
+    });
     if (res.tipo === 'no_disponible') throw new NotFoundException('Niño no encontrado');
     if (res.tipo === 'con_vencido') {
       throw new ConflictException(

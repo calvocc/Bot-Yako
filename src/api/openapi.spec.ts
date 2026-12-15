@@ -51,5 +51,12 @@ describe('documentoOpenApi', () => {
     for (const ruta of rutasEsperadas) {
       expect(doc.paths[ruta]).toBeDefined();
     }
+
+    // Todos los PUT deben declarar requestBody para codegen de cliente tipado.
+    for (const [, metodos] of Object.entries(doc.paths)) {
+      if (metodos.put) {
+        expect(metodos.put.requestBody).toBeDefined();
+      }
+    }
   });
 });
