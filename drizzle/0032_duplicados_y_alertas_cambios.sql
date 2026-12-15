@@ -7,6 +7,7 @@ CREATE TABLE "alertas_cambios_estado" (
 	"detalle" jsonb NOT NULL,
 	"notificada" boolean DEFAULT false NOT NULL,
 	"creado_en" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "alertas_cambios_academia_fecha_key" UNIQUE("academia_id","fecha"),
 	CONSTRAINT "alertas_cambios_estado_valores_check" CHECK ("alertas_cambios_estado"."cantidad_ninos" >= 1 and "alertas_cambios_estado"."total_cambios" >= 1)
 );
 --> statement-breakpoint

@@ -257,6 +257,7 @@ async function avisosDeDuplicado(
       ? creados.map((j) => ({ nombre: j.nombre, fechaNacimiento: j.fechaNacimiento ?? null }))
       : creados.map((j) => j.nombre),
     equipoId,
+    { incluirInactivosEnAcademia: true },
   );
 
   const avisos: string[] = [];

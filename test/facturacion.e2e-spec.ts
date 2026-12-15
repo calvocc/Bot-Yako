@@ -500,6 +500,25 @@ describe('Facturación de Yako (e2e)', () => {
         }),
       ).toBe(1);
       expect(textosA(CHAT_YAKO)).toHaveLength(2);
+
+      // Dos corridas concurrentes el mismo día (con otro cambio adicional) solo
+      // crean una fila y envían un único aviso gracias a la clave única.
+      await db.db.execute(sql`
+        insert into personas_cambios_estado (persona_id, accion, efectivo_en, usuario_id, creado_en)
+        values (${personaId}, 'programar_inactivacion', '2027-03-31', ${admin.usuarioId}, '2027-03-13T15:00:00Z')
+      `);
+      const [r1, r2] = await Promise.all([
+        alertasCambios.revisarCambiosRepetidos('2027-03-14', {
+          academiaId: academia.id,
+          chatIdOverride: CHAT_YAKO,
+        }),
+        alertasCambios.revisarCambiosRepetidos('2027-03-14', {
+          academiaId: academia.id,
+          chatIdOverride: CHAT_YAKO,
+        }),
+      ]);
+      expect(r1 + r2).toBe(1);
+      expect(textosA(CHAT_YAKO)).toHaveLength(3);
     });
   });
 });

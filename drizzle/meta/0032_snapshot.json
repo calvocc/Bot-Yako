@@ -1,5 +1,5 @@
 {
-  "id": "cefb1fa8-53e8-4385-b327-20f537a00b02",
+  "id": "4e184716-3cef-4399-adb9-11a07fe2c09e",
   "prevId": "e9faf9b0-c1b9-4abb-943e-1ea39772ea12",
   "version": "7",
   "dialect": "postgresql",
@@ -2981,7 +2981,16 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "alertas_cambios_academia_fecha_key": {
+          "name": "alertas_cambios_academia_fecha_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "academia_id",
+            "fecha"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {
         "alertas_cambios_estado_valores_check": {

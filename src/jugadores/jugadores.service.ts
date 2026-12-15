@@ -1,5 +1,5 @@
 import { Injectable, Optional } from '@nestjs/common';
-import { and, asc, eq, getTableColumns, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, getTableColumns, isNull, ne, or, sql } from 'drizzle-orm';
 import { CacheRapidaService } from '../core/cache/cache-rapida.service';
 import { clavePlantillaActiva } from '../core/cache/claves-cache';
 import { DbService, type EjecutorDb } from '../db/db.service';
@@ -11,7 +11,11 @@ import {
   personasPeriodosActivos,
 } from '../db/schema';
 import type { EquiposService } from '../equipos/equipos.service';
-import { clasificarCoincidencia, type TipoCoincidenciaDuplicado } from '../ninos/duplicados';
+import {
+  clasificarCoincidencia,
+  normalizarNombre,
+  type TipoCoincidenciaDuplicado,
+} from '../ninos/duplicados';
 import { hoyLocal } from '../partidos/fechas';
 import { parsearFechaNacimiento } from './datos-fisicos';
 import type { Posicion } from './posicion';
@@ -402,7 +406,9 @@ export class JugadoresService {
     excluirEquipoId?: string,
     fechaNacimiento?: string | null,
   ): Promise<CandidatoAcademia[]> {
-    if (!nombre.trim()) return [];
+    const buscadoNormalizado = normalizarNombre(nombre);
+
+    if (!buscadoNormalizado) return [];
 
     const filas = await this.db.db
       .select({
@@ -423,6 +429,7 @@ export class JugadoresService {
         and(
           eq(equipos.academiaId, academiaId),
           condicionJugadorVisible(),
+          sql`${nombreNormalizadoSql(jugadores.nombre)} = ${buscadoNormalizado}`,
           excluirEquipoId ? ne(jugadores.equipoId, excluirEquipoId) : undefined,
         ),
       )
@@ -455,11 +462,16 @@ export class JugadoresService {
    * Como `buscarEnAcademia`, pero para varios nombres (con fecha de nacimiento
    * opcional) de una sola vez — una consulta para todo un lote pegado en
    * `/plantilla`, en vez de una por jugador (`altaEnLote`, en `pasos-plantilla.ts`).
+   *
+   * Con `incluirInactivosEnAcademia: true` incluye también niños inactivos en
+   * la academia (excluyendo solo archivados), para detectar cuando se crea un
+   * niño nuevo en lugar de reactivar al anterior (sección 6.4 del producto).
    */
   async buscarVariosEnAcademia(
     academiaId: string,
     buscados: readonly (string | { nombre: string; fechaNacimiento?: string | null })[],
     excluirEquipoId?: string,
+    opciones?: { incluirInactivosEnAcademia?: boolean },
   ): Promise<CandidatoAcademia[]> {
     const consultas = buscados
       .map((item) =>
@@ -467,9 +479,14 @@ export class JugadoresService {
           ? { nombre: item, fechaNacimiento: null }
           : { nombre: item.nombre, fechaNacimiento: item.fechaNacimiento ?? null },
       )
-      .filter((c) => c.nombre.trim().length > 0);
+      .filter((c) => normalizarNombre(c.nombre).length > 0);
 
     if (consultas.length === 0) return [];
+
+    const nombresNormalizados = [...new Set(consultas.map((c) => normalizarNombre(c.nombre)))];
+    const filtroEstado = opciones?.incluirInactivosEnAcademia
+      ? or(isNull(personas.estado), ne(personas.estado, 'archivado'))
+      : condicionJugadorVisible();
 
     const filas = await this.db.db
       .select({
@@ -489,7 +506,8 @@ export class JugadoresService {
       .where(
         and(
           eq(equipos.academiaId, academiaId),
-          condicionJugadorVisible(),
+          filtroEstado,
+          sql`${nombreNormalizadoSql(jugadores.nombre)} in ${nombresNormalizados}`,
           excluirEquipoId ? ne(jugadores.equipoId, excluirEquipoId) : undefined,
         ),
       )
@@ -742,6 +760,10 @@ export class JugadoresService {
 
     return filas.length > 0;
   }
+}
+
+function nombreNormalizadoSql(columna: typeof jugadores.nombre) {
+  return sql`regexp_replace(translate(lower(trim(${columna})), 'áéíóúüñàèìòùâêîôûäëïöü', 'aeiouunaeiouaeiouaeiou'), '\\s+', ' ', 'g')`;
 }
 
 export interface JugadorParseado {

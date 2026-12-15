@@ -111,7 +111,9 @@ describe('pasoCargarPlantilla', () => {
     const t = await paso2.recibir(contexto('Jacob, 10'));
 
     expect(crear).toHaveBeenCalledWith('eq1', 'Jacob', 10);
-    expect(buscarVariosEnAcademiaConMatch).toHaveBeenCalledWith('ac1', ['Jacob'], 'eq1');
+    expect(buscarVariosEnAcademiaConMatch).toHaveBeenCalledWith('ac1', ['Jacob'], 'eq1', {
+      incluirInactivosEnAcademia: true,
+    });
     if (t.tipo !== 'repetir') throw new Error('esperaba repetir');
     expect(t.respuesta.texto).toContain('❓');
     expect(t.respuesta.texto).toContain('Sub-9');

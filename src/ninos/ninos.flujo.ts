@@ -6,7 +6,11 @@ import { botonesDeOpciones } from '../conversacion/pasos-comunes/opciones';
 import { MembresiasService } from '../identidad/membresias.service';
 import { textos as textosComunes } from '../textos/comunes';
 import { textos } from '../textos/ninos';
-import { detectarDuplicadosAcademia, type TipoCoincidenciaDuplicado } from './duplicados';
+import {
+  detectarDuplicadosAcademia,
+  normalizarNombre,
+  type TipoCoincidenciaDuplicado,
+} from './duplicados';
 import { NinosService, type NinoAcademia, type ResultadoCambio } from './ninos.service';
 
 export const FLUJO_NINOS = 'ninos';
@@ -25,6 +29,7 @@ const CLAVE_PERSONA_ID = 'ninosPersonaId';
 const CLAVE_PAGINA = 'ninosPagina';
 const CLAVE_PARES_DUPLICADOS = 'ninosParesDuplicados';
 const CLAVE_FUSION_PAR = 'ninosFusionPar';
+const CLAVE_FILTRO_DUPLICADOS_PERSONA = 'ninosFiltroDuplicadosPersona';
 
 // `nn:` + uuid entra holgado en los 64 bytes de un botón de Telegram.
 const PREFIJO_ACADEMIA = 'nn:a:';
@@ -201,7 +206,11 @@ export class NinosFlujo {
         const seleccion = ctx.mensaje.seleccionId ?? '';
 
         if (seleccion === ID_DUPLICADOS) {
-          return Promise.resolve({ tipo: 'ir', pasoId: PASOS.duplicados });
+          return Promise.resolve({
+            tipo: 'ir',
+            pasoId: PASOS.duplicados,
+            datos: { [CLAVE_FILTRO_DUPLICADOS_PERSONA]: '' },
+          });
         }
 
         if (seleccion.startsWith(PREFIJO_PAGINA)) {
@@ -266,9 +275,24 @@ export class NinosFlujo {
 
         if (seleccion === ID_FUSIONAR_DESDE_DETALLE) {
           const duplicados = await this.ninos.duplicadosDe(academiaId, personaId);
-          const primero = duplicados[0];
 
-          if (!primero) return { tipo: 'ir', pasoId: PASOS.duplicados };
+          if (duplicados.length === 0) {
+            return {
+              tipo: 'ir',
+              pasoId: PASOS.duplicados,
+              datos: { [CLAVE_FILTRO_DUPLICADOS_PERSONA]: '' },
+            };
+          }
+
+          if (duplicados.length > 1) {
+            return {
+              tipo: 'ir',
+              pasoId: PASOS.duplicados,
+              datos: { [CLAVE_FILTRO_DUPLICADOS_PERSONA]: personaId },
+            };
+          }
+
+          const unico = duplicados[0];
 
           return {
             tipo: 'ir',
@@ -276,8 +300,8 @@ export class NinosFlujo {
             datos: {
               [CLAVE_FUSION_PAR]: {
                 primeroId: personaId,
-                segundoId: primero.candidato.personaId,
-                coincidencia: primero.coincidencia,
+                segundoId: unico.candidato.personaId,
+                coincidencia: unico.coincidencia,
               } satisfies ParGuardado,
             },
           };
@@ -324,7 +348,14 @@ export class NinosFlujo {
       entrar: async (ctx: ContextoFlujo): Promise<Entrada> => {
         const academiaId = leerTexto(ctx.datos, CLAVE_ACADEMIA_ID);
         const academia = leerTexto(ctx.datos, CLAVE_ACADEMIA_NOMBRE);
-        const pares = await this.ninos.listarDuplicados(academiaId);
+        const filtroPersonaId = leerTexto(ctx.datos, CLAVE_FILTRO_DUPLICADOS_PERSONA);
+        const todos = await this.ninos.listarDuplicados(academiaId);
+        const pares = filtroPersonaId
+          ? todos.filter(
+              (p) =>
+                p.primero.personaId === filtroPersonaId || p.segundo.personaId === filtroPersonaId,
+            )
+          : todos;
 
         if (pares.length === 0) {
           return {
@@ -416,8 +447,10 @@ export class NinosFlujo {
           respuesta: {
             texto: textos.confirmarFusion(primero, segundo, par.coincidencia),
             botones: [
-              { id: ID_CONSERVAR_1, texto: textos.botonConservarFicha(1, primero.nombre) },
-              { id: ID_CONSERVAR_2, texto: textos.botonConservarFicha(2, segundo.nombre) },
+              ...botonesDeOpciones([
+                { id: ID_CONSERVAR_1, texto: textos.botonConservarFicha(1, primero.nombre) },
+                { id: ID_CONSERVAR_2, texto: textos.botonConservarFicha(2, segundo.nombre) },
+              ]),
               ...BOTONES_DESPUES,
             ],
           },
@@ -502,14 +535,14 @@ function etiquetasDe(lista: readonly NinoAcademia[]): Map<string, string> {
   const repetidos = new Map<string, number>();
 
   for (const n of lista) {
-    const clave = n.nombre.trim().toLowerCase();
+    const clave = normalizarNombre(n.nombre);
     repetidos.set(clave, (repetidos.get(clave) ?? 0) + 1);
   }
 
   return new Map(
     lista.map((n) => [
       n.personaId,
-      (repetidos.get(n.nombre.trim().toLowerCase()) ?? 0) > 1
+      (repetidos.get(normalizarNombre(n.nombre)) ?? 0) > 1
         ? `${n.nombre} (${n.equipos.join(', ') || textos.sinEquipo})`
         : n.nombre,
     ]),

@@ -272,11 +272,31 @@ export class NinosService {
         })
         .where(eq(personas.id, duplicadoId));
 
-      // 4. Mover historial de cambios a la persona principal y auditar el archivo.
+      // 4. Mover historial de cambios a la persona principal sin transferir el
+      //    primer `activar` (alta inicial) de la ficha duplicada, para que
+      //    fusionar duplicados no genere falsos positivos en alertas de cambios
+      //    repetidos; el alta original queda en la ficha archivada junto al archivo.
+      const [altaInicialDup] = await tx
+        .select({ id: personasCambiosEstado.id })
+        .from(personasCambiosEstado)
+        .where(
+          and(
+            eq(personasCambiosEstado.personaId, duplicadoId),
+            eq(personasCambiosEstado.accion, 'activar'),
+          ),
+        )
+        .orderBy(asc(personasCambiosEstado.creadoEn), asc(personasCambiosEstado.id))
+        .limit(1);
+
       await tx
         .update(personasCambiosEstado)
         .set({ personaId: principalId })
-        .where(eq(personasCambiosEstado.personaId, duplicadoId));
+        .where(
+          and(
+            eq(personasCambiosEstado.personaId, duplicadoId),
+            altaInicialDup ? ne(personasCambiosEstado.id, altaInicialDup.id) : undefined,
+          ),
+        );
       await this.auditar(tx, duplicadoId, 'archivar', hoy, usuarioId);
 
       // 5. Consolidar descuento y cuentas de cobro a familias (Fase 1B).
@@ -601,12 +621,7 @@ export class NinosService {
       .set({ activo: false, personaId: principalId })
       .where(eq(jugadores.id, dup.id));
 
-    const mejoras: Partial<typeof jugadores.$inferInsert> = {};
-    if (!prin.posicion && dup.posicion) mejoras.posicion = dup.posicion;
-    if (!prin.fechaNacimiento && dup.fechaNacimiento) mejoras.fechaNacimiento = dup.fechaNacimiento;
-    if (prin.pesoKg === null && dup.pesoKg !== null) mejoras.pesoKg = dup.pesoKg;
-    if (prin.estaturaCm === null && dup.estaturaCm !== null) mejoras.estaturaCm = dup.estaturaCm;
-    if (prin.dorsal === null && dup.dorsal !== null) {
+    const dorsalEstaLibre = async (dorsal: number): Promise<boolean> => {
       const [ocupado] = await tx
         .select({ id: jugadores.id })
         .from(jugadores)
@@ -614,12 +629,34 @@ export class NinosService {
           and(
             eq(jugadores.equipoId, prin.equipoId),
             eq(jugadores.activo, true),
-            eq(jugadores.dorsal, dup.dorsal),
+            eq(jugadores.dorsal, dorsal),
             ne(jugadores.id, prin.id),
           ),
         )
         .limit(1);
-      if (!ocupado) mejoras.dorsal = dup.dorsal;
+      return !ocupado;
+    };
+
+    const mejoras: Partial<typeof jugadores.$inferInsert> = {};
+    if (!prin.posicion && dup.posicion) mejoras.posicion = dup.posicion;
+    if (!prin.fechaNacimiento && dup.fechaNacimiento) mejoras.fechaNacimiento = dup.fechaNacimiento;
+    if (prin.pesoKg === null && dup.pesoKg !== null) mejoras.pesoKg = dup.pesoKg;
+    if (prin.estaturaCm === null && dup.estaturaCm !== null) mejoras.estaturaCm = dup.estaturaCm;
+
+    // Si la ficha principal estaba de baja en el equipo pero la duplicada estaba
+    // activa, reactivamos la principal para que el niño no desaparezca del equipo
+    // (evitando chocar con `jugadores_equipo_dorsal_key`).
+    if (!prin.activo && dup.activo) {
+      mejoras.activo = true;
+
+      if (prin.dorsal !== null && !(await dorsalEstaLibre(prin.dorsal))) {
+        mejoras.dorsal =
+          dup.dorsal !== null && (await dorsalEstaLibre(dup.dorsal)) ? dup.dorsal : null;
+      }
+    }
+
+    if (prin.dorsal === null && dup.dorsal !== null && (await dorsalEstaLibre(dup.dorsal))) {
+      mejoras.dorsal = dup.dorsal;
     }
 
     if (Object.keys(mejoras).length > 0) {
@@ -694,7 +731,9 @@ export class NinosService {
 
       const dupSinPagos = cDup.estado === 'pendiente' && cDup.pagado === 0;
       const dupConPagos = cDup.pagado > 0 || cDup.estado === 'pagada';
-      const prinSinPagos = conflicto.estado === 'pendiente' && conflicto.pagado === 0;
+      const prinReemplazable =
+        conflicto.pagado === 0 &&
+        (conflicto.estado === 'pendiente' || conflicto.estado === 'anulada');
 
       if (dupSinPagos) {
         // Dejar la mensualidad redundante anulada en la ficha archivada para no cobrar doble.
@@ -706,8 +745,9 @@ export class NinosService {
             anuladaPor: usuarioId ?? null,
           })
           .where(eq(cuentasCobro.id, cDup.id));
-      } else if (dupConPagos && prinSinPagos) {
-        // La duplicada sí tenía pagos y la principal estaba vacía: prevalece la pagada.
+      } else if (dupConPagos && prinReemplazable) {
+        // La duplicada sí tenía pagos y la principal estaba vacía (pendiente o
+        // anulada sin pagos): liberamos el índice único y prevalece la pagada.
         await tx
           .update(cuentasCobro)
           .set({

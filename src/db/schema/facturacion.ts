@@ -166,6 +166,7 @@ export const alertasCambiosEstado = pgTable(
     creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    unique('alertas_cambios_academia_fecha_key').on(t.academiaId, t.fecha),
     index('idx_alertas_cambios_academia_fecha').on(t.academiaId, t.fecha.desc()),
     check(
       'alertas_cambios_estado_valores_check',

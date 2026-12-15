@@ -94,16 +94,24 @@ export class PlantillaFlujo {
             const esAdmin = await this.membresias.esAdminDeAcademia(ctx.usuarioId, academiaId);
             if (!esAdmin) return {};
 
-            // Máximo 8 botones de fusión por mensaje para mantenerlo compacto.
-            const visibles = duplicados.slice(0, 8);
+            // Máximo 8 botones por mensaje y acumulación con índice estable en
+            // sesión (tope 30) para que tocar un botón de un lote anterior nunca
+            // apunte al duplicado de un lote posterior.
+            const previos = leerDuplicadosAlta(ctx.datos);
+            const disponibles = Math.max(0, 30 - previos.length);
+            const visibles = duplicados.slice(0, Math.min(8, disponibles));
+            const baseIndice = previos.length;
+
+            if (visibles.length === 0) return {};
+
             return {
               botones: botonesDeOpciones(
                 visibles.map((d, idx) => ({
-                  id: `${PREFIJO_FUSION_ALTA}${idx}`,
+                  id: `${PREFIJO_FUSION_ALTA}${baseIndice + idx}`,
                   texto: textos.cargarPlantilla.botonFusionar(d.creadoNombre),
                 })),
               ),
-              datos: { [CLAVE_DUPLICADOS_ALTA]: visibles },
+              datos: { [CLAVE_DUPLICADOS_ALTA]: [...previos, ...visibles] },
             };
           },
           alRecibirSeleccion: (ctx, seleccionId) => {

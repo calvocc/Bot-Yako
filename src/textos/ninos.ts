@@ -32,7 +32,7 @@ export const textos = {
   botonAnteriores: '◀ Anteriores',
   botonSiguientes: 'Siguientes ▶',
   botonDuplicados: (cantidad: number) => `🔀 Duplicados (${cantidad})`,
-  botonFusionar: '🔀 Fusionar duplicado',
+  botonFusionar: '🔀 Fusionar',
 
   icono: (estado: string, programado: boolean) =>
     programado ? '⏳' : estado === 'activo' ? '✅' : '⛔',

@@ -2,11 +2,12 @@ import { Injectable } from '@nestjs/common';
 import { and, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { DbService } from '../db/db.service';
 import { academias, alertasCambiosEstado, personas, personasCambiosEstado } from '../db/schema';
-import { hoyLocal } from '../partidos/fechas';
+import { hoyLocal, sumarDias } from '../partidos/fechas';
 import { textos } from '../textos';
 import {
   debeNotificarAlerta,
   detectarCambiosRepetidos,
+  UMBRAL_CAMBIOS_NINO,
   VENTANA_DIAS_CAMBIOS,
   type UltimaAlertaRegistrada,
 } from './alerta-cambios';
@@ -16,7 +17,7 @@ import { NotificadorService } from './notificador.service';
  * Revisa `personas_cambios_estado` para detectar academias con muchos cambios
  * de estado repetidos en los mismos niños (sección 6.4 del producto), guarda
  * cada alerta en `alertas_cambios_estado` para revisión y avisa al equipo de
- * Yako respetando el enfriamiento para evitar avisos repetidos cada día.
+ * Yako respetando el enfriamiento y sin duplicar avisos ante corridas paralelas.
  */
 @Injectable()
 export class AlertaCambiosService {
@@ -29,6 +30,33 @@ export class AlertaCambiosService {
     hoy: string = hoyLocal(),
     opciones: { academiaId?: string; chatIdOverride?: string } = {},
   ): Promise<number> {
+    const desde = sumarDias(hoy, -VENTANA_DIAS_CAMBIOS);
+
+    // 1. Preseleccionar en SQL solo los niños que acumulan suficientes cambios
+    //    manuales dentro de la ventana, evitando cargar toda la tabla histórica.
+    const candidatas = await this.db.db
+      .select({ personaId: personasCambiosEstado.personaId })
+      .from(personasCambiosEstado)
+      .innerJoin(personas, eq(personas.id, personasCambiosEstado.personaId))
+      .where(
+        and(
+          isNotNull(personas.academiaId),
+          opciones.academiaId ? eq(personas.academiaId, opciones.academiaId) : undefined,
+          inArray(personasCambiosEstado.accion, [
+            'activar',
+            'programar_inactivacion',
+            'cancelar_inactivacion',
+          ]),
+          sql`(${personasCambiosEstado.creadoEn} at time zone 'America/Bogota')::date between ${desde}::date and ${hoy}::date`,
+        ),
+      )
+      .groupBy(personasCambiosEstado.personaId)
+      .having(sql`count(*) >= ${UMBRAL_CAMBIOS_NINO}`);
+
+    if (candidatas.length === 0) return 0;
+
+    // 2. Traer el historial solo de esas personas candidatas (para distinguir su
+    //    alta inicial histórica y aplicar las reglas puras).
     const filas = await this.db.db
       .select({
         academiaId: personas.academiaId,
@@ -43,9 +71,9 @@ export class AlertaCambiosService {
       .innerJoin(personas, eq(personas.id, personasCambiosEstado.personaId))
       .innerJoin(academias, eq(academias.id, personas.academiaId))
       .where(
-        and(
-          isNotNull(personas.academiaId),
-          opciones.academiaId ? eq(personas.academiaId, opciones.academiaId) : undefined,
+        inArray(
+          personasCambiosEstado.personaId,
+          candidatas.map((c) => c.personaId),
         ),
       );
 
@@ -102,6 +130,25 @@ export class AlertaCambiosService {
 
       if (!debeNotificarAlerta(alerta, ultima, hoy)) continue;
 
+      // Reservar primero en BD (clave única academia+fecha): si dos corridas del
+      // cron entran en paralelo, solo la que inserta envía el aviso por Telegram.
+      const [creada] = await this.db.db
+        .insert(alertasCambiosEstado)
+        .values({
+          academiaId: alerta.academiaId,
+          fecha: hoy,
+          cantidadNinos: alerta.ninos.length,
+          totalCambios: alerta.totalCambios,
+          detalle: alerta.ninos,
+          notificada: false,
+        })
+        .onConflictDoNothing({
+          target: [alertasCambiosEstado.academiaId, alertasCambiosEstado.fecha],
+        })
+        .returning({ id: alertasCambiosEstado.id });
+
+      if (!creada) continue;
+
       const mensaje = textos.facturacion.alertaCambiosRepetidos(
         alerta.academiaNombre,
         VENTANA_DIAS_CAMBIOS,
@@ -109,14 +156,12 @@ export class AlertaCambiosService {
       );
       const notificada = await this.notificador.avisarEquipoYako(mensaje, opciones.chatIdOverride);
 
-      await this.db.db.insert(alertasCambiosEstado).values({
-        academiaId: alerta.academiaId,
-        fecha: hoy,
-        cantidadNinos: alerta.ninos.length,
-        totalCambios: alerta.totalCambios,
-        detalle: alerta.ninos,
-        notificada,
-      });
+      if (notificada) {
+        await this.db.db
+          .update(alertasCambiosEstado)
+          .set({ notificada: true })
+          .where(eq(alertasCambiosEstado.id, creada.id));
+      }
 
       emitidas++;
     }
