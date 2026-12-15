@@ -1,6 +1,7 @@
 import { nombreDeArchivo, type BloquePdf, type DocumentoPdf } from '../pdf/documento';
 import { renderizarPdf } from '../pdf/render';
 import {
+  aTitleCase,
   documentoEntrenamientos,
   documentoEquipo,
   documentoFicha,
@@ -415,6 +416,48 @@ describe('PDF de estadísticas', () => {
     expect(documento.bloques).toEqual([
       { tipo: 'seccion', lineas: ['Nadie tiene esta jugada cargada todavía.'] },
     ]);
+    await seRenderiza(documento);
+  });
+
+  it('aTitleCase normaliza nombres y torneos respetando acentos y conectores en español', () => {
+    expect(aTitleCase('josé riaño')).toBe('José Riaño');
+    expect(aTitleCase('COLOMBIA SOCCER CUP')).toBe('Colombia Soccer Cup');
+    expect(aTitleCase('liga del atlántico')).toBe('Liga del Atlántico');
+    expect(aTitleCase('sub-11')).toBe('Sub-11');
+  });
+
+  it('Ficha: unifica Tiros, incluye Bloqueos y Salidas en Defensa y renderiza bloque Coach IA', async () => {
+    const documento = documentoFicha({
+      equipoNombre: 'Sub-11',
+      ambito: 'Temporada 2026',
+      nombre: 'josé riaño',
+      dorsal: 10,
+      campos: { ...CAMPOS, tirosAlArco: 14, tirosAfuera: 6, bloqueos: 4, salidasCentro: 2 },
+      cifras: [{ valor: '8', rotulo: 'Partidos' }],
+      coachIa:
+        'José tuvo un gran torneo con 9 goles y 4 bloqueos. Sigue liderando el ataque y aportando en recuperación.',
+    });
+
+    expect(documento.portada?.titulo).toBe('José Riaño');
+
+    const anilloTiros = bloque(documento, 'anillos').items.find(
+      (a) => a.rotulo === 'Tiros al arco',
+    );
+    const barras = bloque(documento, 'barras');
+    const barraTiros = barras.grupos[0].items.find((i) => i.rotulo === 'Tiros');
+
+    expect(anilloTiros?.detalle).toBe('14 de 20');
+    expect(barraTiros?.valor).toBe(20);
+    expect(barras.grupos[1].items).toEqual(
+      expect.arrayContaining([
+        { rotulo: 'Bloqueos', valor: 4 },
+        { rotulo: 'Salidas', valor: 2 },
+      ]),
+    );
+    const bloqueCoach = bloque(documento, 'coachIa');
+
+    expect(bloqueCoach.titulo).toBe('Coach IA');
+    expect(bloqueCoach.texto).toContain('José tuvo un gran torneo');
     await seRenderiza(documento);
   });
 });

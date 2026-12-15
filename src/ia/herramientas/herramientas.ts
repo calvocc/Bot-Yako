@@ -431,6 +431,8 @@ export class HerramientasEquipo {
         atajadas: total('atajadas'),
         recuperaciones: total('recuperaciones'),
         rechazos: total('rechazos'),
+        bloqueos: total('bloqueos'),
+        salidasCentro: total('salidasCentro'),
         regates: total('regates'),
         pases: total('pases'),
         faltasCometidas: total('faltasCometidas'),
@@ -489,6 +491,7 @@ export class HerramientasEquipo {
         tirosAfuera: fila.tirosAfuera,
         recuperaciones: fila.recuperaciones,
         rechazos: fila.rechazos,
+        bloqueos: fila.bloqueos,
         regates: fila.regates,
         pases: fila.pases,
         faltasCometidas: fila.faltasCometidas,
@@ -499,6 +502,7 @@ export class HerramientasEquipo {
           ? {
               atajadas: fila.atajadas,
               penalesAtajados: fila.penalesAtajados,
+              salidasCentro: fila.salidasCentro,
               golesRecibidos: fila.golesRecibidos,
             }
           : {}),
@@ -542,15 +546,16 @@ export class HerramientasEquipo {
         const jugadas: Record<string, number> = {
           goles: n.goles,
           asistencias: n.asistencias,
-          tirosAlArco: Math.max(n.tirosAlArco, n.goles),
+          tirosAlArco: n.tirosAlArco,
           tirosAfuera: n.tirosAfuera,
           recuperaciones: n.recuperaciones,
           rechazos: n.rechazos,
+          bloqueos: n.bloqueos,
           regates: n.regates,
           pases: n.pases,
           amarillas: n.amarillas,
           rojas: n.rojas,
-          ...(fila.esArquero ? { atajadas: n.atajadas } : {}),
+          ...(fila.esArquero ? { atajadas: n.atajadas, salidasCentro: n.salidasCentro } : {}),
         };
 
         return [

@@ -1,5 +1,5 @@
 import type { EventosService, EventoCargado } from '../eventos/eventos.service';
-import type { Bono, JugadorParticipante } from '../eventos/puntaje';
+import type { ContextoCalificacion, JugadorParticipante } from '../eventos/puntaje';
 import type { Jugador, JugadoresService } from '../jugadores/jugadores.service';
 import type { AlineacionService } from '../partidos/alineacion.service';
 import type { Partido } from '../partidos/partido.mapper';
@@ -128,8 +128,8 @@ describe('componerResumen', () => {
       eventos: [gol('Jacob', 23), gol('Jacob', 41)],
     });
 
-    // 2 goles sin posición (3 c/u) = 6 puntos brutos; nota = 6 + (6/8)×4 = 9.0.
-    expect(texto).toContain('MVP del partido: Jacob (9.0) — 2 goles');
+    // 2 goles sin posición (perfil MED: 1.4 c/u) = 2.8 → nota = 6.0 + 2.8 = 8.8.
+    expect(texto).toContain('MVP del partido: Jacob (8.8) — 2 goles');
   });
 
   it('no muestra MVP si solo hubo tarjetas (sin evento positivo)', () => {
@@ -189,22 +189,27 @@ describe('componerResumen', () => {
     expect(texto).not.toContain('Sin eventos cargados.');
   });
 
-  it('suma el bono de cierre a la nota del jugador', () => {
+  it('aplica los bonos colectivos de cierre (valla invicta y resultado) a la nota del jugador', () => {
     const participantes: JugadorParticipante[] = [
       { jugadorId: 'Andrés', nombre: 'Andrés', dorsal: 7, posicion: 'defensa' },
     ];
-    const bonos: Bono[] = [{ jugadorId: 'Andrés', puntos: 3 }];
+    const contexto: ContextoCalificacion = {
+      minutoFinal: 50,
+      minutos: new Map([['Andrés', 50]]),
+      golesEnContraPorJugador: new Map([['Andrés', 0]]),
+      resultado: 'victoria',
+    };
 
     const texto = componerResumen({
       partido: partido(),
       equipoNombre: 'Ringo Amaya',
       eventos: [],
       participantes,
-      bonos,
+      contexto,
     });
 
-    // nota = 6 + (3/8)×4 = 7.5.
-    expect(texto).toContain('#7 Andrés: 7.5');
+    // 6.0 + 0.50 (valla invicta DEF) + 0.30 (victoria) = 6.8.
+    expect(texto).toContain('#7 Andrés: 6.8');
   });
 });
 
@@ -216,7 +221,12 @@ describe('ResumenService.notasDe', () => {
       } as unknown as EventosService,
       {
         datosDeParticipacion: () =>
-          Promise.resolve({ participantes: ['Jacob'], minutos: new Map() }),
+          Promise.resolve({
+            participantes: ['Jacob'],
+            minutos: new Map(),
+            titulares: [],
+            cambios: [],
+          }),
       } as unknown as AlineacionService,
       {
         contextoDeCarga: () => Promise.resolve({ minuto: { minuto: 50 } }),
@@ -231,9 +241,9 @@ describe('ResumenService.notasDe', () => {
 
     const notas = await servicio.notasDe(partido());
 
-    // Un gol sin posición vale 3 puntos brutos; sin minutos no hay bonos.
+    // 1 gol sin posición (perfil MED: +1.4) + victoria 2-1 (+0.3) = +1.7 → nota 7.7.
     expect(notas).toHaveLength(1);
-    expect(notas[0]).toMatchObject({ nombre: 'Jacob', goles: 1, puntosBrutos: 3 });
+    expect(notas[0]).toMatchObject({ nombre: 'Jacob', goles: 1, puntosBrutos: 1.7, nota: 7.7 });
   });
 });
 

@@ -357,8 +357,9 @@ describe('Carga en vivo, conversación completa (e2e)', () => {
     expect(textos).toContain('Partido cerrado ✅');
     expect(textos).toContain('3 - 1');
 
-    // El resumen llega como mensaje aparte, para poder reenviarlo al grupo.
-    expect(adaptador.enviados.at(-1)?.respuesta.texto).toContain('🏆');
+    // El resumen llega como mensaje aparte (y luego la Carta MVP como foto).
+    expect(adaptador.enviados.some((e) => e.respuesta.texto.includes('🏆'))).toBe(true);
+    expect(adaptador.enviados.at(-1)?.respuesta.foto?.nombre).toContain('MVP');
 
     const partido = (await partidos.recientesDe(equipo.id))[0];
     expect(partido.estado).toBe('cerrado');

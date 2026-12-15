@@ -3,62 +3,81 @@ import type { TipoEvento } from './evento.tipos';
 import type { EventoCargado } from './eventos.service';
 
 /**
- * Nota por partido (0–10), reemplaza al sistema de puntos del MVP (M4).
+ * Nota por partido (1.0–10.0), con pesos diferenciados por posición, nota base
+ * según porcentaje de minutos jugados y bonos/penalizaciones colectivas al
+ * cierre (valla invicta, goles recibidos en cancha y resultado del partido).
  *
- * "El que más goles hizo" no reconoce al que recuperó diez balones sin
- * anotar nunca, y un sistema de un solo destacado por partido deja a todos
- * los demás sin ningún número. El diseño (conversación con el usuario,
- * inspirado en Fantasy Premier League y en WhoScored/Sofascore) reemplaza
- * los dos: todos arrancan de una nota base y suman o restan desde ahí según
- * lo que hicieron, y el destacado es simplemente quien terminó con la nota
- * más alta.
- *
- * `PUNTOS_EVENTO`/`PUNTOS_GOL_POR_POSICION` son puntos brutos, sin acotar
- * -- pequeños a propósito, porque lo que los acota al rango 0–10 es
- * `notaDesde`, no la escala misma. Viven en un solo lugar para poder
- * ajustarlos sin tocar la lógica de cálculo, mismo espíritu que ya tenía
- * este archivo con el sistema anterior.
+ * Todos los pesos viven en `PESOS_EVENTO` para poder ajustarlos en un solo
+ * lugar sin tocar la lógica de cálculo.
  */
-export const PUNTOS_EVENTO: Record<Exclude<TipoEvento, 'gol'>, number> = {
-  // Variantes de gol: a diferencia de "gol", valen lo mismo sin importar la
-  // posición de quien lo hizo -- ver `puntosGol` para el caso de "gol".
-  gol_penal: 1,
-  gol_tiro_libre: 5,
-  asistencia: 2,
-  recuperacion: 0.5,
-  rechazo: 0.5,
-  regate: 0.5,
-  tiro_al_arco: 0.5,
-  tiro_afuera: 0.3,
-  pase: 0.3,
-  falta_recibida: 0.3,
-  falta_cometida: -0.5,
-  atajada: 1,
-  penal_atajado: 4,
-  tarjeta_amarilla: -1,
-  tarjeta_roja: -3,
-  autogol: -3,
-  cambio: 0,
+export const PESOS_EVENTO: Record<TipoEvento, Record<Posicion, number>> = {
+  gol: { delantero: 1.2, mediocampista: 1.4, defensa: 1.6, arquero: 2.0 },
+  gol_penal: { delantero: 1.2, mediocampista: 1.4, defensa: 1.6, arquero: 2.0 },
+  gol_tiro_libre: { delantero: 1.2, mediocampista: 1.4, defensa: 1.6, arquero: 2.0 },
+  asistencia: { delantero: 0.8, mediocampista: 0.9, defensa: 1.0, arquero: 1.2 },
+  penal_atajado: { delantero: 0, mediocampista: 0, defensa: 0, arquero: 2.0 },
+  atajada: { delantero: 0, mediocampista: 0, defensa: 0.5, arquero: 0.45 },
+  bloqueo: { delantero: 0.15, mediocampista: 0.3, defensa: 0.4, arquero: 0.2 },
+  salida_centro: { delantero: 0, mediocampista: 0, defensa: 0, arquero: 0.35 },
+  recuperacion: { delantero: 0.15, mediocampista: 0.25, defensa: 0.3, arquero: 0.2 },
+  rechazo: { delantero: 0.05, mediocampista: 0.1, defensa: 0.2, arquero: 0.15 },
+  tiro_al_arco: { delantero: 0.2, mediocampista: 0.25, defensa: 0.25, arquero: 0.3 },
+  tiro_afuera: { delantero: -0.05, mediocampista: -0.05, defensa: 0, arquero: 0 },
+  regate: { delantero: 0.2, mediocampista: 0.2, defensa: 0.15, arquero: 0.1 },
+  pase: { delantero: 0.05, mediocampista: 0.08, defensa: 0.06, arquero: 0.08 },
+  falta_recibida: { delantero: 0.1, mediocampista: 0.1, defensa: 0.08, arquero: 0.15 },
+  falta_cometida: { delantero: -0.1, mediocampista: -0.1, defensa: -0.12, arquero: -0.15 },
+  tarjeta_amarilla: { delantero: -0.4, mediocampista: -0.4, defensa: -0.4, arquero: -0.4 },
+  tarjeta_roja: { delantero: -1.5, mediocampista: -1.5, defensa: -1.5, arquero: -1.5 },
+  autogol: { delantero: -0.8, mediocampista: -0.8, defensa: -0.8, arquero: -0.8 },
+  cambio: { delantero: 0, mediocampista: 0, defensa: 0, arquero: 0 },
 };
 
 /**
- * El gol vale distinto según la posición de quien lo hizo (mismo criterio
- * que Fantasy Premier League: compensa que un defensor rara vez anota).
- * Sin posición cargada vale lo mismo que valía cualquier gol con el sistema
- * anterior -- no penaliza a quien no pasó por /editarjugador.
+ * Perfil neutro cuando el jugador todavía no tiene posición cargada con
+ * `/editarjugador`: usa los pesos equilibrados de mediocampista.
  */
-export const PUNTOS_GOL_POR_POSICION: Record<Posicion, number> = {
-  arquero: 5,
-  defensa: 5,
-  mediocampista: 4,
-  delantero: 3,
-};
-const PUNTOS_GOL_SIN_POSICION = 3;
+export const POSICION_POR_DEFECTO: Posicion = 'mediocampista';
 
-/** Bono de cierre de partido (valla invicta / goles recibidos), calculado en `ResumenService`. */
-export interface Bono {
-  jugadorId: string;
-  puntos: number;
+export const NOTA_BASE_TITULAR = 6.0;
+export const NOTA_BASE_POCO_TIEMPO = 5.5;
+export const RATIO_MINIMO_BASE_COMPLETA = 0.25;
+export const RATIO_MINIMO_VALLA_INVICTA = 0.5;
+export const NOTA_MIN = 1.0;
+export const NOTA_MAX = 10.0;
+
+export const BONO_VALLA_INVICTA: Record<Posicion, number> = {
+  arquero: 0.8,
+  defensa: 0.5,
+  mediocampista: 0.2,
+  delantero: 0,
+};
+
+export const PENALIZACION_GOL_RECIBIDO: Record<Posicion, number> = {
+  arquero: 0.25,
+  defensa: 0.15,
+  mediocampista: 0,
+  delantero: 0,
+};
+
+export type ResultadoColectivo = 'victoria' | 'empate' | 'derrota';
+
+export const BONO_RESULTADO: Record<ResultadoColectivo, number> = {
+  victoria: 0.3,
+  empate: 0.1,
+  derrota: 0,
+};
+
+/** Contexto colectivo y de minutos del partido para calcular la nota final. */
+export interface ContextoCalificacion {
+  /** Duración total del partido en minutos; `0` si no tuvo reloj (post partido). */
+  minutoFinal?: number;
+  /** Minutos jugados por jugador; vacío si el partido no tuvo reloj. */
+  minutos?: ReadonlyMap<string, number>;
+  /** Goles en contra recibidos mientras cada jugador estuvo en cancha. */
+  golesEnContraPorJugador?: ReadonlyMap<string, number>;
+  /** Resultado del equipo en el partido. */
+  resultado?: ResultadoColectivo;
 }
 
 /** Para que aparezca en la nota aunque no haya tenido ningún evento. */
@@ -69,14 +88,26 @@ export interface JugadorParticipante {
   posicion: Posicion | null;
 }
 
+/** Entrada directa para calcular la nota de un jugador en un partido. */
+export interface EntradaNotaJugador {
+  posicion: Posicion | null;
+  minutosJugados: number;
+  minutosTotales: number;
+  eventos: readonly TipoEvento[];
+  golesEnContraEnCancha?: number;
+  resultado?: ResultadoColectivo;
+}
+
 export interface NotaJugador {
   jugadorId: string;
   nombre: string;
   dorsal: number | null;
   posicion: Posicion | null;
-  /** Puntos sin acotar, solo para desempatar -- lo que se muestra es `nota`. */
+  /** Suma de deltas (eventos + bonos/penalizaciones) sin acotar, para rankings y desempates. */
   puntosBrutos: number;
   nota: number;
+  /** Minutos jugados en el partido (`0` si no tuvo reloj). */
+  minutos: number;
   goles: number;
   asistencias: number;
   amarillas: number;
@@ -84,6 +115,8 @@ export interface NotaJugador {
   autogoles: number;
   recuperaciones: number;
   rechazos: number;
+  bloqueos: number;
+  salidasCentro: number;
   regates: number;
   tirosAlArco: number;
   tirosAfuera: number;
@@ -97,42 +130,87 @@ export interface NotaJugador {
   golesTiroLibre: number;
 }
 
-/** Techo de puntos brutos que corresponde a la nota máxima (10). Ajustable sin tocar el resto. */
-export const TECHO = 8;
-const NOTA_BASE = 6;
-const NOTA_MIN = 0;
-const NOTA_MAX = 10;
-/** Cuánto se mueve la nota por cada techo completo de puntos brutos, en cualquier dirección. */
-const RANGO_NOTA = 4;
+export function posicionEfectiva(posicion: Posicion | null): Posicion {
+  return posicion ?? POSICION_POR_DEFECTO;
+}
 
-/** `nota = mín(10, máx(0, 6 + (puntos_brutos / TECHO) × 4))`. */
-export function notaDesde(puntosBrutos: number): number {
-  const nota = NOTA_BASE + (puntosBrutos / TECHO) * RANGO_NOTA;
+/** Acota una puntuación al rango `[1.0, 10.0]` con un decimal. */
+export function acotarNota(puntaje: number): number {
+  const acotada = Math.min(NOTA_MAX, Math.max(NOTA_MIN, puntaje));
 
-  return Math.min(NOTA_MAX, Math.max(NOTA_MIN, nota));
+  return Math.round(acotada * 10) / 10;
+}
+
+function redondearCentecimas(valor: number): number {
+  return Math.round(valor * 100) / 100;
+}
+
+/**
+ * Calcula la nota final de un jugador en un partido (1.0–10.0 con 1 decimal;
+ * `0` si el partido tuvo reloj, jugó 0 minutos y no registró eventos).
+ */
+export function calcularNotaJugador(entrada: EntradaNotaJugador): {
+  nota: number;
+  puntosBrutos: number;
+} {
+  const { posicion, minutosJugados, minutosTotales, eventos, golesEnContraEnCancha, resultado } =
+    entrada;
+  const conReloj = minutosTotales > 0;
+
+  if (conReloj && minutosJugados <= 0 && eventos.length === 0) {
+    return { nota: 0, puntosBrutos: 0 };
+  }
+
+  const pos = posicionEfectiva(posicion);
+  const ratio = conReloj ? minutosJugados / minutosTotales : 1;
+  const base = ratio >= RATIO_MINIMO_BASE_COMPLETA ? NOTA_BASE_TITULAR : NOTA_BASE_POCO_TIEMPO;
+
+  let delta = 0;
+
+  // 1. Suma de eventos individuales según posición.
+  for (const tipo of eventos) {
+    delta += PESOS_EVENTO[tipo]?.[pos] ?? 0;
+  }
+
+  // 2. Bonos / penalizaciones defensivas.
+  if (golesEnContraEnCancha !== undefined) {
+    if (golesEnContraEnCancha === 0 && ratio >= RATIO_MINIMO_VALLA_INVICTA) {
+      delta += BONO_VALLA_INVICTA[pos];
+    } else if (golesEnContraEnCancha > 0) {
+      delta -= golesEnContraEnCancha * PENALIZACION_GOL_RECIBIDO[pos];
+    }
+  }
+
+  // 3. Bono por resultado colectivo.
+  if (resultado) {
+    delta += BONO_RESULTADO[resultado];
+  }
+
+  const puntosBrutos = redondearCentecimas(delta);
+
+  return { nota: acotarNota(base + puntosBrutos), puntosBrutos };
 }
 
 /**
  * La nota de todos los que jugaron, de mayor a menor.
  *
  * Sembrada con `participantes` (titulares + cambios) para que aparezca
- * hasta quien no tuvo ningún evento, con la nota base. Los eventos del
- * equipo propio con jugador identificado se acumulan encima; los `bonos`
- * de cierre (valla invicta, goles recibidos) se suman al final, por
- * jugador. `puntaje.ts` no toca la base de datos: participantes y bonos
- * los arma `ResumenService`.
+ * hasta quien no tuvo ningún evento, con su nota base y bonos colectivos.
+ * Los eventos del equipo propio con jugador identificado se acumulan encima.
+ * `puntaje.ts` no toca la base de datos: participantes y contexto los arma
+ * `ResumenService`.
  */
 export function calcularNotas(
   eventos: readonly EventoCargado[],
   participantes: readonly JugadorParticipante[] = [],
-  bonos: readonly Bono[] = [],
+  contexto: ContextoCalificacion = {},
 ): NotaJugador[] {
-  const acumulados = new Map<string, NotaJugador>();
+  const acumulados = new Map<string, { nota: NotaJugador; eventos: TipoEvento[] }>();
 
   const asegurar = (
     jugadorId: string,
     datos: { nombre: string; dorsal: number | null; posicion: Posicion | null },
-  ): NotaJugador => {
+  ): { nota: NotaJugador; eventos: TipoEvento[] } => {
     const existente = acumulados.get(jugadorId);
 
     if (existente) return existente;
@@ -143,7 +221,8 @@ export function calcularNotas(
       dorsal: datos.dorsal,
       posicion: datos.posicion,
       puntosBrutos: 0,
-      nota: NOTA_BASE,
+      nota: NOTA_BASE_TITULAR,
+      minutos: 0,
       goles: 0,
       asistencias: 0,
       amarillas: 0,
@@ -151,6 +230,8 @@ export function calcularNotas(
       autogoles: 0,
       recuperaciones: 0,
       rechazos: 0,
+      bloqueos: 0,
+      salidasCentro: 0,
       regates: 0,
       tirosAlArco: 0,
       tirosAfuera: 0,
@@ -162,10 +243,11 @@ export function calcularNotas(
       golesPenal: 0,
       golesTiroLibre: 0,
     };
+    const registro = { nota: nuevo, eventos: [] as TipoEvento[] };
 
-    acumulados.set(jugadorId, nuevo);
+    acumulados.set(jugadorId, registro);
 
-    return nuevo;
+    return registro;
   };
 
   for (const participante of participantes) {
@@ -175,11 +257,12 @@ export function calcularNotas(
   for (const evento of eventos) {
     if (evento.equipoOrigen !== 'propio' || !evento.jugadorId) continue;
 
-    const actual = asegurar(evento.jugadorId, {
+    const registro = asegurar(evento.jugadorId, {
       nombre: evento.jugadorNombre ?? 'Sin nombre',
       dorsal: evento.jugadorDorsal,
       posicion: evento.jugadorPosicion,
     });
+    const actual = registro.nota;
 
     // Un evento puede llegar con la posición actual del jugador aunque se
     // haya sembrado antes (por `participantes`) sin ella, o al revés: se
@@ -188,8 +271,7 @@ export function calcularNotas(
       actual.posicion = evento.jugadorPosicion;
     }
 
-    actual.puntosBrutos +=
-      evento.tipo === 'gol' ? puntosGol(evento.jugadorPosicion) : PUNTOS_EVENTO[evento.tipo];
+    registro.eventos.push(evento.tipo);
 
     switch (evento.tipo) {
       // Cualquier variante de gol cuenta para el mismo total; penal y tiro
@@ -223,6 +305,12 @@ export function calcularNotas(
       case 'rechazo':
         actual.rechazos += 1;
         break;
+      case 'bloqueo':
+        actual.bloqueos += 1;
+        break;
+      case 'salida_centro':
+        actual.salidasCentro += 1;
+        break;
       case 'regate':
         actual.regates += 1;
         break;
@@ -252,51 +340,70 @@ export function calcularNotas(
     }
   }
 
-  for (const bono of bonos) {
-    // Un bono de alguien que no está entre `participantes` ni tuvo eventos
-    // no tiene nombre/dorsal con qué crearse: se descarta en vez de
-    // aparecer como "Sin nombre" en el listado.
-    const existente = acumulados.get(bono.jugadorId);
+  const tieneReloj = (contexto.minutoFinal ?? 0) > 0 && (contexto.minutos?.size ?? 0) > 0;
+  const minutosTotales = tieneReloj ? (contexto.minutoFinal ?? 0) : 0;
+  const lista: NotaJugador[] = [];
 
-    if (existente) existente.puntosBrutos += bono.puntos;
+  for (const { nota: jugador, eventos: eventosJugador } of acumulados.values()) {
+    const minutosJugados = tieneReloj ? (contexto.minutos?.get(jugador.jugadorId) ?? 0) : 0;
+    const golesEnContra = contexto.golesEnContraPorJugador?.get(jugador.jugadorId);
+    const calculada = calcularNotaJugador({
+      posicion: jugador.posicion,
+      minutosJugados,
+      minutosTotales,
+      eventos: eventosJugador,
+      golesEnContraEnCancha: golesEnContra,
+      resultado: contexto.resultado,
+    });
+
+    jugador.minutos = minutosJugados;
+    jugador.nota = calculada.nota;
+    jugador.puntosBrutos = calculada.puntosBrutos;
+    lista.push(jugador);
   }
 
-  const lista = [...acumulados.values()];
-
-  for (const jugador of lista) {
-    jugador.nota = notaDesde(jugador.puntosBrutos);
-  }
-
-  lista.sort((a, b) => {
-    if (b.nota !== a.nota) return b.nota - a.nota;
-    if (b.puntosBrutos !== a.puntosBrutos) return b.puntosBrutos - a.puntosBrutos;
-    if (b.goles !== a.goles) return b.goles - a.goles;
-    if (b.asistencias !== a.asistencias) return b.asistencias - a.asistencias;
-
-    // Menor dorsal desempata; sin dorsal queda de último.
-    if (a.dorsal === null) return b.dorsal === null ? 0 : 1;
-    if (b.dorsal === null) return -1;
-
-    return a.dorsal - b.dorsal;
-  });
+  lista.sort(compararNotasMvp);
 
   return lista;
 }
 
-function puntosGol(posicion: Posicion | null): number {
-  return posicion === null ? PUNTOS_GOL_SIN_POSICION : PUNTOS_GOL_POR_POSICION[posicion];
+/**
+ * Orden de ranking y criterio de desempate MVP:
+ * 1. Mayor nota
+ * 2. Goles + Asistencias + Penales atajados
+ * 3. Recuperaciones + Bloqueos + Atajadas
+ * 4. Minutos jugados
+ * 5. Puntos brutos sin acotar y menor dorsal (desempate determinista)
+ */
+export function compararNotasMvp(a: NotaJugador, b: NotaJugador): number {
+  if (b.nota !== a.nota) return b.nota - a.nota;
+
+  const impactoDecisivoA = a.goles + a.asistencias + a.penalesAtajados;
+  const impactoDecisivoB = b.goles + b.asistencias + b.penalesAtajados;
+
+  if (impactoDecisivoB !== impactoDecisivoA) return impactoDecisivoB - impactoDecisivoA;
+
+  const impactoDefensivoA = a.recuperaciones + a.bloqueos + a.atajadas;
+  const impactoDefensivoB = b.recuperaciones + b.bloqueos + b.atajadas;
+
+  if (impactoDefensivoB !== impactoDefensivoA) return impactoDefensivoB - impactoDefensivoA;
+
+  if (b.minutos !== a.minutos) return b.minutos - a.minutos;
+  if (b.puntosBrutos !== a.puntosBrutos) return b.puntosBrutos - a.puntosBrutos;
+
+  // Menor dorsal desempata; sin dorsal queda de último.
+  if (a.dorsal === null) return b.dorsal === null ? 0 : 1;
+  if (b.dorsal === null) return -1;
+
+  return a.dorsal - b.dorsal;
 }
 
 /**
- * ¿Corresponde destacar a este jugador? Con la base de 6 puntos cualquiera
- * queda con una nota "aprobada" así no haya aportado nada bueno -- se exige
- * puntaje bruto neto positivo, no solo la nota más alta. Sin esto, quien
- * solo estuvo en cancha (nota base) o cuyo único evento no suma ni resta
- * (un cambio) terminaría "destacado" sin haber hecho nada.
- *
- * Un solo lugar para este criterio: lo usan tanto `calcularMvp` como
- * `ResumenService` (que ya tiene las notas calculadas para el listado
- * completo y solo necesita saber si vale la pena anunciar a la primera).
+ * ¿Corresponde destacar a este jugador? Con la base de 6.0 cualquiera queda
+ * con una nota "aprobada" así no haya aportado nada bueno -- se exige puntaje
+ * bruto neto positivo, no solo la nota más alta. Sin esto, quien solo estuvo
+ * en cancha (nota base) o cuyo único evento no suma ni resta (un cambio)
+ * terminaría "destacado" sin haber hecho nada.
  */
 export function esDestacable(candidato: NotaJugador | null | undefined): candidato is NotaJugador {
   return candidato != null && candidato.puntosBrutos > 0;
@@ -306,9 +413,9 @@ export function esDestacable(candidato: NotaJugador | null | undefined): candida
 export function calcularMvp(
   eventos: readonly EventoCargado[],
   participantes: readonly JugadorParticipante[] = [],
-  bonos: readonly Bono[] = [],
+  contexto: ContextoCalificacion = {},
 ): NotaJugador | null {
-  const [primero] = calcularNotas(eventos, participantes, bonos);
+  const [primero] = calcularNotas(eventos, participantes, contexto);
 
   return esDestacable(primero) ? primero : null;
 }
@@ -320,6 +427,8 @@ export function describirMvp(destacado: NotaJugador): string {
     contarSi(destacado.asistencias, 'asistencia', 'asistencias'),
     contarSi(destacado.atajadas, 'atajada', 'atajadas'),
     contarSi(destacado.penalesAtajados, 'penal atajado', 'penales atajados'),
+    contarSi(destacado.salidasCentro, 'salida / centro', 'salidas / centros'),
+    contarSi(destacado.bloqueos, 'bloqueo', 'bloqueos'),
     contarSi(destacado.recuperaciones, 'recuperación', 'recuperaciones'),
     contarSi(destacado.rechazos, 'rechazo', 'rechazos'),
     contarSi(destacado.regates, 'regate', 'regates'),

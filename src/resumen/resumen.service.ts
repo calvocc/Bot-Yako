@@ -5,12 +5,17 @@ import {
   calcularNotas,
   describirMvp,
   esDestacable,
-  type Bono,
+  type ContextoCalificacion,
   type JugadorParticipante,
   type NotaJugador,
+  type ResultadoColectivo,
 } from '../eventos/puntaje';
 import { JugadoresService, type Jugador } from '../jugadores/jugadores.service';
-import { golesRecibidosPorArquero, type CambioJugado } from '../partidos/alineacion';
+import {
+  golesEnContraEnCancha,
+  golesRecibidosPorArquero,
+  type CambioJugado,
+} from '../partidos/alineacion';
 import { AlineacionService } from '../partidos/alineacion.service';
 import { describirFecha } from '../partidos/fechas';
 import { marcadorDe, type Partido } from '../partidos/partido.mapper';
@@ -23,15 +28,9 @@ export interface DatosResumen {
   eventos: EventoCargado[];
   /** Titulares + cambios: para que aparezcan con nota aunque no hayan tenido ningún evento. */
   participantes?: JugadorParticipante[];
-  /** Bonos de cierre (valla invicta, goles recibidos): ver `ResumenService.bonosDesde`. */
-  bonos?: Bono[];
+  /** Minutos, goles recibidos en cancha y resultado colectivo del partido. */
+  contexto?: ContextoCalificacion;
 }
-
-/** Un arquero o defensa necesita al menos este porcentaje de los minutos jugados para el bono de cierre. */
-const PORCENTAJE_MINIMO_BONO = 0.6;
-const PUNTOS_VALLA_INVICTA = 3;
-/** Se resta 1 por cada 2 goles recibidos (redondeando hacia abajo: 1 gol no cuesta nada). */
-const GOLES_POR_PUNTO_PENALIZADO = 2;
 
 /** Notas del partido, goles en contra de cada arquero que jugó y minutos jugados. */
 export interface RendimientoPartido {
@@ -77,15 +76,15 @@ export class ResumenService {
   ) {}
 
   async generar(partido: Partido, equipoNombre: string): Promise<string> {
-    const { cargados, participantes, bonos } = await this.base(partido);
+    const { cargados, participantes, contexto } = await this.base(partido);
 
-    return componerResumen({ partido, equipoNombre, eventos: cargados, participantes, bonos });
+    return componerResumen({ partido, equipoNombre, eventos: cargados, participantes, contexto });
   }
 
   /**
-   * Lo que usa el PDF del partido: los eventos (con su minuto), las notas
-   * del resumen y la duración. Mismo `base()` que `generar`, así el PDF y el
-   * mensaje no pueden contar cosas distintas.
+   * Lo que usa el PDF del partido y la Carta MVP: los eventos (con su minuto),
+   * las notas del resumen y la duración. Mismo `base()` que `generar`, así el
+   * PDF, la Carta MVP y el mensaje no pueden contar cosas distintas.
    */
   async datosDelPartido(partido: Partido): Promise<{
     eventos: EventoCargado[];
@@ -93,11 +92,11 @@ export class ResumenService {
     minutoFinal: number;
     minutos: Map<string, number>;
   }> {
-    const { cargados, participantes, bonos, minutoFinal, minutos } = await this.base(partido);
+    const { cargados, participantes, contexto, minutoFinal, minutos } = await this.base(partido);
 
     return {
       eventos: cargados,
-      notas: calcularNotas(cargados, participantes, bonos),
+      notas: calcularNotas(cargados, participantes, contexto),
       minutoFinal,
       minutos,
     };
@@ -105,13 +104,13 @@ export class ResumenService {
 
   /**
    * Notas del partido con el mismo cálculo del resumen (eventos, nota base
-   * por participar y bonos de cierre): las usa el MVP por campeonato de
+   * por participar y bonos colectivos): las usa el MVP por campeonato de
    * `/tabla`, que suma los puntos brutos partido por partido.
    */
   async notasDe(partido: Partido): Promise<NotaJugador[]> {
-    const { cargados, participantes, bonos } = await this.base(partido);
+    const { cargados, participantes, contexto } = await this.base(partido);
 
-    return calcularNotas(cargados, participantes, bonos);
+    return calcularNotas(cargados, participantes, contexto);
   }
 
   /**
@@ -124,9 +123,9 @@ export class ResumenService {
     partido: Partido,
     plantilla?: readonly Jugador[],
   ): Promise<RendimientoPartido> {
-    const { cargados, participantes, bonos, titulares, cambios, minutos, minutoFinal } =
+    const { cargados, participantes, contexto, titulares, cambios, minutos, minutoFinal } =
       await this.base(partido, plantilla);
-    const notas = calcularNotas(cargados, participantes, bonos);
+    const notas = calcularNotas(cargados, participantes, contexto);
 
     return {
       partidoId: partido.id,
@@ -150,7 +149,7 @@ export class ResumenService {
   ): Promise<{
     cargados: EventoCargado[];
     participantes: JugadorParticipante[];
-    bonos: Bono[];
+    contexto: ContextoCalificacion;
     titulares: string[];
     cambios: CambioJugado[];
     minutos: Map<string, number>;
@@ -159,13 +158,13 @@ export class ResumenService {
     // La plantilla y el minuto final se piden una sola vez acá, en paralelo
     // con los eventos -- son independientes entre sí, y el minuto final hace
     // falta antes de poder pedir minutos jugados.
-    const [cargados, plantilla, contexto] = await Promise.all([
+    const [cargados, plantilla, contextoTiempo] = await Promise.all([
       this.eventos.delPartido(partido.id),
       plantillaYaCargada ?? this.jugadores.listar(partido.equipoId, true),
       this.tiempos.contextoDeCarga(partido),
     ]);
 
-    const minutoFinal = contexto.minuto.minuto;
+    const minutoFinal = contextoTiempo.minuto.minuto;
     // Una sola consulta de titulares/cambios para todo lo que sale de ahí
     // (participantes, minutos jugados y quién estaba en cancha en cada
     // minuto): antes eran SELECT repetidos de cada una.
@@ -177,11 +176,39 @@ export class ResumenService {
     } = await this.alineacion.datosDeParticipacion(partido.id, minutoFinal);
 
     const porId = new Map(plantilla.map((j) => [j.id, j]));
+    const participantes = this.participantesDesde(ids, porId);
+    const todosIds = Array.from(
+      new Set([
+        ...ids,
+        ...cargados
+          .filter((e) => e.equipoOrigen === 'propio' && e.jugadorId)
+          .map((e) => e.jugadorId as string),
+      ]),
+    );
+    const marcador = marcadorDe(partido);
+    const golesEnContraPorJugador = golesEnContraEnCancha(
+      todosIds,
+      titulares,
+      cambios,
+      minutosGolesEnContra(cargados),
+      marcador.rival,
+    );
+    const resultado: ResultadoColectivo =
+      marcador.propio > marcador.rival
+        ? 'victoria'
+        : marcador.propio === marcador.rival
+          ? 'empate'
+          : 'derrota';
 
     return {
       cargados,
-      participantes: this.participantesDesde(ids, porId),
-      bonos: this.bonosDesde(partido, minutoFinal, minutos, porId),
+      participantes,
+      contexto: {
+        minutoFinal: minutos.size > 0 ? minutoFinal : 0,
+        minutos,
+        golesEnContraPorJugador,
+        resultado,
+      },
       titulares,
       cambios,
       minutos,
@@ -203,39 +230,6 @@ export class ResumenService {
       .map((id) => porId.get(id))
       .filter((j): j is NonNullable<typeof j> => j !== undefined)
       .map((j) => ({ jugadorId: j.id, nombre: j.nombre, dorsal: j.dorsal, posicion: j.posicion }));
-  }
-
-  /**
-   * Bono de cierre para arqueros/defensas que jugaron al menos el 60% de
-   * los minutos: +3 por valla invicta, -1 cada 2 goles recibidos. Sin
-   * minutos jugados (partido que no arrancó de verdad, o sin titulares
-   * registrados) no hay a quién dárselo -- un umbral de 0 haría "elegible"
-   * a cualquiera.
-   */
-  private bonosDesde(
-    partido: Partido,
-    minutoFinal: number,
-    minutos: ReadonlyMap<string, number>,
-    porId: ReadonlyMap<string, Jugador>,
-  ): Bono[] {
-    if (minutoFinal <= 0 || minutos.size === 0) return [];
-
-    const { rival } = marcadorDe(partido);
-    const puntos =
-      (rival === 0 ? PUNTOS_VALLA_INVICTA : 0) - Math.floor(rival / GOLES_POR_PUNTO_PENALIZADO);
-
-    if (puntos === 0) return [];
-
-    const umbral = minutoFinal * PORCENTAJE_MINIMO_BONO;
-
-    return [...minutos.entries()]
-      .filter(([, jugados]) => jugados >= umbral)
-      .filter(([jugadorId]) => {
-        const posicion = porId.get(jugadorId)?.posicion;
-
-        return posicion === 'arquero' || posicion === 'defensa';
-      })
-      .map(([jugadorId]) => ({ jugadorId, puntos }));
   }
 }
 
@@ -307,16 +301,16 @@ export function componerResumen({
   equipoNombre,
   eventos,
   participantes = [],
-  bonos = [],
+  contexto = {},
 }: DatosResumen): string {
   const marcador = marcadorDe(partido);
   const encabezado = `🏆 ${equipoNombre}  ${marcador.propio} - ${marcador.rival}  ${partido.rival}`;
 
-  const contexto = [partido.competenciaNombre, describirFecha(partido.fecha)]
+  const contextoTexto = [partido.competenciaNombre, describirFecha(partido.fecha)]
     .filter(Boolean)
     .join(' · ');
 
-  const lineas = [encabezado, contexto].filter(Boolean);
+  const lineas = [encabezado, contextoTexto].filter(Boolean);
 
   // El detalle evento por evento ya se vio en vivo (bitácora del panel); acá
   // solo hace falta saber si hubo algo propio cargado, para decidir entre
@@ -328,7 +322,7 @@ export function componerResumen({
   } else {
     // calcularMvp no hace falta acá: es solo notas[0], y llamarlo aparte
     // recorrería y ordenaría el mismo acumulado dos veces.
-    const notas = calcularNotas(eventos, participantes, bonos);
+    const notas = calcularNotas(eventos, participantes, contexto);
     const destacado = notas[0];
 
     if (esDestacable(destacado)) {

@@ -21,7 +21,7 @@ import {
   valorDelRanking,
 } from '../textos/estadisticas';
 import type { RankingDeJugada } from './rendimiento';
-import { MINUTOS_MINIMOS_POR_SESENTA } from './analitica';
+import { MINUTOS_MINIMOS_POR_SESENTA, tirosTotales } from './analitica';
 import type { AnalisisJugador } from './analisis';
 import { formatearCambio, type ComparacionCadaSesenta } from './reporte';
 import type { TorneoJugador } from './ambito';
@@ -42,8 +42,41 @@ import {
 
 const encabezado = (equipoNombre: string) => `Yako · ${equipoNombre}`;
 
-/** Para un círculo o una etiqueta corta: el primer nombre. */
-const primerNombre = (nombre: string) => nombre.split(' ')[0] ?? nombre;
+/** Conectores que van en minúscula en español salvo al inicio del título. */
+const CONECTORES_TITLE_CASE = new Set(['de', 'del', 'la', 'las', 'los', 'el', 'y', 'e', 'en', 'a']);
+
+/**
+ * Normaliza nombres de jugadores y torneos a Title Case respetando acentos y
+ * conectores españoles: `"josé riaño"` → `"José Riaño"`,
+ * `"COLOMBIA SOCCER CUP"` → `"Colombia Soccer Cup"`,
+ * `"Liga del Atlántico"` → `"Liga del Atlántico"`.
+ */
+export function aTitleCase(texto: string): string {
+  const limpio = texto.trim();
+
+  if (!limpio) return limpio;
+
+  return limpio
+    .split(/\s+/)
+    .map((palabra, indice) => {
+      const minuscula = palabra.toLocaleLowerCase('es');
+
+      if (indice > 0 && CONECTORES_TITLE_CASE.has(minuscula)) return minuscula;
+
+      return minuscula
+        .split('-')
+        .map((tramo) => (tramo ? tramo[0].toLocaleUpperCase('es') + tramo.slice(1) : tramo))
+        .join('-');
+    })
+    .join(' ');
+}
+
+function nombreConDorsalFormateado(fila: { nombre: string; dorsal: number | null }): string {
+  return nombreConDorsal({ ...fila, nombre: aTitleCase(fila.nombre) });
+}
+
+/** Para un círculo o una etiqueta corta: el primer nombre en Title Case. */
+const primerNombre = (nombre: string) => aTitleCase(nombre.trim().split(/\s+/)[0] ?? nombre);
 
 const porcentaje = (parte: number, total: number) =>
   total > 0 ? Math.round((parte / total) * 100) : 0;
@@ -152,7 +185,7 @@ export function documentoRendimiento(datos: {
             tipo: 'figura',
             titulo: 'Jugador destacado',
             etiqueta: 'Mejor promedio',
-            nombre: mejorPromedio.nombre,
+            nombre: aTitleCase(mejorPromedio.nombre),
             dorsal: mejorPromedio.dorsal,
             nota: mejorPromedio.promedio.toFixed(1),
             datos: [
@@ -168,7 +201,7 @@ export function documentoRendimiento(datos: {
             titulo: `Portería — ${plural(resultados.golesContra, 'gol recibido', 'goles recibidos')}`,
             lineas: arqueros.map(
               (a) =>
-                `🧤 ${nombreConDorsal(a)} · ${plural(a.golesRecibidos ?? 0, 'gol', 'goles')} en ${plural(a.partidosAtajados, 'partido', 'partidos')}`,
+                `🧤 ${nombreConDorsalFormateado(a)} · ${plural(a.golesRecibidos ?? 0, 'gol', 'goles')} en ${plural(a.partidosAtajados, 'partido', 'partidos')}`,
             ),
           }
         : null,
@@ -190,14 +223,14 @@ function tablaDePlantel(filas: readonly FilaRendimiento[]): BloquePdf {
     titulo: 'Plantel',
     columnas: [
       { titulo: 'Pto', ancho: 0.7 },
-      { titulo: 'Jugador', ancho: 3, alinear: 'left' },
-      { titulo: 'PJ' },
-      { titulo: 'Gol' },
-      { titulo: 'Asi' },
-      { titulo: 'Rec' },
-      { titulo: 'Ata' },
-      { titulo: '🟨' },
-      { titulo: '🟥' },
+      { titulo: 'Jugador', ancho: 3.1, alinear: 'left' },
+      { titulo: 'PJ', ancho: 0.75 },
+      { titulo: 'Gol', ancho: 0.75 },
+      { titulo: 'Asi', ancho: 0.75 },
+      { titulo: 'Rec', ancho: 0.75 },
+      { titulo: 'Ata', ancho: 0.75 },
+      { titulo: '🟨', ancho: 0.65 },
+      { titulo: '🟥', ancho: 0.65 },
       { titulo: 'Nota', ancho: 2.6, alinear: 'left', barra: 10 },
     ],
     filas: filas.map((f) => {
@@ -206,7 +239,7 @@ function tablaDePlantel(filas: readonly FilaRendimiento[]): BloquePdf {
 
       return [
         f.promedio !== null ? marcaDePuesto(++puesto) : '',
-        nombreConDorsal(f),
+        nombreConDorsalFormateado(f),
         String(f.partidos),
         valor(f.goles),
         valor(f.asistencias),
@@ -228,21 +261,22 @@ export interface CampeonatoPdf {
 }
 
 /** Los totales del equipo que muestran "🏷️ Equipo" y "🏆 Campeonatos". */
-export type TotalesEquipo = Record<
-  | 'goles'
-  | 'asistencias'
-  | 'tirosAlArco'
-  | 'tirosAfuera'
-  | 'regates'
-  | 'recuperaciones'
-  | 'rechazos'
-  | 'atajadas'
-  | 'penalesAtajados'
-  | 'amarillas'
-  | 'rojas'
-  | 'autogoles',
-  number
->;
+export interface TotalesEquipo {
+  goles: number;
+  asistencias: number;
+  tirosAlArco: number;
+  tirosAfuera: number;
+  regates: number;
+  recuperaciones: number;
+  rechazos: number;
+  bloqueos?: number;
+  salidasCentro?: number;
+  atajadas: number;
+  penalesAtajados: number;
+  amarillas: number;
+  rojas: number;
+  autogoles: number;
+}
 
 function tarjetasDe(campos: { amarillas: number; rojas: number; autogoles: number }): BloquePdf {
   return {
@@ -296,14 +330,14 @@ export function documentoEquipo(datos: {
               { titulo: 'MVP', ancho: 1.6, alinear: 'left' },
             ],
             filas: datos.campeonatos.map((c) => [
-              c.nombre,
+              aTitleCase(c.nombre),
               String(c.resultados.partidos),
               String(c.resultados.ganados),
               String(c.resultados.empatados),
               String(c.resultados.perdidos),
               String(c.resultados.golesFavor),
-              c.goleador ? `${c.goleador.nombre} (${c.goleador.goles})` : '–',
-              c.mvp?.nombre ?? '–',
+              c.goleador ? `${aTitleCase(c.goleador.nombre)} (${c.goleador.goles})` : '–',
+              c.mvp ? aTitleCase(c.mvp.nombre) : '–',
             ]),
           }
         : null,
@@ -326,6 +360,8 @@ export function documentoEquipo(datos: {
             items: [
               { rotulo: 'Recuperaciones', valor: totales.recuperaciones },
               { rotulo: 'Rechazos', valor: totales.rechazos },
+              { rotulo: 'Bloqueos', valor: totales.bloqueos ?? 0 },
+              { rotulo: 'Salidas', valor: totales.salidasCentro ?? 0 },
               { rotulo: 'Atajadas', valor: totales.atajadas },
               { rotulo: 'Penales atajados', valor: totales.penalesAtajados },
             ],
@@ -399,8 +435,8 @@ export function documentoPartido(datos: {
     }));
   const propios = eventos.filter((e) => e.equipoOrigen === 'propio');
   const cuenta = (tipo: string) => propios.filter((e) => e.tipo === tipo).length;
-  const tirosAlArco = cuenta('tiro_al_arco') + propios.filter((e) => esGol(e.tipo)).length;
-  const tiros = tirosAlArco + cuenta('tiro_afuera');
+  const tirosAlArco = cuenta('tiro_al_arco');
+  const tiros = tirosTotales({ tirosAlArco, tirosAfuera: cuenta('tiro_afuera') });
   const atajadas = cuenta('atajada') + cuenta('penal_atajado');
   const figura = notas[0];
   const tarjetas = propios.filter(
@@ -457,7 +493,7 @@ export function documentoPartido(datos: {
         ? {
             tipo: 'figura',
             titulo: 'Figura del partido',
-            nombre: figura.nombre,
+            nombre: aTitleCase(figura.nombre),
             dorsal: figura.dorsal,
             nota: figura.nota.toFixed(1),
             datos: [
@@ -486,6 +522,8 @@ export function documentoPartido(datos: {
                 items: [
                   { rotulo: 'Recuperaciones', valor: cuenta('recuperacion') },
                   { rotulo: 'Rechazos', valor: cuenta('rechazo') },
+                  { rotulo: 'Bloqueos', valor: cuenta('bloqueo') },
+                  { rotulo: 'Salidas', valor: cuenta('salida_centro') },
                   { rotulo: 'Faltas comet.', valor: cuenta('falta_cometida') },
                 ],
               },
@@ -509,19 +547,19 @@ export function documentoPartido(datos: {
             titulo: 'Plantel',
             columnas: [
               { titulo: 'Pto', ancho: 0.7 },
-              { titulo: 'Jugador', ancho: 3, alinear: 'left' },
-              ...(conReloj ? [{ titulo: 'Min' }] : []),
-              { titulo: 'Gol' },
-              { titulo: 'Asi' },
-              { titulo: 'Rec' },
-              { titulo: 'Ata' },
-              { titulo: '🟨' },
-              { titulo: '🟥' },
+              { titulo: 'Jugador', ancho: 3.1, alinear: 'left' },
+              ...(conReloj ? [{ titulo: 'Min', ancho: 0.75 }] : []),
+              { titulo: 'Gol', ancho: 0.75 },
+              { titulo: 'Asi', ancho: 0.75 },
+              { titulo: 'Rec', ancho: 0.75 },
+              { titulo: 'Ata', ancho: 0.75 },
+              { titulo: '🟨', ancho: 0.65 },
+              { titulo: '🟥', ancho: 0.65 },
               { titulo: 'Nota', ancho: 2.6, alinear: 'left', barra: 10 },
             ],
             filas: notas.map((n, i) => [
               marcaDePuesto(i + 1),
-              nombreConDorsal(n),
+              nombreConDorsalFormateado(n),
               ...(conReloj ? [String(datos.minutos.get(n.jugadorId) ?? 0)] : []),
               String(n.goles),
               String(n.asistencias),
@@ -548,6 +586,8 @@ export interface CamposFichaPdf {
   pases: number;
   recuperaciones: number;
   rechazos: number;
+  bloqueos?: number;
+  salidasCentro?: number;
   atajadas: number;
   penalesAtajados: number;
   amarillas: number;
@@ -559,8 +599,8 @@ export interface CamposFichaPdf {
 
 /**
  * La ficha de un jugador: nombre gigante con el dorsal de fondo, anillos de
- * ataque, barras de juego y defensa, la disciplina y, si jugó más de un
- * campeonato, cómo le fue en cada uno.
+ * ataque, barras de juego y defensa, la disciplina, el desglose por torneo (si
+ * jugó más de uno) y el recuadro de Coach IA si se generó análisis.
  */
 export function documentoFicha(datos: {
   equipoNombre: string;
@@ -572,11 +612,15 @@ export function documentoFicha(datos: {
   cifras: CifraPdf[];
   /** Solo en la temporada: con uno solo repetiría la ficha, y no se muestra. */
   torneos?: readonly TorneoJugador[];
+  /** Resumen corto (3 líneas) generado por el LLM para el recuadro Coach IA. */
+  coachIa?: string;
 }): DocumentoPdf {
   const { campos } = datos;
+  const nombreFormateado = aTitleCase(datos.nombre);
   const torneos = datos.torneos ?? [];
   const aportes = campos.goles + campos.asistencias;
-  const tiros = campos.tirosAlArco + campos.tirosAfuera;
+  // Fórmula unificada de tiros: estrictamente tiros al arco + tiros afuera.
+  const tiros = tirosTotales(campos);
   const escala = Math.max(aportes, 1);
   const anillos: AnilloPdf[] = [
     { valor: String(campos.goles), rotulo: 'Goles', fraccion: campos.goles / escala },
@@ -601,11 +645,11 @@ export function documentoFicha(datos: {
 
   return {
     encabezado: encabezado(datos.equipoNombre),
-    titulo: `📊 ${datos.nombre}${dorsal} — ${datos.equipoNombre}`,
+    titulo: `📊 ${nombreFormateado}${dorsal} — ${datos.equipoNombre}`,
     subtitulo: datos.ambito,
     portada: {
       etiqueta: `${datos.equipoNombre} · ${datos.ambito}`,
-      titulo: datos.nombre,
+      titulo: nombreFormateado,
       dorsal: datos.dorsal !== null ? String(datos.dorsal) : undefined,
       cifras: datos.cifras,
     },
@@ -621,6 +665,7 @@ export function documentoFicha(datos: {
               { rotulo: 'Regates', valor: campos.regates },
               { rotulo: 'Pases', valor: campos.pases },
               { rotulo: 'Faltas recib.', valor: campos.faltasRecibidas },
+              { rotulo: 'Faltas comet.', valor: campos.faltasCometidas },
             ],
           },
           {
@@ -628,7 +673,8 @@ export function documentoFicha(datos: {
             items: [
               { rotulo: 'Recuperaciones', valor: campos.recuperaciones },
               { rotulo: 'Rechazos', valor: campos.rechazos },
-              { rotulo: 'Faltas comet.', valor: campos.faltasCometidas },
+              { rotulo: 'Bloqueos', valor: campos.bloqueos ?? 0 },
+              { rotulo: 'Salidas', valor: campos.salidasCentro ?? 0 },
               { rotulo: 'Atajadas', valor: campos.atajadas },
               ...(campos.esArquero
                 ? [{ rotulo: 'Penales atajados', valor: campos.penalesAtajados }]
@@ -639,6 +685,9 @@ export function documentoFicha(datos: {
       },
       tarjetasDe(campos),
       ...(torneos.length > 1 ? [tablaDeTorneos(torneos)] : []),
+      ...(datos.coachIa
+        ? [{ tipo: 'coachIa' as const, titulo: 'Coach IA', texto: datos.coachIa }]
+        : []),
     ],
   };
 }
@@ -657,7 +706,7 @@ function tablaDeTorneos(torneos: readonly TorneoJugador[]): BloquePdf {
       { titulo: 'Nota', ancho: 2.6, alinear: 'left', barra: 10 },
     ],
     filas: torneos.map((t) => [
-      t.nombre,
+      aTitleCase(t.nombre),
       `${t.partidos} de ${t.total}`,
       t.minutos !== null ? String(t.minutos) : '–',
       String(t.goles),
@@ -811,7 +860,7 @@ export function documentoRanking(
               ],
               filas: filas.map((f, i) => [
                 marcaDePuesto(i + 1),
-                nombreConDorsal(f),
+                nombreConDorsalFormateado(f),
                 String(f.valor),
               ]),
             },
@@ -879,7 +928,7 @@ export function documentoRankingAjustado(
                   ],
                   filas: ranking.filas.map((f, i) => [
                     marcaDePuesto(i + 1),
-                    nombreConDorsal(f),
+                    nombreConDorsalFormateado(f),
                     valor(f.valor),
                     String(f.conteo),
                     medida === 'cada60' ? `${f.muestra}'` : String(f.muestra),
@@ -894,7 +943,7 @@ export function documentoRankingAjustado(
                   titulo: tituloPocaMuestra(ranking).split(':')[0],
                   lineas: ranking.pocaMuestra.map(
                     (f) =>
-                      `${nombreConDorsal(f)} · ${detalleDelRanking(medida, f)} · todavía no alcanza para el ranking`,
+                      `${nombreConDorsalFormateado(f)} · ${detalleDelRanking(medida, f)} · todavía no alcanza para el ranking`,
                   ),
                 },
               ] satisfies BloquePdf[])
@@ -987,7 +1036,7 @@ export function documentoPartidosRival(datos: {
         filas: datos.partidos.map((p) => [
           fechaCorta(p.fecha),
           `${p.propio > p.rival ? '🟢' : p.propio === p.rival ? '🟡' : '🔴'} ${p.propio}-${p.rival}`,
-          p.competencia ?? '–',
+          p.competencia ? aTitleCase(p.competencia) : '–',
         ]),
       },
     ],
@@ -1033,7 +1082,7 @@ export function documentoMinutos(datos: {
             ],
             filas: datos.filas.map((f, i) => [
               marcaDePuesto(i + 1),
-              nombreConDorsal(f),
+              nombreConDorsalFormateado(f),
               String(f.minutos),
               `${f.porcentaje}%`,
             ]),
@@ -1096,7 +1145,7 @@ export function documentoEntrenamientos(datos: {
               ],
               filas: filas.map((f, i) => [
                 marcaDePuesto(i + 1),
-                nombreConDorsal(f),
+                nombreConDorsalFormateado(f),
                 `${f.presentes}/${sesiones}`,
                 `${porcentaje(f.presentes, sesiones)}%`,
               ]),

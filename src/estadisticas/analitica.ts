@@ -100,7 +100,16 @@ export function cifrasPorSesenta(
   };
 }
 
-/** Precisión y definición de tiro; `null` sin tiros. El gol cuenta como tiro al arco. */
+/**
+ * Total unificado de tiros: estrictamente tiros al arco + tiros afuera.
+ * Se comparte entre analítica, rankings y PDFs para evitar descuadres entre
+ * los distintos indicadores del mismo jugador.
+ */
+export function tirosTotales(fila: Pick<FilaRendimiento, 'tirosAlArco' | 'tirosAfuera'>): number {
+  return fila.tirosAlArco + fila.tirosAfuera;
+}
+
+/** Precisión y definición de tiro; `null` sin tiros. */
 export function calidadDeTiro(
   fila: Pick<FilaRendimiento, 'goles' | 'tirosAlArco' | 'tirosAfuera'>,
 ): {
@@ -108,17 +117,15 @@ export function calidadDeTiro(
   precision: number | null;
   definicion: number | null;
 } {
-  // Un gol es un tiro que entró: si no se cargó también como "tiro al arco",
-  // se suma para que la precisión no quede por debajo de la definición.
-  const alArco = Math.max(fila.tirosAlArco, fila.goles);
-  const tiros = alArco + fila.tirosAfuera;
+  const alArco = fila.tirosAlArco;
+  const tiros = tirosTotales(fila);
 
   if (tiros === 0) return { tiros: 0, precision: null, definicion: null };
 
   return {
     tiros,
     precision: Math.round((alArco / tiros) * 100),
-    definicion: Math.round((fila.goles / tiros) * 100),
+    definicion: Math.min(100, Math.round((fila.goles / tiros) * 100)),
   };
 }
 
@@ -329,6 +336,7 @@ export const JUGADAS_RANKING = [
   'tiros_al_arco',
   'recuperaciones',
   'rechazos',
+  'bloqueos',
   'regates',
   'pases',
   'faltas_recibidas',
@@ -398,6 +406,7 @@ type NotaConteo = Pick<
   | 'tirosAfuera'
   | 'recuperaciones'
   | 'rechazos'
+  | 'bloqueos'
   | 'regates'
   | 'pases'
   | 'faltasRecibidas'
@@ -415,13 +424,15 @@ function conteoDe(
     case 'aportes_de_gol':
       return n.goles + n.asistencias;
     case 'tiros':
-      return Math.max(n.tirosAlArco, n.goles) + n.tirosAfuera;
+      return tirosTotales(n);
     case 'tiros_al_arco':
-      return Math.max(n.tirosAlArco, n.goles);
+      return n.tirosAlArco;
     case 'recuperaciones':
       return n.recuperaciones;
     case 'rechazos':
       return n.rechazos;
+    case 'bloqueos':
+      return n.bloqueos;
     case 'regates':
       return n.regates;
     case 'pases':
@@ -479,8 +490,8 @@ export function rankingAjustado(
 
     for (const partido of porPartido) {
       for (const nota of partido.notas) {
-        const alArco = Math.max(nota.tirosAlArco, nota.goles);
-        const tiros = alArco + nota.tirosAfuera;
+        const alArco = nota.tirosAlArco;
+        const tiros = tirosTotales(nota);
 
         sumar(nota.jugadorId, jugada === 'precision' ? alArco : nota.goles, tiros);
       }

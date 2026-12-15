@@ -172,7 +172,15 @@ class Lienzo {
   }
 
   private anchoDe(tramo: Tramo, estilo: EstiloTexto): number {
-    if ('forma' in tramo) return estilo.tamano * 1.15;
+    if ('forma' in tramo) {
+      if (tramo.forma.tipo === 'tarjeta') {
+        const alto = Math.max(estilo.tamano * 1.45, 10);
+
+        return alto * 0.72 + 2;
+      }
+
+      return estilo.tamano * 1.15;
+    }
 
     this.pdf.font(FUENTES[tramo.fuente]).fontSize(this.tamanoDe(tramo, estilo));
 
@@ -190,8 +198,11 @@ class Lienzo {
     const centroY = y + this.altoDeRenglon(estilo) / 2 - (estilo.display ? 0 : 1);
 
     if (forma.tipo === 'tarjeta') {
+      const altoTarjeta = Math.max(estilo.tamano * 1.45, 10);
+      const anchoTarjeta = altoTarjeta * 0.72;
+
       this.pdf
-        .roundedRect(x + lado * 0.2, centroY - lado / 2, lado * 0.7, lado, 1)
+        .roundedRect(x + 1, centroY - altoTarjeta / 2, anchoTarjeta, altoTarjeta, 1.4)
         .fill(forma.color);
       return;
     }
@@ -335,9 +346,8 @@ export async function renderizarPdf(
   });
 
   const lienzo = new Lienzo(pdf);
-  const fecha = generado
-    .toLocaleDateString('es-CO', { day: '2-digit', month: '2-digit', year: 'numeric' })
-    .replaceAll('/', ' · ');
+  // Formato DD/MM/YYYY explícito para evitar variaciones de locale/ICU.
+  const fecha = formatearFechaEncabezado(generado);
   const portada = documento.portada ?? portadaPorDefecto(documento);
 
   pdf.rect(0, 0, ANCHO_PAGINA, ALTO_PAGINA).fill(COLOR.fondo);
@@ -782,6 +792,8 @@ function dibujarBloque(lienzo: Lienzo, bloque: BloquePdf, cursor: Cursor): void 
       return dibujarCrecer(lienzo, bloque, cursor);
     case 'nota':
       return dibujarNota(lienzo, bloque.texto, cursor);
+    case 'coachIa':
+      return dibujarCoachIa(lienzo, bloque, cursor);
     case 'pagina':
       // La dibuja `renderizarPdf`: necesita la fecha y abrir la página.
       return;
@@ -905,6 +917,39 @@ function dibujarNota(lienzo: Lienzo, texto: string, cursor: Cursor): void {
   lienzo.pdf.rect(MARGEN, cursor.y, ANCHO, alto).fill(COLOR.panel);
   lienzo.escribir(texto, MARGEN + 12, cursor.y + 8, ANCHO - 24, TEXTO_CHICO);
   cursor.y += alto;
+}
+
+/** Recuadro compacto de ~3 líneas con el resumen del Coach IA al cierre de la ficha. */
+function dibujarCoachIa(
+  lienzo: Lienzo,
+  bloque: Extract<BloquePdf, { tipo: 'coachIa' }>,
+  cursor: Cursor,
+): void {
+  const estiloCuerpo: EstiloTexto = { tamano: 9.5, color: COLOR.texto };
+  const renglones = lienzo.renglones(bloque.texto, ANCHO - 30, estiloCuerpo).slice(0, 3);
+  const textoVisible = renglones.join(' ');
+  const alto = 22 + renglones.length * lienzo.altoDeRenglon(estiloCuerpo) + 12;
+
+  cursor.asegurar(alto);
+
+  const y = cursor.y;
+
+  lienzo.pdf.rect(MARGEN, y, ANCHO, alto).fill(COLOR.panel);
+  lienzo.pdf.rect(MARGEN, y, 3, alto).fill(COLOR.lima);
+  lienzo.escribir(bloque.titulo ?? 'COACH IA', MARGEN + 14, y + 8, ANCHO - 28, {
+    ...ROTULO,
+    color: COLOR.lima,
+  });
+  lienzo.escribir(textoVisible, MARGEN + 14, y + 22, ANCHO - 28, estiloCuerpo);
+  cursor.y += alto;
+}
+
+function formatearFechaEncabezado(fecha: Date): string {
+  const dia = String(fecha.getDate()).padStart(2, '0');
+  const mes = String(fecha.getMonth() + 1).padStart(2, '0');
+  const anio = fecha.getFullYear();
+
+  return `${dia}/${mes}/${anio}`;
 }
 
 /** El título y el bloque van juntos: nunca queda un título solo al pie. */

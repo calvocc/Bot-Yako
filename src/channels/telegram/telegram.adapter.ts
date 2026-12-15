@@ -106,6 +106,16 @@ export class TelegramAdapter implements ChannelAdapter {
       return { mensajeId: String(enviado.message_id) };
     }
 
+    if (respuesta.foto) {
+      const enviado = await this.bot.telegram.sendPhoto(
+        destino.chatId,
+        { source: respuesta.foto.contenido, filename: respuesta.foto.nombre },
+        { caption: partirTexto(respuesta.texto, 1024)[0], ...teclado },
+      );
+
+      return { mensajeId: String(enviado.message_id) };
+    }
+
     const trozos = partirTexto(respuesta.texto);
 
     // Un texto que no entra en un solo mensaje no se puede editar en el
