@@ -28,7 +28,7 @@ Detalle de cada entrega en las secciones 3, 3b, 3c, 3d y 3e.
 
 ### En curso: diseño del panel (Fase 2)
 
-El diseño está publicado en un artifact (lienzo de diseño): https://claude.ai/artifact/84CnKL7Sd3UWCH5nTeDWsx. **Espera la aprobación del usuario; no hay código de la Fase 2.**
+El diseño está publicado en un artifact (lienzo de diseño): https://claude.ai/artifact/84CnKL7Sd3UWCH5nTeDWsx. **Diseño aprobado por el usuario el 15 de diciembre de 2026.** Desde aquí se puede escribir el código de la Fase 2, por entregas y con un PR por entrega; la regla de la sección 0 (datos existentes intocables, migraciones solo aditivas) sigue vigente.
 
 - Estilo "noche y dorado": fondo de estadio de noche, dorado como único acento, Montserrat en mayúsculas, una protagonista por pantalla. Los niños aparecen con iniciales y siluetas; solo la ficha del niño muestra la foto que suben los padres.
 - **Modo claro en todo el diseño**: cada pantalla tiene un botón "Modo claro / Modo oscuro". El claro conserva el estilo (mismo dorado, más oscuro para leerse sobre fondo claro, y el menú lateral queda oscuro). En el lienzo, la sección "Modo claro" repite todas las pantallas.
