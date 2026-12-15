@@ -124,4 +124,19 @@ export const textos = {
   // --- Solo lectura en el bot ---
   bloqueado: () =>
     '🔒 Tu academia está en solo lectura por una factura sin pagar. Puedes consultar estadísticas y partidos, pero no cargar nada nuevo. Un admin puede ver cómo pagar con /facturacion.',
+
+  // --- Alerta interna para el equipo de Yako ---
+  alertaCambiosRepetidos: (
+    academia: string,
+    ventanaDias: number,
+    ninosAfectados: readonly { nombre: string; cambios: number }[],
+  ) =>
+    [
+      `🚨 Revisión interna · ${academia}`,
+      `${ninos(ninosAfectados.length)} con cambios de estado repetidos en los últimos ${ventanaDias} días:`,
+      '',
+      ...ninosAfectados.map((n) => `• ${n.nombre}: ${n.cambios} cambios`),
+      '',
+      'Revisar historial en `personas_cambios_estado`.',
+    ].join('\n'),
 };

@@ -1,7 +1,8 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { and, eq, inArray } from 'drizzle-orm';
 import { ChannelRegistry } from '../channels/channel.registry';
+import { TypedConfigService } from '../config/config.service';
 import { DbService } from '../db/db.service';
 import {
   equipos,
@@ -29,7 +30,33 @@ export class NotificadorService {
   constructor(
     private readonly db: DbService,
     private readonly moduleRef: ModuleRef,
+    @Optional() private readonly config?: TypedConfigService,
   ) {}
+
+  /**
+   * Aviso interno al equipo de Yako (chat configurado en `YAKO_ALERTAS_CHAT_ID`).
+   * Siempre queda trazado en el log aunque no haya chat configurado.
+   */
+  async avisarEquipoYako(texto: string, chatIdOverride?: string): Promise<boolean> {
+    this.logger.warn(`Alerta interna Yako: ${texto.replace(/\s+/g, ' ').trim()}`);
+
+    const chatId = chatIdOverride ?? this.config?.get('YAKO_ALERTAS_CHAT_ID');
+
+    if (!chatId) return false;
+
+    const registro = this.registro();
+
+    if (!registro) return false;
+
+    const enviados = await this.enviar(
+      registro,
+      [{ canal: 'telegram', chatId }],
+      'equipo interno de Yako',
+      texto,
+    );
+
+    return enviados > 0;
+  }
 
   async avisarAdmins(academiaId: string, texto: string): Promise<number> {
     const registro = this.registro();

@@ -35,4 +35,16 @@ describe('facturacion', () => {
   it('el bloqueo aclara que se puede seguir consultando', () => {
     expect(textos.bloqueado()).toContain('consultar');
   });
+
+  it('la alerta interna de cambios repetidos lista la academia y cada niño', () => {
+    const texto = textos.alertaCambiosRepetidos('Academia Norte', 90, [
+      { nombre: 'Juan', cambios: 4 },
+      { nombre: 'Lucas', cambios: 3 },
+    ]);
+
+    expect(texto).toContain('Academia Norte');
+    expect(texto).toContain('2 niños');
+    expect(texto).toContain('Juan: 4 cambios');
+    expect(texto).toContain('Lucas: 3 cambios');
+  });
 });
