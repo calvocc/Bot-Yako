@@ -364,4 +364,203 @@ describe('Niños de la academia (e2e)', () => {
     await procesador.procesar(seleccionDePrueba(siguiente!.id, admin));
     expect(adaptador.ultimoTexto).toContain('Página 2 de 2');
   });
+
+  it('detecta duplicados por nombre y fecha de nacimiento, descartando fechas distintas', async () => {
+    const { admin, academia, sub11 } = await escenario('Duplicados fecha');
+    const sub13 = await equipos.crear(
+      academia.id,
+      'Sub-13',
+      { cantidadTiempos: 2, minutosPorTiempo: 25 },
+      admin.usuarioId,
+    );
+
+    const mateoA = await jugadores.crear(
+      sub11.id,
+      'Mateo Silva',
+      10,
+      undefined,
+      undefined,
+      '2015-05-12',
+    );
+    const mateoB = await jugadores.crear(
+      sub13.id,
+      'Mateo Silva',
+      8,
+      undefined,
+      undefined,
+      '2015-05-12',
+    );
+    const mateoDistinto = await jugadores.crear(
+      sub13.id,
+      'Mateo Silva',
+      14,
+      undefined,
+      undefined,
+      '2017-01-20',
+    );
+
+    const pares = await ninos.listarDuplicados(academia.id);
+    expect(pares).toHaveLength(1);
+    expect(pares[0].coincidencia).toBe('nombre_y_fecha');
+    expect([pares[0].primero.personaId, pares[0].segundo.personaId].sort()).toEqual(
+      [await personaDe(mateoA.id), await personaDe(mateoB.id)].sort(),
+    );
+
+    // El Mateo con otra fecha de nacimiento NO entra como duplicado.
+    const personaDistinta = await personaDe(mateoDistinto.id);
+    expect(pares[0].primero.personaId).not.toBe(personaDistinta);
+    expect(pares[0].segundo.personaId).not.toBe(personaDistinta);
+  });
+
+  it('fusiona dos fichas en equipos distintos: unifica períodos activos y archiva la duplicada', async () => {
+    const { admin, academia, sub11 } = await escenario('Fusion equipos');
+    const sub13 = await equipos.crear(
+      academia.id,
+      'Sub-13',
+      { cantidadTiempos: 2, minutosPorTiempo: 25 },
+      admin.usuarioId,
+    );
+
+    const f1 = await jugadores.crear(
+      sub11.id,
+      'Sofía Pérez',
+      5,
+      undefined,
+      undefined,
+      '2015-04-10',
+    );
+    const f2 = await jugadores.crear(
+      sub13.id,
+      'Sofia Perez',
+      9,
+      undefined,
+      undefined,
+      '2015-04-10',
+    );
+    const p1 = await personaDe(f1.id);
+    const p2 = await personaDe(f2.id);
+
+    const resultado = await ninos.fusionar(academia.id, p1, p2, admin.usuarioId);
+    expect(resultado).toMatchObject({ tipo: 'fusionado', principal: { personaId: p1 } });
+
+    // Ambas fichas ahora apuntan a la misma persona.
+    expect(await personaDe(f1.id)).toBe(p1);
+    expect(await personaDe(f2.id)).toBe(p1);
+
+    // La duplicada queda archivada apuntando `fusionada_en = p1` y sin rangos activos.
+    const [dup] = await db.db.execute(
+      sql`select estado, fusionada_en from personas where id = ${p2}`,
+    );
+    expect(dup).toEqual({ estado: 'archivado', fusionada_en: p1 });
+    expect(await rangosDe(p2)).toEqual([]);
+    expect(await rangosDe(p1)).toHaveLength(1);
+
+    // Ya no figura en la lista de duplicados ni en /ninos.
+    expect(await ninos.listarDuplicados(academia.id)).toHaveLength(0);
+    const activos = await ninos.listar(academia.id);
+    expect(activos.find((n) => n.personaId === p1)?.equipos).toEqual(['Sub-11', 'Sub-13']);
+    expect(activos.find((n) => n.personaId === p2)).toBeUndefined();
+  });
+
+  it('fusiona dos fichas en el mismo equipo conservando papás vinculados y desactivando la duplicada', async () => {
+    const { admin, academia, sub11 } = await escenario('Fusion mismo equipo');
+    const f1 = await jugadores.crear(sub11.id, 'Diego Ruiz', 11);
+    const f2 = await jugadores.crear(
+      sub11.id,
+      'Diego Ruiz',
+      12,
+      undefined,
+      undefined,
+      '2015-07-07',
+    );
+    const p1 = await personaDe(f1.id);
+    const p2 = await personaDe(f2.id);
+    const papa = await usuario();
+
+    await db.db.execute(
+      sql`insert into usuarios_jugadores (usuario_id, jugador_id) values (${papa.usuarioId}, ${f2.id})`,
+    );
+
+    const res = await ninos.fusionar(academia.id, p1, p2, admin.usuarioId);
+    expect(res.tipo).toBe('fusionado');
+
+    // El papá ahora está vinculado a la ficha principal y la ficha principal heredó la fecha.
+    const tutores = await db.db.execute(
+      sql`select jugador_id from usuarios_jugadores where usuario_id = ${papa.usuarioId}`,
+    );
+    expect(tutores.map((t) => t.jugador_id)).toEqual([f1.id]);
+
+    const [fichaPrin] = await db.db.execute(
+      sql`select activo, fecha_nacimiento::text from jugadores where id = ${f1.id}`,
+    );
+    expect(fichaPrin).toEqual({ activo: true, fecha_nacimiento: '2015-07-07' });
+
+    const [fichaDup] = await db.db.execute(sql`select activo from jugadores where id = ${f2.id}`);
+    expect(fichaDup.activo).toBe(false);
+  });
+
+  it('/ninos permite revisar duplicados y fusionarlos desde el chat', async () => {
+    const { admin, academia, sub11 } = await escenario('Chat fusion');
+    const sub13 = await equipos.crear(
+      academia.id,
+      'Sub-13',
+      { cantidadTiempos: 2, minutosPorTiempo: 25 },
+      admin.usuarioId,
+    );
+    await jugadores.crear(sub11.id, 'Tomás Mora', 4, undefined, undefined, '2015-08-15');
+    await jugadores.crear(sub13.id, 'Tomás Mora', 6, undefined, undefined, '2015-08-15');
+
+    await procesador.procesar(textoDePrueba('/ninos', admin));
+    expect(adaptador.ultimoTexto).toContain('Posibles duplicados: 1');
+    const botonDups = adaptador.ultimosBotones.find((b) => b.id === 'nn:dups');
+    expect(botonDups).toBeDefined();
+
+    await procesador.procesar(seleccionDePrueba('nn:dups', admin));
+    expect(adaptador.ultimoTexto).toContain('🎯 Tomás Mora');
+
+    await procesador.procesar(seleccionDePrueba('nn:dp:0', admin));
+    expect(adaptador.ultimoTexto).toContain('Coinciden en nombre y fecha de nacimiento');
+
+    await procesador.procesar(seleccionDePrueba('nn:f:1', admin));
+    expect(adaptador.ultimoTexto).toContain('fusioné las dos fichas');
+    expect(await ninos.listarDuplicados(academia.id)).toHaveLength(0);
+  });
+
+  it('/plantilla detecta duplicado por nombre + fecha y ofrece fusionar al admin', async () => {
+    const { admin, academia, sub11 } = await escenario('Plantilla fusion');
+    const sub13 = await equipos.crear(
+      academia.id,
+      'Sub-13',
+      { cantidadTiempos: 2, minutosPorTiempo: 25 },
+      admin.usuarioId,
+    );
+    const original = await jugadores.crear(
+      sub11.id,
+      'Samuel Ortiz',
+      10,
+      undefined,
+      undefined,
+      '2015-05-12',
+    );
+
+    await procesador.procesar(textoDePrueba('/plantilla', admin));
+    await procesador.procesar(seleccionDePrueba(`eq:${sub13.id}`, admin));
+    await procesador.procesar(seleccionDePrueba('pl:agregar', admin));
+    await procesador.procesar(seleccionDePrueba('pl:m:lista', admin));
+
+    await procesador.procesar(textoDePrueba('Samuel Ortiz, 8, 12/05/2015', admin));
+    expect(adaptador.ultimoTexto).toContain('misma fecha de nacimiento');
+    const botonFusion = adaptador.ultimosBotones.find((b) => b.id === 'pl:fd:0');
+    expect(botonFusion?.texto).toContain('Fusionar');
+
+    await procesador.procesar(seleccionDePrueba('pl:fd:0', admin));
+    expect(adaptador.ultimoTexto).toContain('¿Fusionar a Samuel Ortiz?');
+
+    await procesador.procesar(seleccionDePrueba('pl:fus:ok', admin));
+    expect(adaptador.ultimoTexto).toContain('fusioné las dos fichas de Samuel Ortiz');
+
+    const enSub13 = (await jugadores.listar(sub13.id)).find((j) => j.nombre === 'Samuel Ortiz');
+    expect(enSub13).toBeDefined();
+    expect(await personaDe(enSub13!.id)).toBe(await personaDe(original.id));
+  });
 });

@@ -1,3 +1,5 @@
+import { describirFecha } from '../partidos/fechas';
+
 /** Textos de `/plantilla` (ver, agregar, dar de baja). */
 export const textos = {
   preguntaEquipo: '¿De cuál equipo quieres ver la plantilla?',
@@ -94,14 +96,17 @@ export const textos = {
     },
 
     guardado: () => 'Guardado ✅',
+    posibleDuplicadoFecha: (nombre: string, equipoNombre: string) =>
+      `⚠️ Encontré otra ficha de ${nombre} con la misma fecha de nacimiento en ${equipoNombre}. Un admin puede fusionarlas en /ninos.`,
   },
 
   cargarPlantilla: {
     instrucciones: (comandoListo: string) =>
       [
-        'Ahora carga la plantilla. Escribe *nombre y dorsal*, así:',
+        'Ahora carga la plantilla. Escribe *nombre y dorsal* (y opcionalmente fecha de nacimiento), así:',
         '',
         'Jacob, 10',
+        'Jacob, 10, 12/05/2015',
         '',
         'Puedes mandar varios de una vez, uno por línea.',
         `Cuando termines, escribe ${comandoListo}.`,
@@ -110,8 +115,34 @@ export const textos = {
       `Para terminar escribe ${comandoListo}. Para agregar a alguien, "Jacob, 10".`,
     noEntendido: (comandoListo: string) =>
       `No entendí eso. Escribe algo como "Jacob, 10", o ${comandoListo} para terminar.`,
-    posibleDuplicado: (nombre: string, equipoNombre: string) =>
-      `${nombre} también está en la plantilla de ${equipoNombre}. Si es la misma persona, la próxima vez usa "Agregar" → "Ya en otro equipo" para unir sus estadísticas.`,
+    posibleDuplicado: (nombre: string, equipoNombre: string, fechaNacimiento?: string | null) =>
+      fechaNacimiento
+        ? `${nombre} (${describirFecha(fechaNacimiento)}) también está en la plantilla de ${equipoNombre} con la misma fecha de nacimiento. Si es la misma persona, puedes fusionar las dos fichas para no duplicar su historial ni su cobro.`
+        : `${nombre} también está en la plantilla de ${equipoNombre}. Si es la misma persona, la próxima vez usa "Agregar" → "Ya en otro equipo" o fusiónalo desde /ninos para unir sus estadísticas.`,
+    botonFusionar: (nombre: string) => `🔀 Fusionar ${nombre}`,
+    fusionConfirmar: (
+      nombre: string,
+      equipoExistente: string,
+      equipoNuevo: string,
+      fechaNacimiento?: string | null,
+    ) =>
+      [
+        `🔀 ¿Fusionar a ${nombre}?`,
+        ...(fechaNacimiento ? [`🎂 ${describirFecha(fechaNacimiento)}`] : []),
+        '',
+        `• Ficha existente: ${equipoExistente}`,
+        `• Ficha recién agregada: ${equipoNuevo}`,
+        '',
+        'Al fusionarlas, quedarán como un solo niño en la academia (un solo cobro) y sus estadísticas de ambos equipos se suman.',
+      ].join('\n'),
+    botonConfirmarFusion: '✅ Sí, fusionar',
+    botonCancelarFusion: '↩️ No fusionar',
+    fusionado: (nombre: string, comandoListo: string) =>
+      `✅ Listo: fusioné las dos fichas de ${nombre}. Ahora cuenta como un solo niño en la academia.\n\nSigue cargando jugadores o escribe ${comandoListo}.`,
+    fusionCancelada: (comandoListo: string) =>
+      `👌 Dejé las dos fichas separadas. Sigue cargando jugadores o escribe ${comandoListo}.`,
+    fusionNoDisponible: (comandoListo: string) =>
+      `No pude fusionar esas fichas (es posible que ya se hayan fusionado). Sigue o escribe ${comandoListo}.`,
     yaEnPlantilla: (nombre: string) =>
       `${nombre} ya estaba en la plantilla; no lo agregué de nuevo.`,
     inactivoEnAcademia: (nombre: string) =>

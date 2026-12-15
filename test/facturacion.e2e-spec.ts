@@ -18,6 +18,7 @@ import { DbService } from '../src/db/db.service';
 import { EstadisticasModule } from '../src/estadisticas.module';
 import { EquiposService } from '../src/equipos/equipos.service';
 import { FacturacionModule } from '../src/facturacion.module';
+import { AlertaCambiosService } from '../src/facturacion/alerta-cambios.service';
 import { FacturacionService } from '../src/facturacion/facturacion.service';
 import { IdentidadModule } from '../src/identidad/identidad.module';
 import { IdentidadService } from '../src/identidad/identidad.service';
@@ -46,6 +47,7 @@ describe('Facturación de Yako (e2e)', () => {
   let identidad: IdentidadService;
   let ninos: NinosService;
   let facturacion: FacturacionService;
+  let alertasCambios: AlertaCambiosService;
 
   let siguiente = 1;
   const nuevoCanalId = () => String(980000 + siguiente++);
@@ -79,6 +81,7 @@ describe('Facturación de Yako (e2e)', () => {
     identidad = app.get(IdentidadService);
     ninos = app.get(NinosService);
     facturacion = app.get(FacturacionService);
+    alertasCambios = app.get(AlertaCambiosService);
 
     // Restos de una corrida que se cortó antes del afterAll.
     await limpiar();
@@ -421,6 +424,82 @@ describe('Facturación de Yako (e2e)', () => {
 
       expect(primera.hoy).toMatch(/^\d{4}-\d{2}-\d{2}$/);
       expect(segunda.facturasCreadas).toBe(0);
+    });
+  });
+
+  describe('Alerta interna por cambios de estado repetidos', () => {
+    const CHAT_YAKO = '999888777';
+
+    it('detecta niños con ≥3 cambios en 90 días, avisa al equipo de Yako y respeta el enfriamiento', async () => {
+      const { admin, academia, juan } = await escenario('Alertas cambios');
+      const personaId = await personaDe(juan.id);
+
+      // Limpiamos los cambios del escenario para simular fechas controladas.
+      await db.db.execute(sql`delete from personas_cambios_estado where persona_id = ${personaId}`);
+
+      // Ciclo normal (alta + programar baja + 1 regreso) → NO alerta.
+      await db.db.execute(sql`
+        insert into personas_cambios_estado (persona_id, accion, efectivo_en, usuario_id, creado_en)
+        values
+          (${personaId}, 'activar', '2027-01-03', ${admin.usuarioId}, '2027-01-03T15:00:00Z'),
+          (${personaId}, 'programar_inactivacion', '2027-01-31', ${admin.usuarioId}, '2027-01-25T15:00:00Z'),
+          (${personaId}, 'inactivar', '2027-01-31', null, '2027-02-01T06:00:00Z'),
+          (${personaId}, 'activar', '2027-02-02', ${admin.usuarioId}, '2027-02-02T15:00:00Z')
+      `);
+
+      expect(
+        await alertasCambios.revisarCambiosRepetidos('2027-03-01', {
+          academiaId: academia.id,
+          chatIdOverride: CHAT_YAKO,
+        }),
+      ).toBe(0);
+      expect(textosA(CHAT_YAKO)).toHaveLength(0);
+
+      // Tercer cambio manual en la ventana (vuelve a programar baja) → SÍ alerta.
+      await db.db.execute(sql`
+        insert into personas_cambios_estado (persona_id, accion, efectivo_en, usuario_id, creado_en)
+        values (${personaId}, 'programar_inactivacion', '2027-02-28', ${admin.usuarioId}, '2027-02-26T15:00:00Z')
+      `);
+
+      expect(
+        await alertasCambios.revisarCambiosRepetidos('2027-03-01', {
+          academiaId: academia.id,
+          chatIdOverride: CHAT_YAKO,
+        }),
+      ).toBe(1);
+
+      const avisos = textosA(CHAT_YAKO);
+      expect(avisos).toHaveLength(1);
+      expect(avisos[0]).toContain('FACT Alertas cambios');
+      expect(avisos[0]).toContain('Juan: 3 cambios');
+
+      const guardadas = await db.db.execute(
+        sql`select cantidad_ninos, total_cambios, notificada from alertas_cambios_estado where academia_id = ${academia.id}`,
+      );
+      expect(guardadas).toHaveLength(1);
+      expect(guardadas[0]).toEqual({ cantidad_ninos: 1, total_cambios: 3, notificada: true });
+
+      // Correr de nuevo dentro de 30 días sin cambios nuevos NO repite el aviso.
+      expect(
+        await alertasCambios.revisarCambiosRepetidos('2027-03-10', {
+          academiaId: academia.id,
+          chatIdOverride: CHAT_YAKO,
+        }),
+      ).toBe(0);
+      expect(textosA(CHAT_YAKO)).toHaveLength(1);
+
+      // Si agrega un nuevo cambio dentro del enfriamiento, vuelve a alertar.
+      await db.db.execute(sql`
+        insert into personas_cambios_estado (persona_id, accion, efectivo_en, usuario_id, creado_en)
+        values (${personaId}, 'cancelar_inactivacion', '2027-03-11', ${admin.usuarioId}, '2027-03-11T15:00:00Z')
+      `);
+      expect(
+        await alertasCambios.revisarCambiosRepetidos('2027-03-12', {
+          academiaId: academia.id,
+          chatIdOverride: CHAT_YAKO,
+        }),
+      ).toBe(1);
+      expect(textosA(CHAT_YAKO)).toHaveLength(2);
     });
   });
 });

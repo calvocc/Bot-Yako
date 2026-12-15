@@ -49,6 +49,13 @@ export const envSchema = z
       .max(256)
       .optional(),
 
+    /**
+     * Chat de Telegram (privado o grupo) del equipo de Yako para alertas
+     * internas (por ejemplo, academias con muchos cambios de estado repetidos).
+     * Opcional: sin él, la alerta queda igualmente guardada en BD y en el log.
+     */
+    YAKO_ALERTAS_CHAT_ID: z.string().min(1).optional(),
+
     WHATSAPP_ENABLED: booleanoDesdeTexto,
     WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
     WHATSAPP_ACCESS_TOKEN: z.string().optional(),

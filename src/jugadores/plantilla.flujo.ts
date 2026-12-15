@@ -1,4 +1,3 @@
-import { textos as textosFacturacion } from '../textos/facturacion';
 import { Injectable } from '@nestjs/common';
 import type { ContextoFlujo, Entrada, Flujo, Paso, Transicion } from '../conversacion/flow.types';
 import { leerTexto } from '../conversacion/flow.types';
@@ -10,9 +9,17 @@ import {
 import { botonesDeOpciones, ID_VER_MAS_LEGADO } from '../conversacion/pasos-comunes/opciones';
 import { EquiposService } from '../equipos/equipos.service';
 import { MembresiasService } from '../identidad/membresias.service';
+import { NinosService } from '../ninos/ninos.service';
 import { textos as textosComunes } from '../textos/comunes';
+import { textos as textosFacturacion } from '../textos/facturacion';
 import { textos } from '../textos/jugadores';
-import { CLAVE_ALTAS, pasoCargarPlantilla } from './pasos-plantilla';
+import {
+  CLAVE_ALTAS,
+  CLAVE_AVISO_PLANTILLA,
+  COMANDO_LISTO_PLANTILLA,
+  pasoCargarPlantilla,
+  type DuplicadoDetectadoEnAlta,
+} from './pasos-plantilla';
 import {
   candidatosDeEquipo,
   describirJugador,
@@ -28,6 +35,7 @@ const PASOS = {
   ver: 'ver',
   agregarModo: 'agregar-modo',
   agregar: 'agregar',
+  fusionarConfirmar: 'fusionar-confirmar',
   agregarBuscarNombre: 'agregar-buscar-nombre',
   agregarElegirCandidato: 'agregar-elegir-candidato',
   bajaElegir: 'baja-elegir',
@@ -40,7 +48,12 @@ const OPCION_MODO_LISTA = 'pl:m:lista';
 const OPCION_MODO_ACADEMIA = 'pl:m:academia';
 const PREFIJO_BAJA = 'pl:b:';
 const PREFIJO_CANDIDATO = 'pl:c:';
+const PREFIJO_FUSION_ALTA = 'pl:fd:';
+const OPCION_FUSION_OK = 'pl:fus:ok';
+const OPCION_FUSION_NO = 'pl:fus:no';
 const CLAVE_BUSQUEDA = 'busquedaAcademia';
+const CLAVE_DUPLICADOS_ALTA = 'plantillaDuplicadosAlta';
+const CLAVE_FUSION_ACTUAL = 'plantillaFusionActual';
 
 @Injectable()
 export class PlantillaFlujo {
@@ -48,6 +61,7 @@ export class PlantillaFlujo {
     private readonly jugadores: JugadoresService,
     private readonly equipos: EquiposService,
     private readonly membresias: MembresiasService,
+    private readonly ninos: NinosService,
   ) {}
 
   construir(): Flujo {
@@ -73,6 +87,40 @@ export class PlantillaFlujo {
                   'editor',
                 )
               : Promise.resolve(false),
+          alDetectarDuplicados: async (ctx, duplicados) => {
+            const academiaId = duplicados[0]?.academiaId;
+            if (!academiaId || !ctx.usuarioId) return {};
+
+            const esAdmin = await this.membresias.esAdminDeAcademia(ctx.usuarioId, academiaId);
+            if (!esAdmin) return {};
+
+            // Máximo 8 botones de fusión por mensaje para mantenerlo compacto.
+            const visibles = duplicados.slice(0, 8);
+            return {
+              botones: botonesDeOpciones(
+                visibles.map((d, idx) => ({
+                  id: `${PREFIJO_FUSION_ALTA}${idx}`,
+                  texto: textos.cargarPlantilla.botonFusionar(d.creadoNombre),
+                })),
+              ),
+              datos: { [CLAVE_DUPLICADOS_ALTA]: visibles },
+            };
+          },
+          alRecibirSeleccion: (ctx, seleccionId) => {
+            if (!seleccionId.startsWith(PREFIJO_FUSION_ALTA)) return Promise.resolve(null);
+
+            const indice = Number(seleccionId.slice(PREFIJO_FUSION_ALTA.length));
+            const lista = leerDuplicadosAlta(ctx.datos);
+            const elegido = Number.isInteger(indice) ? lista[indice] : undefined;
+
+            if (!elegido) return Promise.resolve(null);
+
+            return Promise.resolve({
+              tipo: 'ir',
+              pasoId: PASOS.fusionarConfirmar,
+              datos: { [CLAVE_FUSION_ACTUAL]: elegido },
+            });
+          },
           alTerminar: (_ctx, cargados) => ({
             tipo: 'finalizar',
             respuesta: {
@@ -83,6 +131,7 @@ export class PlantillaFlujo {
             },
           }),
         }),
+        this.pasoFusionarConfirmar(),
         this.pasoAgregarBuscarNombre(),
         this.pasoAgregarElegirCandidato(),
         this.pasoBajaElegir(),
@@ -365,4 +414,118 @@ export class PlantillaFlujo {
       },
     };
   }
+
+  private pasoFusionarConfirmar(): Paso {
+    return {
+      id: PASOS.fusionarConfirmar,
+
+      entrar: (ctx: ContextoFlujo): Promise<Entrada> => {
+        const duplicado = leerFusionActual(ctx.datos);
+
+        if (!duplicado) {
+          return Promise.resolve({
+            transicion: {
+              tipo: 'ir',
+              pasoId: PASOS.agregar,
+              datos: {
+                [CLAVE_AVISO_PLANTILLA]:
+                  textos.cargarPlantilla.fusionNoDisponible(COMANDO_LISTO_PLANTILLA),
+              },
+            },
+          });
+        }
+
+        return Promise.resolve({
+          respuesta: {
+            texto: textos.cargarPlantilla.fusionConfirmar(
+              duplicado.creadoNombre,
+              duplicado.candidatoEquipoNombre,
+              leerTexto(ctx.datos, CLAVE_EQUIPO_NOMBRE),
+              duplicado.fechaNacimiento,
+            ),
+            botones: [
+              { id: OPCION_FUSION_OK, texto: textos.cargarPlantilla.botonConfirmarFusion },
+              { id: OPCION_FUSION_NO, texto: textos.cargarPlantilla.botonCancelarFusion },
+            ],
+          },
+        });
+      },
+
+      recibir: async (ctx: ContextoFlujo): Promise<Transicion> => {
+        const seleccion = ctx.mensaje.seleccionId ?? '';
+        const duplicado = leerFusionActual(ctx.datos);
+
+        if (!duplicado || seleccion !== OPCION_FUSION_OK) {
+          return {
+            tipo: 'ir',
+            pasoId: PASOS.agregar,
+            datos: {
+              [CLAVE_FUSION_ACTUAL]: null,
+              [CLAVE_AVISO_PLANTILLA]:
+                textos.cargarPlantilla.fusionCancelada(COMANDO_LISTO_PLANTILLA),
+            },
+          };
+        }
+
+        const esAdmin = ctx.usuarioId
+          ? await this.membresias.esAdminDeAcademia(ctx.usuarioId, duplicado.academiaId)
+          : false;
+
+        if (!esAdmin) {
+          return {
+            tipo: 'finalizar',
+            respuesta: { texto: textosComunes.soloAdmin('fusionar fichas duplicadas') },
+          };
+        }
+
+        const resultado = await this.ninos.fusionar(
+          duplicado.academiaId,
+          duplicado.candidatoPersonaId,
+          duplicado.creadoPersonaId,
+          ctx.usuarioId,
+        );
+
+        const aviso =
+          resultado.tipo === 'fusionado'
+            ? textos.cargarPlantilla.fusionado(resultado.principal.nombre, COMANDO_LISTO_PLANTILLA)
+            : textos.cargarPlantilla.fusionNoDisponible(COMANDO_LISTO_PLANTILLA);
+
+        return {
+          tipo: 'ir',
+          pasoId: PASOS.agregar,
+          datos: {
+            [CLAVE_FUSION_ACTUAL]: null,
+            [CLAVE_AVISO_PLANTILLA]: aviso,
+          },
+        };
+      },
+    };
+  }
+}
+
+function esDuplicadoAlta(valor: unknown): valor is DuplicadoDetectadoEnAlta {
+  if (typeof valor !== 'object' || valor === null) return false;
+  const obj = valor as Record<string, unknown>;
+
+  return (
+    typeof obj.academiaId === 'string' &&
+    typeof obj.creadoNombre === 'string' &&
+    typeof obj.creadoPersonaId === 'string' &&
+    typeof obj.candidatoPersonaId === 'string' &&
+    typeof obj.candidatoEquipoNombre === 'string' &&
+    (obj.fechaNacimiento === null || typeof obj.fechaNacimiento === 'string') &&
+    (obj.coincidencia === 'nombre_y_fecha' || obj.coincidencia === 'solo_nombre')
+  );
+}
+
+function leerDuplicadosAlta(datos: Record<string, unknown>): DuplicadoDetectadoEnAlta[] {
+  const crudo = datos[CLAVE_DUPLICADOS_ALTA];
+
+  return Array.isArray(crudo) ? crudo.filter(esDuplicadoAlta) : [];
+}
+
+function leerFusionActual(datos: Record<string, unknown>): DuplicadoDetectadoEnAlta | null {
+  const crudo = datos[CLAVE_FUSION_ACTUAL];
+
+  return esDuplicadoAlta(crudo) ? crudo : null;
 }

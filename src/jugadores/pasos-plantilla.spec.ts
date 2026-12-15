@@ -152,4 +152,74 @@ describe('pasoCargarPlantilla', () => {
     // Reactivar sí cuenta para el total, aunque no sea una ficha nueva.
     expect(t.datos?.[CLAVE_ALTAS]).toBe(1);
   });
+
+  it('cruza fecha de nacimiento: avisa si coincide y descarta si las fechas son distintas', async () => {
+    const equiposConAcademia = {
+      obtener: jest.fn().mockResolvedValue({ academiaId: 'ac1' }),
+    } as unknown as EquiposService;
+    const crearConFecha = jest
+      .fn()
+      .mockImplementation(
+        (
+          _equipoId: string,
+          nombre: string,
+          dorsal?: number,
+          _p?: string,
+          _tx?: unknown,
+          fechaNacimiento?: string,
+        ) =>
+          Promise.resolve({
+            id: 'j-nuevo',
+            personaId: 'p-nuevo',
+            nombre,
+            dorsal: dorsal ?? null,
+            activo: true,
+            fechaNacimiento: fechaNacimiento ?? null,
+          }),
+      );
+    const buscarVarios = jest.fn().mockResolvedValue([
+      {
+        jugadorId: 'jOtro',
+        personaId: 'p-otro',
+        nombre: 'Mateo',
+        dorsal: 9,
+        fechaNacimiento: '2015-05-12',
+        equipoId: 'eq-otro',
+        equipoNombre: 'Sub-11',
+        coincidencia: 'nombre_y_fecha',
+      },
+    ]);
+    const jugadoresMock = {
+      crear: crearConFecha,
+      buscarVariosEnAcademia: buscarVarios,
+      buscarPorNombreEnEquipo: jest.fn().mockResolvedValue(null),
+      reactivar,
+    } as unknown as JugadoresService;
+    const alDetectarDuplicados = jest
+      .fn()
+      .mockResolvedValue({ botones: [{ id: 'pl:fd:0', texto: '🔀 Fusionar Mateo' }] });
+
+    const pasoDup = pasoCargarPlantilla('plantilla', jugadoresMock, equiposConAcademia, {
+      claveEquipoId: 'equipoId',
+      alTerminar: () => ({ tipo: 'finalizar', respuesta: { texto: 'terminado' } }),
+      alDetectarDuplicados,
+    });
+
+    if (!pasoDup.recibir) throw new Error('el paso no recibe mensajes');
+
+    // Misma fecha → avisa con coincidencia de fecha y ofrece botón de fusión.
+    const tIgual = await pasoDup.recibir(contexto('Mateo, 10, 12/05/2015'));
+    if (tIgual.tipo !== 'repetir') throw new Error('esperaba repetir');
+    expect(tIgual.respuesta.texto).toContain('misma fecha de nacimiento');
+    expect(tIgual.respuesta.botones).toEqual([{ id: 'pl:fd:0', texto: '🔀 Fusionar Mateo' }]);
+    expect(alDetectarDuplicados).toHaveBeenCalledTimes(1);
+
+    // Fecha distinta → NO avisa falso positivo ni muestra botón de fusión.
+    alDetectarDuplicados.mockClear();
+    const tDistinta = await pasoDup.recibir(contexto('Mateo, 11, 20/08/2017'));
+    if (tDistinta.tipo !== 'repetir') throw new Error('esperaba repetir');
+    expect(tDistinta.respuesta.texto).not.toContain('❓');
+    expect(tDistinta.respuesta.botones).toBeUndefined();
+    expect(alDetectarDuplicados).not.toHaveBeenCalled();
+  });
 });

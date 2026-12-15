@@ -1,9 +1,11 @@
 import { sql } from 'drizzle-orm';
 import {
+  boolean,
   check,
   date,
   index,
   integer,
+  jsonb,
   pgTable,
   smallint,
   text,
@@ -135,5 +137,39 @@ export const pagosYako = pgTable(
   (t) => [
     index('idx_pagos_yako_factura').on(t.facturaId),
     check('pagos_yako_monto_check', sql`${t.monto} > 0`),
+  ],
+);
+
+export interface DetalleNinoAlertaCambio {
+  personaId: string;
+  nombre: string;
+  cambios: number;
+}
+
+/**
+ * Alertas internas para el equipo de Yako cuando una academia acumula muchos
+ * cambios de estado repetidos sobre los mismos niños (sección 6.4 del producto).
+ * Quedan guardadas para revisión y evitan repetir avisos todos los días.
+ */
+export const alertasCambiosEstado = pgTable(
+  'alertas_cambios_estado',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    academiaId: uuid('academia_id')
+      .notNull()
+      .references(() => academias.id, { onDelete: 'cascade' }),
+    fecha: date('fecha').notNull(),
+    cantidadNinos: integer('cantidad_ninos').notNull(),
+    totalCambios: integer('total_cambios').notNull(),
+    detalle: jsonb('detalle').$type<DetalleNinoAlertaCambio[]>().notNull(),
+    notificada: boolean('notificada').notNull().default(false),
+    creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_alertas_cambios_academia_fecha').on(t.academiaId, t.fecha.desc()),
+    check(
+      'alertas_cambios_estado_valores_check',
+      sql`${t.cantidadNinos} >= 1 and ${t.totalCambios} >= 1`,
+    ),
   ],
 );
