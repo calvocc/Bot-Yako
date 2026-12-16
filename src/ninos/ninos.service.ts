@@ -2,6 +2,7 @@ import { Injectable, Optional } from '@nestjs/common';
 import { and, asc, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { CacheRapidaService } from '../core/cache/cache-rapida.service';
 import { clavePlantillaActiva } from '../core/cache/claves-cache';
+import { EventosDominio } from '../core/eventos-dominio/eventos-dominio.service';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import {
   cuentasCobro,
@@ -86,6 +87,7 @@ export class NinosService {
   constructor(
     private readonly db: DbService,
     @Optional() private readonly cache?: CacheRapidaService,
+    @Optional() private readonly eventosDominio?: EventosDominio,
   ) {}
 
   async listar(academiaId: string, hoy: string = hoyLocal()): Promise<NinoAcademia[]> {
@@ -394,7 +396,9 @@ export class NinosService {
   ): Promise<ResultadoCambio> {
     await this.aplicarCierres(hoy, academiaId);
 
-    return this.db.db.transaction(async (tx) => {
+    let cambioEstadoId: string | null = null;
+
+    const resultado = await this.db.db.transaction(async (tx): Promise<ResultadoCambio> => {
       const persona = await this.bloquear(tx, academiaId, personaId);
 
       if (!persona) return { tipo: 'no_encontrado' };
@@ -413,10 +417,27 @@ export class NinosService {
         .update(personas)
         .set({ inactivacionProgramadaPara: hasta })
         .where(eq(personas.id, personaId));
-      await this.auditar(tx, personaId, 'programar_inactivacion', hasta, usuarioId);
+      cambioEstadoId = await this.auditar(
+        tx,
+        personaId,
+        'programar_inactivacion',
+        hasta,
+        usuarioId,
+      );
 
       return { tipo: 'inactivacion_programada', hasta };
     });
+
+    if (resultado.tipo === 'inactivacion_programada' && cambioEstadoId) {
+      await this.eventosDominio?.emitirSalidaNino({
+        academiaId,
+        personaId,
+        cambioEstadoId,
+        motivo: 'programada',
+      });
+    }
+
+    return resultado;
   }
 
   async cancelarInactivacion(
@@ -452,7 +473,11 @@ export class NinosService {
    */
   async aplicarCierres(hoy: string = hoyLocal(), academiaId?: string): Promise<number> {
     const vencidas = await this.db.db
-      .select({ id: personas.id, hasta: personas.inactivacionProgramadaPara })
+      .select({
+        id: personas.id,
+        academiaId: personas.academiaId,
+        hasta: personas.inactivacionProgramadaPara,
+      })
       .from(personas)
       .where(
         and(
@@ -465,7 +490,8 @@ export class NinosService {
 
     let aplicadas = 0;
 
-    for (const { id, hasta } of vencidas) {
+    for (const { id, academiaId: pAcademiaId, hasta } of vencidas) {
+      let cambioId: string | null = null;
       await this.db.db.transaction(async (tx) => {
         const [aplicada] = await tx
           .update(personas)
@@ -488,9 +514,18 @@ export class NinosService {
           .where(
             and(eq(personasPeriodosActivos.personaId, id), isNull(personasPeriodosActivos.hasta)),
           );
-        await this.auditar(tx, id, 'inactivar', hasta!, undefined);
+        cambioId = await this.auditar(tx, id, 'inactivar', hasta!, undefined);
         aplicadas++;
       });
+
+      if (cambioId && pAcademiaId) {
+        await this.eventosDominio?.emitirSalidaNino({
+          academiaId: pAcademiaId,
+          personaId: id,
+          cambioEstadoId: cambioId,
+          motivo: 'efectiva',
+        });
+      }
     }
 
     // Solo las que aplicó esta corrida: otra pudo ganarle o el admin cancelar.
@@ -805,9 +840,12 @@ export class NinosService {
     accion: typeof personasCambiosEstado.$inferInsert.accion,
     efectivoEn: string,
     usuarioId: string | undefined,
-  ): Promise<void> {
-    await tx
+  ): Promise<string> {
+    const [fila] = await tx
       .insert(personasCambiosEstado)
-      .values({ personaId, accion, efectivoEn, usuarioId: usuarioId ?? null });
+      .values({ personaId, accion, efectivoEn, usuarioId: usuarioId ?? null })
+      .returning({ id: personasCambiosEstado.id });
+
+    return fila.id;
   }
 }

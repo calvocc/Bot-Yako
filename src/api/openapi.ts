@@ -947,6 +947,73 @@ export function documentoOpenApi(): DocumentoOpenApi {
           responses: { '200': { description: 'Comunicados para la familia' } },
         },
       },
+      '/familia/autorizacion': {
+        get: {
+          summary: 'Estado de autorización Ley 1581 (preguntas cortas y encuestas) por hijo',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          responses: { '200': { description: 'Estado de autorización por hijo' } },
+        },
+        put: {
+          summary: 'Otorga o revoca autorización Ley 1581 para uno o todos los hijos vinculados',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['autorizado'],
+            properties: {
+              autorizado: { type: 'boolean' },
+              personaId: { type: 'string', format: 'uuid' },
+            },
+          }),
+          responses: { '200': { description: 'Autorización actualizada' } },
+        },
+      },
+      '/familia/preguntas': {
+        get: {
+          summary:
+            'Preguntas cortas, voz del niño y encuestas de salida pendientes para el panel de padres',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          responses: { '200': { description: 'Preguntas y encuestas pendientes' } },
+        },
+      },
+      '/familia/preguntas/{preguntaId}/responder': {
+        post: {
+          summary: 'Responde una pregunta corta o voz del niño desde el panel de padres',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('preguntaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['valorCodigo'],
+            properties: {
+              valorCodigo: { type: 'string', minLength: 1, maxLength: 40 },
+              textoLibre: { type: ['string', 'null'], maxLength: 500 },
+            },
+          }),
+          responses: { '201': { description: 'Respuesta guardada (con seguimiento opcional)' } },
+        },
+      },
+      '/familia/encuestas-salida/{encuestaId}/responder': {
+        post: {
+          summary: 'Responde la encuesta de salida (motivo principal, disfrute y si volverían)',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('encuestaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['motivoPrincipal', 'disfrute', 'volverian'],
+            properties: {
+              motivoPrincipal: { type: 'string', minLength: 1, maxLength: 40 },
+              motivoOtro: { type: ['string', 'null'], maxLength: 400 },
+              disfrute: { type: 'string', minLength: 1, maxLength: 40 },
+              volverian: { type: 'string', minLength: 1, maxLength: 40 },
+            },
+          }),
+          responses: { '201': { description: 'Encuesta de salida respondida' } },
+        },
+      },
       '/academias/{academiaId}/retencion/resumen': {
         get: {
           summary:

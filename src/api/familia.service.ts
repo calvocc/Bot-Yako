@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { and, asc, desc, eq, gte, inArray, ne } from 'drizzle-orm';
 import { CobrosService, type CuentaConEstado } from '../cobros/cobros.service';
 import { DbService } from '../db/db.service';
@@ -17,6 +17,7 @@ import { EntrenamientosService } from '../entrenamientos/entrenamientos.service'
 import { AmbitoService } from '../estadisticas/ambito';
 import { temporadaActual } from '../estadisticas/estadisticas.service';
 import { hoyLocal } from '../partidos/fechas';
+import { EncuestasService } from '../retencion/encuestas.service';
 
 export interface HijoFamiliaResumen {
   personaId: string;
@@ -111,6 +112,7 @@ export class FamiliaService {
     private readonly cobros: CobrosService,
     private readonly ambitos: AmbitoService,
     private readonly entrenamientos: EntrenamientosService,
+    @Optional() private readonly encuestas?: EncuestasService,
   ) {}
 
   async hijos(usuarioId: string, hoy: string = hoyLocal()): Promise<HijoFamiliaResumen[]> {
@@ -199,6 +201,13 @@ export class FamiliaService {
     const hijo = (await this.hijosVinculados(usuarioId, personaId))[0];
 
     if (!hijo) throw new NotFoundException('Hijo no encontrado');
+
+    void this.encuestas?.registrarActividadFamilia({
+      academiaId: hijo.academiaId,
+      usuarioId,
+      personaId: hijo.personaId,
+      tipo: 'ficha_panel',
+    });
 
     const equiposFicha: FichaHijoFamilia['equipos'] = [];
     const ultimosPartidos: FichaHijoFamilia['ultimosPartidos'] = [];
@@ -306,6 +315,15 @@ export class FamiliaService {
       });
     }
 
+    const academiasVistas = new Set(vinculos.map((h) => h.academiaId));
+    for (const academiaId of academiasVistas) {
+      void this.encuestas?.registrarActividadFamilia({
+        academiaId,
+        usuarioId,
+        tipo: 'pagos_panel',
+      });
+    }
+
     return resultado;
   }
 
@@ -318,6 +336,13 @@ export class FamiliaService {
     const hijo = (await this.hijosVinculados(usuarioId, personaId))[0];
 
     if (!hijo) throw new NotFoundException('Hijo no encontrado');
+
+    void this.encuestas?.registrarActividadFamilia({
+      academiaId: hijo.academiaId,
+      usuarioId,
+      personaId: hijo.personaId,
+      tipo: 'ficha_panel',
+    });
 
     if (fotoUrl === null) {
       await this.db.db

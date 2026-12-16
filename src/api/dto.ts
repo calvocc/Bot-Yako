@@ -409,3 +409,48 @@ export class ConfigurarRetencionDto {
   @Max(15)
   partidosSinMinutosAlerta?: number;
 }
+
+export class ActualizarAutorizacionFamiliaDto {
+  @IsBoolean()
+  autorizado!: boolean;
+
+  @IsOptional()
+  @IsUUID()
+  personaId?: string;
+}
+
+export class ResponderPreguntaFamiliaDto {
+  @Recortar()
+  @IsString()
+  @Length(1, 40)
+  valorCodigo!: string;
+
+  @IsOptional()
+  @Recortar()
+  @IsString()
+  @MaxLength(500)
+  textoLibre?: string | null;
+}
+
+export class ResponderEncuestaSalidaDto {
+  @Recortar()
+  @IsString()
+  @Length(1, 40)
+  motivoPrincipal!: string;
+
+  @IsOptional()
+  @Recortar()
+  @IsString()
+  @MaxLength(400)
+  motivoOtro?: string | null;
+
+  @Recortar()
+  @IsString()
+  @Length(1, 40)
+  disfrute!: string;
+
+  @Recortar()
+  @IsString()
+  @Length(1, 40)
+  volverian!: string;
+}

@@ -7,6 +7,7 @@ import {
   NotFoundException,
   Param,
   ParseUUIDPipe,
+  Post,
   Put,
   Query,
   Res,
@@ -16,9 +17,17 @@ import type { Response } from 'express';
 import { ComprobantesService } from '../cobros/comprobantes.service';
 import { nombreDeArchivo } from '../pdf/documento';
 import { renderizarPdf } from '../pdf/render';
+import { AutorizacionesService } from '../retencion/autorizaciones.service';
+import { EncuestasService } from '../retencion/encuestas.service';
 import { AutenticadoGuard, Sesion } from './autenticado.guard';
 import { ComunicadosService } from './comunicados.service';
-import { ActualizarFotoDto, TemporadaQuery } from './dto';
+import {
+  ActualizarAutorizacionFamiliaDto,
+  ActualizarFotoDto,
+  ResponderEncuestaSalidaDto,
+  ResponderPreguntaFamiliaDto,
+  TemporadaQuery,
+} from './dto';
 import { FamiliaService } from './familia.service';
 import type { SesionActiva } from './sesiones.service';
 
@@ -41,6 +50,8 @@ export class FamiliaController {
     private readonly familia: FamiliaService,
     private readonly comunicados: ComunicadosService,
     private readonly comprobantes: ComprobantesService,
+    private readonly autorizaciones: AutorizacionesService,
+    private readonly encuestas: EncuestasService,
   ) {}
 
   @Get('hijos')
@@ -116,5 +127,60 @@ export class FamiliaController {
   @Get('comunicados')
   async comunicadosFamilia(@Sesion() sesion: SesionActiva) {
     return { comunicados: await this.comunicados.listarParaFamilia(padre(sesion)) };
+  }
+
+  @Get('autorizacion')
+  async estadoAutorizacion(@Sesion() sesion: SesionActiva) {
+    return { hijos: await this.autorizaciones.estadoParaUsuario(padre(sesion)) };
+  }
+
+  @Put('autorizacion')
+  async actualizarAutorizacion(
+    @Sesion() sesion: SesionActiva,
+    @Body() cuerpo: ActualizarAutorizacionFamiliaDto,
+  ) {
+    const hijos = await this.autorizaciones.actualizarParaUsuario({
+      usuarioId: padre(sesion),
+      personaId: cuerpo.personaId,
+      autorizado: cuerpo.autorizado,
+      canal: 'panel',
+    });
+    return { hijos };
+  }
+
+  @Get('preguntas')
+  async preguntasPendientes(@Sesion() sesion: SesionActiva) {
+    return this.encuestas.pendientesParaUsuario(padre(sesion));
+  }
+
+  @Post('preguntas/:preguntaId/responder')
+  async responderPregunta(
+    @Sesion() sesion: SesionActiva,
+    @Param('preguntaId', uuid) preguntaId: string,
+    @Body() cuerpo: ResponderPreguntaFamiliaDto,
+  ) {
+    return this.encuestas.responderPregunta({
+      preguntaId,
+      usuarioId: padre(sesion),
+      valorCodigo: cuerpo.valorCodigo,
+      textoLibre: cuerpo.textoLibre,
+      canal: 'panel',
+    });
+  }
+
+  @Post('encuestas-salida/:encuestaId/responder')
+  async responderEncuestaSalida(
+    @Sesion() sesion: SesionActiva,
+    @Param('encuestaId', uuid) encuestaId: string,
+    @Body() cuerpo: ResponderEncuestaSalidaDto,
+  ) {
+    return this.encuestas.responderEncuestaSalida({
+      encuestaId,
+      usuarioId: padre(sesion),
+      motivoPrincipal: cuerpo.motivoPrincipal,
+      motivoOtro: cuerpo.motivoOtro,
+      disfrute: cuerpo.disfrute,
+      volverian: cuerpo.volverian,
+    });
   }
 }
