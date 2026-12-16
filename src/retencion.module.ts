@@ -2,6 +2,7 @@ import { Module, type OnModuleInit } from '@nestjs/common';
 import { CobrosModule } from './cobros.module';
 import { ConversacionModule } from './conversacion/conversacion.module';
 import { Router } from './conversacion/router.service';
+import { EventosDominioModule } from './core/eventos-dominio/eventos-dominio.module';
 import { EventosDominio } from './core/eventos-dominio/eventos-dominio.service';
 import { EstadisticasModule } from './estadisticas.module';
 import { RegistroAlertasRetencion } from './estadisticas/alertas-retencion.registro';
@@ -27,6 +28,7 @@ import { TareasDiarias } from './tareas/tareas-diarias';
  */
 @Module({
   imports: [
+    EventosDominioModule,
     ConversacionModule,
     IdentidadModule,
     EstadisticasModule,

@@ -7,7 +7,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
-import { and, desc, eq, gte, inArray, lt, lte, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, or } from 'drizzle-orm';
 import { ChannelRegistry } from '../channels/channel.registry';
 import type { Boton, Canal } from '../channels/channel.types';
 import { botonComando } from '../conversacion/comandos';
@@ -16,6 +16,7 @@ import { DbService } from '../db/db.service';
 import {
   academias,
   actividadFamilia,
+  acudientesContacto,
   encuestasSalida,
   entrenamientos,
   equipos,
@@ -531,6 +532,22 @@ export class EncuestasService {
         : null;
 
     await this.db.db.transaction(async (tx) => {
+      // Marcar respondida atómicamente antes de insertar para evitar 500 por doble toque simultáneo.
+      const [actualizada] = await tx
+        .update(preguntasFamilia)
+        .set({ estado: 'respondida' })
+        .where(
+          and(
+            eq(preguntasFamilia.id, preg.id),
+            or(eq(preguntasFamilia.estado, 'pendiente'), eq(preguntasFamilia.estado, 'enviada')),
+          ),
+        )
+        .returning({ id: preguntasFamilia.id });
+
+      if (!actualizada) {
+        throw new ConflictException('Esta pregunta ya fue respondida');
+      }
+
       await tx.insert(respuestasFamilia).values({
         preguntaId: preg.id,
         academiaId: preg.academiaId,
@@ -540,11 +557,6 @@ export class EncuestasService {
         canalRespuesta: entrada.canal,
         respondidaEn: ahora,
       });
-
-      await tx
-        .update(preguntasFamilia)
-        .set({ estado: 'respondida' })
-        .where(eq(preguntasFamilia.id, preg.id));
     });
 
     // Si la respuesta fue negativa, abrir de inmediato "¿Qué podríamos mejorar?".
@@ -871,12 +883,16 @@ export class EncuestasService {
       .from(personas)
       .innerJoin(
         personasPeriodosActivos,
-        and(eq(personasPeriodosActivos.personaId, personas.id), eq(personas.estado, 'activo')),
+        and(
+          eq(personasPeriodosActivos.personaId, personas.id),
+          isNull(personasPeriodosActivos.hasta),
+        ),
       )
       .where(
         and(
           eq(personas.academiaId, academiaId),
           eq(personas.estado, 'activo'),
+          isNull(personas.inactivacionProgramadaPara),
           lte(personasPeriodosActivos.desde, hoy),
         ),
       );
@@ -959,9 +975,22 @@ export class EncuestasService {
     referenciaId?: string;
     ahora: Date;
   }): Promise<boolean> {
-    const config = await this.retencion.obtenerConfiguracion(entrada.academiaId);
-    const destino = await this.destinoAcudienteDePersona(entrada.personaId);
-    const claveFamilia = destino ? `usr:${destino.usuarioId}` : `per:${entrada.personaId}`;
+    const [config, destino, semaforos] = await Promise.all([
+      this.retencion.obtenerConfiguracion(entrada.academiaId),
+      this.destinoAcudienteDePersona(entrada.personaId),
+      this.db.db
+        .select({
+          claveFamilia: semaforoFamilia.claveFamilia,
+          personaIds: semaforoFamilia.personaIds,
+        })
+        .from(semaforoFamilia)
+        .where(eq(semaforoFamilia.academiaId, entrada.academiaId)),
+    ]);
+    const claveDesdeSemaforo = semaforos.find((s) =>
+      s.personaIds.includes(entrada.personaId),
+    )?.claveFamilia;
+    const claveFamilia =
+      claveDesdeSemaforo ?? (destino ? `usr:${destino.usuarioId}` : `per:${entrada.personaId}`);
     const desdeHistorial = new Date(
       entrada.ahora.getTime() - VENTANA_HISTORIAL_PREGUNTAS_DIAS * 86_400_000,
     );
@@ -1070,19 +1099,42 @@ export class EncuestasService {
   private async destinoAcudienteDePersona(
     personaId: string,
   ): Promise<{ usuarioId: string; canal: Canal; chatId: string } | null> {
-    const [fila] = await this.db.db
-      .select({
-        usuarioId: usuariosJugadores.usuarioId,
-        canal: identidadesUsuario.canal,
-        chatId: identidadesUsuario.canalUserId,
-      })
-      .from(jugadores)
-      .innerJoin(usuariosJugadores, eq(usuariosJugadores.jugadorId, jugadores.id))
-      .innerJoin(identidadesUsuario, eq(identidadesUsuario.usuarioId, usuariosJugadores.usuarioId))
-      .where(eq(jugadores.personaId, personaId))
-      .limit(1);
+    const [porJugador, porContacto] = await Promise.all([
+      this.db.db
+        .select({
+          usuarioId: usuariosJugadores.usuarioId,
+          canal: identidadesUsuario.canal,
+          chatId: identidadesUsuario.canalUserId,
+        })
+        .from(jugadores)
+        .innerJoin(usuariosJugadores, eq(usuariosJugadores.jugadorId, jugadores.id))
+        .innerJoin(
+          identidadesUsuario,
+          eq(identidadesUsuario.usuarioId, usuariosJugadores.usuarioId),
+        )
+        .where(eq(jugadores.personaId, personaId))
+        .orderBy(asc(usuariosJugadores.usuarioId)),
+      this.db.db
+        .select({
+          usuarioId: identidadesUsuario.usuarioId,
+          canal: identidadesUsuario.canal,
+          chatId: identidadesUsuario.canalUserId,
+        })
+        .from(acudientesContacto)
+        .innerJoin(
+          identidadesUsuario,
+          eq(identidadesUsuario.usuarioId, acudientesContacto.usuarioId),
+        )
+        .where(
+          and(eq(acudientesContacto.personaId, personaId), isNotNull(acudientesContacto.usuarioId)),
+        )
+        .orderBy(asc(identidadesUsuario.usuarioId)),
+    ]);
 
-    return fila ?? null;
+    const combinados = [...porJugador, ...porContacto].sort((a, b) =>
+      a.usuarioId.localeCompare(b.usuarioId),
+    );
+    return combinados[0] ?? null;
   }
 
   private async enviarMensajeCanal(
