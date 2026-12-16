@@ -265,9 +265,10 @@ mismo proyecto **Yako**, como la aplicación `yako-panel`:
 - El repositorio es privado: Dokploy lo lee con la llave `yako-panel (deploy key GitHub)`, cargada en
   GitHub como deploy key **de solo lectura** (`Dokploy yako-panel`). Para cambiarla, generar otra en
   Dokploy → SSH Keys y reemplazarla en GitHub → Settings → Deploy keys.
-- **Redespliegue**: hoy es manual (Dokploy → yako-panel → Deploy). Para que un push a `main` lo
-  dispare, agregar en GitHub → Settings → Webhooks la URL del webhook que muestra Dokploy en la
-  pestaña Deployments, con el evento `push`.
+- **Redespliegue automático**: cada push a `main` de yako-panel lo despliega solo. GitHub avisa a
+  Dokploy con un webhook (yako-panel → Settings → Webhooks, evento `push`, JSON) cuya URL es la que
+  muestra Dokploy en la pestaña Deployments; esa URL dispara despliegues, así que no se comparte. Si
+  se regenera en Dokploy, hay que actualizarla en GitHub. También se puede lanzar a mano con Deploy.
 - El servidor del panel llama a la API con `Authorization: Bearer`, así que no le aplican las
   restricciones de cookie entre sitios de la sección anterior y `PANEL_ORIGEN` no hace falta.
 - **Ingreso provisional**: se abre una sesión desde la terminal de `yako-bot` en Dokploy
