@@ -157,3 +157,52 @@ export const estadoIntentoIngresoEnum = pgEnum('estado_intento_ingreso', [
 
 /** Propósito de un reto criptográfico temporal de WebAuthn (passkey). */
 export const propositoRetoPasskeyEnum = pgEnum('proposito_reto_passkey', ['registro', 'ingreso']);
+
+/** Color del semáforo de retención por familia (Fase 3). */
+export const colorSemaforoEnum = pgEnum('color_semaforo', ['verde', 'amarillo', 'rojo']);
+
+/** Tendencia del riesgo de retiro comparada contra hace 7 días (Fase 3). */
+export const tendenciaSemaforoEnum = pgEnum('tendencia_semaforo', [
+  'empeorando',
+  'estable',
+  'mejorando',
+]);
+
+/** Autorizaciones explícitas del acudiente (Ley 1581). */
+export const tipoAutorizacionAcudienteEnum = pgEnum('tipo_autorizacion_acudiente', [
+  'datos_y_encuestas',
+  'foto_menor',
+]);
+
+/** Canal por el cual interactúa una familia con Yako (mensajería o panel web). */
+export const canalInteraccionFamiliaEnum = pgEnum('canal_interaccion_familia', [
+  'telegram',
+  'whatsapp',
+  'panel',
+]);
+
+/** Momento/tipo de pregunta corta enviada a una familia (Fase 3). */
+export const tipoPreguntaFamiliaEnum = pgEnum('tipo_pregunta_familia', [
+  'primer_mes',
+  'post_partido_pocos_minutos',
+  'nps_trimestral',
+  'seguimiento_mejora',
+  'voz_nino',
+]);
+
+/** Ciclo de vida de una pregunta o encuesta de salida. */
+export const estadoPreguntaFamiliaEnum = pgEnum('estado_pregunta_familia', [
+  'pendiente',
+  'enviada',
+  'respondida',
+  'expirada',
+]);
+
+/** Interacciones ligeras de una familia con reportes/ficha (señal de vínculo). */
+export const tipoActividadFamiliaEnum = pgEnum('tipo_actividad_familia', [
+  'ficha_panel',
+  'pdf_nino',
+  'pdf_partido',
+  'carta_mvp',
+  'pagos_panel',
+]);

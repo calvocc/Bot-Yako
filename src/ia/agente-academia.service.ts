@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { and, asc, eq, gte, inArray, lte } from 'drizzle-orm';
 import { CobrosService } from '../cobros/cobros.service';
 import { TypedConfigService } from '../config/config.service';
@@ -25,6 +25,7 @@ import { condicionJugadorVisible } from '../jugadores/visibilidad';
 import { detectarDuplicadosAcademia } from '../ninos/duplicados';
 import { NinosService } from '../ninos/ninos.service';
 import { hoyLocal, inicioDelDiaLocal } from '../partidos/fechas';
+import { RetencionService } from '../retencion/retencion.service';
 import type { IntercambioIa, ResultadoPregunta } from './agente.service';
 import { ConsultasIaRepo } from './consultas-ia.repo';
 import {
@@ -85,6 +86,7 @@ export class AgenteAcademiaService {
     private readonly facturacion: FacturacionService,
     private readonly consultas: ConsultasIaRepo,
     private readonly config: TypedConfigService,
+    @Optional() private readonly retencion?: RetencionService,
   ) {}
 
   get activo(): boolean {
@@ -237,6 +239,7 @@ export class AgenteAcademiaService {
       estimadoYako,
       facturasYako,
       descuentosFilas,
+      resumenRetencion,
     ] = await Promise.all([
       this.db.db
         .select({ id: academias.id, nombre: academias.nombre })
@@ -270,6 +273,14 @@ export class AgenteAcademiaService {
         .from(descuentosNino)
         .innerJoin(personas, eq(personas.id, descuentosNino.personaId))
         .where(and(eq(personas.academiaId, academiaId), eq(personas.estado, 'activo'))),
+      this.retencion
+        ? this.retencion.resumenParaIa(academiaId, hoy).catch((err) => {
+            this.logger.warn(
+              `No se pudo cargar resumen de retención para IA: ${err instanceof Error ? err.message : String(err)}`,
+            );
+            return undefined;
+          })
+        : Promise.resolve(undefined),
     ]);
 
     if (!academia) throw new Error('Academia no encontrada');
@@ -548,6 +559,7 @@ export class AgenteAcademiaService {
         facturasPendientes: pendientesYako.length,
         totalPendienteYako: pendientesYako.reduce((s, f) => s + f.total, 0),
       },
+      ...(resumenRetencion ? { retencion: resumenRetencion } : {}),
     };
 
     return { datos, seudonimos, personaPorJugadorId };

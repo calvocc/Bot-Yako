@@ -11,6 +11,7 @@ import { FacturacionModule } from '../facturacion.module';
 import { IdentidadModule } from '../identidad/identidad.module';
 import { MembresiasService } from '../identidad/membresias.service';
 import { OrganizacionModule } from '../organizacion.module';
+import { RetencionModule } from '../retencion.module';
 import { META_BASE_URL, OpenAiAdaptador } from './adaptadores/openai.adaptador';
 import { AgenteService } from './agente.service';
 import { AgenteAcademiaService } from './agente-academia.service';
@@ -72,6 +73,7 @@ export function proveedorDesdeConfig(config: TypedConfigService): ProveedorIa {
     EntrenamientosModule,
     FacturacionModule,
     CobrosModule,
+    RetencionModule,
   ],
   providers: [
     { provide: ProveedorIa, useFactory: proveedorDesdeConfig, inject: [TypedConfigService] },

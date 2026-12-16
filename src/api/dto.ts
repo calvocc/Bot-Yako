@@ -360,3 +360,52 @@ export class CalificarIaAcademiaDto {
   @IsIn([1, -1])
   calificacion!: 1 | -1;
 }
+
+export class RegistrarSeguimientoRetencionDto {
+  @Recortar()
+  @IsString()
+  @Length(2, 500)
+  nota!: string;
+}
+
+export class ConfigurarRetencionDto {
+  @IsOptional()
+  @IsBoolean()
+  activo?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(10)
+  maxPreguntasMes?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  vozNinoActiva?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  encuestaSalidaActiva?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  entrenadorVeRespuestas?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(90)
+  diasMoraAlerta?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(10)
+  @Max(95)
+  pctAsistenciaAlerta?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(15)
+  partidosSinMinutosAlerta?: number;
+}

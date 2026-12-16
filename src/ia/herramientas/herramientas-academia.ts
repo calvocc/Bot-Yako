@@ -5,6 +5,7 @@ import { calidadRegistro, evolucionMarcador, golesPorTramo } from '../../estadis
 import { resultadosDe } from '../../estadisticas/rendimiento';
 import type { EstadoCuenta } from '../../facturacion/cuenta';
 import { marcadorDe } from '../../partidos/partido.mapper';
+import type { ResumenRetencionIa } from '../../retencion/retencion.service';
 import type { HerramientaIa } from '../proveedor-ia';
 import type { Seudonimos } from '../seudonimos';
 
@@ -65,6 +66,7 @@ export interface DatosAcademiaIa {
     facturasPendientes: number;
     totalPendienteYako: number;
   };
+  retencion?: ResumenRetencionIa;
 }
 
 const ORDEN_EQUIPOS = [
@@ -466,12 +468,31 @@ export class HerramientasAcademia {
       .filter((eq) => eq.entrenamientosUltimos30Dias === 0 && eq.plantillaActiva > 0)
       .map((eq) => ({ equipo: eq.nombre, entrenadores: eq.entrenadores }));
 
+    const semaforoRetencion = this.datos.retencion
+      ? {
+          conteo: this.datos.retencion.conteo,
+          familiasEnRiesgo: this.datos.retencion.familiasEnRiesgo.map((f) => ({
+            color: f.color,
+            score: f.score,
+            tendencia: f.tendencia,
+            ninos: f.personaIds.map((pid) => this.aliasDePersona(pid)),
+            equipos: f.equipos,
+            causaPrincipal: f.causaPrincipal,
+            accionSugerida: f.accionSugerida,
+            tuvoSeguimientoReciente: f.tuvoSeguimientoReciente,
+          })),
+          alertasEstructuralesPorEquipo: this.datos.retencion.alertasEstructurales,
+          motivosRetiro: this.datos.retencion.motivosRetiro,
+        }
+      : undefined;
+
     return {
       deportivas,
       retencion: {
         riesgoAlto: riesgoAltoRetencion.slice(0, 10),
         salidasProgramadas,
         bajaAsistencia,
+        ...(semaforoRetencion ? { semaforo: semaforoRetencion } : {}),
       },
       cartera: {
         morososUrgentes,

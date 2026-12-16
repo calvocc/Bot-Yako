@@ -177,6 +177,23 @@ function datosPrueba(): {
       facturasPendientes: 0,
       totalPendienteYako: 0,
     },
+    retencion: {
+      conteo: { rojo: 1, amarillo: 0, verde: 1, salidaProgramada: 0 },
+      familiasEnRiesgo: [
+        {
+          color: 'rojo',
+          score: 78,
+          tendencia: 'empeorando',
+          personaIds: ['p-2'],
+          equipos: ['Sub-13'],
+          causaPrincipal: 'Lleva 3 entrenamientos seguidos sin asistir',
+          accionSugerida: 'Escribir hoy a la familia',
+          tuvoSeguimientoReciente: false,
+        },
+      ],
+      alertasEstructurales: [],
+      motivosRetiro: [{ motivo: 'minutos', cantidad: 2 }],
+    },
   };
 
   return { datos, seudonimos, personaPorJugador };
@@ -204,7 +221,13 @@ describe('HerramientasAcademia', () => {
     expect(porSede.grupos.map((g) => g.nombre)).toEqual(['Norte', 'Sur']);
 
     const alertas = h.ejecutar('alertas_academia', {}) as {
-      retencion: { riesgoAlto: Array<{ nino: string; senales: string[] }> };
+      retencion: {
+        riesgoAlto: Array<{ nino: string; senales: string[] }>;
+        semaforo?: {
+          conteo: { rojo: number };
+          familiasEnRiesgo: Array<{ ninos: string[]; score: number; color: string }>;
+        };
+      };
       operativas: {
         duplicadosPendientes: number;
         equiposSinEntrenamientosUltimos30Dias: unknown[];
@@ -214,6 +237,10 @@ describe('HerramientasAcademia', () => {
     expect(alertas.retencion.riesgoAlto).toHaveLength(1);
     expect(alertas.retencion.riesgoAlto[0].nino).toBe(seudonimos.alias('p-2'));
     expect(alertas.retencion.riesgoAlto[0].senales.length).toBe(4);
+    expect(alertas.retencion.semaforo?.conteo.rojo).toBe(1);
+    expect(alertas.retencion.semaforo?.familiasEnRiesgo[0].ninos).toEqual([
+      seudonimos.alias('p-2'),
+    ]);
     expect(alertas.operativas.duplicadosPendientes).toBe(1);
     expect(alertas.operativas.equiposSinEntrenamientosUltimos30Dias).toHaveLength(1);
 

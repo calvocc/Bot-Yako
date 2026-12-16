@@ -6,6 +6,7 @@ import { Router } from './conversacion/router.service';
 import { EstadisticasHandler } from './estadisticas/estadisticas.handler';
 import { EstadisticasService } from './estadisticas/estadisticas.service';
 import { AlertasFlujo, FLUJO_ALERTAS } from './estadisticas/alertas.flujo';
+import { RegistroAlertasRetencion } from './estadisticas/alertas-retencion.registro';
 import { AmbitoService } from './estadisticas/ambito';
 import { RegistroAnalisis } from './estadisticas/analisis';
 import { FLUJO_STATS_PARTIDOS, StatsPartidosFlujo } from './estadisticas/stats-partidos.flujo';
@@ -42,12 +43,13 @@ import { COMANDO_PDF, PdfService } from './pdf/pdf.service';
     AmbitoService,
     StatsFlujo,
     AlertasFlujo,
+    RegistroAlertasRetencion,
     RegistroAnalisis,
     PdfService,
     { provide: AlmacenPdf, useClass: AlmacenPdfPostgres },
   ],
   // La IA (`src/ia`) y la API del panel (`src/api`) leen los mismos datos que `/stats`.
-  exports: [AmbitoService, EstadisticasService, RegistroAnalisis],
+  exports: [AmbitoService, EstadisticasService, RegistroAnalisis, RegistroAlertasRetencion],
 })
 export class EstadisticasModule implements OnModuleInit {
   constructor(

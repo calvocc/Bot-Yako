@@ -57,6 +57,12 @@ describe('documentoOpenApi', () => {
       '/familia/pagos/{pagoId}/comprobante',
       '/familia/hijos/{personaId}/paz-y-salvo',
       '/familia/comunicados',
+      '/academias/{academiaId}/retencion/resumen',
+      '/academias/{academiaId}/retencion/familias',
+      '/academias/{academiaId}/retencion/familias/{semaforoId}',
+      '/academias/{academiaId}/retencion/familias/{semaforoId}/seguimientos',
+      '/academias/{academiaId}/retencion/recalcular',
+      '/academias/{academiaId}/retencion/configuracion',
       '/openapi.json',
     ];
 
