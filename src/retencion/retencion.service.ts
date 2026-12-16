@@ -1,5 +1,5 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { and, asc, desc, eq, gte, inArray, lte, notInArray } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lt, lte, notInArray } from 'drizzle-orm';
 import { CobrosService } from '../cobros/cobros.service';
 import { DbService } from '../db/db.service';
 import {
@@ -48,6 +48,7 @@ import { agruparFamilias } from './familias';
 
 const EQUIPOS_EN_PARALELO = 4;
 const VENTANA_RESPUESTAS_DIAS = 45;
+const VENTANA_VOZ_NINO_DIAS = 90;
 const VENTANA_ACTIVIDAD_DIAS = 180;
 
 export interface ConfiguracionRetencionVista {
@@ -300,6 +301,7 @@ export class RetencionService {
     const hace90d = restarDiasIso(hoy, 90);
     const hace7d = restarDiasIso(hoy, 7);
     const desdeRespuestas = new Date(ahora.getTime() - VENTANA_RESPUESTAS_DIAS * 86_400_000);
+    const desdeVozNino = new Date(ahora.getTime() - VENTANA_VOZ_NINO_DIAS * 86_400_000);
     const desdeActividad = new Date(ahora.getTime() - VENTANA_ACTIVIDAD_DIAS * 86_400_000);
 
     const [[academia], config, personasActivas, equiposFilas, cartera, configCobros, existentes] =
@@ -354,6 +356,7 @@ export class RetencionService {
       entrenosFilas,
       presentesFilas,
       cuentasPagadasFilas,
+      cuentasVencidasFilas,
       respuestasFilas,
       semaforosPreviosHistorial,
       seguimientosPrevios,
@@ -443,6 +446,17 @@ export class RetencionService {
         )
         .orderBy(desc(cuentasCobro.anio), desc(cuentasCobro.mes)),
       this.db.db
+        .select({ personaId: cuentasCobro.personaId })
+        .from(cuentasCobro)
+        .where(
+          and(
+            eq(cuentasCobro.academiaId, academiaId),
+            eq(cuentasCobro.estado, 'pendiente'),
+            inArray(cuentasCobro.personaId, personaIds),
+            lt(cuentasCobro.venceEn, hoy),
+          ),
+        ),
+      this.db.db
         .select({
           personaId: respuestasFamilia.personaId,
           tipoPregunta: preguntasFamilia.tipo,
@@ -455,7 +469,7 @@ export class RetencionService {
           and(
             eq(respuestasFamilia.academiaId, academiaId),
             inArray(respuestasFamilia.personaId, personaIds),
-            gte(respuestasFamilia.respondidaEn, desdeRespuestas),
+            gte(respuestasFamilia.respondidaEn, desdeVozNino),
           ),
         )
         .orderBy(desc(respuestasFamilia.respondidaEn)),
@@ -624,6 +638,15 @@ export class RetencionService {
       }
     }
 
+    // Conteo exacto de cuentas realmente vencidas (`vence_en < hoy`), excluyendo cobros aún en plazo.
+    const cuentasVencidasPorPersona = new Map<string, number>();
+    for (const c of cuentasVencidasFilas) {
+      cuentasVencidasPorPersona.set(
+        c.personaId,
+        (cuentasVencidasPorPersona.get(c.personaId) ?? 0) + 1,
+      );
+    }
+
     // Respuestas recientes por persona.
     const respuestasPorPersona = new Map<
       string,
@@ -673,12 +696,29 @@ export class RetencionService {
     let enRojo = 0;
     let enAmarillo = 0;
     let avisosEnviados = 0;
-    const clavesVigentes: string[] = [];
+    const clavesVigentes = unidades.map((u) => u.claveFamilia);
+    const clavesVigentesSet = new Set(clavesVigentes);
+    // Filas cuya clave cambiará (ej. `per:<id>` -> `usr:<id>` al vincular acudiente):
+    // preservamos sus seguimientos, historial y `ultimoAvisoEn` antes de limpiarlas.
+    const obsoletas = existentes.filter((e) => !clavesVigentesSet.has(e.claveFamilia));
+    const obsoletasMigradas = new Set<string>();
 
     for (const unidad of unidades) {
-      clavesVigentes.push(unidad.claveFamilia);
       const previo = existentePorClave.get(unidad.claveFamilia) ?? null;
-      const scoreHace7d = previo ? (score7dPorSemaforo.get(previo.id) ?? null) : null;
+      const antecesoras = obsoletas.filter(
+        (o) =>
+          !obsoletasMigradas.has(o.id) &&
+          o.personaIds.some((pid) => unidad.personaIds.includes(pid)),
+      );
+      const idsReferencia = [...(previo ? [previo.id] : []), ...antecesoras.map((a) => a.id)];
+
+      let scoreHace7d: number | null = null;
+      for (const refId of idsReferencia) {
+        const s7 = score7dPorSemaforo.get(refId);
+        if (s7 !== undefined && (scoreHace7d === null || s7 > scoreHace7d)) {
+          scoreHace7d = s7;
+        }
+      }
 
       const ultimaAct = unidad.acudienteUsuarioId
         ? (ultimaActividadPorUsuario.get(unidad.acudienteUsuarioId) ?? null)
@@ -705,12 +745,13 @@ export class RetencionService {
         const abierto = periodos.find((pr) => pr.hasta === null);
         const diasEnAcademia = abierto ? diasEntreIso(abierto.desde, hoy) : null;
 
-        // Asistencia últimos 30d, previos 31–90d y racha de ausencias.
+        // Asistencia últimos 30d, previos 31–90d y racha de ausencias (solo desde ingreso del niño).
         const asistencia = calcularAsistenciaNino(
           fichas,
           entrenosPorEquipo,
           presentesPorEntreno,
           hace30d,
+          abierto?.desde ?? null,
         );
 
         // Minutos y participación deportiva (tomando el peor equipo si juega en varios).
@@ -723,10 +764,13 @@ export class RetencionService {
           ultimasPagadas.length >= 2 &&
           ultimasPagadas.slice(0, 2).every((m) => m === 'pronto_pago' || m === 'en_fecha');
         const diasAtrasoMaximo = pend?.diasAtraso ?? 0;
-        const cuentasVencidas = pend && pend.diasAtraso > 0 ? pend.cuentas : 0;
+        const cuentasVencidas = cuentasVencidasPorPersona.get(personaId) ?? 0;
 
-        // Satisfacción directa.
-        const satisfaccion = extraerSatisfaccionNino(respuestasPorPersona.get(personaId) ?? []);
+        // Satisfacción directa (45d preguntas cortas, 90d racha de voz del niño).
+        const satisfaccion = extraerSatisfaccionNino(
+          respuestasPorPersona.get(personaId) ?? [],
+          desdeRespuestas,
+        );
 
         return {
           personaId,
@@ -758,6 +802,12 @@ export class RetencionService {
       const equipoIdsArr = [...equipoIdsSet].sort();
       const sedeIdsArr = [...sedeIdsSet].sort();
 
+      // Si esta unidad absorbió una o más filas obsoletas (p. ej. el acudiente se vinculó
+      // y `claveFamilia` pasó de `per:<id>` a `usr:<id>`), heredar aviso y migrar seguimientos/historial.
+      const avisoHeredado = antecesoras
+        .filter((a) => a.ultimoAvisoEn !== null)
+        .sort((a, b) => b.ultimoAvisoEn!.getTime() - a.ultimoAvisoEn!.getTime())[0];
+
       const [guardado] = await this.db.db
         .insert(semaforoFamilia)
         .values({
@@ -777,6 +827,9 @@ export class RetencionService {
           causaPrincipal: evaluacion.causaPrincipal,
           accionSugerida: evaluacion.accionSugerida,
           senales: evaluacion.senales,
+          ultimoAvisoEn: avisoHeredado?.ultimoAvisoEn ?? null,
+          ultimoAvisoScore: avisoHeredado?.ultimoAvisoScore ?? null,
+          ultimoAvisoColor: avisoHeredado?.ultimoAvisoColor ?? null,
           calculadoEn: ahora,
         })
         .onConflictDoUpdate({
@@ -805,6 +858,63 @@ export class RetencionService {
           ultimoAvisoScore: semaforoFamilia.ultimoAvisoScore,
         });
 
+      if (antecesoras.length > 0) {
+        const idsAntecesoras = antecesoras.map((a) => a.id);
+        for (const idAnt of idsAntecesoras) obsoletasMigradas.add(idAnt);
+
+        // Re-apuntar seguimientos "Hablé con la familia" para que no se pierdan al borrar la fila vieja.
+        await this.db.db
+          .update(seguimientosFamilia)
+          .set({ semaforoId: guardado.id })
+          .where(inArray(seguimientosFamilia.semaforoId, idsAntecesoras));
+
+        // Copiar historial diario previo sin colisionar fechas existentes.
+        const historialAnt = await this.db.db
+          .select({
+            fecha: semaforoFamiliaHistorial.fecha,
+            color: semaforoFamiliaHistorial.color,
+            score: semaforoFamiliaHistorial.score,
+            causaPrincipal: semaforoFamiliaHistorial.causaPrincipal,
+          })
+          .from(semaforoFamiliaHistorial)
+          .where(inArray(semaforoFamiliaHistorial.semaforoId, idsAntecesoras));
+
+        if (historialAnt.length > 0) {
+          await this.db.db
+            .insert(semaforoFamiliaHistorial)
+            .values(
+              historialAnt.map((h) => ({
+                academiaId,
+                semaforoId: guardado.id,
+                fecha: h.fecha,
+                color: h.color,
+                score: h.score,
+                causaPrincipal: h.causaPrincipal,
+              })),
+            )
+            .onConflictDoNothing({
+              target: [semaforoFamiliaHistorial.semaforoId, semaforoFamiliaHistorial.fecha],
+            });
+        }
+
+        // Si la fila ya existía (fusión de hermanos) pero la antecesora tenía un aviso más reciente, preservarlo.
+        if (
+          avisoHeredado?.ultimoAvisoEn &&
+          (!guardado.ultimoAvisoEn || avisoHeredado.ultimoAvisoEn > guardado.ultimoAvisoEn)
+        ) {
+          await this.db.db
+            .update(semaforoFamilia)
+            .set({
+              ultimoAvisoEn: avisoHeredado.ultimoAvisoEn,
+              ultimoAvisoScore: avisoHeredado.ultimoAvisoScore,
+              ultimoAvisoColor: avisoHeredado.ultimoAvisoColor,
+            })
+            .where(eq(semaforoFamilia.id, guardado.id));
+          guardado.ultimoAvisoEn = avisoHeredado.ultimoAvisoEn;
+          guardado.ultimoAvisoScore = avisoHeredado.ultimoAvisoScore;
+        }
+      }
+
       // Snapshot diario idempotente (alimenta tendencia de 7d e historial).
       await this.db.db
         .insert(semaforoFamiliaHistorial)
@@ -826,7 +936,13 @@ export class RetencionService {
         });
 
       if (opciones.enviarAvisos && config.activo) {
-        const ultSeg = ultimoSeguimientoPorSemaforo.get(guardado.id) ?? null;
+        let ultSeg = ultimoSeguimientoPorSemaforo.get(guardado.id) ?? null;
+        for (const ant of antecesoras) {
+          const segAnt = ultimoSeguimientoPorSemaforo.get(ant.id);
+          if (segAnt && (!ultSeg || segAnt.creadoEn > ultSeg.creadoEn)) {
+            ultSeg = segAnt;
+          }
+        }
         const avisar = debeAvisarDirector({
           colorActual: evaluacion.color,
           scoreActual: evaluacion.score,
@@ -1421,11 +1537,12 @@ export class RetencionService {
   }
 }
 
-function calcularAsistenciaNino(
+export function calcularAsistenciaNino(
   fichas: readonly { jugadorId: string; equipoId: string }[],
   entrenosPorEquipo: ReadonlyMap<string, { id: string; fecha: string }[]>,
   presentesPorEntreno: ReadonlyMap<string, Set<string>>,
   hace30d: string,
+  fechaIngreso: string | null = null,
 ): DatosNinoRiesgo['asistencia'] {
   let recientesTotal = 0;
   let recientesPresentes = 0;
@@ -1436,6 +1553,7 @@ function calcularAsistenciaNino(
   for (const ficha of fichas) {
     const sesionesEq = entrenosPorEquipo.get(ficha.equipoId) ?? [];
     for (const ses of sesionesEq) {
+      if (fechaIngreso && ses.fecha < fechaIngreso) continue;
       const presente = presentesPorEntreno.get(ses.id)?.has(ficha.jugadorId) ?? false;
       historialSesiones.push({ fecha: ses.fecha, presente });
       if (ses.fecha >= hace30d) {
@@ -1521,14 +1639,16 @@ function calcularMinutosNino(
   return mejorMuestra;
 }
 
-function extraerSatisfaccionNino(
+export function extraerSatisfaccionNino(
   respuestas: readonly { tipoPregunta: string; valorCodigo: string; respondidaEn: Date }[],
+  desdeRespuestasCortas: Date,
 ): DatosNinoRiesgo['satisfaccion'] {
   let respuestaNegativaFuerte: { codigo: string; detalle: string } | null = null;
   let respuestaTibia: { codigo: string; detalle: string } | null = null;
 
   for (const r of respuestas) {
     if (r.tipoPregunta === 'voz_nino' || r.tipoPregunta === 'seguimiento_mejora') continue;
+    if (r.respondidaEn < desdeRespuestasCortas) continue;
     const v = r.valorCodigo;
     if (!respuestaNegativaFuerte && (v === 'mal' || v === 'no' || v === '1' || v === '2')) {
       respuestaNegativaFuerte = {

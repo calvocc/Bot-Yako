@@ -6,6 +6,7 @@ import {
   type DatosNinoRiesgo,
 } from './calculo-riesgo';
 import { agruparFamilias } from './familias';
+import { calcularAsistenciaNino, extraerSatisfaccionNino } from './retencion.service';
 
 function ninoBase(parcial: Partial<DatosNinoRiesgo> = {}): DatosNinoRiesgo {
   return {
@@ -443,5 +444,67 @@ describe('motor de cálculo de riesgo de retiro', () => {
         familiasEnRojo: 1,
       },
     ]);
+  });
+
+  it('ignora entrenamientos previos a la fecha de ingreso del niño', () => {
+    const entrenos = new Map([
+      [
+        'eq1',
+        [
+          { id: 'e4', fecha: '2026-12-14' },
+          { id: 'e3', fecha: '2026-12-11' },
+          { id: 'e2', fecha: '2026-12-04' },
+          { id: 'e1', fecha: '2026-12-01' },
+        ],
+      ],
+    ]);
+    const presentes = new Map([
+      ['e4', new Set(['j1'])],
+      ['e3', new Set(['j1'])],
+    ]);
+
+    const res = calcularAsistenciaNino(
+      [{ jugadorId: 'j1', equipoId: 'eq1' }],
+      entrenos,
+      presentes,
+      '2026-11-16',
+      '2026-12-10',
+    );
+
+    expect(res.recientesTotal).toBe(2);
+    expect(res.recientesPresentes).toBe(2);
+    expect(res.rachaAusencias).toBe(0);
+  });
+
+  it('aplica ventana de 45 días a preguntas cortas pero conserva racha de voz del niño en 90 días', () => {
+    const desde45d = new Date('2026-11-01T00:00:00Z');
+    const res = extraerSatisfaccionNino(
+      [
+        {
+          tipoPregunta: 'voz_nino',
+          valorCodigo: 'triste',
+          respondidaEn: new Date('2026-12-10T00:00:00Z'),
+        },
+        {
+          tipoPregunta: 'voz_nino',
+          valorCodigo: 'triste',
+          respondidaEn: new Date('2026-11-20T00:00:00Z'),
+        },
+        {
+          tipoPregunta: 'voz_nino',
+          valorCodigo: 'triste',
+          respondidaEn: new Date('2026-10-25T00:00:00Z'),
+        },
+        {
+          tipoPregunta: 'primer_mes',
+          valorCodigo: 'mal',
+          respondidaEn: new Date('2026-10-15T00:00:00Z'),
+        },
+      ],
+      desde45d,
+    );
+
+    expect(res.rachaTristeVozNino).toBe(3);
+    expect(res.respuestaNegativaFuerte).toBeNull();
   });
 });
