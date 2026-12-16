@@ -12,21 +12,30 @@ Decisiones que siguen vigentes:
 - Panel en Next.js que consume la API de Yako (NestJS), nunca Supabase directo. Vive en su propio repositorio: calvocc/yako-panel (sección 3g).
 - Postgres portable: nada de Supabase Auth, Storage ni PostgREST en código nuevo. Hoy el código no usa nada de Supabase.
 
-## Estado al 15 de diciembre de 2026: qué está listo y qué falta
+## Estado al 16 de diciembre de 2026: qué está listo y qué falta
 
 ### Listo (fusionado en `main`)
 
-| Entrega                                              | PR                  | Qué trae                                                                                                                                                                                         | Migraciones |
-| ---------------------------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------- |
-| Fase 1A, sprint 1: niños activos por academia        | calvocc/Bot-Yako#69 | Persona por academia, estado activo o inactivo, inactivación programada al cierre del mes, historial de cambios, `/ninos`                                                                        | 0024, 0025  |
-| Fase 1A, sprint 2: facturación de Yako a la academia | calvocc/Bot-Yako#70 | Cuentas de academia (gracia, al día, vencida, solo lectura, exenta), factura mensual con detalle por niño, `/facturacion`, pago manual, avisos a los admins, tarea diaria `POST /tareas/diarias` | 0026        |
-| Fase 1B, entrega 1: mensualidades a las familias     | calvocc/Bot-Yako#71 | `/cobros`, `/cartera`, `/mispagos`, valor por equipo, becas y descuentos, pronto pago, abonos, pago manual                                                                                       | 0027        |
-| Fase 1B, entrega 2a                                  | calvocc/Bot-Yako#72 | Cobros puntuales, fecha real del pago, anular o corregir una mensualidad, recordatorios                                                                                                          | 0028        |
-| Fase 1B, entrega 2b                                  | calvocc/Bot-Yako#73 | Valor de Yako en la mensualidad, comprobante y paz y salvo en PDF, "suele pagar tarde" en la cartera                                                                                             | 0029        |
+| Entrega                                              | PR                       | Qué trae                                                                                                                                                                                                                                                                 | Migraciones |
+| ---------------------------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------- |
+| Fase 1A, sprint 1: niños activos por academia        | calvocc/Bot-Yako#69      | Persona por academia, estado activo o inactivo, inactivación programada al cierre del mes, historial de cambios, `/ninos`                                                                                                                                                | 0024, 0025  |
+| Fase 1A, sprint 2: facturación de Yako a la academia | calvocc/Bot-Yako#70      | Cuentas de academia (gracia, al día, vencida, solo lectura, exenta), factura mensual con detalle por niño, `/facturacion`, pago manual, avisos a los admins, tarea diaria `POST /tareas/diarias`                                                                         | 0026        |
+| Fase 1B, entrega 1: mensualidades a las familias     | calvocc/Bot-Yako#71      | `/cobros`, `/cartera`, `/mispagos`, valor por equipo, becas y descuentos, pronto pago, abonos, pago manual                                                                                                                                                               | 0027        |
+| Fase 1B, entrega 2a                                  | calvocc/Bot-Yako#72      | Cobros puntuales, fecha real del pago, anular o corregir una mensualidad, recordatorios                                                                                                                                                                                  | 0028        |
+| Fase 1B, entrega 2b                                  | calvocc/Bot-Yako#73      | Valor de Yako en la mensualidad, comprobante y paz y salvo en PDF, "suele pagar tarde" en la cartera                                                                                                                                                                     | 0029        |
+| Fase 2: diseño del panel aprobado y plan             | calvocc/Bot-Yako#74      | Diseño del panel (escritorio, celular, modo claro, padres, acceso y API) y este plan actualizado                                                                                                                                                                         | —           |
+| Estadísticas y carga en vivo                         | calvocc/Bot-Yako#75      | Nota por posición con bonos colectivos, bloqueos y salidas del arquero, atajos al cargar goles y atajadas, ajustes en los PDF, Carta MVP en PNG                                                                                                                          | 0030, 0031  |
+| Carga en vivo rápida                                 | calvocc/Bot-Yako#76      | Caché en memoria (Redis opcional), guardado optimista en cola por partido, menos consultas por toque                                                                                                                                                                     | —           |
+| Fase 1A cerrada: duplicados y alerta de cambios      | calvocc/Bot-Yako#77      | Duplicados por nombre y fecha de nacimiento con fusión (cobra una sola vez), alerta interna por cambios de estado repetidos                                                                                                                                              | 0032        |
+| Fase 2, entrega 1: API base del panel                | calvocc/Bot-Yako#78      | Sesiones, permisos, equipos, directorio y ficha de niños, acudientes, sedes, categorías, asistencia, cartera                                                                                                                                                             | 0033        |
+| Fase 2: API completa del panel                       | calvocc/Bot-Yako#79      | Activar, inactivar, duplicados, fusión e historial de niños; estadísticas, alertas y entrenamientos (objetivos y ejercicios); cobros, pagos, comprobante y paz y salvo; facturación Yako; entrenadores; comunicados; invitados; portal de familias `/familia/*`; OpenAPI | 0034        |
+| Invitados desde el bot                               | calvocc/Bot-Yako#80      | `/invitado`: enlaces temporales de solo lectura a un equipo (1 a 7 días)                                                                                                                                                                                                 | —           |
+| IA a nivel academia                                  | calvocc/Bot-Yako#81      | `/academia` y `POST /academias/:id/ia/preguntar`: resumen, comparar equipos, alertas, cartera y actividad de entrenadores, con alias para menores                                                                                                                        | 0035        |
+| Fase 2, entrega 3: panel en Next.js                  | calvocc/Bot-Yako#82, #83 | Panel en calvocc/yako-panel: Equipos, Niños (ficha y acudientes), Asistencia, Cartera y Sedes; publicado en Dokploy con despliegue automático                                                                                                                            | —           |
 
-Detalle de cada entrega en las secciones 3, 3b, 3c, 3d y 3e.
+Detalle de cada entrega en las secciones 3, 3b, 3c, 3d, 3e, 3f y 3g; para #75, #76, #77, #79, #80 y #81, en la descripción de cada PR.
 
-### En curso: diseño del panel (Fase 2)
+### Diseño del panel (aprobado)
 
 El diseño está publicado en un artifact (lienzo de diseño): https://claude.ai/artifact/84CnKL7Sd3UWCH5nTeDWsx. **Diseño aprobado por el usuario el 15 de diciembre de 2026.** Desde aquí se puede escribir el código de la Fase 2, por entregas y con un PR por entrega; la regla de la sección 0 (datos existentes intocables, migraciones solo aditivas) sigue vigente.
 
@@ -42,15 +51,24 @@ El diseño está publicado en un artifact (lienzo de diseño): https://claude.ai
 - Versión para celular de todas las pantallas, con barra inferior (Inicio, Niños, Equipos, Cartera y "Más").
 - Página de la API: endpoints `/api/v1` por pantalla, con el rol mínimo y el servicio que reutilizan.
 
-### Falta
+### Falta (por prioridad)
 
-- **Producción**: sacar el `pg_dump` (sección 0) y aplicar las migraciones 0028 y 0029, ensayadas antes en una copia.
-- **Wompi**: pago de la factura de Yako (cuenta de Yako) y de las mensualidades (cuenta de cada academia). Se hace cuando haya cuenta.
-- **Fase 2**: aprobación del diseño y después el código (API, ingreso con WhatsApp y huella, panel de padres, Next.js, sedes, categorías, entrenadores, comunicados, objetivos y ejercicios en entrenamientos).
-- **Fase 3**: retención (falta agregar `yako-satisfaccion-retencion.md` al repo).
-- **Fase 4**: redefinir campeonatos (web y bot) y aprobar su diseño antes del código.
-- **Transversal**: autorización de los padres y temas legales. El canal para familias ya está decidido: WhatsApp.
-- Valores por definir de la sección 4.
+1. **Panel (calvocc/yako-panel) sobre la API nueva.** Hoy tiene Equipos, Niños (ficha y acudientes), Asistencia, Cartera y Sedes. Faltan, con los endpoints de #79 y #81 y según el diseño aprobado:
+   - Inicio.
+   - Niños: activar, inactivar y salida programada; duplicados y fusión; historial.
+   - Equipos: carrusel con los niños del equipo, estadísticas, alertas y entrenamientos (objetivos y ejercicios).
+   - Configurar cobros y registrar pagos, con comprobante y paz y salvo.
+   - Facturación Yako, Entrenadores y Comunicados.
+   - Asistente de IA de la academia.
+   - Página `/invitado`: `/invitado` arma el enlace `PANEL_ORIGEN/invitado?token=…`, pero el panel no tiene esa página. Hoy `PANEL_ORIGEN` no está definido en producción, así que el bot entrega el token suelto y no hay dónde usarlo.
+   - Portal de padres: inicio, ficha del hijo, pagos y mensajes.
+2. **Fase 2, entrega 2: ingreso.** WhatsApp enviado por el usuario, huella (passkeys) y sesión larga, más las tablas `passkeys` e `intentos_ingreso`. Necesita el número de empresa verificado en Meta. Mientras tanto se entra pegando el token de `pnpm admin:sesion`.
+3. **Producción y la regla de la sección 0.** `yako-bot` aplica las migraciones al arrancar, así que de la 0028 a la 0035 ya corrieron en producción al desplegar. Sacar ya un `pg_dump` completo (guardado fuera de Dokploy y Supabase, con prueba de restauración) y repetirlo antes de cada migración nueva.
+4. **Wompi**: pago de la factura de Yako (cuenta de Yako) y de las mensualidades (cuenta de cada academia). Se hace cuando haya cuenta.
+5. **Fase 3, retención**: las señales de riesgo ya salen en la IA de academia (#81); faltan las preguntas cortas, el semáforo por familia, la encuesta de salida y agregar `yako-satisfaccion-retencion.md` al repo.
+6. **Fase 4**: redefinir campeonatos (web y bot) y aprobar su diseño antes del código.
+7. **Transversal**: autorización de los padres (Ley 1581), política de privacidad y términos. El canal para familias ya está decidido: WhatsApp.
+8. Valores por definir de la sección 4.
 
 ## 0. Regla obligatoria: los datos existentes no se pierden ni se modifican
 
@@ -79,7 +97,7 @@ La base de producción tiene **datos reales** del equipo con el que se probó el
 | Facturación Yako → academia         | ✅ Cuentas, gracia, factura mensual, solo lectura, `/facturacion`, pago manual y tarea diaria (PR #70)                                                  | Pago con Wompi                                                                                                                                                               |
 | 7. Satisfacción y retención         | Solo hay señales sueltas: asistencia, minutos, `/alertas` del equipo                                                                                    | Preguntas cortas, voz del niño, semáforo, encuesta de salida                                                                                                                 |
 | 8. Campeonatos                      | `competencias` = etiqueta para filtrar estadísticas. Hay un diseño previo en `docs/plan-torneos-saas.md` (entre clubes, con aprobación del organizador) | Torneo con código, calendario, **partidos ya agendados en cada equipo**, cambios de fecha que llegan solos, tablas, página pública, organizador aliado, referidos y créditos |
-| Panel web                           | Diseño aprobado. API `/api/v1` base (entrega 1) y panel Next.js en calvocc/yako-panel (entrega 3)                                                       | API `/api/v1`, ingreso con celular y Next.js                                                                                                                                 |
+| Panel web                           | API `/api/v1` completa (#78, #79). Panel Next.js en calvocc/yako-panel con Equipos, Niños, Asistencia, Cartera y Sedes                                  | Resto de pantallas del panel, portal de padres e ingreso con WhatsApp y huella                                                                                               |
 | Canal                               | Solo Telegram (WhatsApp diseñado: `whatsapp.render.ts`)                                                                                                 | WhatsApp para familias (decidido); primero solo la entrada y el ingreso                                                                                                      |
 | Legal                               | ❌                                                                                                                                                      | Autorización de los padres (Ley 1581), política y términos                                                                                                                   |
 
@@ -147,7 +165,7 @@ Sigue la hoja de ruta del doc (sección 12) partida en entregas que se pueden us
 > **Condición para arrancar: diseño aprobado antes de escribir código.** Antes de cualquier código de esta fase (API `/api/v1`, Next.js, sedes, categorías, entrenadores, comunicados) se publica el **diseño del panel en un artifact**: mockups navegables de cada pantalla (niños activos, inactivación programada e inactivos; facturación y cartera; equipos y estadísticas; asistencia y alertas; configuración de cobros y pronto pago; sedes, categorías y entrenadores), el flujo de inicio de sesión, el panel de padres y la lista de endpoints que necesita cada pantalla.
 > El usuario lo revisa y lo comenta en el artifact. **No se escribe código de la Fase 2 hasta que el usuario apruebe el diseño de forma explícita.** Los cambios pedidos se iteran sobre el mismo artifact. Esta regla queda escrita también en `docs/yako-saas-plan.md`.
 >
-> Estado: diseño publicado en https://claude.ai/artifact/84CnKL7Sd3UWCH5nTeDWsx (escritorio, celular, acceso y API), esperando la aprobación.
+> Estado: diseño aprobado el 15 de diciembre de 2026 (https://claude.ai/artifact/84CnKL7Sd3UWCH5nTeDWsx). API completa en #78 y #79; panel en curso en calvocc/yako-panel (entrega 3 publicada); ingreso pendiente del número de Meta.
 
 - **API** `/api/v1` en el mismo NestJS (controladores encima de los servicios que ya existen):
   - **Ingreso sin contraseña y sin costo por mensaje.** Los padres en Colombia usan WhatsApp, así que el ingreso es por WhatsApp (Telegram queda para registrar partidos en vivo). Se combinan tres cosas para tener respaldo:
@@ -357,7 +375,7 @@ Migración `0033_panel_api_base`, solo aditiva: tablas nuevas `sedes`, `categori
   - `GET|POST /academias/:id/sedes` y `/categorias` (leer cualquier rol, crear admin).
   - `GET /equipos/:equipoId/asistencia`: plantilla, promedio y las últimas 12 sesiones.
   - `GET /academias/:id/cartera` (admin): la misma cartera de `/cartera`.
-- Pendiente para las entregas siguientes: el ingreso (`/auth/intento`, webhook de WhatsApp, passkeys), OpenAPI para generar el cliente de Next.js, la asistencia por niño en el directorio, y las tablas `passkeys` e `intentos_ingreso`.
+- Pendiente para las entregas siguientes: el ingreso (`/auth/intento`, webhook de WhatsApp, passkeys) y las tablas `passkeys` e `intentos_ingreso`. El OpenAPI (`GET /api/v1/openapi.json`) y la asistencia por niño en el directorio ya los trajo #79.
 
 ## 3g. Fase 2, entrega 3: panel en Next.js (repositorio aparte)
 
