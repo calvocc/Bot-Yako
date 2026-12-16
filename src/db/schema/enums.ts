@@ -146,3 +146,14 @@ export const alcanceComunicadoEnum = pgEnum('alcance_comunicado', [
   'categoria',
   'equipo',
 ]);
+
+/** Ciclo de vida de un intento de ingreso sin contraseña (Telegram o WhatsApp). */
+export const estadoIntentoIngresoEnum = pgEnum('estado_intento_ingreso', [
+  'pendiente',
+  'aprobado',
+  'rechazado',
+  'consumido',
+]);
+
+/** Propósito de un reto criptográfico temporal de WebAuthn (passkey). */
+export const propositoRetoPasskeyEnum = pgEnum('proposito_reto_passkey', ['registro', 'ingreso']);

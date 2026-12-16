@@ -1,4 +1,8 @@
 import { Module, type OnModuleInit } from '@nestjs/common';
+import { AuthController } from '../auth/auth.controller';
+import { AuthService } from '../auth/auth.service';
+import { AutorizarIngresoFlujo } from '../auth/autorizar-ingreso.flujo';
+import { PasskeysService } from '../auth/passkeys.service';
 import { CobrosModule } from '../cobros.module';
 import { ConversacionModule } from '../conversacion/conversacion.module';
 import { FlowRegistry } from '../conversacion/flow-registry.service';
@@ -45,6 +49,7 @@ import { YoController } from './yo.controller';
   ],
   controllers: [
     YoController,
+    AuthController,
     AcademiaController,
     CobrosApiController,
     FacturacionApiController,
@@ -56,6 +61,9 @@ import { YoController } from './yo.controller';
   providers: [
     SesionesService,
     AccesoService,
+    AuthService,
+    PasskeysService,
+    AutorizarIngresoFlujo,
     PanelService,
     ComunicadosService,
     InvitadosService,
@@ -63,17 +71,19 @@ import { YoController } from './yo.controller';
     FamiliaService,
     AutenticadoGuard,
   ],
-  exports: [SesionesService, InvitadosService],
+  exports: [SesionesService, InvitadosService, AuthService, PasskeysService],
 })
 export class ApiModule implements OnModuleInit {
   constructor(
     private readonly registro: FlowRegistry,
     private readonly router: Router,
     private readonly invitadoFlujo: InvitadoFlujo,
+    private readonly autorizarIngresoFlujo: AutorizarIngresoFlujo,
   ) {}
 
   onModuleInit(): void {
     this.registro.registrar(this.invitadoFlujo.construir());
+    this.registro.registrar(this.autorizarIngresoFlujo.construir());
     this.router.registrarComando('invitado', { tipo: 'flujo', flujoId: FLUJO_INVITADO });
   }
 }

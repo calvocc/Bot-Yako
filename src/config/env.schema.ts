@@ -58,6 +58,15 @@ export const envSchema = z
     PANEL_ORIGEN: z.string().url().optional(),
 
     /**
+     * WebAuthn (passkeys: huella / Face ID). Todos opcionales: si no se definen,
+     * `rpID` y `origin` se derivan de `PANEL_ORIGEN` (o `localhost` en dev/test).
+     * `WEBAUTHN_ORIGIN` admite varios orígenes separados por coma.
+     */
+    WEBAUTHN_RP_ID: z.string().min(1).optional(),
+    WEBAUTHN_RP_NAME: z.string().min(1).default('Yako'),
+    WEBAUTHN_ORIGIN: z.string().min(1).optional(),
+
+    /**
      * Chat de Telegram (privado o grupo) del equipo de Yako para alertas
      * internas (por ejemplo, academias con muchos cambios de estado repetidos).
      * Opcional: sin él, la alerta queda igualmente guardada en BD y en el log.

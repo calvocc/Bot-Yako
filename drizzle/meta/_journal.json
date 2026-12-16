@@ -253,6 +253,13 @@
       "when": 1797373190881,
       "tag": "0035_consultas_ia_academia",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797433513542,
+      "tag": "0036_auth_intentos_y_passkeys",
+      "breakpoints": true
     }
   ]
 }

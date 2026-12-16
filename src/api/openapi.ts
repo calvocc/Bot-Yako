@@ -8,7 +8,7 @@ export interface OperacionOpenApi {
   security?: Array<Record<string, string[]>>;
   parameters?: Array<{
     name: string;
-    in: 'path' | 'query';
+    in: 'path' | 'query' | 'header';
     required: boolean;
     schema: Record<string, unknown>;
   }>;
@@ -84,6 +84,175 @@ export function documentoOpenApi(): DocumentoOpenApi {
           tags: ['Sesión'],
           security: SEGURIDAD_SESION,
           responses: { '204': { description: 'Sesión cerrada' } },
+        },
+      },
+      '/auth/intento': {
+        post: {
+          summary:
+            'Inicia un intento de ingreso sin contraseña (5 min) con enlace de confirmación en Telegram o WhatsApp',
+          tags: ['Autenticación'],
+          requestBody: {
+            required: false,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    canal: { type: 'string', enum: ['telegram', 'whatsapp'] },
+                    dispositivo: { type: 'string', maxLength: 120 },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            '201': { description: 'Intento creado con intentoId, secreto, codigo y enlace' },
+            '400': { description: 'Canal no habilitado o datos inválidos' },
+          },
+        },
+      },
+      '/auth/intento/{intentoId}': {
+        get: {
+          summary:
+            'Consulta el estado de un intento de ingreso (pendiente, aprobado, rechazado, vencido o consumido)',
+          tags: ['Autenticación'],
+          parameters: [
+            paramUuid('intentoId'),
+            {
+              name: 'X-Auth-Secreto',
+              in: 'header',
+              required: true,
+              schema: { type: 'string', minLength: 43, maxLength: 43 },
+            },
+          ],
+          responses: {
+            '200': { description: 'Estado del intento (incluye carasDisponibles si fue aprobado)' },
+            '404': { description: 'Intento no encontrado o secreto inválido' },
+          },
+        },
+      },
+      '/auth/intento/{intentoId}/canjear': {
+        post: {
+          summary:
+            'Canjea un intento aprobado por una sesión larga (30 días academia / 90 días familia)',
+          tags: ['Autenticación'],
+          parameters: [paramUuid('intentoId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['secreto'],
+            properties: {
+              secreto: { type: 'string', minLength: 43, maxLength: 43 },
+              cara: { type: 'string', enum: ['academia', 'familia'] },
+              dispositivo: { type: 'string', maxLength: 120 },
+            },
+          }),
+          responses: {
+            '200': {
+              description: 'Sesión emitida con token, cookie httpOnly, usuario y carasDisponibles',
+            },
+            '400': { description: 'Falta elegir cara cuando el usuario tiene academia y familia' },
+            '401': { description: 'Intento vencido' },
+            '403': { description: 'Intento rechazado o sin acceso a la cara pedida' },
+            '409': { description: 'Intento pendiente o ya consumido' },
+          },
+        },
+      },
+      '/auth/cambiar-cara': {
+        post: {
+          summary: 'Cambia la cara activa de la sesión (academia ↔ familia) rotando el token',
+          tags: ['Sesión'],
+          security: SEGURIDAD_SESION,
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['cara'],
+            properties: { cara: { type: 'string', enum: ['academia', 'familia'] } },
+          }),
+          responses: {
+            '200': { description: 'Nueva sesión emitida con la cara elegida' },
+            '403': { description: 'Sin acceso a esa cara o sesión de invitado' },
+          },
+        },
+      },
+      '/auth/passkey/registro/opciones': {
+        post: {
+          summary: 'Genera las opciones WebAuthn para registrar una passkey (huella / Face ID)',
+          tags: ['Passkeys'],
+          security: SEGURIDAD_SESION,
+          responses: {
+            '200': { description: 'Reto y PublicKeyCredentialCreationOptionsJSON' },
+            '403': { description: 'Sesión de invitado no puede registrar passkeys' },
+          },
+        },
+      },
+      '/auth/passkey/registro/verificar': {
+        post: {
+          summary: 'Verifica la respuesta WebAuthn y guarda la passkey del usuario',
+          tags: ['Passkeys'],
+          security: SEGURIDAD_SESION,
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['retoId', 'respuesta'],
+            properties: {
+              retoId: { type: 'string', format: 'uuid' },
+              respuesta: { type: 'object' },
+              dispositivo: { type: 'string', maxLength: 120 },
+            },
+          }),
+          responses: {
+            '201': { description: 'Passkey registrada' },
+            '400': { description: 'Reto vencido o firma inválida' },
+            '409': { description: 'Passkey ya registrada' },
+          },
+        },
+      },
+      '/auth/passkey/ingreso/opciones': {
+        post: {
+          summary: 'Genera las opciones WebAuthn discoverable para ingresar con huella / Face ID',
+          tags: ['Passkeys'],
+          responses: {
+            '200': { description: 'Reto y PublicKeyCredentialRequestOptionsJSON' },
+          },
+        },
+      },
+      '/auth/passkey/ingreso/verificar': {
+        post: {
+          summary: 'Verifica la firma WebAuthn y abre una sesión larga',
+          tags: ['Passkeys'],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['retoId', 'respuesta'],
+            properties: {
+              retoId: { type: 'string', format: 'uuid' },
+              respuesta: { type: 'object' },
+              cara: { type: 'string', enum: ['academia', 'familia'] },
+              dispositivo: { type: 'string', maxLength: 120 },
+            },
+          }),
+          responses: {
+            '200': { description: 'Sesión emitida con cookie httpOnly y token' },
+            '401': { description: 'Reto vencido, passkey desconocida o firma inválida' },
+            '403': { description: 'Sin acceso a ninguna cara o a la cara pedida' },
+          },
+        },
+      },
+      '/auth/passkeys': {
+        get: {
+          summary: 'Lista las passkeys registradas del usuario actual',
+          tags: ['Passkeys'],
+          security: SEGURIDAD_SESION,
+          responses: { '200': { description: 'Lista de passkeys (sin claves públicas)' } },
+        },
+      },
+      '/auth/passkeys/{passkeyId}': {
+        delete: {
+          summary: 'Elimina una passkey propia del usuario actual',
+          tags: ['Passkeys'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('passkeyId')],
+          responses: {
+            '204': { description: 'Passkey eliminada' },
+            '404': { description: 'Passkey no encontrada' },
+          },
         },
       },
       '/auth/invitado': {

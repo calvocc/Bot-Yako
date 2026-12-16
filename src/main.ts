@@ -32,7 +32,7 @@ async function bootstrap(): Promise<void> {
       origin: new URL(panel).origin,
       credentials: true,
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
-      allowedHeaders: ['Content-Type', 'Authorization', 'X-Yako-Panel'],
+      allowedHeaders: ['Content-Type', 'Authorization', 'X-Yako-Panel', 'X-Auth-Secreto'],
     });
   }
   const puerto = config.get('PORT');
