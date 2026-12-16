@@ -64,7 +64,7 @@ El diseño está publicado en un artifact (lienzo de diseño): https://claude.ai
 3. **Producción y la regla de la sección 0.** `yako-bot` aplica las migraciones al arrancar, así que de la 0028 a la 0036 ya corrieron en producción al desplegar. Sacar ya un `pg_dump` completo (guardado fuera de Dokploy y Supabase, con prueba de restauración) y repetirlo antes de cada migración nueva.
 4. **Wompi**: pago en línea de la factura de Yako (cuenta de Yako) y de las mensualidades (cuenta de cada academia). Se activa cuando haya cuenta.
 5. **Creación de partidos con IA (mejora bot):** interpretar solicitudes en lenguaje natural para crear partidos completando los campos provistos y pidiendo solo lo faltante.
-6. **Fase 3, retención**: las señales de riesgo ya salen en la IA de academia (#81); faltan las preguntas cortas, el semáforo por familia y la encuesta de salida. Borrador del diseño en `docs/yako-satisfaccion-retencion.md`, esperando revisión.
+6. **Fase 3, retención**: las señales de riesgo ya salen en la IA de academia (#81); faltan las preguntas cortas, el semáforo por familia y la encuesta de salida. Documento aprobado (`docs/yako-satisfaccion-retencion.md`); faltan las decisiones de su sección 10 y el diseño de las pantallas antes del código.
 7. **Fase 4, campeonatos**: redefinir campeonatos (web y bot) y aprobar su diseño antes del código.
 8. **Transversal y valores por definir**: documento formal de autorización de padres (Ley 1581), política de privacidad, términos y valores de la sección 4.
 
@@ -195,7 +195,7 @@ Sigue la hoja de ruta del doc (sección 12) partida en entregas que se pueden us
 
 ### Fase 3: Retención
 
-Detalle en `docs/yako-satisfaccion-retencion.md` (borrador para revisión; sin código hasta aprobarlo).
+Detalle en `docs/yako-satisfaccion-retencion.md`, aprobado el 16 de diciembre de 2026. Antes del código: decidir su sección 10 y aprobar el diseño de las pantallas.
 
 - Señales automáticas: asistencia, minutos, pagos atrasados, reportes sin abrir.
 - Preguntas cortas en momentos clave y "¿te divertiste hoy?".

@@ -1,6 +1,6 @@
 # Yako — Satisfacción de las familias y alerta de retiro (Fase 3)
 
-> **Borrador para revisión.** Documento de diseño de la Fase 3 de `yako-saas-plan.md`. No se escribe código de esta fase hasta que el usuario apruebe este documento y el diseño de sus pantallas (mismo criterio que la Fase 2).
+> **Documento aprobado por el usuario el 16 de diciembre de 2026.** Diseño de la Fase 3 de `yako-saas-plan.md`. Antes del código faltan: decidir los puntos de la sección 10 y aprobar el diseño de las pantallas (mismo criterio que la Fase 2).
 > Relacionado con: `yako-saas-producto.md` §3.5 (resumen), `yako-saas-plan.md` (plan técnico).
 
 > **Regla de datos:** los datos que ya existen en producción no se pierden ni se modifican (sección 0 de `yako-saas-plan.md`). Todo lo de esta fase son tablas nuevas y señales calculadas; nada reescribe asistencia, pagos, partidos ni eventos.
