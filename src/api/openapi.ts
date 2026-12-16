@@ -625,6 +625,15 @@ export function documentoOpenApi(): DocumentoOpenApi {
           responses: { '201': { description: 'Cobro puntual emitido' } },
         },
       },
+      '/academias/{academiaId}/cobros/ninos/{personaId}/cuentas': {
+        get: {
+          summary: 'Lista las cuentas pendientes y pagos registrados de un niño',
+          tags: ['Cobros'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('personaId')],
+          responses: { '200': { description: 'Cuentas pendientes y pagos del niño' } },
+        },
+      },
       '/academias/{academiaId}/cobros/cuentas/{cuentaId}/pagos': {
         post: {
           summary: 'Registra un pago total o abono sobre una cuenta de cobro',
