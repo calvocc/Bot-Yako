@@ -4,6 +4,7 @@ import { TelegramModule } from './channels/telegram/telegram.module';
 import { CobrosModule } from './cobros.module';
 import { ConfigModule } from './config/config.module';
 import { ConversacionModule } from './conversacion/conversacion.module';
+import { EventosDominioModule } from './core/eventos-dominio/eventos-dominio.module';
 import { HealthModule } from './core/health/health.module';
 import { RedisModule } from './core/redis/redis.module';
 import { DbModule } from './db/db.module';
@@ -21,6 +22,7 @@ import { RetencionModule } from './retencion.module';
     ConfigModule,
     DbModule,
     RedisModule,
+    EventosDominioModule,
     HealthModule,
     ConversacionModule,
     IdentidadModule,

@@ -1,6 +1,7 @@
 import { condicionJugadorVisible } from '../jugadores/visibilidad';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { and, desc, eq, gte, lte, sql } from 'drizzle-orm';
+import { EventosDominio } from '../core/eventos-dominio/eventos-dominio.service';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import {
   entrenamientoPresentes,
@@ -79,6 +80,7 @@ export class EntrenamientosService {
   constructor(
     private readonly db: DbService,
     private readonly jugadores: JugadoresService,
+    @Optional() private readonly eventosDominio?: EventosDominio,
   ) {}
 
   /**
@@ -246,6 +248,10 @@ export class EntrenamientosService {
         await tx.insert(entrenamientoPresentes).values(valores);
       }
     });
+
+    if (jugadorIds.length > 0) {
+      await this.eventosDominio?.emitirAsistenciaGuardada({ entrenamientoId, jugadorIds });
+    }
   }
 
   /**
