@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { botonComando } from '../conversacion/comandos';
 import type { ContextoFlujo, Entrada, Flujo } from '../conversacion/flow.types';
 import { leerTexto } from '../conversacion/flow.types';
@@ -9,7 +9,9 @@ import {
 } from '../conversacion/pasos-comunes/selector-equipo';
 import { MembresiasService } from '../identidad/membresias.service';
 import { textosAlertas } from '../textos/estadisticas';
+import { textosRetencion } from '../textos/retencion';
 import { alertasDe } from './alertas';
+import { RegistroAlertasRetencion } from './alertas-retencion.registro';
 import { AmbitoService } from './ambito';
 import { temporadaActual } from './estadisticas.service';
 
@@ -26,6 +28,7 @@ export class AlertasFlujo {
   constructor(
     private readonly membresias: MembresiasService,
     private readonly ambitos: AmbitoService,
+    @Optional() private readonly retencion?: RegistroAlertasRetencion,
   ) {}
 
   construir(): Flujo {
@@ -51,19 +54,27 @@ export class AlertasFlujo {
 
   private async ver(ctx: ContextoFlujo): Promise<Entrada> {
     const temporada = temporadaActual(new Date());
-    const datos = await this.ambitos.datosDe(leerTexto(ctx.datos, CLAVE_EQUIPO_ID), temporada, {
-      tipo: 'temporada',
-    });
+    const equipoId = leerTexto(ctx.datos, CLAVE_EQUIPO_ID);
+    const [datos, retencionEquipo] = await Promise.all([
+      this.ambitos.datosDe(equipoId, temporada, { tipo: 'temporada' }),
+      this.retencion && ctx.usuarioId
+        ? this.retencion.obtener(equipoId, ctx.usuarioId)
+        : Promise.resolve([]),
+    ]);
+
+    const reporte = textosAlertas.reporte(
+      leerTexto(ctx.datos, CLAVE_EQUIPO_NOMBRE),
+      temporada,
+      alertasDe(datos),
+    );
+    const bloqueRetencion = textosRetencion.bloqueAlertasBot(retencionEquipo);
+    const texto = bloqueRetencion ? `${reporte}\n\n${bloqueRetencion}` : reporte;
 
     return {
       transicion: {
         tipo: 'finalizar',
         respuesta: {
-          texto: textosAlertas.reporte(
-            leerTexto(ctx.datos, CLAVE_EQUIPO_NOMBRE),
-            temporada,
-            alertasDe(datos),
-          ),
+          texto,
           botones: [botonComando('stats', '📊 Ver stats')],
         },
       },

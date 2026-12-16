@@ -947,6 +947,111 @@ export function documentoOpenApi(): DocumentoOpenApi {
           responses: { '200': { description: 'Comunicados para la familia' } },
         },
       },
+      '/academias/{academiaId}/retencion/resumen': {
+        get: {
+          summary:
+            'Conteo del semáforo de retención, alertas estructurales por equipo, voz del niño y motivos de retiro',
+          tags: ['Retención'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          responses: { '200': { description: 'Resumen de retención' } },
+        },
+      },
+      '/academias/{academiaId}/retencion/familias': {
+        get: {
+          summary: 'Lista priorizada de familias por color y score de riesgo de salida',
+          tags: ['Retención'],
+          security: SEGURIDAD_SESION,
+          parameters: [
+            paramUuid('academiaId'),
+            {
+              name: 'color',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', enum: ['verde', 'amarillo', 'rojo'] },
+            },
+            {
+              name: 'equipoId',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', format: 'uuid' },
+            },
+            {
+              name: 'sedeId',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', format: 'uuid' },
+            },
+          ],
+          responses: { '200': { description: 'Familias evaluadas' } },
+        },
+      },
+      '/academias/{academiaId}/retencion/familias/{semaforoId}': {
+        get: {
+          summary:
+            'Detalle de una familia: hijos, señales por pilar, respuestas recientes e historial de seguimientos',
+          tags: ['Retención'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('semaforoId')],
+          responses: { '200': { description: 'Detalle de retención de la familia' } },
+        },
+      },
+      '/academias/{academiaId}/retencion/familias/{semaforoId}/seguimientos': {
+        post: {
+          summary:
+            'Registra "Hablé con la familia" con una nota corta y apaga el re-aviso por 30 días',
+          tags: ['Retención'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('semaforoId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['nota'],
+            properties: {
+              nota: { type: 'string', minLength: 2, maxLength: 500 },
+            },
+          }),
+          responses: { '201': { description: 'Seguimiento registrado' } },
+        },
+      },
+      '/academias/{academiaId}/retencion/recalcular': {
+        post: {
+          summary:
+            'Recalcula inmediatamente el semáforo de retención de la academia sin enviar avisos',
+          tags: ['Retención'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          responses: { '201': { description: 'Resultado del recálculo' } },
+        },
+      },
+      '/academias/{academiaId}/retencion/configuracion': {
+        get: {
+          summary: 'Obtiene la configuración de retención y umbrales del semáforo de la academia',
+          tags: ['Retención'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          responses: { '200': { description: 'Configuración de retención' } },
+        },
+        put: {
+          summary: 'Actualiza límites, toggles y umbrales de retención de la academia',
+          tags: ['Retención'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            properties: {
+              activo: { type: 'boolean' },
+              maxPreguntasMes: { type: 'integer', minimum: 0, maximum: 10 },
+              vozNinoActiva: { type: 'boolean' },
+              encuestaSalidaActiva: { type: 'boolean' },
+              entrenadorVeRespuestas: { type: 'boolean' },
+              diasMoraAlerta: { type: 'integer', minimum: 1, maximum: 90 },
+              pctAsistenciaAlerta: { type: 'integer', minimum: 10, maximum: 95 },
+              partidosSinMinutosAlerta: { type: 'integer', minimum: 1, maximum: 15 },
+            },
+          }),
+          responses: { '200': { description: 'Configuración actualizada' } },
+        },
+      },
       '/openapi.json': {
         get: {
           summary: 'Documento OpenAPI 3.1 de la API del panel',
