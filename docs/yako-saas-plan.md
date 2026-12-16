@@ -9,7 +9,7 @@ La definición de producto establece el SaaS: cobro por niño activo, mes vencid
 Decisiones que siguen vigentes:
 
 - Colombia y Wompi (PSE, Nequi, tarjeta).
-- Panel en Next.js que consume la API de Yako (NestJS), nunca Supabase directo.
+- Panel en Next.js que consume la API de Yako (NestJS), nunca Supabase directo. Vive en su propio repositorio: calvocc/yako-panel (sección 3g).
 - Postgres portable: nada de Supabase Auth, Storage ni PostgREST en código nuevo. Hoy el código no usa nada de Supabase.
 
 ## Estado al 15 de diciembre de 2026: qué está listo y qué falta
@@ -79,7 +79,7 @@ La base de producción tiene **datos reales** del equipo con el que se probó el
 | Facturación Yako → academia         | ✅ Cuentas, gracia, factura mensual, solo lectura, `/facturacion`, pago manual y tarea diaria (PR #70)                                                  | Pago con Wompi                                                                                                                                                               |
 | 7. Satisfacción y retención         | Solo hay señales sueltas: asistencia, minutos, `/alertas` del equipo                                                                                    | Preguntas cortas, voz del niño, semáforo, encuesta de salida                                                                                                                 |
 | 8. Campeonatos                      | `competencias` = etiqueta para filtrar estadísticas. Hay un diseño previo en `docs/plan-torneos-saas.md` (entre clubes, con aprobación del organizador) | Torneo con código, calendario, **partidos ya agendados en cada equipo**, cambios de fecha que llegan solos, tablas, página pública, organizador aliado, referidos y créditos |
-| Panel web                           | Diseño aprobado. API `/api/v1` base en curso (entrega 1)                                                                                                | API `/api/v1`, ingreso con celular y Next.js                                                                                                                                 |
+| Panel web                           | Diseño aprobado. API `/api/v1` base (entrega 1) y panel Next.js en calvocc/yako-panel (entrega 3)                                                       | API `/api/v1`, ingreso con celular y Next.js                                                                                                                                 |
 | Canal                               | Solo Telegram (WhatsApp diseñado: `whatsapp.render.ts`)                                                                                                 | WhatsApp para familias (decidido); primero solo la entrada y el ingreso                                                                                                      |
 | Legal                               | ❌                                                                                                                                                      | Autorización de los padres (Ley 1581), política y términos                                                                                                                   |
 
@@ -358,6 +358,15 @@ Migración `0033_panel_api_base`, solo aditiva: tablas nuevas `sedes`, `categori
   - `GET /equipos/:equipoId/asistencia`: plantilla, promedio y las últimas 12 sesiones.
   - `GET /academias/:id/cartera` (admin): la misma cartera de `/cartera`.
 - Pendiente para las entregas siguientes: el ingreso (`/auth/intento`, webhook de WhatsApp, passkeys), OpenAPI para generar el cliente de Next.js, la asistencia por niño en el directorio, y las tablas `passkeys` e `intentos_ingreso`.
+
+## 3g. Fase 2, entrega 3: panel en Next.js (repositorio aparte)
+
+El panel vive en **calvocc/yako-panel** (no en este repositorio), con su propio `package.json`, lockfile y CI (formato, lint, tipos, vitest y build). Se despliega en Vercel con una sola variable, `API_URL`.
+
+- Next.js 16 (App Router). El navegador nunca habla con la API: el servidor del panel llama a `API_URL/api/v1` con `Authorization: Bearer`, tomando el token de su propia cookie httpOnly `yako_panel`. Por eso no depende de cookies entre sitios ni de CORS, y `PANEL_ORIGEN` no hace falta en este modo.
+- Pantallas, sobre los endpoints de la entrega 1: Equipos (por sede, con buscador y detalle para asignar sede y categoría), Niños (directorio con pestañas, búsqueda, selector de equipo o categoría con autocompletar, filtro de pagos, paginación y ficha con acudientes), Asistencia, Cartera y Sedes. El entrenador (editor) solo ve Equipos, Asistencia y Sedes.
+- Modo oscuro y claro, menú lateral en escritorio y barra inferior en celular.
+- **Ingreso provisional**: se pega un token de `pnpm admin:sesion`; el panel lo valida con `GET /yo`, rechaza la cara de familia y lo guarda 30 días, renovándose al navegar. Si la API responde 401, la cookie se borra. Se reemplaza en la entrega 2 por el ingreso con WhatsApp y huella.
 
 ## 4. Valores por definir (van en `parametros_facturacion`, no en el código)
 
