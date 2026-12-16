@@ -163,6 +163,20 @@ export interface CuentasDeHijo {
 
 export type MedioPago = 'efectivo' | 'transferencia' | 'otro';
 
+export interface PagoNinoDetalle {
+  id: string;
+  cuentaId: string;
+  numero: number | null;
+  concepto: ConceptoCobro;
+  descripcion: string | null;
+  anio: number;
+  mes: number;
+  monto: number;
+  medio: MedioPago | 'wompi';
+  fecha: string;
+  referencia: string | null;
+}
+
 export type ResultadoPagoFamilia =
   | { tipo: 'registrado'; estado: EstadoCalculado; pagoId: string; numero: number }
   | { tipo: 'no_existe' }
@@ -618,6 +632,35 @@ export class CobrosService {
       ),
       hoy,
     );
+  }
+
+  /** Pagos registrados de un niño en la academia (más recientes primero), para historial y comprobantes PDF. */
+  async pagosRegistradosDe(
+    academiaId: string,
+    personaId: string,
+    limite = 20,
+  ): Promise<PagoNinoDetalle[]> {
+    if (!UUID.test(personaId)) return [];
+
+    return this.db.db
+      .select({
+        id: pagosCobro.id,
+        cuentaId: pagosCobro.cuentaId,
+        numero: pagosCobro.numero,
+        concepto: cuentasCobro.concepto,
+        descripcion: cuentasCobro.descripcion,
+        anio: cuentasCobro.anio,
+        mes: cuentasCobro.mes,
+        monto: pagosCobro.monto,
+        medio: pagosCobro.medio,
+        fecha: pagosCobro.fecha,
+        referencia: pagosCobro.referencia,
+      })
+      .from(pagosCobro)
+      .innerJoin(cuentasCobro, eq(cuentasCobro.id, pagosCobro.cuentaId))
+      .where(and(eq(cuentasCobro.academiaId, academiaId), eq(cuentasCobro.personaId, personaId)))
+      .orderBy(desc(pagosCobro.fecha), desc(pagosCobro.creadoEn))
+      .limit(limite);
   }
 
   /**

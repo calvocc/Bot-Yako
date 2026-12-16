@@ -210,6 +210,22 @@ export class CobrosApiController {
     return res;
   }
 
+  @Get('ninos/:personaId/cuentas')
+  async cuentasNino(
+    @Sesion() sesion: SesionActiva,
+    @Param('academiaId', uuid) academiaId: string,
+    @Param('personaId', uuid) personaId: string,
+  ) {
+    await this.acceso.exigirAcademia(adminStaff(sesion), academiaId, 'admin');
+
+    const [pendientes, pagos] = await Promise.all([
+      this.cobros.pendientesDe(academiaId, personaId),
+      this.cobros.pagosRegistradosDe(academiaId, personaId),
+    ]);
+
+    return { pendientes, pagos };
+  }
+
   @Post('cuentas/:cuentaId/pagos')
   async registrarPago(
     @Sesion() sesion: SesionActiva,
