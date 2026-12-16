@@ -250,6 +250,34 @@ nuevo, para que el navegador no la borre en la fecha original.
 
 ---
 
+## Panel web (`yako-panel`)
+
+El panel Next.js vive en su propio repositorio, **calvocc/yako-panel**, y corre en Dokploy en el
+mismo proyecto **Yako**, como la aplicación `yako-panel`:
+
+| Qué       | Valor                                                                        |
+| --------- | ---------------------------------------------------------------------------- |
+| Dominio   | `https://yako-panel-t5n7zc-465980-204-168-171-148.sslip.io`                  |
+| Fuente    | `git@github.com:calvocc/yako-panel.git`, rama `main`, llave SSH de Dokploy   |
+| Build     | `Dockerfile` del repo (Next.js standalone, puerto 3000)                      |
+| Variables | `NODE_ENV=production`, `API_URL` = URL pública de `yako-bot` (sin `/api/v1`) |
+
+- El repositorio es privado: Dokploy lo lee con la llave `yako-panel (deploy key GitHub)`, cargada en
+  GitHub como deploy key **de solo lectura** (`Dokploy yako-panel`). Para cambiarla, generar otra en
+  Dokploy → SSH Keys y reemplazarla en GitHub → Settings → Deploy keys.
+- **Redespliegue**: hoy es manual (Dokploy → yako-panel → Deploy). Para que un push a `main` lo
+  dispare, agregar en GitHub → Settings → Webhooks la URL del webhook que muestra Dokploy en la
+  pestaña Deployments, con el evento `push`.
+- El servidor del panel llama a la API con `Authorization: Bearer`, así que no le aplican las
+  restricciones de cookie entre sitios de la sección anterior y `PANEL_ORIGEN` no hace falta.
+- **Ingreso provisional**: se abre una sesión desde la terminal de `yako-bot` en Dokploy
+  (`node dist/scripts/crear-sesion.js telegram:<id de Telegram>`) y se pega el token en `/ingresar`.
+- La migración `0033_panel_api_base` (tablas del panel) ya corrió en producción al desplegar el PR
+  #78, porque `yako-bot` migra al arrancar. Antes de la próxima migración: `pg_dump` completo, como
+  pide la regla de datos del plan.
+
+---
+
 ## Migraciones
 
 Corren **al arrancar** cada despliegue, con el `CMD` del `Dockerfile`

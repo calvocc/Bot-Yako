@@ -166,7 +166,7 @@ Sigue la hoja de ruta del doc (sección 12) partida en entregas que se pueden us
 - **Panel para padres** (rol acudiente; solo ve a sus hijos vinculados, nunca la cartera ni otros niños):
   - Pantallas: inicio (próximo partido o entrenamiento y aviso de pago con pronto pago), ficha del hijo (foto que suben los padres con su autorización, asistencia, minutos, nota, últimos partidos), pagos (pendientes con la línea de Yako aparte, comprobantes y paz y salvo; "Pagar en línea" queda deshabilitado hasta Wompi) y mensajes de la academia.
   - Endpoints: `GET /familia/hijos`, `GET /familia/hijos/:personaId` (`EstadisticasService.deJugador`, `EntrenamientosService.asistenciaPorJugador`), `GET /familia/pagos` (`CobrosService.pendientesDe` e historial), comprobante y paz y salvo (`ComprobantesService`), `GET /familia/comunicados` y `PUT /ninos/:personaId/foto`.
-- **Next.js (Vercel)**, solo contra la API. Pantallas:
+- **Next.js (Dokploy, repo calvocc/yako-panel)**, solo contra la API. Pantallas:
   - Niños: directorio en tabla con buscador y filtros (`GET /academias/:id/ninos?q=&categoria=&estado=&pagina=`); activos, con inactivación programada, inactivos, historial.
   - Facturación y cartera.
   - Equipos: lista de equipos y, al elegir uno, el carrusel con su plantilla y sus estadísticas.
@@ -361,7 +361,7 @@ Migración `0033_panel_api_base`, solo aditiva: tablas nuevas `sedes`, `categori
 
 ## 3g. Fase 2, entrega 3: panel en Next.js (repositorio aparte)
 
-El panel vive en **calvocc/yako-panel** (no en este repositorio), con su propio `package.json`, lockfile y CI (formato, lint, tipos, vitest y build). Se despliega en Vercel con una sola variable, `API_URL`.
+El panel vive en **calvocc/yako-panel** (no en este repositorio), con su propio `package.json`, lockfile y CI (formato, lint, tipos, vitest y build). Está publicado en Dokploy, en el proyecto Yako junto a `yako-bot` (app `yako-panel`, `Dockerfile` con Next.js standalone, variable `API_URL` = URL de `yako-bot`). Detalle en `docs/despliegue.md`.
 
 - Next.js 16 (App Router). El navegador nunca habla con la API: el servidor del panel llama a `API_URL/api/v1` con `Authorization: Bearer`, tomando el token de su propia cookie httpOnly `yako_panel`. Por eso no depende de cookies entre sitios ni de CORS, y `PANEL_ORIGEN` no hace falta en este modo.
 - Pantallas, sobre los endpoints de la entrega 1: Equipos (por sede, con buscador y detalle para asignar sede y categoría), Niños (directorio con pestañas, búsqueda, selector de equipo o categoría con autocompletar, filtro de pagos, paginación y ficha con acudientes), Asistencia, Cartera y Sedes. El entrenador (editor) solo ve Equipos, Asistencia y Sedes.
