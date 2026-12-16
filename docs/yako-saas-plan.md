@@ -31,9 +31,10 @@ Decisiones que siguen vigentes:
 | Fase 2: API completa del panel                       | calvocc/Bot-Yako#79      | Activar, inactivar, duplicados, fusión e historial de niños; estadísticas, alertas y entrenamientos (objetivos y ejercicios); cobros, pagos, comprobante y paz y salvo; facturación Yako; entrenadores; comunicados; invitados; portal de familias `/familia/*`; OpenAPI | 0034        |
 | Invitados desde el bot                               | calvocc/Bot-Yako#80      | `/invitado`: enlaces temporales de solo lectura a un equipo (1 a 7 días)                                                                                                                                                                                                 | —           |
 | IA a nivel academia                                  | calvocc/Bot-Yako#81      | `/academia` y `POST /academias/:id/ia/preguntar`: resumen, comparar equipos, alertas, cartera y actividad de entrenadores, con alias para menores                                                                                                                        | 0035        |
-| Fase 2, entrega 3: panel en Next.js                  | calvocc/Bot-Yako#82, #83 | Panel en calvocc/yako-panel: Equipos, Niños (ficha y acudientes), Asistencia, Cartera y Sedes; publicado en Dokploy con despliegue automático                                                                                                                            | —           |
+| Fase 2, entrega 3: panel en Next.js                  | calvocc/Bot-Yako#82, #83                   | Panel en calvocc/yako-panel: Equipos, Niños (ficha y acudientes), Asistencia, Cartera y Sedes; publicado en Dokploy con despliegue automático                                                                                                                            | —           |
+| Fase 2, entrega 2: ingreso sin contraseña (Telegram y Passkeys) | calvocc/Bot-Yako#85, calvocc/yako-panel#1 | Ingreso por Telegram (`/start login_<codigo>` con confirmación por botón, QR y polling), passkeys WebAuthn (huella / Face ID, registro, ingreso discoverable y pantalla `Acceso y huella`), cambio de cara y base lista para conectar el webhook de WhatsApp            | 0036        |
 
-Detalle de cada entrega en las secciones 3, 3b, 3c, 3d, 3e, 3f y 3g; para #75, #76, #77, #79, #80 y #81, en la descripción de cada PR.
+Detallado por entrega en las secciones 3, 3b, 3c, 3d, 3e, 3f, 3g y 3h; para #75, #76, #77, #79, #80 y #81, en la descripción de cada PR.
 
 ### Diseño del panel (aprobado)
 
@@ -53,17 +54,17 @@ El diseño está publicado en un artifact (lienzo de diseño): https://claude.ai
 
 ### Falta (por prioridad)
 
-1. **Panel (calvocc/yako-panel) sobre la API nueva.** Hoy tiene Equipos, Niños (ficha y acudientes), Asistencia, Cartera y Sedes. Faltan, con los endpoints de #79 y #81 y según el diseño aprobado:
+1. **Panel (calvocc/yako-panel) sobre la API nueva.** Hoy tiene Ingreso (Telegram + QR + Passkeys), Acceso y huella, Equipos, Niños (ficha y acudientes), Asistencia, Cartera y Sedes. Faltan, con los endpoints de #79 y #81 y según el diseño aprobado:
    - Inicio.
    - Niños: activar, inactivar y salida programada; duplicados y fusión; historial.
    - Equipos: carrusel con los niños del equipo, estadísticas, alertas y entrenamientos (objetivos y ejercicios).
    - Configurar cobros y registrar pagos, con comprobante y paz y salvo.
    - Facturación Yako, Entrenadores y Comunicados.
    - Asistente de IA de la academia.
-   - Página `/invitado`: `/invitado` arma el enlace `PANEL_ORIGEN/invitado?token=…`, pero el panel no tiene esa página. Hoy `PANEL_ORIGEN` no está definido en producción, así que el bot entrega el token suelto y no hay dónde usarlo.
-   - Portal de padres: inicio, ficha del hijo, pagos y mensajes.
-2. **Fase 2, entrega 2: ingreso.** WhatsApp enviado por el usuario, huella (passkeys) y sesión larga, más las tablas `passkeys` e `intentos_ingreso`. Necesita el número de empresa verificado en Meta. Mientras tanto se entra pegando el token de `pnpm admin:sesion`.
-3. **Producción y la regla de la sección 0.** `yako-bot` aplica las migraciones al arrancar, así que de la 0028 a la 0035 ya corrieron en producción al desplegar. Sacar ya un `pg_dump` completo (guardado fuera de Dokploy y Supabase, con prueba de restauración) y repetirlo antes de cada migración nueva.
+   - Página `/invitado`: `/invitado` arma el enlace `PANEL_ORIGEN/invitado?token=…`, pero el panel todavía no tiene esa página.
+   - Portal de padres: inicio, ficha del hijo, pagos y mensajes (y selector de cara en el menú para cuentas con academia + familia).
+2. **Fase 2, entrega 2 (pendiente de WhatsApp):** el ingreso sin contraseña con Telegram (confirmación por botón y QR), passkeys WebAuthn (huella / Face ID), sesión larga y las tablas `intentos_ingreso`, `passkeys` y `retos_passkey` ya están funcionando en producción (`Bot-Yako#85` y `yako-panel#1`). Solo falta conectar el canal **WhatsApp** (`POST /webhook/whatsapp`, auto-vínculo de acudientes por celular en `acudientes_contacto` y respaldo pago de código) cuando haya número de empresa verificado en Meta.
+3. **Producción y la regla de la sección 0.** `yako-bot` aplica las migraciones al arrancar, así que de la 0028 a la 0036 ya corrieron en producción al desplegar. Sacar ya un `pg_dump` completo (guardado fuera de Dokploy y Supabase, con prueba de restauración) y repetirlo antes de cada migración nueva.
 4. **Wompi**: pago de la factura de Yako (cuenta de Yako) y de las mensualidades (cuenta de cada academia). Se hace cuando haya cuenta.
 5. **Fase 3, retención**: las señales de riesgo ya salen en la IA de academia (#81); faltan las preguntas cortas, el semáforo por familia, la encuesta de salida y agregar `yako-satisfaccion-retencion.md` al repo.
 6. **Fase 4**: redefinir campeonatos (web y bot) y aprobar su diseño antes del código.
@@ -97,7 +98,7 @@ La base de producción tiene **datos reales** del equipo con el que se probó el
 | Facturación Yako → academia         | ✅ Cuentas, gracia, factura mensual, solo lectura, `/facturacion`, pago manual y tarea diaria (PR #70)                                                  | Pago con Wompi                                                                                                                                                               |
 | 7. Satisfacción y retención         | Solo hay señales sueltas: asistencia, minutos, `/alertas` del equipo                                                                                    | Preguntas cortas, voz del niño, semáforo, encuesta de salida                                                                                                                 |
 | 8. Campeonatos                      | `competencias` = etiqueta para filtrar estadísticas. Hay un diseño previo en `docs/plan-torneos-saas.md` (entre clubes, con aprobación del organizador) | Torneo con código, calendario, **partidos ya agendados en cada equipo**, cambios de fecha que llegan solos, tablas, página pública, organizador aliado, referidos y créditos |
-| Panel web                           | API `/api/v1` completa (#78, #79). Panel Next.js en calvocc/yako-panel con Equipos, Niños, Asistencia, Cartera y Sedes                                  | Resto de pantallas del panel, portal de padres e ingreso con WhatsApp y huella                                                                                               |
+| Panel web                           | API `/api/v1` completa (#78, #79, #81, #85). Panel Next.js en calvocc/yako-panel con ingreso por Telegram + Passkeys, Acceso y huella, Equipos, Niños, Asistencia, Cartera y Sedes | Resto de pantallas del panel, `/invitado`, portal de padres y sumar WhatsApp como canal de ingreso                                                                           |
 | Canal                               | Solo Telegram (WhatsApp diseñado: `whatsapp.render.ts`)                                                                                                 | WhatsApp para familias (decidido); primero solo la entrada y el ingreso                                                                                                      |
 | Legal                               | ❌                                                                                                                                                      | Autorización de los padres (Ley 1581), política y términos                                                                                                                   |
 
@@ -375,7 +376,7 @@ Migración `0033_panel_api_base`, solo aditiva: tablas nuevas `sedes`, `categori
   - `GET|POST /academias/:id/sedes` y `/categorias` (leer cualquier rol, crear admin).
   - `GET /equipos/:equipoId/asistencia`: plantilla, promedio y las últimas 12 sesiones.
   - `GET /academias/:id/cartera` (admin): la misma cartera de `/cartera`.
-- Pendiente para las entregas siguientes: el ingreso (`/auth/intento`, webhook de WhatsApp, passkeys) y las tablas `passkeys` e `intentos_ingreso`. El OpenAPI (`GET /api/v1/openapi.json`) y la asistencia por niño en el directorio ya los trajo #79.
+- Pendiente para las entregas siguientes: el canal WhatsApp en el ingreso (`POST /webhook/whatsapp`, auto-vínculo por celular y código pago de respaldo). El OpenAPI (`GET /api/v1/openapi.json`) y la asistencia por niño en el directorio los trajo #79; el ingreso por Telegram, passkeys WebAuthn y las tablas `intentos_ingreso`, `passkeys` y `retos_passkey` los trajo #85 (sección 3h).
 
 ## 3g. Fase 2, entrega 3: panel en Next.js (repositorio aparte)
 
@@ -384,7 +385,17 @@ El panel vive en **calvocc/yako-panel** (no en este repositorio), con su propio 
 - Next.js 16 (App Router). El navegador nunca habla con la API: el servidor del panel llama a `API_URL/api/v1` con `Authorization: Bearer`, tomando el token de su propia cookie httpOnly `yako_panel`. Por eso no depende de cookies entre sitios ni de CORS, y `PANEL_ORIGEN` no hace falta en este modo.
 - Pantallas, sobre los endpoints de la entrega 1: Equipos (por sede, con buscador y detalle para asignar sede y categoría), Niños (directorio con pestañas, búsqueda, selector de equipo o categoría con autocompletar, filtro de pagos, paginación y ficha con acudientes), Asistencia, Cartera y Sedes. El entrenador (editor) solo ve Equipos, Asistencia y Sedes.
 - Modo oscuro y claro, menú lateral en escritorio y barra inferior en celular.
-- **Ingreso provisional**: se pega un token de `pnpm admin:sesion`; el panel lo valida con `GET /yo`, rechaza la cara de familia y lo guarda 30 días, renovándose al navegar. Si la API responde 401, la cookie se borra. Se reemplaza en la entrega 2 por el ingreso con WhatsApp y huella.
+- **Ingreso:** reemplazado en `yako-panel#1` por el ingreso sin contraseña con Telegram (QR + confirmación por botón) y passkeys WebAuthn (sección 3h). El ingreso por token (`pnpm admin:sesion`) queda plegado como respaldo administrativo.
+
+## 3h. Fase 2, entrega 2: ingreso sin contraseña (Telegram + Passkeys WebAuthn)
+
+Entregado y funcionando en producción en **calvocc/Bot-Yako#85** y **calvocc/yako-panel#1**, con diseño agnóstico de canal para sumar WhatsApp más adelante sin migrar datos ni rehacer endpoints.
+
+- **Migración `0036_auth_intentos_y_passkeys`** (solo aditiva, RLS activo en las 3 tablas): `intentos_ingreso` (con `canal: telegram | whatsapp`, código corto de 8 caracteres, `secreto_hash` y vencimiento a 5 minutos), `passkeys` (credencial WebAuthn, clave pública COSE y contador anti-clonado) y `retos_passkey` (challenges de un solo uso con consumo atómico).
+- **Confirmación con botón en Telegram (`src/auth/autorizar-ingreso.flujo.ts`):** `/start login_<codigo>` abre un flujo que muestra el dispositivo resumido y las caras disponibles, y exige tocar **✅ Sí, soy yo** o **❌ No fui yo** (editando el mensaje al resolver para retirar los botones). Separación estricta por canal y `aprobarPorCodigo(..., 'whatsapp', ...)` listo para el futuro webhook.
+- **API `/api/v1/auth/*` y OpenAPI 3.1 (`src/auth/`):** `POST /auth/intento`, `GET /auth/intento/:id` (`X-Auth-Secreto`), `POST /auth/intento/:id/canjear`, `POST /auth/cambiar-cara`, `POST /auth/passkey/registro/{opciones,verificar}`, `POST /auth/passkey/ingreso/{opciones,verificar}`, `GET /auth/passkeys` y `DELETE /auth/passkeys/:id`, todos con `Cache-Control: no-store`. `GET /yo` incluye `carasDisponibles`. WebAuthn toma `PANEL_ORIGEN` por defecto (con overrides opcionales `WEBAUTHN_ORIGIN` y `WEBAUTHN_RP_ID`).
+- **Panel (`calvocc/yako-panel#1`):** BFF en `/api/auth/*` (protegido con `X-Yako-Panel: 1` en escrituras autenticadas, QR generado localmente con `qrcode` y cookie httpOnly `yako_panel` sin exponer el token al navegador), pantalla `/ingresar` con Telegram + QR + polling serializado + Passkeys (`@simplewebauthn/browser`), y nueva pantalla `/a/[academiaId]/seguridad` (`Acceso y huella`) para activar, listar y quitar passkeys.
+- **Pendiente de esta entrega cuando exista cuenta verificada en Meta:** conectar `POST /webhook/whatsapp`, auto-vínculo de acudientes por celular contra `acudientes_contacto` y respaldo pago de código por WhatsApp.
 
 ## 4. Valores por definir (van en `parametros_facturacion`, no en el código)
 
