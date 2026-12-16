@@ -57,17 +57,19 @@ export function deepLinkIngresoTelegram(codigo: string, usuarioBot: string): str
 }
 
 /**
- * Convierte un `User-Agent` o etiqueta libre en un texto corto y entendible
- * para mostrarle al usuario en Telegram antes de tocar "✅ Sí, soy yo".
+ * Convierte un `User-Agent` o etiqueta libre en un texto corto, de una sola
+ * línea y libre de caracteres de formato Markdown para mostrarlo en Telegram
+ * antes de tocar "✅ Sí, soy yo".
  */
 export function resumirDispositivo(crudo?: string | null): string | null {
   const texto = crudo?.trim();
 
   if (!texto) return null;
 
-  // Si no parece User-Agent HTTP, se respeta la etiqueta tal cual (acotada).
+  // Si no parece User-Agent HTTP, se limpia para evitar inyección de líneas o Markdown.
   if (!texto.includes('Mozilla/') && !texto.includes('/')) {
-    return texto.slice(0, 80);
+    const limpio = sanitizarEtiquetaDispositivo(texto);
+    return limpio || null;
   }
 
   const navegador = detectarNavegador(texto);
@@ -77,7 +79,17 @@ export function resumirDispositivo(crudo?: string | null): string | null {
   if (navegador) return navegador;
   if (sistema) return sistema;
 
-  return texto.slice(0, 80);
+  const limpio = sanitizarEtiquetaDispositivo(texto);
+  return limpio || null;
+}
+
+function sanitizarEtiquetaDispositivo(texto: string): string {
+  return texto
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/[*_`[\]]/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+    .slice(0, 80);
 }
 
 function detectarNavegador(ua: string): string | null {

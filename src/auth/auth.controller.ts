@@ -1,17 +1,23 @@
 import {
   Body,
+  type CallHandler,
   Controller,
   Delete,
+  type ExecutionContext,
   Get,
   Headers,
   HttpCode,
   HttpStatus,
+  Injectable,
+  type NestInterceptor,
   Param,
   Post,
   Res,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import type { Observable } from 'rxjs';
 import { AutenticadoGuard, Sesion } from '../api/autenticado.guard';
 import { cookieSesion } from '../api/sesion';
 import type { SesionActiva } from '../api/sesiones.service';
@@ -27,11 +33,23 @@ import { AuthService } from './auth.service';
 import { HEADER_AUTH_SECRETO } from './codigo-ingreso';
 import { PasskeysService } from './passkeys.service';
 
+/** Evita que proxies o navegadores almacenen tokens, secretos o retos de auth. */
+@Injectable()
+class SinCacheInterceptor implements NestInterceptor {
+  intercept(contexto: ExecutionContext, siguiente: CallHandler): Observable<unknown> {
+    const respuesta = contexto.switchToHttp().getResponse<Response>();
+    respuesta.setHeader('Cache-Control', 'no-store');
+    respuesta.setHeader('Pragma', 'no-cache');
+    return siguiente.handle();
+  }
+}
+
 /**
  * Endpoints de ingreso sin contraseña (Telegram hoy, WhatsApp mañana) y
  * passkeys WebAuthn (huella / Face ID) en `/api/v1/auth/*`.
  */
 @Controller('api/v1/auth')
+@UseInterceptors(SinCacheInterceptor)
 export class AuthController {
   constructor(
     private readonly auth: AuthService,

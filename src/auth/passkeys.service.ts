@@ -17,7 +17,7 @@ import {
   type PublicKeyCredentialRequestOptionsJSON,
   type RegistrationResponseJSON,
 } from '@simplewebauthn/server';
-import { and, desc, eq, gt, isNull } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, lt } from 'drizzle-orm';
 import type { Cara } from '../api/sesion';
 import type { SesionActiva } from '../api/sesiones.service';
 import { TypedConfigService } from '../config/config.service';
@@ -121,8 +121,8 @@ export class PasskeysService {
   ): Promise<PasskeyResumen> {
     this.exigirNoInvitado(sesion);
 
-    if (!UUID.test(entrada.retoId)) {
-      throw new BadRequestException('Reto de registro inválido o vencido');
+    if (!UUID.test(entrada.retoId) || !esRespuestaWebAuthnValida(entrada.respuesta)) {
+      throw new BadRequestException('Reto o respuesta de registro inválidos');
     }
 
     const [reto] = await this.db.db
@@ -231,8 +231,8 @@ export class PasskeysService {
     },
     ahora: Date = new Date(),
   ): Promise<SesionEmitida> {
-    if (!UUID.test(entrada.retoId)) {
-      throw new UnauthorizedException('Reto de ingreso inválido o vencido');
+    if (!UUID.test(entrada.retoId) || !esRespuestaWebAuthnValida(entrada.respuesta)) {
+      throw new UnauthorizedException('Reto o respuesta de ingreso inválidos');
     }
 
     const [reto] = await this.db.db
@@ -288,13 +288,27 @@ export class PasskeysService {
       throw new UnauthorizedException('La verificación de la passkey falló');
     }
 
-    await this.db.db
+    const nuevoContador = verificacion.authenticationInfo.newCounter;
+    // Si el autenticador reporta contador monotónico (> 0), exigimos que avance
+    // atómicamente para impedir replay paralelo o retroceso del contador.
+    // Los passkeys multi-dispositivo sincronizados mantienen 0 -> 0 por estándar.
+    const condicionContador =
+      nuevoContador > 0
+        ? and(eq(passkeys.id, credencial.id), lt(passkeys.contador, nuevoContador))
+        : eq(passkeys.id, credencial.id);
+
+    const [actualizada] = await this.db.db
       .update(passkeys)
       .set({
-        contador: verificacion.authenticationInfo.newCounter,
+        contador: nuevoContador,
         ultimoUsoEn: ahora,
       })
-      .where(eq(passkeys.id, credencial.id));
+      .where(condicionContador)
+      .returning({ id: passkeys.id });
+
+    if (!actualizada) {
+      throw new UnauthorizedException('La firma de la passkey ya fue usada o está desactualizada');
+    }
 
     const carasDisponibles = await this.auth.carasDisponiblesDe(credencial.usuarioId);
     const cara = resolverCaraElegida(carasDisponibles, entrada.cara, false);
@@ -379,6 +393,17 @@ function aResumen(fila: {
     ultimoUsoEn: fila.ultimoUsoEn ? fila.ultimoUsoEn.toISOString() : null,
     creadoEn: fila.creadoEn.toISOString(),
   };
+}
+
+function esRespuestaWebAuthnValida(valor: unknown): boolean {
+  if (typeof valor !== 'object' || valor === null) return false;
+  const v = valor as { id?: unknown; response?: unknown };
+  return (
+    typeof v.id === 'string' &&
+    v.id.length > 0 &&
+    typeof v.response === 'object' &&
+    v.response !== null
+  );
 }
 
 function esDuplicado(error: unknown): boolean {

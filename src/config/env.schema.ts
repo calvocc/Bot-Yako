@@ -64,7 +64,28 @@ export const envSchema = z
      */
     WEBAUTHN_RP_ID: z.string().min(1).optional(),
     WEBAUTHN_RP_NAME: z.string().min(1).default('Yako'),
-    WEBAUTHN_ORIGIN: z.string().min(1).optional(),
+    WEBAUTHN_ORIGIN: z
+      .string()
+      .min(1)
+      .refine(
+        (valor) => {
+          const origenes = valor
+            .split(',')
+            .map((o) => o.trim())
+            .filter(Boolean);
+          if (origenes.length === 0) return false;
+          return origenes.every((o) => {
+            try {
+              const url = new URL(o);
+              return url.protocol === 'https:' || url.protocol === 'http:';
+            } catch {
+              return false;
+            }
+          });
+        },
+        { message: 'WEBAUTHN_ORIGIN debe contener una o más URLs http(s) separadas por coma' },
+      )
+      .optional(),
 
     /**
      * Chat de Telegram (privado o grupo) del equipo de Yako para alertas

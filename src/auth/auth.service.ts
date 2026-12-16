@@ -193,9 +193,10 @@ export class AuthService {
     throw new ConflictException('No pude generar un código de ingreso único');
   }
 
-  /** Busca un intento pendiente y vigente por su código (para mostrar confirmación en Telegram). */
+  /** Busca un intento pendiente y vigente por su código y canal (para confirmación en el chat). */
   async buscarPendientePorCodigo(
     codigoCrudo: string,
+    canal: CanalIngreso = 'telegram',
     ahora: Date = new Date(),
   ): Promise<IntentoPendienteResumen | null> {
     const codigo = normalizarCodigoIngreso(codigoCrudo);
@@ -214,6 +215,7 @@ export class AuthService {
       .where(
         and(
           eq(intentosIngreso.codigo, codigo),
+          eq(intentosIngreso.canal, canal),
           eq(intentosIngreso.estado, 'pendiente'),
           gt(intentosIngreso.venceEn, ahora),
         ),
@@ -227,6 +229,7 @@ export class AuthService {
   async aprobarIntento(
     intentoId: string,
     usuarioId: string,
+    canal: CanalIngreso,
     identificadorOrigen: string | null,
     ahora: Date = new Date(),
   ): Promise<ResultadoAprobacion | null> {
@@ -247,6 +250,7 @@ export class AuthService {
       .where(
         and(
           eq(intentosIngreso.id, intentoId),
+          eq(intentosIngreso.canal, canal),
           eq(intentosIngreso.estado, 'pendiente'),
           gt(intentosIngreso.venceEn, ahora),
         ),
@@ -304,6 +308,7 @@ export class AuthService {
   async rechazarIntento(
     intentoId: string,
     usuarioId: string,
+    canal: CanalIngreso,
     identificadorOrigen: string | null,
     ahora: Date = new Date(),
   ): Promise<boolean> {
@@ -320,6 +325,7 @@ export class AuthService {
       .where(
         and(
           eq(intentosIngreso.id, intentoId),
+          eq(intentosIngreso.canal, canal),
           eq(intentosIngreso.estado, 'pendiente'),
           gt(intentosIngreso.venceEn, ahora),
         ),

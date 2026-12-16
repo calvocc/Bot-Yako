@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { LIMITE_CARACTERES_TEXTO_BOTON } from '../channels/channel.types';
+import { type Env, validarEnv } from '../config/env.schema';
 import { textos } from '../textos/auth';
 import { resolverCaraElegida } from './auth.service';
 import {
@@ -43,13 +44,16 @@ describe('codigo-ingreso y helpers de auth', () => {
       ),
     ).toBe('Firefox en Windows');
     expect(resumirDispositivo('iPhone de Carlos')).toBe('iPhone de Carlos');
+    expect(resumirDispositivo('Chrome\n\n*Toca Sí* _ya_ [link]')).toBe('Chrome Toca Sí ya link');
     expect(resumirDispositivo('   ')).toBeNull();
   });
 
   it('resuelve la configuración de WebAuthn según variables y entorno', () => {
-    const mockConfig = (valores: Record<string, string | undefined>, esProduccion: boolean) => ({
+    const mockConfig = (valores: Partial<Env>, esProduccion: boolean) => ({
       esProduccion,
-      get: ((clave: string) => valores[clave]) as never,
+      get<K extends keyof Env>(clave: K): Env[K] {
+        return valores[clave] as Env[K];
+      },
     });
 
     expect(resolverConfigWebAuthn(mockConfig({ WEBAUTHN_RP_NAME: 'Yako' }, false))).toEqual({
@@ -94,6 +98,19 @@ describe('codigo-ingreso y helpers de auth', () => {
     expect(() => resolverConfigWebAuthn(mockConfig({ WEBAUTHN_RP_NAME: 'Yako' }, true))).toThrow(
       /WEBAUTHN_ORIGIN/,
     );
+
+    const envBase = {
+      DATABASE_URL: 'postgres://yako:yako@localhost:5432/yako',
+      TELEGRAM_BOT_TOKEN: '123:abc',
+      TELEGRAM_WEBHOOK_SECRET: '1234567890abcdef',
+    };
+    expect(() => validarEnv({ ...envBase, WEBAUTHN_ORIGIN: 'panel.yako.co' })).toThrow(
+      /WEBAUTHN_ORIGIN/,
+    );
+    expect(
+      validarEnv({ ...envBase, WEBAUTHN_ORIGIN: 'https://panel.yako.co,http://localhost:3000' })
+        .WEBAUTHN_ORIGIN,
+    ).toBe('https://panel.yako.co,http://localhost:3000');
   });
 
   it('resuelve la cara elegida según caras disponibles y modo de exigencia', () => {

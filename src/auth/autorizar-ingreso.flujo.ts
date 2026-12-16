@@ -51,7 +51,9 @@ export class AutorizarIngresoFlujo {
         }
 
         const codigo = leerTexto(ctx.datos, CLAVE_CODIGO_INGRESO);
-        const intento = codigo ? await this.auth.buscarPendientePorCodigo(codigo) : null;
+        const intento = codigo
+          ? await this.auth.buscarPendientePorCodigo(codigo, ctx.mensaje.canal)
+          : null;
 
         if (!intento) {
           return {
@@ -117,19 +119,26 @@ export class AutorizarIngresoFlujo {
           const aprobado = await this.auth.aprobarIntento(
             intentoId,
             ctx.usuarioId,
+            ctx.mensaje.canal,
             ctx.mensaje.canalUserId,
           );
 
           if (!aprobado) {
             return {
               tipo: 'finalizar',
-              respuesta: { texto: textos.intentoInvalidoOVencido() },
+              respuesta: {
+                texto: textos.intentoInvalidoOVencido(),
+                editarMensajeId: ctx.mensaje.mensajeOrigenId,
+              },
             };
           }
 
           return {
             tipo: 'finalizar',
-            respuesta: { texto: textos.ingresoAutorizado() },
+            respuesta: {
+              texto: textos.ingresoAutorizado(),
+              editarMensajeId: ctx.mensaje.mensajeOrigenId,
+            },
           };
         }
 
@@ -137,6 +146,7 @@ export class AutorizarIngresoFlujo {
           const rechazado = await this.auth.rechazarIntento(
             intentoId,
             ctx.usuarioId,
+            ctx.mensaje.canal,
             ctx.mensaje.canalUserId,
           );
 
@@ -144,6 +154,7 @@ export class AutorizarIngresoFlujo {
             tipo: 'finalizar',
             respuesta: {
               texto: rechazado ? textos.ingresoRechazado() : textos.intentoInvalidoOVencido(),
+              editarMensajeId: ctx.mensaje.mensajeOrigenId,
             },
           };
         }

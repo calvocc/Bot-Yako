@@ -266,6 +266,7 @@ describe('Auth sin contraseña (Telegram + Passkeys WebAuthn) (e2e)', () => {
     };
     expect(codigo).toMatch(/^[A-HJ-NP-Z2-9]{8}$/);
     expect(secreto).toHaveLength(43);
+    expect(creado.headers['cache-control']).toBe('no-store');
 
     // 2. Sin secreto o con secreto inválido: 404.
     await request(servidor()).get(`/api/v1/auth/intento/${intentoId}`).expect(404);
@@ -460,6 +461,12 @@ describe('Auth sin contraseña (Telegram + Passkeys WebAuthn) (e2e)', () => {
       dispositivo: 'AuthTest directo',
     });
 
+    // Un intento de Telegram no se puede buscar ni aprobar desde el canal WhatsApp.
+    expect(await authService.buscarPendientePorCodigo(intento.codigo, 'whatsapp')).toBeNull();
+    expect(
+      await authService.aprobarIntento(intento.intentoId, adminId, 'whatsapp', '+573001112233'),
+    ).toBeNull();
+
     const res = await authService.aprobarPorCodigo(
       intento.codigo,
       adminId,
@@ -475,8 +482,19 @@ describe('Auth sin contraseña (Telegram + Passkeys WebAuthn) (e2e)', () => {
   it('passkeys WebAuthn: registro real ES256, ingreso discoverable, anti-replay, listado y borrado', async () => {
     // 1. Obtener una sesión inicial del admin.
     const intento = await authService.crearIntento({ dispositivo: 'AuthTest passkey' });
-    await authService.aprobarIntento(intento.intentoId, adminId, adminChat.canalUserId);
+    await authService.aprobarIntento(intento.intentoId, adminId, 'telegram', adminChat.canalUserId);
     const sesionInicial = await authService.canjearIntento(intento.intentoId, intento.secreto);
+
+    // Payload malformado en verificación de passkey: 400 / 401 (nunca 500).
+    await request(servidor())
+      .post('/api/v1/auth/passkey/ingreso/verificar')
+      .send({ retoId: '00000000-0000-4000-8000-000000000000', respuesta: {} })
+      .expect(401);
+    await request(servidor())
+      .post('/api/v1/auth/passkey/registro/verificar')
+      .set('Authorization', `Bearer ${sesionInicial.token}`)
+      .send({ retoId: '00000000-0000-4000-8000-000000000000', respuesta: {} })
+      .expect(400);
 
     // 2. Pedir opciones de registro WebAuthn.
     const optReg = await request(servidor())
