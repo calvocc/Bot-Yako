@@ -1,3 +1,4 @@
+import { textos as auth } from './auth';
 import { textos as cobros } from './cobros';
 import { textos as comunes } from './comunes';
 import { textos as entrenamientos } from './entrenamientos';
@@ -32,6 +33,7 @@ import { textos as router } from './router';
  * vez de desincronizarse en silencio.
  */
 export const textos = {
+  auth,
   comunes,
   pasosComunes,
   onboarding,

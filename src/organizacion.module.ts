@@ -1,5 +1,7 @@
 import { Module, type OnModuleInit } from '@nestjs/common';
 import { AcademiasService } from './academias/academias.service';
+import { CLAVE_CODIGO_INGRESO } from './auth/autorizar-ingreso.flujo';
+import { codigoIngresoDesdeDeepLink, FLUJO_AUTORIZAR_INGRESO } from './auth/codigo-ingreso';
 import { EquiposHandler } from './equipos/equipos.handler';
 import { EquiposService } from './equipos/equipos.service';
 import { FLUJO_NUEVO_EQUIPO, NuevoEquipoFlujo } from './equipos/nuevo-equipo.flujo';
@@ -76,14 +78,29 @@ export class OrganizacionModule implements OnModuleInit {
     this.registro.registrar(this.permisos.construir());
     this.registro.registrar(this.ninos.construir());
 
-    // `/start` puede traer el código en el deep link (t.me/Bot?start=inv_XXX):
-    // se pasa como dato inicial para canjearlo sin pedirlo de nuevo.
+    // `/start` admite dos deep links:
+    // - `t.me/Bot?start=login_XXX`: abre confirmación con botón para el panel web.
+    // - `t.me/Bot?start=inv_XXX`: canjea invitación a equipo/jugador en onboarding.
     this.router.registrarComando('start', {
-      tipo: 'flujo',
-      flujoId: FLUJO_ONBOARDING,
-      datosIniciales: (ctx) => {
+      tipo: 'respuesta',
+      ejecutar: (ctx) => {
+        const codigoIngreso = ctx.argumento ? codigoIngresoDesdeDeepLink(ctx.argumento) : null;
+
+        if (codigoIngreso) {
+          return Promise.resolve({
+            tipo: 'delegar' as const,
+            flujoId: FLUJO_AUTORIZAR_INGRESO,
+            datos: { [CLAVE_CODIGO_INGRESO]: codigoIngreso },
+          });
+        }
+
         const codigo = ctx.argumento ? codigoDesdeDeepLink(ctx.argumento) : null;
-        return codigo ? { codigoInvitacion: codigo } : {};
+
+        return Promise.resolve({
+          tipo: 'delegar' as const,
+          flujoId: FLUJO_ONBOARDING,
+          datos: codigo ? { codigoInvitacion: codigo } : {},
+        });
       },
     });
 

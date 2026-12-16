@@ -1,0 +1,159 @@
+import { randomInt } from 'node:crypto';
+import type { TypedConfigService } from '../config/config.service';
+
+/** Flujo del bot que pide confirmación con botón para aprobar un ingreso web. */
+export const FLUJO_AUTORIZAR_INGRESO = 'autorizar-ingreso';
+
+/** Payload del deep link `t.me/Bot?start=login_XXXXXXXX`. */
+export const PREFIJO_DEEP_LINK_INGRESO = 'login_';
+
+/** Encabezado con el secreto efímero del intento de ingreso (evita enviarlo en query string). */
+export const HEADER_AUTH_SECRETO = 'x-auth-secreto';
+
+/** Un intento de ingreso sin contraseña vence en 5 minutos. */
+export const TTL_INTENTO_MS = 5 * 60 * 1000;
+
+/** Un reto criptográfico de passkey (registro o ingreso) vence en 5 minutos. */
+export const TTL_RETO_PASSKEY_MS = 5 * 60 * 1000;
+
+/** Alfabeto sin caracteres ambiguos (0/O, 1/I/L) por si el usuario lee o dicta el código. */
+const ALFABETO = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const LARGO_CODIGO = 8;
+
+/** Genera un código corto de ingreso (8 caracteres alfanuméricos, ~40 bits de entropía). */
+export function generarCodigoIngreso(): string {
+  let cuerpo = '';
+
+  for (let i = 0; i < LARGO_CODIGO; i++) {
+    cuerpo += ALFABETO[randomInt(ALFABETO.length)];
+  }
+
+  return cuerpo;
+}
+
+/** Limpia y valida un código de ingreso; `null` si no cumple el formato esperado. */
+export function normalizarCodigoIngreso(crudo: string): string | null {
+  const limpio = crudo.trim().toUpperCase().replace(/\s+/g, '');
+
+  if (!/^[A-Z0-9]{6,16}$/.test(limpio)) return null;
+
+  return limpio;
+}
+
+/** Extrae el código de ingreso de un payload de `/start` (`login_XXXXXXXX`). */
+export function codigoIngresoDesdeDeepLink(payload: string): string | null {
+  const recortado = payload.trim();
+
+  if (!recortado.toLowerCase().startsWith(PREFIJO_DEEP_LINK_INGRESO)) return null;
+
+  const resto = recortado.slice(PREFIJO_DEEP_LINK_INGRESO.length);
+
+  return normalizarCodigoIngreso(resto);
+}
+
+/** Arma el enlace directo al bot de Telegram para confirmar el ingreso. */
+export function deepLinkIngresoTelegram(codigo: string, usuarioBot: string): string {
+  return `https://t.me/${usuarioBot}?start=${PREFIJO_DEEP_LINK_INGRESO}${codigo}`;
+}
+
+/**
+ * Convierte un `User-Agent` o etiqueta libre en un texto corto, de una sola
+ * línea y libre de caracteres de formato Markdown para mostrarlo en Telegram
+ * antes de tocar "✅ Sí, soy yo".
+ */
+export function resumirDispositivo(crudo?: string | null): string | null {
+  const texto = crudo?.trim();
+
+  if (!texto) return null;
+
+  // Si no parece User-Agent HTTP, se limpia para evitar inyección de líneas o Markdown.
+  if (!texto.includes('Mozilla/') && !texto.includes('/')) {
+    const limpio = sanitizarEtiquetaDispositivo(texto);
+    return limpio || null;
+  }
+
+  const navegador = detectarNavegador(texto);
+  const sistema = detectarSistema(texto);
+
+  if (navegador && sistema) return `${navegador} en ${sistema}`;
+  if (navegador) return navegador;
+  if (sistema) return sistema;
+
+  const limpio = sanitizarEtiquetaDispositivo(texto);
+  return limpio || null;
+}
+
+function sanitizarEtiquetaDispositivo(texto: string): string {
+  return texto
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/[*_`[\]]/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+    .slice(0, 80);
+}
+
+function detectarNavegador(ua: string): string | null {
+  if (/Edg\//i.test(ua)) return 'Edge';
+  if (/OPR\//i.test(ua) || /Opera/i.test(ua)) return 'Opera';
+  if (/Firefox\//i.test(ua) || /FxiOS\//i.test(ua)) return 'Firefox';
+  if (/CriOS\//i.test(ua) || (/Chrome\//i.test(ua) && !/Chromium\//i.test(ua))) return 'Chrome';
+  if (/Safari\//i.test(ua) && !/Chrome\//i.test(ua)) return 'Safari';
+  return null;
+}
+
+function detectarSistema(ua: string): string | null {
+  if (/iPhone/i.test(ua)) return 'iPhone';
+  if (/iPad/i.test(ua)) return 'iPad';
+  if (/Android/i.test(ua)) return 'Android';
+  if (/Mac OS X|Macintosh/i.test(ua)) return 'Mac';
+  if (/Windows/i.test(ua)) return 'Windows';
+  if (/Linux/i.test(ua)) return 'Linux';
+  return null;
+}
+
+export interface ConfigWebAuthn {
+  rpID: string;
+  rpName: string;
+  expectedOrigins: string[];
+}
+
+/**
+ * Resuelve la configuración de WebAuthn a partir de las variables de entorno.
+ *
+ * - `WEBAUTHN_ORIGIN` puede traer varios orígenes separados por coma.
+ * - Si falta, se usa `PANEL_ORIGEN`.
+ * - En desarrollo/test, si no hay ninguno configurado, cae en `http://localhost:3000`.
+ * - Si falta `WEBAUTHN_RP_ID`, se toma el `hostname` del primer origen.
+ */
+export function resolverConfigWebAuthn(
+  config: Pick<TypedConfigService, 'get' | 'esProduccion'>,
+): ConfigWebAuthn {
+  const origenCrudo = config.get('WEBAUTHN_ORIGIN') ?? config.get('PANEL_ORIGEN');
+  const origenes = origenCrudo
+    ? origenCrudo
+        .split(',')
+        .map((o) => o.trim().replace(/\/+$/, ''))
+        .filter(Boolean)
+    : config.esProduccion
+      ? []
+      : ['http://localhost:3000'];
+
+  if (origenes.length === 0) {
+    throw new Error(
+      'Falta configurar WEBAUTHN_ORIGIN o PANEL_ORIGEN para usar passkeys en producción',
+    );
+  }
+
+  let rpID = config.get('WEBAUTHN_RP_ID')?.trim();
+
+  if (!rpID) {
+    const primeraUrl = new URL(origenes[0]);
+    rpID = primeraUrl.hostname;
+  }
+
+  return {
+    rpID,
+    rpName: config.get('WEBAUTHN_RP_NAME'),
+    expectedOrigins: origenes,
+  };
+}

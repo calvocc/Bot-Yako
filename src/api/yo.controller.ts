@@ -13,18 +13,20 @@ import { eq } from 'drizzle-orm';
 import { TypedConfigService } from '../config/config.service';
 import { DbService } from '../db/db.service';
 import { invitadosAcceso, usuarios } from '../db/schema';
+import { AuthService } from '../auth/auth.service';
 import { AccesoService } from './acceso.service';
 import { AutenticadoGuard, Sesion } from './autenticado.guard';
 import { cookieBorrada } from './sesion';
 import { type SesionActiva, SesionesService } from './sesiones.service';
 
-/** Quién soy y salir. El ingreso (WhatsApp y huella) llega en la entrega 2. */
+/** Quién soy y salir. */
 @Controller('api/v1')
 @UseGuards(AutenticadoGuard)
 export class YoController {
   constructor(
     private readonly db: DbService,
     private readonly acceso: AccesoService,
+    private readonly auth: AuthService,
     private readonly sesiones: SesionesService,
     private readonly config: TypedConfigService,
   ) {}
@@ -43,6 +45,7 @@ export class YoController {
       return {
         usuario: invitado,
         cara: sesion.cara,
+        carasDisponibles: [],
         venceEn: sesion.venceEn.toISOString(),
         equipoInvitadoId: sesion.equipoInvitadoId,
         academias: [],
@@ -58,12 +61,15 @@ export class YoController {
     if (!usuario) throw new UnauthorizedException('El usuario de la sesión ya no existe');
 
     // Una sesión de familia no lista las academias de staff.
-    const academias =
-      sesion.cara === 'academia' ? await this.acceso.academiasDe(sesion.usuarioId) : [];
+    const [academias, carasDisponibles] = await Promise.all([
+      sesion.cara === 'academia' ? this.acceso.academiasDe(sesion.usuarioId) : Promise.resolve([]),
+      this.auth.carasDisponiblesDe(sesion.usuarioId),
+    ]);
 
     return {
       usuario,
       cara: sesion.cara,
+      carasDisponibles,
       venceEn: sesion.venceEn.toISOString(),
       academias: academias.map(({ academiaId, academiaNombre, rol }) => ({
         id: academiaId,
