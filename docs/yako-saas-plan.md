@@ -69,8 +69,7 @@ El diseño está publicado en un artifact (lienzo de diseño): https://claude.ai
 5. **Creación de partidos con IA (mejora bot):** interpretar solicitudes en lenguaje natural para crear partidos completando los campos provistos y pidiendo solo lo faltante.
 6. **Fase 4, campeonatos**: redefinir campeonatos (web y bot) y aprobar su diseño antes del código.
 7. **Transversal y valores por definir**: aunque ya quedó la tabla y el flujo de consentimiento Ley 1581 para encuestas y datos (`autorizaciones_acudiente`, Telegram y `/familia` en `#90`/`#91`/`yako-panel#9`), faltan el documento formal revisado con abogado, la política de privacidad, términos, aceptación en onboarding (`/invitarjugador`), exportar/borrar datos y los valores definitivos de la sección 4.
-8. **Decidir la nota de los partidos ya jugados.** La nota y el MVP se calculan al vuelo con la fórmula vigente (`src/eventos/puntaje.ts`), así que la fórmula de calvocc/Bot-Yako#75 cambió las notas y los MVP históricos del equipo del prototipo. No se tocó ningún dato guardado, pero en la demo el historial se ve distinto al original. Hay que decidir si eso está bien o si se congela la nota de los partidos cerrados, guardándola en una tabla nueva, de forma aditiva.
-9. **Prototipo de Retención:** la sección 3j dice que el prototipo visual se aprobó, pero el lienzo de diseño no tiene pantallas de Retención ni de encuestas. Si está en otro artifact, enlazarlo aquí.
+8. **Prototipo de Retención:** la sección 3j dice que el prototipo visual se aprobó, pero el lienzo de diseño no tiene pantallas de Retención ni de encuestas. Si está en otro artifact, enlazarlo aquí.
 
 ## 0. Regla obligatoria: los datos existentes no se pierden ni se modifican
 
@@ -83,6 +82,7 @@ La base de producción tiene **datos reales** del equipo con el que se probó el
 - **La academia del prototipo no se bloquea ni se factura**: su cuenta se crea como `exenta` (o en gracia indefinida) para que nunca pase a solo lectura ni se le cobre, y para que sirva de demo.
 - **Los cambios de comportamiento no reinterpretan el historial**: las nuevas reglas de niño activo o inactivo no ocultan partidos, eventos ni estadísticas pasadas. Todo niño del prototipo con alguna ficha activa arranca **activo**; los que ya estaban de baja en todos sus equipos arrancan **inactivos** (no se cobran), como hace la migración 0024.
 - En la Fase 1A, `jugadores.activo` **no se modifica**. Solo se suma la regla de la persona a nivel academia.
+- **Notas y MVP de los partidos (decisión del usuario, 17 de diciembre de 2026):** se calculan siempre con la fórmula vigente (`src/eventos/puntaje.ts`), también para los partidos ya jugados. Cambiar la fórmula cambia el historial que se ve, como pasó con calvocc/Bot-Yako#75, pero no toca ningún dato guardado. Se aceptó así y las notas no se congelan.
 - La regla queda escrita en `docs/yako-saas-plan.md` y en la plantilla o descripción de cada PR que toque la base de datos.
 
 ## 1. Comparación: definición de producto contra código actual
