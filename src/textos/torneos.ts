@@ -11,8 +11,8 @@ export interface LineaPartidoTorneo {
   estado: string;
 }
 
-const cuando = (fecha: string | null, hora: string | null) =>
-  fecha ? `${fecha}${hora ? ` ${hora}` : ''}` : 'sin fecha todavía';
+const cuando = (fecha: string | null, hora: string | null, lugar?: string | null) =>
+  fecha ? `${fecha}${hora ? ` ${hora}` : ''}${lugar ? ` · ${lugar}` : ''}` : 'sin fecha todavía';
 
 export const textos = {
   avisos: {

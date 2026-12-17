@@ -228,7 +228,30 @@ describe('Campeonatos: calendario (e2e)', () => {
       ['Halcones 2015-A', equipoA],
       ['Halcones 2015-B', equipoB],
     ]);
+    // Reordenar los equipos ya vinculados no dispara 409 por el índice único.
+    await enviar('post', `/torneo-invitaciones/${tokenInvHalcones}/equipos`, tokenHalcones, {
+      categorias: [
+        {
+          categoriaId: sub11,
+          equipos: [
+            { equipoId: equipoB, nombre: 'Halcones 2015-B' },
+            { equipoId: equipoA, nombre: 'Halcones 2015-A' },
+          ],
+        },
+      ],
+    }).expect(200);
     // El mismo equipo dos veces en la categoría: 409.
+    await enviar('post', `/torneo-invitaciones/${tokenInvHalcones}/equipos`, tokenHalcones, {
+      categorias: [
+        {
+          categoriaId: sub11,
+          equipos: [
+            { equipoId: equipoA, nombre: 'Dup 1' },
+            { equipoId: equipoA, nombre: 'Dup 2' },
+          ],
+        },
+      ],
+    }).expect(409);
     await enviar('post', `/torneo-invitaciones/${tokenInvSemillas}/equipos`, tokenAdmin, {
       categorias: [
         { categoriaId: sub11, equipos: [{ equipoId: equipoSemillas, nombre: 'Semillas' }] },
@@ -322,9 +345,18 @@ describe('Campeonatos: calendario (e2e)', () => {
 
   it('publicar crea las filas de cada equipo de Yako', async () => {
     expect(await filasDe(equipoA)).toHaveLength(0);
+    // Categoría ajena al torneo: 404.
+    await enviar('post', `/torneos/${torneoId}/calendario/publicar`, tokenAdmin, {
+      categoriaIds: ['00000000-0000-4000-8000-000000000001'],
+    }).expect(404);
     const r = await enviar('post', `/torneos/${torneoId}/calendario/publicar`, tokenAdmin).expect(
       200,
     );
+    // El torneo pasa a en_curso al publicar el calendario.
+    const det = (await get(`/torneos/${torneoId}`, tokenAdmin).expect(200)).body as {
+      torneo: { estado: string };
+    };
+    expect(det.torneo.estado).toBe('en_curso');
     // Cada equipo de Yako juega 4 partidos de liga: 3 equipos × 4 filas.
     expect(b(r).filasDeEquipos).toBe(12);
 
@@ -385,5 +417,18 @@ describe('Campeonatos: calendario (e2e)', () => {
       canchaId: tp.cancha?.id,
     }).expect(200);
     expect(await filasDe(equipoA)).toHaveLength(4);
+
+    // Si la fila de un equipo ya pasó a en_progreso, no deja mover el partido (409).
+    const [recreada] = await db.db
+      .select()
+      .from(partidos)
+      .where(and(eq(partidos.equipoId, equipoA), eq(partidos.torneoPartidoId, tp.id)));
+    await db.db.update(partidos).set({ estado: 'en_progreso' }).where(eq(partidos.id, recreada.id));
+    await enviar('patch', `/torneos/${torneoId}/partidos/${tp.id}`, tokenAdmin, {
+      fecha: '2027-04-03',
+      hora: '10:00',
+      canchaId: tp.cancha?.id,
+    }).expect(409);
+    await db.db.update(partidos).set({ estado: 'pendiente' }).where(eq(partidos.id, recreada.id));
   });
 });

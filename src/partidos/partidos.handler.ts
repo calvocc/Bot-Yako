@@ -133,8 +133,9 @@ export class PartidosHandler {
 
       const partes = [`*${equipo.equipoNombre}*`];
       for (const [torneo, deEste] of porTorneo) {
-        const proximos = deEste.filter((p) => p.estado !== 'cerrado' && p.fecha >= hoy);
+        const proximos = deEste.filter((p) => p.estado !== 'cerrado');
         const jugados = deEste.filter((p) => p.estado === 'cerrado').slice(-5);
+        if (!proximos.length && !jugados.length) continue;
         const linea = (p: PartidoDeTorneo, conMarcador: boolean) =>
           t.linea({
             fecha: describirFecha(p.fecha, hoy),

@@ -45,6 +45,18 @@ import { TorneosService } from './torneos.service';
 /** Turno de cancha por defecto al generar, en minutos. */
 const DURACION_POR_DEFECTO = 60;
 
+/** Duración efectiva en minutos de un partido en la grilla (coherente con `generar()`). */
+function duracionDeGrilla(config: unknown, tiempos: number, minutos: number): number {
+  const juego = tiempos * minutos;
+  if (typeof config === 'object' && config !== null && 'duracionTurno' in config) {
+    const turno = (config as { duracionTurno?: unknown }).duracionTurno;
+    if (typeof turno === 'number' && Number.isFinite(turno) && turno > 0) {
+      return Math.max(turno, juego);
+    }
+  }
+  return juego;
+}
+
 /** `HH:MM:SS` de Postgres a `HH:MM`. */
 const hhmm = (h: string | null): string | null => (h ? h.slice(0, 5) : null);
 
@@ -188,9 +200,14 @@ export class CalendarioService {
         .orderBy(asc(torneoSedesCanchas.sede), asc(torneoSedesCanchas.orden));
 
       const porAgendar: PartidoPorAgendar[] = [];
+      const partidosPorInsertar: (typeof torneoPartidos.$inferInsert)[] = [];
       for (const categoria of elegidas) {
         const primera = fases.find((f) => f.categoriaId === categoria.id);
         const formato = formatoSchema.parse(primera?.config);
+        const duracionCat = Math.max(
+          duracion,
+          categoria.cantidadTiempos * categoria.minutosPorTiempo,
+        );
         const equiposCat = await this.torneos.confirmados(categoria.id, tx);
         const reparto = repartir(formato, equiposCat);
         if (reparto.estado === 'manual_desactualizado') {
@@ -207,7 +224,11 @@ export class CalendarioService {
         // Las fases se reescriben con el plan (los confirmados pueden haber
         // cambiado la cantidad de copas); en cascada se van grupos y partidos.
         await tx.delete(torneoFases).where(eq(torneoFases.categoriaId, categoria.id));
-        const config = { ...formato, inscritos: equiposCat.map((e) => e.id) };
+        const config = {
+          ...formato,
+          inscritos: equiposCat.map((e) => e.id),
+          duracionTurno: duracionCat,
+        };
         const faseIds = await tx
           .insert(torneoFases)
           .values(
@@ -246,32 +267,29 @@ export class CalendarioService {
         }
 
         const ids = new Map(plan.partidos.map((p) => [p.clave, randomUUID()]));
-        if (plan.partidos.length) {
-          await tx.insert(torneoPartidos).values(
-            plan.partidos.map((p) => ({
-              id: ids.get(p.clave) as string,
-              faseId: faseIds[p.fase].id,
-              grupoId: p.grupo === null ? null : grupoIds[p.grupo],
-              ronda: p.ronda,
-              numero: p.numero,
-              llave: p.llave,
-              vuelta: p.vuelta,
-              localId: p.localId,
-              visitanteId: p.visitanteId,
-              etiquetaLocal: p.etiquetaLocal,
-              etiquetaVisitante: p.etiquetaVisitante,
-              siguientePartidoId: p.siguiente ? (ids.get(p.siguiente.clave) ?? null) : null,
-              siguienteLado: p.siguiente?.lado ?? null,
-            })),
-          );
-        }
         for (const p of plan.partidos) {
+          const id = ids.get(p.clave) as string;
+          partidosPorInsertar.push({
+            id,
+            faseId: faseIds[p.fase].id,
+            grupoId: p.grupo === null ? null : grupoIds[p.grupo],
+            ronda: p.ronda,
+            numero: p.numero,
+            llave: p.llave,
+            vuelta: p.vuelta,
+            localId: p.localId,
+            visitanteId: p.visitanteId,
+            etiquetaLocal: p.etiquetaLocal,
+            etiquetaVisitante: p.etiquetaVisitante,
+            siguientePartidoId: p.siguiente ? (ids.get(p.siguiente.clave) ?? null) : null,
+            siguienteLado: p.siguiente?.lado ?? null,
+          });
           porAgendar.push({
-            id: ids.get(p.clave) as string,
+            id,
             fechaTorneo: p.fechaTorneo,
             localId: p.localId,
             visitanteId: p.visitanteId,
-            duracion,
+            duracion: duracionCat,
           });
         }
         await tx
@@ -292,12 +310,18 @@ export class CalendarioService {
         })),
         ocupados,
       });
-      for (const [id, lugar] of lugares) {
-        if (!lugar) continue;
-        await tx
-          .update(torneoPartidos)
-          .set({ fecha: lugar.fecha, hora: lugar.hora, canchaId: lugar.canchaId })
-          .where(eq(torneoPartidos.id, id));
+      if (partidosPorInsertar.length) {
+        await tx.insert(torneoPartidos).values(
+          partidosPorInsertar.map((p) => {
+            const lugar = lugares.get(p.id as string);
+            return {
+              ...p,
+              fecha: lugar?.fecha ?? null,
+              hora: lugar?.hora ?? null,
+              canchaId: lugar?.canchaId ?? null,
+            };
+          }),
+        );
       }
     });
 
@@ -320,6 +344,7 @@ export class CalendarioService {
         visitanteId: torneoPartidos.visitanteId,
         tiempos: torneoCategorias.cantidadTiempos,
         minutos: torneoCategorias.minutosPorTiempo,
+        faseConfig: torneoFases.config,
       })
       .from(torneoPartidos)
       .innerJoin(torneoFases, eq(torneoFases.id, torneoPartidos.faseId))
@@ -338,7 +363,7 @@ export class CalendarioService {
       canchaId: f.canchaId,
       localId: f.localId,
       visitanteId: f.visitanteId,
-      duracion: f.tiempos * f.minutos,
+      duracion: duracionDeGrilla(f.faseConfig, f.tiempos, f.minutos),
     }));
   }
 
@@ -499,6 +524,14 @@ export class CalendarioService {
       if (actual.p.estado !== 'pendiente_equipos' && actual.p.estado !== 'programado') {
         throw new ConflictException('Ese partido ya se jugó: no se puede mover');
       }
+      const [iniciado] = await tx
+        .select({ id: partidos.id })
+        .from(partidos)
+        .where(and(eq(partidos.torneoPartidoId, partidoId), ne(partidos.estado, 'pendiente')))
+        .limit(1);
+      if (iniciado) {
+        throw new ConflictException('Ese partido ya empezó o se cerró: no se puede mover');
+      }
       if (a.canchaId) {
         const [c] = await tx
           .select({ id: torneoSedesCanchas.id })
@@ -514,12 +547,16 @@ export class CalendarioService {
         .where(eq(torneoPartidos.id, partidoId));
       if (actual.faseEstado === 'borrador') return;
       await this.sincronizarPartido(partidoId, usuarioId, tx);
-      const cambio = (actual.p.fecha ?? null) !== a.fecha || hhmm(actual.p.hora) !== a.hora;
+      const cambio =
+        (actual.p.fecha ?? null) !== a.fecha ||
+        hhmm(actual.p.hora) !== a.hora ||
+        (actual.p.canchaId ?? null) !== a.canchaId;
       if (cambio) {
         avisos.push(
           ...(await this.avisosDeMovida(tx, torneo.nombre, partidoId, {
             fecha: actual.p.fecha,
             hora: hhmm(actual.p.hora),
+            canchaId: actual.p.canchaId,
           })),
         );
       }
@@ -537,12 +574,37 @@ export class CalendarioService {
     tx: EjecutorDb,
     torneoNombre: string,
     partidoId: string,
-    antes: { fecha: string | null; hora: string | null },
+    antes: { fecha: string | null; hora: string | null; canchaId: string | null },
   ): Promise<Aviso[]> {
     const [tp] = await tx.select().from(torneoPartidos).where(eq(torneoPartidos.id, partidoId));
     const lados = await this.ladosDe(tx, tp);
-    const ahora = textos.avisos.cuando(tp.fecha && describirFecha(tp.fecha), hhmm(tp.hora));
-    const previo = textos.avisos.cuando(antes.fecha && describirFecha(antes.fecha), antes.hora);
+    const canchaIds = [antes.canchaId, tp.canchaId].filter((x): x is string => !!x);
+    const canchas = canchaIds.length
+      ? new Map(
+          (
+            await tx
+              .select({
+                id: torneoSedesCanchas.id,
+                sede: torneoSedesCanchas.sede,
+                cancha: torneoSedesCanchas.cancha,
+              })
+              .from(torneoSedesCanchas)
+              .where(inArray(torneoSedesCanchas.id, [...new Set(canchaIds)]))
+          ).map((c) => [c.id, `${c.sede}, ${c.cancha}`]),
+        )
+      : new Map<string, string>();
+    const lugarAntes = antes.canchaId ? (canchas.get(antes.canchaId) ?? null) : null;
+    const lugarAhora = tp.canchaId ? (canchas.get(tp.canchaId) ?? null) : null;
+    const ahora = textos.avisos.cuando(
+      tp.fecha && describirFecha(tp.fecha),
+      hhmm(tp.hora),
+      lugarAhora,
+    );
+    const previo = textos.avisos.cuando(
+      antes.fecha && describirFecha(antes.fecha),
+      antes.hora,
+      lugarAntes,
+    );
     return lados.flatMap((l, i) => {
       if (!l?.equipoId) return [];
       const rival =
@@ -583,8 +645,23 @@ export class CalendarioService {
    */
   async publicar(usuarioId: string, torneoId: string, categoriaIds?: string[]) {
     const { torneo } = await this.torneos.exigir(usuarioId, torneoId, 'staff', true);
+    if (categoriaIds && categoriaIds.length === 0) {
+      throw new BadRequestException('Elige al menos una categoría para publicar');
+    }
     const avisos: Aviso[] = [];
     const resultado = await this.db.db.transaction(async (tx) => {
+      if (categoriaIds) {
+        const unicas = [...new Set(categoriaIds)];
+        const validas = await tx
+          .select({ id: torneoCategorias.id })
+          .from(torneoCategorias)
+          .where(
+            and(eq(torneoCategorias.torneoId, torneoId), inArray(torneoCategorias.id, unicas)),
+          );
+        if (validas.length !== unicas.length) {
+          throw new NotFoundException('Categoría no encontrada');
+        }
+      }
       const fases = await tx
         .select({ id: torneoFases.id, categoriaId: torneoFases.categoriaId })
         .from(torneoFases)
@@ -607,6 +684,10 @@ export class CalendarioService {
         .set({ estado: 'publicada' })
         .where(inArray(torneoFases.id, faseIds));
       await tx
+        .update(torneos)
+        .set({ estado: 'en_curso', actualizadoEn: new Date() })
+        .where(and(eq(torneos.id, torneoId), inArray(torneos.estado, ['borrador', 'inscripcion'])));
+      await tx
         .update(torneoPartidos)
         .set({ estado: 'programado' })
         .where(
@@ -628,9 +709,9 @@ export class CalendarioService {
       >();
       let filas = 0;
       for (const tp of lista) {
-        filas += await this.sincronizarPartido(tp.id, usuarioId, tx);
+        const { creadas, lados } = await this.sincronizarPartidoConLados(tp.id, usuarioId, tx);
+        filas += creadas;
         if (!tp.fecha) continue;
-        const lados = await this.ladosDe(tx, tp);
         lados.forEach((l, i) => {
           if (!l?.equipoId) return;
           const e = porEquipo.get(l.equipoId) ?? { nombre: l.nombre, partidos: 0, primero: null };
@@ -693,6 +774,15 @@ export class CalendarioService {
    * filas creó.
    */
   async sincronizarPartido(partidoId: string, usuarioId: string, tx: EjecutorDb): Promise<number> {
+    const { creadas } = await this.sincronizarPartidoConLados(partidoId, usuarioId, tx);
+    return creadas;
+  }
+
+  private async sincronizarPartidoConLados(
+    partidoId: string,
+    usuarioId: string,
+    tx: EjecutorDb,
+  ): Promise<{ creadas: number; lados: Awaited<ReturnType<CalendarioService['ladosDe']>> }> {
     const [fila] = await tx
       .select({
         tp: torneoPartidos,
@@ -706,7 +796,7 @@ export class CalendarioService {
       .innerJoin(torneoCategorias, eq(torneoCategorias.id, torneoFases.categoriaId))
       .innerJoin(torneos, eq(torneos.id, torneoCategorias.torneoId))
       .where(eq(torneoPartidos.id, partidoId));
-    if (!fila) return 0;
+    if (!fila) return { creadas: 0, lados: [null, null] as const };
     const { tp } = fila;
     const publicado = fila.faseEstado !== 'borrador';
     const lados = await this.ladosDe(tx, tp);
@@ -776,7 +866,7 @@ export class CalendarioService {
         .returning({ id: partidos.id });
       creadas += nuevas.length;
     }
-    return creadas;
+    return { creadas, lados };
   }
 
   /** La competencia con el nombre del torneo en la academia: la busca o la crea. */
@@ -894,42 +984,57 @@ export class CalendarioService {
    * uno más es otra inscripción, pendiente de confirmar, con su nombre.
    */
   async vincularEquipos(usuarioId: string, token: string, entrada: VincularEquipos) {
-    const inv = await this.invitacion(token);
-    const academiasUsuario = await this.academiasPara(usuarioId, inv);
-    const [torneo] = await this.db.db.select().from(torneos).where(eq(torneos.id, inv.torneoId));
-    if (torneo.estado === 'cancelado' || torneo.estado === 'finalizado') {
-      throw new ConflictException('El torneo está cancelado o finalizado');
-    }
-    const equipoIds = entrada.categorias.flatMap((c) => c.equipos.map((e) => e.equipoId));
     if (new Set(entrada.categorias.map((c) => c.categoriaId)).size !== entrada.categorias.length) {
       throw new BadRequestException('Cada categoría va una sola vez');
     }
-    const propios = equipoIds.length
-      ? await this.db.db
-          .select({ id: equipos.id, academiaId: equipos.academiaId })
-          .from(equipos)
-          .where(inArray(equipos.id, equipoIds))
-      : [];
-    const academiaIds = new Set(propios.map((e) => e.academiaId));
-    if (
-      propios.length !== new Set(equipoIds).size ||
-      [...academiaIds].some((a) => !academiasUsuario.some((u) => u.academiaId === a))
-    ) {
-      throw new NotFoundException('Equipo no encontrado');
+    for (const c of entrada.categorias) {
+      const idsCat = c.equipos.map((e) => e.equipoId);
+      if (new Set(idsCat).size !== idsCat.length) {
+        throw new ConflictException('Ese equipo ya está inscrito en la categoría');
+      }
     }
-    if (academiaIds.size > 1) {
-      throw new BadRequestException('Todos los equipos de una invitación son de la misma academia');
-    }
-    const academiaId = [...academiaIds][0] ?? null;
-    if (academiaId && (await this.membresias.academiaEnSoloLectura(academiaId))) {
-      throw new ForbiddenException(
-        'La academia está en solo lectura hasta pagar la factura de Yako',
-      );
-    }
+    const equipoIds = entrada.categorias.flatMap((c) => c.equipos.map((e) => e.equipoId));
 
     const tocadas: string[] = [];
     await this.db.db.transaction(async (tx) => {
-      await tx.execute(sql`select id from torneo_invitaciones where id = ${inv.id} for update`);
+      // Bloquear y leer la invitación dentro de la transacción evita carreras al reclamar `academiaId = null`.
+      const [inv] = await tx
+        .select()
+        .from(torneoInvitaciones)
+        .where(eq(torneoInvitaciones.token, token))
+        .for('update');
+      if (!inv) throw new NotFoundException('Invitación no encontrada');
+
+      const academiasUsuario = await this.academiasPara(usuarioId, inv);
+      const [torneo] = await tx.select().from(torneos).where(eq(torneos.id, inv.torneoId));
+      if (torneo.estado === 'cancelado' || torneo.estado === 'finalizado') {
+        throw new ConflictException('El torneo está cancelado o finalizado');
+      }
+      const propios = equipoIds.length
+        ? await tx
+            .select({ id: equipos.id, academiaId: equipos.academiaId })
+            .from(equipos)
+            .where(inArray(equipos.id, equipoIds))
+        : [];
+      const academiaIds = new Set(propios.map((e) => e.academiaId));
+      if (
+        propios.length !== new Set(equipoIds).size ||
+        [...academiaIds].some((a) => !academiasUsuario.some((u) => u.academiaId === a))
+      ) {
+        throw new NotFoundException('Equipo no encontrado');
+      }
+      if (academiaIds.size > 1) {
+        throw new BadRequestException(
+          'Todos los equipos de una invitación son de la misma academia',
+        );
+      }
+      const academiaId = [...academiaIds][0] ?? null;
+      if (academiaId && (await this.membresias.academiaEnSoloLectura(academiaId))) {
+        throw new ForbiddenException(
+          'La academia está en solo lectura hasta pagar la factura de Yako',
+        );
+      }
+
       const actuales = await tx
         .select({
           i: torneoInscripciones,
@@ -940,6 +1045,7 @@ export class CalendarioService {
         .innerJoin(torneoCategorias, eq(torneoCategorias.id, torneoInscripciones.categoriaId))
         .where(eq(torneoInscripciones.invitacionId, inv.id))
         .orderBy(asc(torneoInscripciones.creadoEn), asc(torneoInscripciones.id));
+
       for (const c of entrada.categorias) {
         const propias = actuales.filter((a) => a.i.categoriaId === c.categoriaId);
         if (!propias.length) throw new NotFoundException('Esa categoría no es de esta invitación');
@@ -948,11 +1054,54 @@ export class CalendarioService {
             'La inscripción de esa categoría ya cerró: no se agregan equipos',
           );
         }
+
+        // 1. Emparejar primero las filas que ya tienen ese mismo `equipoId` (evita 409 al reordenar).
+        const usadas = new Set<string>();
+        const asignaciones = new Map<number, (typeof propias)[number] | null>();
+        for (const [k, e] of c.equipos.entries()) {
+          const igual = propias.find((p) => p.i.equipoId === e.equipoId && !usadas.has(p.i.id));
+          if (igual) {
+            usadas.add(igual.i.id);
+            asignaciones.set(k, igual);
+          }
+        }
+        // 2. Reutilizar filas libres (primero sin equipoId) para los equipos restantes.
+        const disponibles = [
+          ...propias.filter((p) => !usadas.has(p.i.id) && p.i.equipoId === null),
+          ...propias.filter((p) => !usadas.has(p.i.id) && p.i.equipoId !== null),
+        ];
+        for (const [k] of c.equipos.entries()) {
+          if (!asignaciones.has(k)) {
+            asignaciones.set(k, disponibles.shift() ?? null);
+          }
+        }
+
         for (const [k, e] of c.equipos.entries()) {
           const nombre = e.nombre.trim();
-          const existente = propias[k];
+          const existente = asignaciones.get(k) ?? null;
           try {
             if (existente) {
+              if (existente.i.equipoId && existente.i.equipoId !== e.equipoId) {
+                const [bloqueado] = await tx
+                  .select({ id: torneoPartidos.id })
+                  .from(torneoPartidos)
+                  .innerJoin(torneoFases, eq(torneoFases.id, torneoPartidos.faseId))
+                  .where(
+                    and(
+                      ne(torneoFases.estado, 'borrador'),
+                      or(
+                        eq(torneoPartidos.localId, existente.i.id),
+                        eq(torneoPartidos.visitanteId, existente.i.id),
+                      ),
+                    ),
+                  )
+                  .limit(1);
+                if (bloqueado) {
+                  throw new ConflictException(
+                    'Esa inscripción ya tiene partidos publicados: no se puede cambiar el equipo',
+                  );
+                }
+              }
               await tx
                 .update(torneoInscripciones)
                 .set({

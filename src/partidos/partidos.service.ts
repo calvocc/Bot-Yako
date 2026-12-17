@@ -162,30 +162,48 @@ export class PartidosService {
       sede: string | null;
       cancha: string | null;
     }>(sql`
-      select p.id, p.fecha::text as fecha, p.rival, p.estado,
-        p.marcador_propio, p.marcador_rival,
-        p.marcador_propio_confirmado as propio_confirmado,
-        p.marcador_rival_confirmado as rival_confirmado,
-        tp.hora::text as hora, t.nombre as torneo, f.tipo, f.copa_nombre,
-        (select count(*)::int from torneo_fases y
-          where y.categoria_id = f.categoria_id and y.tipo = 'llaves') as copas,
-        g.nombre as grupo, tp.ronda,
-        (select max(x.ronda)::int from torneo_partidos x where x.fase_id = tp.fase_id) as rondas,
-        tp.vuelta,
-        exists (select 1 from torneo_partidos x
-          where x.fase_id = tp.fase_id and x.llave = tp.llave and x.vuelta) as ida_vuelta,
-        coalesce(tp.etiqueta_local = 'Perdedor semi 1', false) as tercer_puesto,
-        c.sede, c.cancha
-      from partidos p
-      join torneo_partidos tp on tp.id = p.torneo_partido_id
-      join torneo_fases f on f.id = tp.fase_id
-      join torneo_categorias tc on tc.id = f.categoria_id
-      join torneos t on t.id = tc.torneo_id
-      left join torneo_grupos g on g.id = tp.grupo_id
-      left join torneo_sedes_canchas c on c.id = tp.cancha_id
-      where p.equipo_id = ${equipoId}
-      order by p.fecha, tp.hora nulls last
-      limit 60
+      with base as (
+        select p.id, p.fecha::text as fecha, p.rival, p.estado,
+          p.marcador_propio, p.marcador_rival,
+          p.marcador_propio_confirmado as propio_confirmado,
+          p.marcador_rival_confirmado as rival_confirmado,
+          tp.hora::text as hora, t.nombre as torneo, f.tipo, f.copa_nombre,
+          (select count(*)::int from torneo_fases y
+            where y.categoria_id = f.categoria_id and y.tipo = 'llaves') as copas,
+          g.nombre as grupo, tp.ronda,
+          (select max(x.ronda)::int from torneo_partidos x where x.fase_id = tp.fase_id) as rondas,
+          tp.vuelta,
+          exists (select 1 from torneo_partidos x
+            where x.fase_id = tp.fase_id and x.llave = tp.llave and x.vuelta) as ida_vuelta,
+          coalesce(tp.etiqueta_local = 'Perdedor semi 1', false) as tercer_puesto,
+          c.sede, c.cancha
+        from partidos p
+        join torneo_partidos tp on tp.id = p.torneo_partido_id
+        join torneo_fases f on f.id = tp.fase_id
+        join torneo_categorias tc on tc.id = f.categoria_id
+        join torneos t on t.id = tc.torneo_id
+        left join torneo_grupos g on g.id = tp.grupo_id
+        left join torneo_sedes_canchas c on c.id = tp.cancha_id
+        where p.equipo_id = ${equipoId}
+      ),
+      abiertos as (
+        select * from base
+        where estado <> 'cerrado'
+        order by fecha asc, hora asc nulls last
+        limit 40
+      ),
+      cerrados as (
+        select * from base
+        where estado = 'cerrado'
+        order by fecha desc, hora desc nulls last
+        limit 20
+      )
+      select * from (
+        select * from abiertos
+        union all
+        select * from cerrados
+      ) combinados
+      order by fecha asc, hora asc nulls last
     `);
     return filas.map((f) => ({
       id: f.id,

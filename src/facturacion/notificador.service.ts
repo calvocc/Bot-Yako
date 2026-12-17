@@ -8,6 +8,7 @@ import {
   equipos,
   identidadesUsuario,
   jugadores,
+  personas,
   usuariosEquipos,
   usuariosJugadores,
 } from '../db/schema';
@@ -95,12 +96,19 @@ export class NotificadorService {
     return this.enviar(registro, destinos, `equipo ${equipoId}`, texto);
   }
 
-  /** Los niños activos de un equipo con persona: a quiénes avisar por sus papás. */
+  /** Los niños activos de un equipo con persona activa: a quiénes avisar por sus papás. */
   async personasDelEquipo(equipoId: string): Promise<string[]> {
     const filas = await this.db.db
       .selectDistinct({ personaId: jugadores.personaId })
       .from(jugadores)
-      .where(and(eq(jugadores.equipoId, equipoId), eq(jugadores.activo, true)));
+      .innerJoin(personas, eq(personas.id, jugadores.personaId))
+      .where(
+        and(
+          eq(jugadores.equipoId, equipoId),
+          eq(jugadores.activo, true),
+          eq(personas.estado, 'activo'),
+        ),
+      );
 
     return filas.flatMap((f) => (f.personaId ? [f.personaId] : []));
   }
