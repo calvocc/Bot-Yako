@@ -152,7 +152,7 @@ Son el punto de partida que usa la sugerencia del paso 3. El organizador acepta 
 
 En el paso 3, el organizador no llena un formulario de fases: responde preguntas en orden, y a la derecha se dibuja el **mapa del torneo** con cada respuesta.
 
-1. ¿Empiezan jugando en grupos? (sí / no, eliminación directa)
+1. ¿Cómo empiezan a jugar? En grupos, **todos contra todos (liga)** o eliminación directa. La liga es una de las cuatro plantillas de partida; si se quiere cerrar con final o semifinal, se dice en la pregunta 4 cuántos de la tabla pasan.
 2. ¿En cuántos grupos repartes los N equipos? **Se escribe el número.** Si no da exacto, los grupos quedan desparejos (por ejemplo 5, 5 y 6) y el mapa lo muestra.
 3. ¿Cuántas veces se enfrentan dentro del grupo? (una vez / ida y vuelta)
 4. ¿Cuántos de cada grupo pasan a la copa principal? **Se escribe el número**, de 0 al tamaño del grupo más pequeño. Con 0 no hay copa: la tabla del grupo define el campeón.
