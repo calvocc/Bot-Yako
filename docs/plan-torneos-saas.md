@@ -2,7 +2,7 @@
 
 > **Documento aprobado por el usuario el 17 de diciembre de 2026**, con un ajuste del mismo día: el torneo se arma por pasos (sección 5). Reemplaza el diseño anterior, que era solo para el bot. Es la Fase 4 de `yako-saas-plan.md`.
 >
-> **Orden:** el documento y el **diseño de las pantallas están aprobados** (17 de diciembre de 2026, lienzo del panel, sección Campeonatos: pasos 1 a 4, esquema en vivo en el formato, plantillas propias y pestaña Esquema en la página pública). Sigue la entrega 4A.
+> **Orden:** el documento y el **diseño de las pantallas están aprobados** (17 de diciembre de 2026, lienzo del panel, sección Campeonatos: pasos 1 a 4, esquema en vivo en el formato, plantillas propias y pestaña Esquema en la página pública). La entrega 4A va en partes (sección 13); **4A-1 está en revisión**.
 >
 > **Regla de datos (sección 0 del plan):** los datos que ya existen en producción no se pierden ni se modifican.
 >
@@ -319,6 +319,25 @@ Todos se documentan en OpenAPI, como los demás endpoints del panel.
 | **4C**  | **Academia invitada**: prueba de 30 días, plan invitado, pantallas de muestra, "Activar Yako" y referidos                                                                                                                                                                                                                           |
 | **4D**  | Cobro de inscripción, precio por torneo, regla de torneo gratis, créditos y panel del aliado                                                                                                                                                                                                                                        |
 | **4E**  | Página pública del torneo y avisos a las familias                                                                                                                                                                                                                                                                                   |
+
+**La 4A va en partes, un PR cada una:**
+
+| Parte    | Qué trae                                                                                                                                                                                                                                                                           | Estado      |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| **4A-1** | Migración `0038_torneos` (todo el modelo de la sección 7); funciones puras de formato (`src/torneos/formato`: liga por el círculo, esquema con copas y _byes_, sugerencia de 5.0, sorteo, plantillas); API de los pasos 1 y 2, sugerencia, guardar el formato y plantillas propias | En revisión |
+| 4A-2     | Calendario: generar, editar y publicar; partidos agendados en `partidos` de cada equipo; bot `/torneo`                                                                                                                                                                             | Pendiente   |
+| 4A-3     | Planillas, cola de aprobación, tabla y goleadores; bot `/torneoaprobar`                                                                                                                                                                                                            | Pendiente   |
+| 4A-4     | Pantallas en el panel (`yako-panel`)                                                                                                                                                                                                                                               | Pendiente   |
+
+**Notas de 4A-1:**
+
+- El enlace personal de la invitación es `GET /torneo-invitaciones/:token` y `POST /torneo-invitaciones/:token/responder`, sin ingreso. Se llama así, y no `/invitaciones/:token`, para no confundirlo con las invitaciones a equipos del bot.
+- Aceptar la invitación no confirma: confirmar lo hace siempre el organizador o su staff. Rechazarla deja sus inscripciones en "no participa".
+- Las inscripciones se crean al invitar, una por categoría, y son la lista del paso 2. Los abonos van en `torneo_inscripciones_pagos`.
+- `PUT /torneos/:id/categorias/:cid/fases` guarda las respuestas del paso 3 como fases en borrador: una de grupos y una de llaves por copa.
+- Pendiente para después: `desde_plantilla_id` al crear el torneo (por ahora la plantilla se aplica por categoría), y los valores de enum `invitada` (4C) e `inscripcion_torneo` (4D): no hacen falta todavía y se agregan cuando se usen.
+- **Ensayo de la migración:** sobre una base en `0037` con datos (30 partidos, 360 eventos, 45 jugadores y sus estadísticas), se aplicó `0038` y se compararon las 61 tablas existentes, filas y contenido: sin diferencias. Antes de desplegar, igual se hace el `pg_dump` de producción.
+- **Huella de producción antes de desplegar** (17 de diciembre de 2026, `scripts/huella-produccion.sql`): 57 tablas, 1.361 filas, 38 migraciones aplicadas. Tablas de referencia: `partidos` 30 (`b7498899…`), `eventos` 718 (`eba246dd…`), `jugadores` 33 (`baa858de…`), `personas` 33 (`02b6d511…`), `partido_titulares` 279 (`0c0f0be9…`), `partido_tiempos` 53 (`59e99cdd…`). Después del despliegue deben dar lo mismo.
 
 - **Piloto:** antes de 4B, correr un torneo real chico (2 a 4 academias) con lo de 4A.
 - **4C y 4A:** se pueden adelantar juntas si el piloto incluye academias que no usan Yako. Mientras 4C no exista, esas academias entran con la prueba de 30 días y después con acceso solo al torneo.

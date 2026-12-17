@@ -1,0 +1,1647 @@
+import { randomBytes } from 'node:crypto';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { and, asc, count, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { TypedConfigService } from '../config/config.service';
+import { DbService, type EjecutorDb } from '../db/db.service';
+import {
+  academias,
+  equipos,
+  organizadores,
+  torneoCategorias,
+  torneoCodigos,
+  torneoCodigosCanjes,
+  torneoFases,
+  torneoInscripciones,
+  torneoInscripcionesPagos,
+  torneoInvitaciones,
+  torneoPlantillas,
+  torneos,
+  torneoSedesCanchas,
+  usuariosOrganizadores,
+  usuariosTorneos,
+} from '../db/schema';
+import { generarCodigo, normalizarCodigo } from '../invitaciones/invitaciones.service';
+import { MembresiasService } from '../identidad/membresias.service';
+import { hoyLocal } from '../partidos/fechas';
+import { type Compartir, compartirInvitacion } from './compartir';
+import {
+  calcularEsquema,
+  type Esquema,
+  type Formato,
+  formatoDesdePlantilla,
+  formatoSchema,
+  plantillaDesdeFormato,
+  plantillaSchema,
+  type ReglasPlantilla,
+  sortear,
+  type Sugerencia,
+  sugerirFormato,
+} from './formato';
+
+/** Roles del torneo, de menor a mayor (§3). El de organizador se deriva. */
+export type RolTorneo = 'planillero' | 'staff' | 'organizador';
+const NIVEL: Record<RolTorneo, number> = { planillero: 0, staff: 1, organizador: 2 };
+
+export type Torneo = typeof torneos.$inferSelect;
+type EstadoInscripcion = (typeof torneoInscripciones.$inferSelect)['estado'];
+
+export interface Dueno {
+  academiaId?: string | null;
+  organizadorId?: string | null;
+}
+
+export interface DatosTorneo {
+  nombre?: string;
+  descripcion?: string | null;
+  fechaInicio?: string | null;
+  fechaFin?: string | null;
+  reglamento?: string | null;
+  premiacion?: string | null;
+  instruccionesPago?: string | null;
+  inscripcionAbierta?: boolean;
+  paginaPublica?: boolean;
+  estado?: 'borrador' | 'inscripcion' | 'cancelado';
+}
+
+export interface DatosCategoria {
+  nombre?: string;
+  anioNacimientoDesde?: number | null;
+  anioNacimientoHasta?: number | null;
+  cupo?: number | null;
+  valorInscripcion?: number;
+  cantidadTiempos?: number;
+  minutosPorTiempo?: number;
+  soloAlDia?: boolean;
+  inscripcionCerrada?: boolean;
+  pasoActual?: number;
+}
+
+export interface EquipoInvitado {
+  nombreEquipo: string;
+  academiaId?: string | null;
+  categoriaIds: string[];
+  contactoNombre?: string | null;
+  contactoCelular?: string | null;
+  contactoCorreo?: string | null;
+}
+
+export interface InvitacionCreada {
+  id: string;
+  nombreEquipo: string;
+  enlace: string;
+  compartir: Compartir;
+}
+
+export interface FilaInscripcion {
+  id: string;
+  categoriaId: string;
+  nombreEquipo: string;
+  academiaId: string | null;
+  equipoId: string | null;
+  origen: string;
+  estado: EstadoInscripcion;
+  siembra: number | null;
+  valorInscripcion: number;
+  pagado: number;
+  saldo: number;
+  confirmadaEn: Date | null;
+  invitacion: {
+    id: string;
+    estado: string;
+    contactoNombre: string | null;
+    contactoCelular: string | null;
+    contactoCorreo: string | null;
+    enlace: string;
+  } | null;
+}
+
+export interface OpcionConEsquema {
+  plantilla: string;
+  titulo: string;
+  formato: Formato;
+  partidos: number;
+  fechas: number;
+  minimoPartidosPorEquipo: number;
+  cabe: boolean | null;
+  motivo: string | null;
+  esquema: Esquema;
+}
+
+const ESTADOS_SIN_CUPO: EstadoInscripcion[] = ['no_participa', 'retirada', 'descalificada'];
+
+/** Un PATCH sin ningún campo: no hay nada que escribir (Drizzle falla con un `set` vacío). */
+const sinCambios = (datos: object): boolean => Object.values(datos).every((v) => v === undefined);
+
+/**
+ * Campeonatos, pasos 1 y 2 (`docs/plan-torneos-saas.md` §5 y §12), más la
+ * sugerencia de formato y las plantillas. Los permisos se resuelven acá:
+ * organizador = admin de la academia organizadora o miembro de la cuenta
+ * de organizador; staff y planillero = `usuarios_torneos`.
+ */
+@Injectable()
+export class TorneosService {
+  constructor(
+    private readonly db: DbService,
+    private readonly membresias: MembresiasService,
+    private readonly config: TypedConfigService,
+  ) {}
+
+  // ---------- Permisos ----------
+
+  private async esMiembroOrganizador(usuarioId: string, organizadorId: string): Promise<boolean> {
+    const [fila] = await this.db.db
+      .select({ u: usuariosOrganizadores.usuarioId })
+      .from(usuariosOrganizadores)
+      .where(
+        and(
+          eq(usuariosOrganizadores.usuarioId, usuarioId),
+          eq(usuariosOrganizadores.organizadorId, organizadorId),
+        ),
+      )
+      .limit(1);
+    return !!fila;
+  }
+
+  /** ¿Puede administrar lo de este dueño (academia u organizador)? */
+  async exigirDueno(usuarioId: string, dueno: Dueno, escritura: boolean): Promise<void> {
+    if (!!dueno.academiaId === !!dueno.organizadorId) {
+      throw new BadRequestException('Indica la academia o la cuenta de organizador, solo una');
+    }
+    if (dueno.academiaId) {
+      if (!(await this.membresias.esAdminDeAcademia(usuarioId, dueno.academiaId))) {
+        throw new NotFoundException('Academia no encontrada');
+      }
+      if (escritura && (await this.membresias.academiaEnSoloLectura(dueno.academiaId))) {
+        throw new ForbiddenException(
+          'La academia está en solo lectura hasta pagar la factura de Yako',
+        );
+      }
+      return;
+    }
+    const organizadorId = dueno.organizadorId as string;
+    if (!(await this.esMiembroOrganizador(usuarioId, organizadorId))) {
+      throw new NotFoundException('Cuenta de organizador no encontrada');
+    }
+    if (escritura) {
+      const [org] = await this.db.db
+        .select({ estado: organizadores.estado })
+        .from(organizadores)
+        .where(eq(organizadores.id, organizadorId));
+      if (org?.estado === 'solo_lectura') {
+        throw new ForbiddenException('La cuenta de organizador está en solo lectura');
+      }
+    }
+  }
+
+  async rolEnTorneo(usuarioId: string, torneo: Torneo): Promise<RolTorneo | null> {
+    if (
+      torneo.academiaOrganizadoraId &&
+      (await this.membresias.esAdminDeAcademia(usuarioId, torneo.academiaOrganizadoraId))
+    ) {
+      return 'organizador';
+    }
+    if (
+      torneo.organizadorId &&
+      (await this.esMiembroOrganizador(usuarioId, torneo.organizadorId))
+    ) {
+      return 'organizador';
+    }
+    const [fila] = await this.db.db
+      .select({ rol: usuariosTorneos.rol })
+      .from(usuariosTorneos)
+      .where(and(eq(usuariosTorneos.usuarioId, usuarioId), eq(usuariosTorneos.torneoId, torneo.id)))
+      .limit(1);
+    return fila?.rol ?? null;
+  }
+
+  /**
+   * Exige un rol mínimo en el torneo. Sin rol responde 404 (no revela que
+   * existe); con rol menor, 403. Para escribir, además, que el dueño no esté
+   * en solo lectura y que el torneo no esté cancelado ni finalizado.
+   */
+  async exigir(
+    usuarioId: string,
+    torneoId: string,
+    minimo: RolTorneo,
+    escritura = false,
+  ): Promise<{ torneo: Torneo; rol: RolTorneo }> {
+    const [torneo] = await this.db.db.select().from(torneos).where(eq(torneos.id, torneoId));
+    const rol = torneo ? await this.rolEnTorneo(usuarioId, torneo) : null;
+    if (!torneo || !rol) throw new NotFoundException('Torneo no encontrado');
+    if (NIVEL[rol] < NIVEL[minimo]) throw new ForbiddenException('No tienes permiso para esto');
+    if (escritura) {
+      await this.exigirDuenoActivo(torneo);
+      if (torneo.estado === 'cancelado' || torneo.estado === 'finalizado') {
+        throw new ConflictException('El torneo está cancelado o finalizado');
+      }
+    }
+    return { torneo, rol };
+  }
+
+  /** 403 si la academia o la cuenta de organizador dueña del torneo está en solo lectura. */
+  private async exigirDuenoActivo(
+    torneo: Pick<Torneo, 'academiaOrganizadoraId' | 'organizadorId'>,
+    tx: EjecutorDb = this.db.db,
+  ): Promise<void> {
+    if (torneo.academiaOrganizadoraId) {
+      if (await this.membresias.academiaEnSoloLectura(torneo.academiaOrganizadoraId)) {
+        throw new ForbiddenException(
+          'La academia organizadora está en solo lectura hasta pagar la factura de Yako',
+        );
+      }
+      return;
+    }
+    if (torneo.organizadorId) {
+      const [org] = await tx
+        .select({ estado: organizadores.estado })
+        .from(organizadores)
+        .where(eq(organizadores.id, torneo.organizadorId));
+      if (org?.estado === 'solo_lectura') {
+        throw new ForbiddenException('La cuenta de organizador está en solo lectura');
+      }
+    }
+  }
+
+  // ---------- Paso 1: torneo, sedes y canchas, categorías ----------
+
+  async listar(usuarioId: string) {
+    const admin = await this.membresias.academiasQueAdministra(usuarioId);
+    const orgs = await this.db.db
+      .select({ id: usuariosOrganizadores.organizadorId })
+      .from(usuariosOrganizadores)
+      .where(eq(usuariosOrganizadores.usuarioId, usuarioId));
+    const staff = await this.db.db
+      .select({ id: usuariosTorneos.torneoId, rol: usuariosTorneos.rol })
+      .from(usuariosTorneos)
+      .where(eq(usuariosTorneos.usuarioId, usuarioId));
+
+    const condiciones = [
+      admin.length
+        ? inArray(
+            torneos.academiaOrganizadoraId,
+            admin.map((a) => a.academiaId),
+          )
+        : undefined,
+      orgs.length
+        ? inArray(
+            torneos.organizadorId,
+            orgs.map((o) => o.id),
+          )
+        : undefined,
+      staff.length
+        ? inArray(
+            torneos.id,
+            staff.map((s) => s.id),
+          )
+        : undefined,
+    ].filter((c) => c !== undefined);
+    if (!condiciones.length) return [];
+
+    const filas = await this.db.db
+      .select()
+      .from(torneos)
+      .where(or(...condiciones))
+      .orderBy(desc(torneos.creadoEn));
+    // El rol sale de las tres consultas de arriba, sin volver a la base por torneo.
+    const academiasAdmin = new Set(admin.map((a) => a.academiaId));
+    const orgsMiembro = new Set(orgs.map((o) => o.id));
+    const rolStaff = new Map(staff.map((s) => [s.id, s.rol]));
+    return filas.map((t) => ({
+      ...this.vistaTorneo(t),
+      rol:
+        (t.academiaOrganizadoraId && academiasAdmin.has(t.academiaOrganizadoraId)) ||
+        (t.organizadorId && orgsMiembro.has(t.organizadorId))
+          ? ('organizador' as const)
+          : (rolStaff.get(t.id) ?? null),
+    }));
+  }
+
+  private vistaTorneo(t: Torneo) {
+    return {
+      id: t.id,
+      nombre: t.nombre,
+      descripcion: t.descripcion,
+      academiaOrganizadoraId: t.academiaOrganizadoraId,
+      organizadorId: t.organizadorId,
+      fechaInicio: t.fechaInicio,
+      fechaFin: t.fechaFin,
+      reglamento: t.reglamento,
+      premiacion: t.premiacion,
+      instruccionesPago: t.instruccionesPago,
+      inscripcionAbierta: t.inscripcionAbierta,
+      paginaPublica: t.paginaPublica,
+      slugPublico: t.slugPublico,
+      estado: t.estado,
+      copiadoDeTorneoId: t.copiadoDeTorneoId,
+      creadoEn: t.creadoEn,
+    };
+  }
+
+  private validarFechas(inicio?: string | null, fin?: string | null): void {
+    if (inicio && fin && fin < inicio) {
+      throw new BadRequestException('La fecha de fin no puede ser antes de la de inicio');
+    }
+  }
+
+  async crear(
+    usuarioId: string,
+    dueno: Dueno,
+    datos: DatosTorneo & { nombre: string },
+    desdeTorneoId?: string,
+  ) {
+    await this.exigirDueno(usuarioId, dueno, true);
+    this.validarFechas(datos.fechaInicio, datos.fechaFin);
+    const origen = desdeTorneoId
+      ? (await this.exigir(usuarioId, desdeTorneoId, 'organizador')).torneo
+      : null;
+
+    return this.db.db.transaction(async (tx) => {
+      const [torneo] = await tx
+        .insert(torneos)
+        .values({
+          nombre: datos.nombre.trim(),
+          descripcion: datos.descripcion ?? origen?.descripcion ?? null,
+          academiaOrganizadoraId: dueno.academiaId ?? null,
+          organizadorId: dueno.organizadorId ?? null,
+          fechaInicio: datos.fechaInicio ?? null,
+          fechaFin: datos.fechaFin ?? null,
+          reglamento: datos.reglamento ?? origen?.reglamento ?? null,
+          premiacion: datos.premiacion ?? origen?.premiacion ?? null,
+          instruccionesPago: datos.instruccionesPago ?? origen?.instruccionesPago ?? null,
+          inscripcionAbierta: datos.inscripcionAbierta ?? false,
+          copiadoDeTorneoId: origen?.id ?? null,
+          slugPublico: randomBytes(9).toString('base64url'),
+          creadoPor: usuarioId,
+        })
+        .returning();
+
+      if (origen) await this.copiarDesde(tx, origen.id, torneo.id);
+      return this.vistaTorneo(torneo);
+    });
+  }
+
+  /**
+   * Copia de un torneo anterior: sedes y canchas, categorías con su valor y
+   * el formato de cada una. Nunca fechas, equipos ni resultados; el torneo
+   * anterior no cambia.
+   */
+  private async copiarDesde(tx: EjecutorDb, origenId: string, destinoId: string): Promise<void> {
+    const canchas = await tx
+      .select()
+      .from(torneoSedesCanchas)
+      .where(eq(torneoSedesCanchas.torneoId, origenId));
+    if (canchas.length) {
+      await tx.insert(torneoSedesCanchas).values(
+        canchas.map((c) => ({
+          torneoId: destinoId,
+          sede: c.sede,
+          direccion: c.direccion,
+          cancha: c.cancha,
+          disponibilidad: c.disponibilidad,
+          orden: c.orden,
+        })),
+      );
+    }
+    const categorias = await tx
+      .select()
+      .from(torneoCategorias)
+      .where(eq(torneoCategorias.torneoId, origenId));
+    for (const c of categorias) {
+      const [nueva] = await tx
+        .insert(torneoCategorias)
+        .values({
+          torneoId: destinoId,
+          nombre: c.nombre,
+          anioNacimientoDesde: c.anioNacimientoDesde,
+          anioNacimientoHasta: c.anioNacimientoHasta,
+          cupo: c.cupo,
+          valorInscripcion: c.valorInscripcion,
+          cantidadTiempos: c.cantidadTiempos,
+          minutosPorTiempo: c.minutosPorTiempo,
+          soloAlDia: c.soloAlDia,
+          orden: c.orden,
+        })
+        .returning({ id: torneoCategorias.id });
+      const fases = await tx.select().from(torneoFases).where(eq(torneoFases.categoriaId, c.id));
+      if (fases.length) {
+        await tx.insert(torneoFases).values(
+          fases.map((f) => ({
+            categoriaId: nueva.id,
+            orden: f.orden,
+            tipo: f.tipo,
+            copaOrden: f.copaOrden,
+            copaNombre: f.copaNombre,
+            config: f.config,
+          })),
+        );
+      }
+    }
+  }
+
+  async detalle(usuarioId: string, torneoId: string) {
+    const { torneo, rol } = await this.exigir(usuarioId, torneoId, 'planillero');
+    const [categorias, canchas, conteos] = await Promise.all([
+      this.db.db
+        .select()
+        .from(torneoCategorias)
+        .where(eq(torneoCategorias.torneoId, torneoId))
+        .orderBy(asc(torneoCategorias.orden), asc(torneoCategorias.creadoEn)),
+      this.db.db
+        .select()
+        .from(torneoSedesCanchas)
+        .where(eq(torneoSedesCanchas.torneoId, torneoId))
+        .orderBy(asc(torneoSedesCanchas.orden), asc(torneoSedesCanchas.sede)),
+      this.db.db
+        .select({
+          categoriaId: torneoInscripciones.categoriaId,
+          estado: torneoInscripciones.estado,
+          n: count(),
+        })
+        .from(torneoInscripciones)
+        .innerJoin(torneoCategorias, eq(torneoCategorias.id, torneoInscripciones.categoriaId))
+        .where(eq(torneoCategorias.torneoId, torneoId))
+        .groupBy(torneoInscripciones.categoriaId, torneoInscripciones.estado),
+    ]);
+    const cuantos = (cid: string, estado: EstadoInscripcion) =>
+      conteos.find((c) => c.categoriaId === cid && c.estado === estado)?.n ?? 0;
+
+    return {
+      torneo: this.vistaTorneo(torneo),
+      rol,
+      sedesCanchas: canchas.map((c) => ({
+        id: c.id,
+        sede: c.sede,
+        direccion: c.direccion,
+        cancha: c.cancha,
+        disponibilidad: c.disponibilidad,
+      })),
+      categorias: categorias.map((c) => ({
+        ...this.vistaCategoria(c),
+        confirmados: cuantos(c.id, 'confirmada'),
+        pendientes: cuantos(c.id, 'pendiente'),
+      })),
+    };
+  }
+
+  private vistaCategoria(c: typeof torneoCategorias.$inferSelect) {
+    return {
+      id: c.id,
+      nombre: c.nombre,
+      anioNacimientoDesde: c.anioNacimientoDesde,
+      anioNacimientoHasta: c.anioNacimientoHasta,
+      cupo: c.cupo,
+      valorInscripcion: c.valorInscripcion,
+      cantidadTiempos: c.cantidadTiempos,
+      minutosPorTiempo: c.minutosPorTiempo,
+      pasoActual: c.pasoActual,
+      inscripcionCerrada: c.inscripcionCerrada,
+      soloAlDia: c.soloAlDia,
+    };
+  }
+
+  async actualizar(usuarioId: string, torneoId: string, datos: DatosTorneo) {
+    const { torneo } = await this.exigir(usuarioId, torneoId, 'organizador', true);
+    this.validarFechas(
+      datos.fechaInicio === undefined ? torneo.fechaInicio : datos.fechaInicio,
+      datos.fechaFin === undefined ? torneo.fechaFin : datos.fechaFin,
+    );
+    const empezo = torneo.estado !== 'borrador' && torneo.estado !== 'inscripcion';
+    if (empezo && (datos.estado === 'borrador' || datos.estado === 'inscripcion')) {
+      throw new ConflictException('El torneo ya empezó');
+    }
+    const [fila] = await this.db.db
+      .update(torneos)
+      .set({
+        ...datos,
+        nombre: datos.nombre?.trim(),
+        actualizadoEn: new Date(),
+      })
+      .where(eq(torneos.id, torneoId))
+      .returning();
+    return this.vistaTorneo(fila);
+  }
+
+  async agregarCanchas(
+    usuarioId: string,
+    torneoId: string,
+    sede: string,
+    canchas: string[],
+    direccion?: string | null,
+  ) {
+    await this.exigir(usuarioId, torneoId, 'staff', true);
+    const nombres = [...new Set(canchas.map((c) => c.trim()).filter(Boolean))];
+    if (!nombres.length) throw new BadRequestException('Agrega al menos una cancha');
+    const filas = await this.db.db
+      .insert(torneoSedesCanchas)
+      .values(
+        nombres.map((cancha, i) => ({
+          torneoId,
+          sede: sede.trim(),
+          direccion: direccion ?? null,
+          cancha,
+          orden: i,
+        })),
+      )
+      .onConflictDoNothing()
+      .returning();
+    return filas.map((c) => ({ id: c.id, sede: c.sede, direccion: c.direccion, cancha: c.cancha }));
+  }
+
+  async quitarCancha(usuarioId: string, torneoId: string, canchaId: string): Promise<void> {
+    await this.exigir(usuarioId, torneoId, 'staff', true);
+    const borradas = await this.db.db
+      .delete(torneoSedesCanchas)
+      .where(and(eq(torneoSedesCanchas.id, canchaId), eq(torneoSedesCanchas.torneoId, torneoId)))
+      .returning({ id: torneoSedesCanchas.id });
+    if (!borradas.length) throw new NotFoundException('Cancha no encontrada');
+  }
+
+  private async categoria(torneoId: string, categoriaId: string) {
+    const [c] = await this.db.db
+      .select()
+      .from(torneoCategorias)
+      .where(and(eq(torneoCategorias.id, categoriaId), eq(torneoCategorias.torneoId, torneoId)));
+    if (!c) throw new NotFoundException('Categoría no encontrada');
+    return c;
+  }
+
+  private validarCategoria(datos: DatosCategoria): void {
+    const { anioNacimientoDesde: d, anioNacimientoHasta: h } = datos;
+    if (d != null && h != null && h < d) {
+      throw new BadRequestException('El rango de años de nacimiento está al revés');
+    }
+  }
+
+  async crearCategoria(
+    usuarioId: string,
+    torneoId: string,
+    datos: DatosCategoria & { nombre: string },
+  ) {
+    const { rol } = await this.exigir(usuarioId, torneoId, 'staff', true);
+    if (datos.valorInscripcion && rol !== 'organizador') {
+      throw new ForbiddenException('El valor de la inscripción lo fija el organizador');
+    }
+    this.validarCategoria(datos);
+    try {
+      const [c] = await this.db.db
+        .insert(torneoCategorias)
+        .values({ ...datos, pasoActual: 1, torneoId, nombre: datos.nombre.trim() })
+        .returning();
+      return this.vistaCategoria(c);
+    } catch (e) {
+      throw this.duplicado(e, 'Ya hay una categoría con ese nombre en el torneo');
+    }
+  }
+
+  async actualizarCategoria(
+    usuarioId: string,
+    torneoId: string,
+    categoriaId: string,
+    datos: DatosCategoria,
+  ) {
+    const { rol } = await this.exigir(usuarioId, torneoId, 'staff', true);
+    const actual = await this.categoria(torneoId, categoriaId);
+    if (
+      datos.valorInscripcion !== undefined &&
+      datos.valorInscripcion !== actual.valorInscripcion &&
+      rol !== 'organizador'
+    ) {
+      throw new ForbiddenException('El valor de la inscripción lo fija el organizador');
+    }
+    this.validarCategoria({
+      anioNacimientoDesde:
+        datos.anioNacimientoDesde === undefined
+          ? actual.anioNacimientoDesde
+          : datos.anioNacimientoDesde,
+      anioNacimientoHasta:
+        datos.anioNacimientoHasta === undefined
+          ? actual.anioNacimientoHasta
+          : datos.anioNacimientoHasta,
+    });
+    if (sinCambios(datos)) return this.vistaCategoria(actual);
+    try {
+      const [c] = await this.db.db
+        .update(torneoCategorias)
+        .set({ ...datos, nombre: datos.nombre?.trim() })
+        .where(eq(torneoCategorias.id, categoriaId))
+        .returning();
+      return this.vistaCategoria(c);
+    } catch (e) {
+      throw this.duplicado(e, 'Ya hay una categoría con ese nombre en el torneo');
+    }
+  }
+
+  private duplicado(e: unknown, mensaje: string): unknown {
+    const causa = (e as { cause?: { code?: string } })?.cause ?? (e as { code?: string });
+    return causa?.code === '23505' ? new ConflictException(mensaje) : e;
+  }
+
+  // ---------- Paso 2: invitaciones e inscripciones ----------
+
+  private enlaceInvitacion(token: string): string {
+    const origen = this.config.get('PANEL_ORIGEN')?.trim().replace(/\/+$/, '') ?? '';
+    return `${origen}/torneos/invitacion/${token}`;
+  }
+
+  async invitar(usuarioId: string, torneoId: string, lista: EquipoInvitado[]) {
+    const { torneo } = await this.exigir(usuarioId, torneoId, 'staff', true);
+    const categorias = await this.db.db
+      .select()
+      .from(torneoCategorias)
+      .where(eq(torneoCategorias.torneoId, torneoId));
+    const porId = new Map(categorias.map((c) => [c.id, c]));
+
+    for (const e of lista) {
+      if (!e.categoriaIds.length) {
+        throw new BadRequestException(`Elige al menos una categoría para ${e.nombreEquipo}`);
+      }
+      for (const cid of e.categoriaIds) {
+        const c = porId.get(cid);
+        if (!c) throw new NotFoundException('Categoría no encontrada');
+        if (c.inscripcionCerrada) {
+          throw new ConflictException(`La inscripción de ${c.nombre} está cerrada`);
+        }
+      }
+    }
+
+    const academiaIds = [...new Set(lista.flatMap((e) => (e.academiaId ? [e.academiaId] : [])))];
+    if (academiaIds.length) {
+      const existentes = await this.db.db
+        .select({ id: academias.id })
+        .from(academias)
+        .where(inArray(academias.id, academiaIds));
+      if (existentes.length !== academiaIds.length) {
+        throw new NotFoundException('Academia no encontrada');
+      }
+    }
+
+    const sedes = await this.sedesDe(torneoId);
+    const creadas = await this.db.db.transaction(async (tx) => {
+      const salida: InvitacionCreada[] = [];
+      for (const e of lista) {
+        const [inv] = await tx
+          .insert(torneoInvitaciones)
+          .values({
+            torneoId,
+            nombreEquipo: e.nombreEquipo.trim(),
+            academiaId: e.academiaId ?? null,
+            contactoNombre: e.contactoNombre ?? null,
+            contactoCelular: e.contactoCelular ?? null,
+            contactoCorreo: e.contactoCorreo ?? null,
+            token: randomBytes(24).toString('base64url'),
+            creadoPor: usuarioId,
+          })
+          .returning();
+        const cats = [...new Set(e.categoriaIds)].map((cid) => porId.get(cid)!);
+        await tx.insert(torneoInscripciones).values(
+          cats.map((c) => ({
+            categoriaId: c.id,
+            invitacionId: inv.id,
+            nombreEquipo: inv.nombreEquipo,
+            academiaId: inv.academiaId,
+            origen: 'invitacion' as const,
+            valorInscripcion: c.valorInscripcion,
+          })),
+        );
+        salida.push(this.invitacionCreada(torneo, inv, cats, sedes));
+      }
+      return salida;
+    });
+
+    // Al invitar al primer equipo, el torneo pasa a inscripción.
+    if (torneo.estado === 'borrador') {
+      await this.db.db
+        .update(torneos)
+        .set({ estado: 'inscripcion', actualizadoEn: new Date() })
+        .where(eq(torneos.id, torneoId));
+    }
+    return creadas;
+  }
+
+  private async sedesDe(torneoId: string): Promise<string[]> {
+    const filas = await this.db.db
+      .selectDistinct({ sede: torneoSedesCanchas.sede })
+      .from(torneoSedesCanchas)
+      .where(eq(torneoSedesCanchas.torneoId, torneoId));
+    return filas.map((f) => f.sede).sort();
+  }
+
+  private invitacionCreada(
+    torneo: Torneo,
+    inv: typeof torneoInvitaciones.$inferSelect,
+    categorias: { nombre: string; valorInscripcion: number }[],
+    sedes: string[],
+  ): InvitacionCreada {
+    const enlace = this.enlaceInvitacion(inv.token);
+    return {
+      id: inv.id,
+      nombreEquipo: inv.nombreEquipo,
+      enlace,
+      compartir: compartirInvitacion(
+        {
+          torneo: torneo.nombre,
+          descripcion: torneo.descripcion,
+          fechaInicio: torneo.fechaInicio,
+          fechaFin: torneo.fechaFin,
+          sedes,
+          premiacion: torneo.premiacion,
+          instruccionesPago: torneo.instruccionesPago,
+          equipo: inv.nombreEquipo,
+          contacto: inv.contactoNombre,
+          categorias,
+          enlace,
+        },
+        inv.contactoCelular,
+        inv.contactoCorreo,
+      ),
+    };
+  }
+
+  private async categoriasDeInvitacion(invitacionId: string) {
+    return this.db.db
+      .select({
+        id: torneoCategorias.id,
+        nombre: torneoCategorias.nombre,
+        valorInscripcion: torneoInscripciones.valorInscripcion,
+      })
+      .from(torneoInscripciones)
+      .innerJoin(torneoCategorias, eq(torneoCategorias.id, torneoInscripciones.categoriaId))
+      .where(eq(torneoInscripciones.invitacionId, invitacionId))
+      .orderBy(asc(torneoCategorias.orden), asc(torneoCategorias.nombre));
+  }
+
+  async actualizarInvitacion(
+    usuarioId: string,
+    torneoId: string,
+    invitacionId: string,
+    datos: Partial<Omit<EquipoInvitado, 'categoriaIds'>>,
+  ): Promise<InvitacionCreada> {
+    const { torneo } = await this.exigir(usuarioId, torneoId, 'staff', true);
+    const donde = and(
+      eq(torneoInvitaciones.id, invitacionId),
+      eq(torneoInvitaciones.torneoId, torneoId),
+    );
+    const [inv] = sinCambios(datos)
+      ? await this.db.db.select().from(torneoInvitaciones).where(donde)
+      : await this.db.db
+          .update(torneoInvitaciones)
+          .set({ ...datos, nombreEquipo: datos.nombreEquipo?.trim() })
+          .where(donde)
+          .returning();
+    if (!inv) throw new NotFoundException('Invitación no encontrada');
+    if (datos.nombreEquipo) {
+      await this.db.db
+        .update(torneoInscripciones)
+        .set({ nombreEquipo: inv.nombreEquipo })
+        .where(eq(torneoInscripciones.invitacionId, inv.id));
+    }
+    return this.invitacionCreada(
+      torneo,
+      inv,
+      await this.categoriasDeInvitacion(inv.id),
+      await this.sedesDe(torneoId),
+    );
+  }
+
+  async compartir(usuarioId: string, torneoId: string, invitacionId: string) {
+    const { torneo } = await this.exigir(usuarioId, torneoId, 'staff');
+    const [inv] = await this.db.db
+      .select()
+      .from(torneoInvitaciones)
+      .where(
+        and(eq(torneoInvitaciones.id, invitacionId), eq(torneoInvitaciones.torneoId, torneoId)),
+      );
+    if (!inv) throw new NotFoundException('Invitación no encontrada');
+    return this.invitacionCreada(
+      torneo,
+      inv,
+      await this.categoriasDeInvitacion(inv.id),
+      await this.sedesDe(torneoId),
+    );
+  }
+
+  /** Lo que ve quien abre el enlace personal. Marca la invitación como vista. */
+  async verInvitacion(token: string) {
+    const [inv] = await this.db.db
+      .select()
+      .from(torneoInvitaciones)
+      .where(eq(torneoInvitaciones.token, token));
+    if (!inv) throw new NotFoundException('Invitación no encontrada');
+    const [torneo] = await this.db.db.select().from(torneos).where(eq(torneos.id, inv.torneoId));
+    if (inv.estado === 'enviada') {
+      await this.db.db
+        .update(torneoInvitaciones)
+        .set({ estado: 'vista', vistaEn: new Date() })
+        .where(eq(torneoInvitaciones.id, inv.id));
+    }
+    const organizador = torneo.academiaOrganizadoraId
+      ? (
+          await this.db.db
+            .select({ nombre: academias.nombre })
+            .from(academias)
+            .where(eq(academias.id, torneo.academiaOrganizadoraId))
+        )[0]?.nombre
+      : (
+          await this.db.db
+            .select({ nombre: organizadores.nombre })
+            .from(organizadores)
+            .where(eq(organizadores.id, torneo.organizadorId as string))
+        )[0]?.nombre;
+    return {
+      estado: inv.estado === 'enviada' ? 'vista' : inv.estado,
+      equipo: inv.nombreEquipo,
+      torneo: {
+        nombre: torneo.nombre,
+        organizador: organizador ?? null,
+        descripcion: torneo.descripcion,
+        fechaInicio: torneo.fechaInicio,
+        fechaFin: torneo.fechaFin,
+        reglamento: torneo.reglamento,
+        premiacion: torneo.premiacion,
+        instruccionesPago: torneo.instruccionesPago,
+        estado: torneo.estado,
+        sedes: await this.sedesDe(torneo.id),
+      },
+      categorias: (await this.categoriasDeInvitacion(inv.id)).map((c) => ({
+        nombre: c.nombre,
+        valorInscripcion: c.valorInscripcion,
+      })),
+    };
+  }
+
+  async responderInvitacion(token: string, aceptar: boolean) {
+    const [inv] = await this.db.db
+      .select({ id: torneoInvitaciones.id, torneoId: torneoInvitaciones.torneoId })
+      .from(torneoInvitaciones)
+      .where(eq(torneoInvitaciones.token, token));
+    if (!inv) throw new NotFoundException('Invitación no encontrada');
+    const [torneo] = await this.db.db
+      .select({ estado: torneos.estado })
+      .from(torneos)
+      .where(eq(torneos.id, inv.torneoId));
+    if (torneo.estado !== 'borrador' && torneo.estado !== 'inscripcion') {
+      throw new ConflictException('La inscripción de este torneo ya cerró');
+    }
+    // Rechazar deja las inscripciones pendientes como "no participa". Aceptar
+    // (también después de rechazar) las devuelve a pendiente en las categorías
+    // que siguen abiertas; no confirma: eso lo hace el organizador o su staff.
+    await this.db.db.transaction(async (tx) => {
+      await tx
+        .update(torneoInvitaciones)
+        .set({ estado: aceptar ? 'aceptada' : 'rechazada', respondidaEn: new Date() })
+        .where(eq(torneoInvitaciones.id, inv.id));
+      if (aceptar) {
+        await tx
+          .update(torneoInscripciones)
+          .set({ estado: 'pendiente' })
+          .where(
+            and(
+              eq(torneoInscripciones.invitacionId, inv.id),
+              eq(torneoInscripciones.estado, 'no_participa'),
+              sql`${torneoInscripciones.categoriaId} in (
+                select ${torneoCategorias.id} from ${torneoCategorias}
+                where ${torneoCategorias.inscripcionCerrada} = false)`,
+            ),
+          );
+      } else {
+        await tx
+          .update(torneoInscripciones)
+          .set({ estado: 'no_participa' })
+          .where(
+            and(
+              eq(torneoInscripciones.invitacionId, inv.id),
+              eq(torneoInscripciones.estado, 'pendiente'),
+            ),
+          );
+      }
+    });
+    return { estado: aceptar ? 'aceptada' : 'rechazada' };
+  }
+
+  async inscripciones(usuarioId: string, torneoId: string, categoriaId?: string) {
+    await this.exigir(usuarioId, torneoId, 'staff');
+    const pagado = sql<number>`coalesce((
+      select sum(${torneoInscripcionesPagos.valor}) from ${torneoInscripcionesPagos}
+      where ${torneoInscripcionesPagos.inscripcionId} = ${torneoInscripciones.id}
+        and ${torneoInscripcionesPagos.anuladoEn} is null), 0)::int`;
+    const filas = await this.db.db
+      .select({
+        i: torneoInscripciones,
+        pagado,
+        inv: {
+          id: torneoInvitaciones.id,
+          estado: torneoInvitaciones.estado,
+          contactoNombre: torneoInvitaciones.contactoNombre,
+          contactoCelular: torneoInvitaciones.contactoCelular,
+          contactoCorreo: torneoInvitaciones.contactoCorreo,
+          token: torneoInvitaciones.token,
+        },
+      })
+      .from(torneoInscripciones)
+      .innerJoin(torneoCategorias, eq(torneoCategorias.id, torneoInscripciones.categoriaId))
+      .leftJoin(torneoInvitaciones, eq(torneoInvitaciones.id, torneoInscripciones.invitacionId))
+      .where(
+        and(
+          eq(torneoCategorias.torneoId, torneoId),
+          categoriaId ? eq(torneoInscripciones.categoriaId, categoriaId) : undefined,
+        ),
+      )
+      .orderBy(asc(torneoCategorias.orden), asc(torneoInscripciones.creadoEn));
+
+    return filas.map(({ i, pagado: p, inv }): FilaInscripcion => ({
+      id: i.id,
+      categoriaId: i.categoriaId,
+      nombreEquipo: i.nombreEquipo,
+      academiaId: i.academiaId,
+      equipoId: i.equipoId,
+      origen: i.origen,
+      estado: i.estado,
+      siembra: i.siembra,
+      valorInscripcion: i.valorInscripcion,
+      pagado: Number(p),
+      saldo: Math.max(0, i.valorInscripcion - Number(p)),
+      confirmadaEn: i.confirmadaEn,
+      invitacion: inv?.id
+        ? {
+            id: inv.id,
+            estado: inv.estado,
+            contactoNombre: inv.contactoNombre,
+            contactoCelular: inv.contactoCelular,
+            contactoCorreo: inv.contactoCorreo,
+            enlace: this.enlaceInvitacion(inv.token),
+          }
+        : null,
+    }));
+  }
+
+  private async inscripcion(torneoId: string, inscripcionId: string, tx: EjecutorDb = this.db.db) {
+    const [fila] = await tx
+      .select({ i: torneoInscripciones, c: torneoCategorias })
+      .from(torneoInscripciones)
+      .innerJoin(torneoCategorias, eq(torneoCategorias.id, torneoInscripciones.categoriaId))
+      .where(
+        and(eq(torneoInscripciones.id, inscripcionId), eq(torneoCategorias.torneoId, torneoId)),
+      );
+    if (!fila) throw new NotFoundException('Inscripción no encontrada');
+    return fila;
+  }
+
+  private async pagadoDe(inscripcionId: string, tx: EjecutorDb = this.db.db): Promise<number> {
+    const [fila] = await tx
+      .select({ total: sql<number>`coalesce(sum(${torneoInscripcionesPagos.valor}), 0)::int` })
+      .from(torneoInscripcionesPagos)
+      .where(
+        and(
+          eq(torneoInscripcionesPagos.inscripcionId, inscripcionId),
+          isNull(torneoInscripcionesPagos.anuladoEn),
+        ),
+      );
+    return Number(fila?.total ?? 0);
+  }
+
+  /** Confirmar, no participa, retirar… (botón de la lista del paso 2). */
+  async cambiarInscripcion(
+    usuarioId: string,
+    torneoId: string,
+    inscripcionId: string,
+    datos: { estado?: EstadoInscripcion; siembra?: number | null },
+  ) {
+    await this.exigir(usuarioId, torneoId, 'staff', true);
+    return this.db.db.transaction(async (tx) => {
+      const { c: cat } = await this.inscripcion(torneoId, inscripcionId, tx);
+      // Bloquea la categoría (dos confirmaciones a la vez no pasan el cupo) y
+      // la inscripción, y solo después lee lo que valida.
+      await tx.execute(sql`select id from torneo_categorias where id = ${cat.id} for update`);
+      await tx.execute(
+        sql`select id from torneo_inscripciones where id = ${inscripcionId} for update`,
+      );
+      const { i, c } = await this.inscripcion(torneoId, inscripcionId, tx);
+      if (sinCambios(datos)) {
+        return {
+          id: i.id,
+          estado: i.estado,
+          siembra: i.siembra,
+          confirmadaEn: i.confirmadaEn,
+          cuentaParaCupo: !ESTADOS_SIN_CUPO.includes(i.estado),
+        };
+      }
+
+      if (datos.estado === 'confirmada' && i.estado !== 'confirmada') {
+        if (c.soloAlDia && (await this.pagadoDe(i.id, tx)) < i.valorInscripcion) {
+          throw new ConflictException(
+            'Esta categoría solo confirma equipos al día: falta el pago de la inscripción',
+          );
+        }
+        if (c.cupo != null) {
+          const [{ n }] = await tx
+            .select({ n: count() })
+            .from(torneoInscripciones)
+            .where(
+              and(
+                eq(torneoInscripciones.categoriaId, c.id),
+                eq(torneoInscripciones.estado, 'confirmada'),
+              ),
+            );
+          if (n >= c.cupo) {
+            throw new ConflictException(`La categoría ${c.nombre} ya tiene su cupo completo`);
+          }
+        }
+      }
+
+      const [fila] = await tx
+        .update(torneoInscripciones)
+        .set({
+          estado: datos.estado,
+          siembra: datos.siembra,
+          ...(datos.estado === 'confirmada' && i.estado !== 'confirmada'
+            ? { confirmadaPor: usuarioId, confirmadaEn: new Date() }
+            : {}),
+          ...(datos.estado && datos.estado !== 'confirmada'
+            ? { confirmadaPor: null, confirmadaEn: null }
+            : {}),
+        })
+        .where(eq(torneoInscripciones.id, i.id))
+        .returning();
+      return {
+        id: fila.id,
+        estado: fila.estado,
+        siembra: fila.siembra,
+        confirmadaEn: fila.confirmadaEn,
+        cuentaParaCupo: !ESTADOS_SIN_CUPO.includes(fila.estado),
+      };
+    });
+  }
+
+  /** Abono a la inscripción (pago manual). Solo el organizador cobra. */
+  async registrarPago(
+    usuarioId: string,
+    torneoId: string,
+    inscripcionId: string,
+    pago: {
+      valor: number;
+      medio: 'efectivo' | 'transferencia' | 'otro';
+      pagadoEn?: string;
+      nota?: string | null;
+    },
+  ) {
+    await this.exigir(usuarioId, torneoId, 'organizador', true);
+    return this.db.db.transaction(async (tx) => {
+      await tx.execute(
+        sql`select id from torneo_inscripciones where id = ${inscripcionId} for update`,
+      );
+      const { i } = await this.inscripcion(torneoId, inscripcionId, tx);
+      const pagado = await this.pagadoDe(i.id, tx);
+      const saldo = i.valorInscripcion - pagado;
+      if (saldo <= 0) throw new ConflictException('La inscripción ya está paga');
+      if (pago.valor > saldo) {
+        throw new BadRequestException(`El abono supera el saldo (${saldo})`);
+      }
+      const [fila] = await tx
+        .insert(torneoInscripcionesPagos)
+        .values({
+          inscripcionId: i.id,
+          valor: pago.valor,
+          medio: pago.medio,
+          nota: pago.nota ?? null,
+          pagadoEn: pago.pagadoEn ?? hoyLocal(),
+          registradoPor: usuarioId,
+        })
+        .returning();
+      return {
+        id: fila.id,
+        valor: fila.valor,
+        pagadoEn: fila.pagadoEn,
+        pagado: pagado + fila.valor,
+        saldo: saldo - fila.valor,
+      };
+    });
+  }
+
+  async pagos(usuarioId: string, torneoId: string, inscripcionId: string) {
+    await this.exigir(usuarioId, torneoId, 'staff');
+    const { i } = await this.inscripcion(torneoId, inscripcionId);
+    return this.db.db
+      .select({
+        id: torneoInscripcionesPagos.id,
+        valor: torneoInscripcionesPagos.valor,
+        medio: torneoInscripcionesPagos.medio,
+        nota: torneoInscripcionesPagos.nota,
+        pagadoEn: torneoInscripcionesPagos.pagadoEn,
+        anuladoEn: torneoInscripcionesPagos.anuladoEn,
+      })
+      .from(torneoInscripcionesPagos)
+      .where(eq(torneoInscripcionesPagos.inscripcionId, i.id))
+      .orderBy(asc(torneoInscripcionesPagos.creadoEn));
+  }
+
+  async anularPago(usuarioId: string, torneoId: string, inscripcionId: string, pagoId: string) {
+    await this.exigir(usuarioId, torneoId, 'organizador', true);
+    await this.db.db.transaction(async (tx) => {
+      await tx.execute(
+        sql`select id from torneo_inscripciones where id = ${inscripcionId} for update`,
+      );
+      const { i } = await this.inscripcion(torneoId, inscripcionId, tx);
+      const [fila] = await tx
+        .update(torneoInscripcionesPagos)
+        .set({ anuladoEn: new Date() })
+        .where(
+          and(
+            eq(torneoInscripcionesPagos.id, pagoId),
+            eq(torneoInscripcionesPagos.inscripcionId, i.id),
+            isNull(torneoInscripcionesPagos.anuladoEn),
+          ),
+        )
+        .returning({ id: torneoInscripcionesPagos.id });
+      if (!fila) throw new NotFoundException('Pago no encontrado');
+    });
+  }
+
+  // ---------- Códigos: enlace abierto, staff y planillero ----------
+
+  async crearCodigo(
+    usuarioId: string,
+    torneoId: string,
+    datos: {
+      proposito: 'equipo' | 'staff' | 'planillero';
+      categoriaId?: string | null;
+      usosMaximos?: number;
+    },
+  ) {
+    const { torneo } = await this.exigir(usuarioId, torneoId, 'organizador', true);
+    if (datos.categoriaId) await this.categoria(torneoId, datos.categoriaId);
+    if (datos.proposito === 'equipo' && !torneo.inscripcionAbierta) {
+      await this.db.db
+        .update(torneos)
+        .set({ inscripcionAbierta: true, actualizadoEn: new Date() })
+        .where(eq(torneos.id, torneoId));
+    }
+    for (let intento = 0; intento < 5; intento++) {
+      const [fila] = await this.db.db
+        .insert(torneoCodigos)
+        .values({
+          torneoId,
+          codigo: generarCodigo(),
+          proposito: datos.proposito,
+          categoriaId: datos.categoriaId ?? null,
+          usosMaximos: datos.usosMaximos ?? (datos.proposito === 'equipo' ? 100 : 1),
+          creadoPor: usuarioId,
+        })
+        .onConflictDoNothing()
+        .returning();
+      if (fila) {
+        return {
+          id: fila.id,
+          codigo: fila.codigo,
+          proposito: fila.proposito,
+          categoriaId: fila.categoriaId,
+          usosMaximos: fila.usosMaximos,
+        };
+      }
+    }
+    throw new ConflictException('No se pudo generar un código libre, intenta de nuevo');
+  }
+
+  /**
+   * Canje de un código. Staff y planillero quedan en `usuarios_torneos`.
+   * Con el enlace abierto (`equipo`), el admin inscribe un equipo de su
+   * academia: queda pendiente hasta que el organizador lo confirme.
+   */
+  async canjear(
+    usuarioId: string,
+    codigoCrudo: string,
+    equipo?: { equipoId: string; categoriaIds?: string[] },
+  ) {
+    const codigo = normalizarCodigo(codigoCrudo);
+    return this.db.db.transaction(async (tx) => {
+      const [c] = await tx
+        .select()
+        .from(torneoCodigos)
+        .where(eq(torneoCodigos.codigo, codigo))
+        .for('update');
+      const vencido = c && (c.revocadoEn || (c.expiraEn && c.expiraEn < new Date()));
+      if (!c || vencido) throw new NotFoundException('El código no existe o ya no sirve');
+      const [{ usados }] = await tx
+        .select({ usados: count() })
+        .from(torneoCodigosCanjes)
+        .where(eq(torneoCodigosCanjes.codigoId, c.id));
+      if (usados >= c.usosMaximos) throw new ConflictException('El código ya se usó');
+      const [torneo] = await tx.select().from(torneos).where(eq(torneos.id, c.torneoId));
+      if (torneo.estado === 'cancelado' || torneo.estado === 'finalizado') {
+        throw new ConflictException('El torneo está cancelado o finalizado');
+      }
+      await this.exigirDuenoActivo(torneo, tx);
+
+      if (c.proposito !== 'equipo') {
+        await tx
+          .insert(usuariosTorneos)
+          .values({ usuarioId, torneoId: c.torneoId, rol: c.proposito })
+          .onConflictDoUpdate({
+            target: [usuariosTorneos.usuarioId, usuariosTorneos.torneoId],
+            // Nunca baja a alguien de staff a planillero.
+            set: {
+              rol: sql`case when ${usuariosTorneos.rol} = 'staff' then 'staff'::rol_torneo else excluded.rol end`,
+            },
+          });
+        await tx
+          .insert(torneoCodigosCanjes)
+          .values({ codigoId: c.id, usuarioId })
+          .onConflictDoNothing();
+        return { torneoId: c.torneoId, torneo: torneo.nombre, rol: c.proposito, inscripciones: [] };
+      }
+
+      if (torneo.estado !== 'borrador' && torneo.estado !== 'inscripcion') {
+        throw new ConflictException('La inscripción de este torneo ya cerró');
+      }
+      if (!torneo.inscripcionAbierta) throw new ConflictException('El enlace abierto está apagado');
+      if (!equipo) throw new BadRequestException('Elige el equipo que inscribes');
+      const [eq_] = await tx
+        .select({ id: equipos.id, nombre: equipos.nombre, academiaId: equipos.academiaId })
+        .from(equipos)
+        .where(eq(equipos.id, equipo.equipoId));
+      if (!eq_ || !(await this.membresias.esAdminDeAcademia(usuarioId, eq_.academiaId))) {
+        throw new NotFoundException('Equipo no encontrado');
+      }
+      const categoriaIds = c.categoriaId
+        ? [c.categoriaId]
+        : [...new Set(equipo.categoriaIds ?? [])];
+      if (!categoriaIds.length) throw new BadRequestException('Elige al menos una categoría');
+      const cats = await tx
+        .select()
+        .from(torneoCategorias)
+        .where(
+          and(
+            inArray(torneoCategorias.id, categoriaIds),
+            eq(torneoCategorias.torneoId, c.torneoId),
+          ),
+        );
+      if (cats.length !== categoriaIds.length)
+        throw new NotFoundException('Categoría no encontrada');
+      const cerrada = cats.find((x) => x.inscripcionCerrada);
+      if (cerrada) throw new ConflictException(`La inscripción de ${cerrada.nombre} está cerrada`);
+
+      const nuevas = await tx
+        .insert(torneoInscripciones)
+        .values(
+          cats.map((x) => ({
+            categoriaId: x.id,
+            nombreEquipo: eq_.nombre,
+            academiaId: eq_.academiaId,
+            equipoId: eq_.id,
+            origen: 'enlace_abierto' as const,
+            valorInscripcion: x.valorInscripcion,
+          })),
+        )
+        .onConflictDoNothing()
+        .returning({ id: torneoInscripciones.id, categoriaId: torneoInscripciones.categoriaId });
+      if (!nuevas.length) throw new ConflictException('Ese equipo ya está inscrito');
+      // Un uso por equipo inscrito: `usos_maximos` cuenta equipos.
+      await tx
+        .insert(torneoCodigosCanjes)
+        .values({ codigoId: c.id, usuarioId, equipoId: eq_.id })
+        .onConflictDoNothing();
+      return { torneoId: c.torneoId, torneo: torneo.nombre, rol: null, inscripciones: nuevas };
+    });
+  }
+
+  // ---------- Paso 3: sugerencia, formato y plantillas ----------
+
+  private async confirmados(categoriaId: string, tx: EjecutorDb = this.db.db): Promise<string[]> {
+    const filas = await tx
+      .select({ nombre: torneoInscripciones.nombreEquipo })
+      .from(torneoInscripciones)
+      .where(
+        and(
+          eq(torneoInscripciones.categoriaId, categoriaId),
+          eq(torneoInscripciones.estado, 'confirmada'),
+        ),
+      )
+      .orderBy(asc(torneoInscripciones.siembra), asc(torneoInscripciones.confirmadaEn));
+    return filas.map((f) => f.nombre);
+  }
+
+  /** Una fecha por semana entre el inicio y el fin del torneo. */
+  static fechasEntre(inicio: string | null, fin: string | null): number | null {
+    if (!inicio || !fin) return null;
+    const dias = (Date.parse(fin) - Date.parse(inicio)) / 86_400_000;
+    return Math.floor(dias / 7) + 1;
+  }
+
+  async sugerencia(
+    usuarioId: string,
+    torneoId: string,
+    categoriaId: string,
+    opciones: { fechas?: number; partidosPorFecha?: number; sorteo?: number },
+  ): Promise<{
+    equipos: number;
+    fechasDisponibles: number | null;
+    aviso: string | null;
+    opciones: OpcionConEsquema[];
+  }> {
+    const { torneo } = await this.exigir(usuarioId, torneoId, 'staff');
+    await this.categoria(torneoId, categoriaId);
+    const nombres = sortear(await this.confirmados(categoriaId), opciones.sorteo ?? 0);
+    const fechas =
+      opciones.fechas ?? TorneosService.fechasEntre(torneo.fechaInicio, torneo.fechaFin);
+    const s: Sugerencia = sugerirFormato(nombres.length, {
+      fechas,
+      partidosPorFecha: opciones.partidosPorFecha ?? null,
+    });
+    return {
+      equipos: nombres.length,
+      fechasDisponibles: fechas,
+      aviso: s.aviso,
+      opciones: s.opciones.map((o) => ({ ...o, esquema: calcularEsquema(o.formato, nombres) })),
+    };
+  }
+
+  /**
+   * Guarda el formato de la categoría como fases en borrador: una de grupos
+   * (si empieza en grupos) y una de llaves por copa. Se puede cambiar todo
+   * mientras ninguna fase haya empezado. La deja en el paso 3.
+   */
+  async guardarFormato(
+    usuarioId: string,
+    torneoId: string,
+    categoriaId: string,
+    entrada: unknown,
+    sorteo = 0,
+  ) {
+    await this.exigir(usuarioId, torneoId, 'staff', true);
+    await this.categoria(torneoId, categoriaId);
+    const formato = this.parsear(formatoSchema, entrada);
+    return this.escribirFases(categoriaId, formato, sorteo);
+  }
+
+  private parsear<T>(
+    schema: {
+      safeParse: (
+        x: unknown,
+      ) =>
+        | { success: true; data: T }
+        | { success: false; error: { issues: { path: PropertyKey[]; message: string }[] } };
+    },
+    entrada: unknown,
+  ): T {
+    const r = schema.safeParse(entrada);
+    if (!r.success) {
+      throw new BadRequestException(
+        r.error.issues.map((i) => `${i.path.map(String).join('.') || 'config'}: ${i.message}`),
+      );
+    }
+    return r.data;
+  }
+
+  /**
+   * Con `ejecutor` dentro de una transacción, corre en ella (como savepoint):
+   * así `crearPlantilla` aplica a varias categorías todo o nada.
+   */
+  private async escribirFases(
+    categoriaId: string,
+    formato: Formato,
+    sorteo: number,
+    ejecutor: EjecutorDb = this.db.db,
+  ) {
+    let esquema!: ReturnType<typeof calcularEsquema>;
+    await ejecutor.transaction(async (tx) => {
+      await tx.execute(sql`select id from torneo_categorias where id = ${categoriaId} for update`);
+      const nombres = sortear(await this.confirmados(categoriaId, tx), sorteo);
+      esquema = calcularEsquema(formato, nombres);
+      const empezadas = await tx
+        .select({ id: torneoFases.id })
+        .from(torneoFases)
+        .where(
+          and(eq(torneoFases.categoriaId, categoriaId), sql`${torneoFases.estado} <> 'borrador'`),
+        )
+        .limit(1);
+      if (empezadas.length) {
+        throw new ConflictException(
+          'El formato ya se publicó: solo se editan las fases que no han empezado (llega en 4A-2)',
+        );
+      }
+      await tx.delete(torneoFases).where(eq(torneoFases.categoriaId, categoriaId));
+      const filas: (typeof torneoFases.$inferInsert)[] = [];
+      if (formato.inicio === 'grupos') {
+        filas.push({ categoriaId, orden: 1, tipo: 'grupos', config: formato });
+      }
+      esquema.copas.forEach((copa, i) => {
+        filas.push({
+          categoriaId,
+          orden: filas.length + 1,
+          tipo: 'llaves',
+          copaOrden: formato.inicio === 'grupos' ? i + 1 : null,
+          copaNombre: formato.inicio === 'grupos' ? copa.nombre : null,
+          config: formato,
+        });
+      });
+      // Eliminación directa con menos de 2 confirmados todavía no arma llaves,
+      // pero el formato se guarda igual, en una fase de llaves en borrador.
+      if (!filas.length) filas.push({ categoriaId, orden: 1, tipo: 'llaves', config: formato });
+      await tx.insert(torneoFases).values(filas);
+      await tx
+        .update(torneoCategorias)
+        .set({ pasoActual: sql`greatest(${torneoCategorias.pasoActual}, 3)` })
+        .where(eq(torneoCategorias.id, categoriaId));
+    });
+    return { formato, esquema };
+  }
+
+  async formato(usuarioId: string, torneoId: string, categoriaId: string, sorteo = 0) {
+    await this.exigir(usuarioId, torneoId, 'planillero');
+    await this.categoria(torneoId, categoriaId);
+    const [fase] = await this.db.db
+      .select({ config: torneoFases.config })
+      .from(torneoFases)
+      .where(eq(torneoFases.categoriaId, categoriaId))
+      .orderBy(asc(torneoFases.orden))
+      .limit(1);
+    if (!fase) return { formato: null, esquema: null };
+    const formato = formatoSchema.parse(fase.config);
+    const nombres = sortear(await this.confirmados(categoriaId), sorteo);
+    return { formato, esquema: calcularEsquema(formato, nombres) };
+  }
+
+  private async plantilla(usuarioId: string, plantillaId: string, escritura: boolean) {
+    const [p] = await this.db.db
+      .select()
+      .from(torneoPlantillas)
+      .where(eq(torneoPlantillas.id, plantillaId));
+    if (!p) throw new NotFoundException('Plantilla no encontrada');
+    try {
+      await this.exigirDueno(
+        usuarioId,
+        { academiaId: p.academiaId, organizadorId: p.organizadorId },
+        escritura,
+      );
+    } catch (e) {
+      if (e instanceof NotFoundException) throw new NotFoundException('Plantilla no encontrada');
+      throw e;
+    }
+    return p;
+  }
+
+  private vistaPlantilla(p: typeof torneoPlantillas.$inferSelect) {
+    return {
+      id: p.id,
+      academiaId: p.academiaId,
+      organizadorId: p.organizadorId,
+      nombre: p.nombre,
+      config: p.config as ReglasPlantilla,
+      vecesUsada: p.vecesUsada,
+      actualizadoEn: p.actualizadoEn,
+    };
+  }
+
+  async plantillas(usuarioId: string, dueno: Dueno) {
+    await this.exigirDueno(usuarioId, dueno, false);
+    const filas = await this.db.db
+      .select()
+      .from(torneoPlantillas)
+      .where(
+        dueno.academiaId
+          ? eq(torneoPlantillas.academiaId, dueno.academiaId)
+          : eq(torneoPlantillas.organizadorId, dueno.organizadorId as string),
+      )
+      .orderBy(desc(torneoPlantillas.actualizadoEn));
+    return filas.map((p) => this.vistaPlantilla(p));
+  }
+
+  /**
+   * Guarda una plantilla: con `config` (reglas) o desde el formato de una
+   * categoría (`torneoId` + `categoriaId`). Se guardan las reglas, no los
+   * equipos. Con `aplicarA`, la aplica además a otras categorías del torneo.
+   */
+  async crearPlantilla(
+    usuarioId: string,
+    dueno: Dueno,
+    datos: {
+      nombre: string;
+      config?: unknown;
+      torneoId?: string;
+      categoriaId?: string;
+      aplicarA?: string[];
+    },
+  ) {
+    await this.exigirDueno(usuarioId, dueno, true);
+    let reglas: ReglasPlantilla;
+    if (datos.config !== undefined) {
+      reglas = this.parsear(plantillaSchema, datos.config);
+    } else if (datos.torneoId && datos.categoriaId) {
+      await this.exigir(usuarioId, datos.torneoId, 'staff');
+      const actual = await this.formato(usuarioId, datos.torneoId, datos.categoriaId);
+      if (!actual.formato || !actual.esquema) {
+        throw new BadRequestException('Esa categoría todavía no tiene formato');
+      }
+      reglas = plantillaDesdeFormato(actual.formato, actual.esquema.equipos);
+    } else {
+      throw new BadRequestException('Envía las reglas o la categoría de la que sale la plantilla');
+    }
+    // Se valida todo antes de escribir, y plantilla y aplicación van en una
+    // sola transacción: si una categoría falla, no queda nada a medias.
+    const aplicarA = [...new Set(datos.aplicarA ?? [])];
+    if (aplicarA.length) {
+      if (!datos.torneoId) {
+        throw new BadRequestException('Para aplicar la plantilla indica el torneo');
+      }
+      const { torneo } = await this.exigir(usuarioId, datos.torneoId, 'staff', true);
+      const mismoDueno = dueno.academiaId
+        ? torneo.academiaOrganizadoraId === dueno.academiaId
+        : torneo.organizadorId === dueno.organizadorId;
+      if (!mismoDueno) {
+        throw new BadRequestException('La plantilla y el torneo deben ser del mismo dueño');
+      }
+      for (const cid of aplicarA) await this.categoria(datos.torneoId, cid);
+    }
+    const final = await this.db.db.transaction(async (tx) => {
+      const [p] = await tx
+        .insert(torneoPlantillas)
+        .values({
+          academiaId: dueno.academiaId ?? null,
+          organizadorId: dueno.organizadorId ?? null,
+          nombre: datos.nombre.trim(),
+          config: reglas,
+          creadoPor: usuarioId,
+        })
+        .returning();
+      for (const cid of aplicarA) await this.aplicarReglas(tx, cid, p);
+      const [despues] = await tx
+        .select()
+        .from(torneoPlantillas)
+        .where(eq(torneoPlantillas.id, p.id));
+      return despues;
+    });
+    return { ...this.vistaPlantilla(final), aplicadaA: aplicarA };
+  }
+
+  async actualizarPlantilla(
+    usuarioId: string,
+    plantillaId: string,
+    datos: { nombre?: string; config?: unknown },
+  ) {
+    await this.plantilla(usuarioId, plantillaId, true);
+    const [p] = await this.db.db
+      .update(torneoPlantillas)
+      .set({
+        nombre: datos.nombre?.trim(),
+        config:
+          datos.config === undefined ? undefined : this.parsear(plantillaSchema, datos.config),
+        actualizadoEn: new Date(),
+      })
+      .where(eq(torneoPlantillas.id, plantillaId))
+      .returning();
+    return this.vistaPlantilla(p);
+  }
+
+  async borrarPlantilla(usuarioId: string, plantillaId: string): Promise<void> {
+    await this.plantilla(usuarioId, plantillaId, true);
+    await this.db.db.delete(torneoPlantillas).where(eq(torneoPlantillas.id, plantillaId));
+  }
+
+  /** Aplica una plantilla a una categoría con sus equipos confirmados y la deja en el paso 3. */
+  async aplicarPlantilla(
+    usuarioId: string,
+    torneoId: string,
+    categoriaId: string,
+    plantillaId: string,
+  ) {
+    const { torneo } = await this.exigir(usuarioId, torneoId, 'staff', true);
+    await this.categoria(torneoId, categoriaId);
+    const [p] = await this.db.db
+      .select()
+      .from(torneoPlantillas)
+      .where(eq(torneoPlantillas.id, plantillaId));
+    // Solo las plantillas del mismo dueño del torneo.
+    const delDueno =
+      p &&
+      ((p.academiaId && p.academiaId === torneo.academiaOrganizadoraId) ||
+        (p.organizadorId && p.organizadorId === torneo.organizadorId));
+    if (!delDueno) throw new NotFoundException('Plantilla no encontrada');
+
+    return this.db.db.transaction((tx) => this.aplicarReglas(tx, categoriaId, p));
+  }
+
+  private async aplicarReglas(
+    tx: EjecutorDb,
+    categoriaId: string,
+    p: typeof torneoPlantillas.$inferSelect,
+  ) {
+    const reglas = this.parsear(plantillaSchema, p.config);
+    const n = (await this.confirmados(categoriaId, tx)).length;
+    const resultado = await this.escribirFases(
+      categoriaId,
+      formatoDesdePlantilla(reglas, n),
+      0,
+      tx,
+    );
+    await tx
+      .update(torneoPlantillas)
+      .set({ vecesUsada: sql`${torneoPlantillas.vecesUsada} + 1` })
+      .where(eq(torneoPlantillas.id, p.id));
+    return resultado;
+  }
+}

@@ -1,0 +1,294 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  ForbiddenException,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Put,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import { TorneosService } from '../torneos/torneos.service';
+import { AutenticadoGuard, Sesion } from './autenticado.guard';
+import type { SesionActiva } from './sesiones.service';
+import {
+  ActualizarCategoriaTorneoDto,
+  ActualizarInvitacionDto,
+  ActualizarPlantillaDto,
+  ActualizarTorneoDto,
+  AgregarCanchasDto,
+  AplicarPlantillaDto,
+  CambiarInscripcionDto,
+  CanjearCodigoTorneoDto,
+  CrearCategoriaTorneoDto,
+  CrearCodigoTorneoDto,
+  CrearPlantillaDto,
+  CrearTorneoDto,
+  DuenoQuery,
+  GuardarFormatoDto,
+  InscripcionesQuery,
+  InvitarEquiposDto,
+  PagoInscripcionDto,
+  SugerenciaQuery,
+} from './torneos.dto';
+
+const uuid = new ParseUUIDPipe();
+
+/** Los torneos se manejan con la cara de academia (o de organizador, más adelante). */
+function usuario(sesion: SesionActiva): string {
+  if (sesion.cara !== 'academia' || sesion.equipoInvitadoId) {
+    throw new ForbiddenException('Entra con la cara de academia');
+  }
+  return sesion.usuarioId;
+}
+
+/**
+ * Campeonatos (`docs/plan-torneos-saas.md` §12), pasos 1 y 2 más la
+ * sugerencia de formato y las plantillas. Rol mínimo:
+ * - organizador: el torneo, el valor de la inscripción, pagos y códigos;
+ * - staff: categorías, canchas, invitaciones, confirmar y el formato.
+ */
+@Controller('api/v1')
+@UseGuards(AutenticadoGuard)
+export class TorneosController {
+  constructor(private readonly torneos: TorneosService) {}
+
+  @Get('torneos')
+  listar(@Sesion() sesion: SesionActiva) {
+    return this.torneos.listar(usuario(sesion));
+  }
+
+  @Post('torneos')
+  crear(@Sesion() sesion: SesionActiva, @Body() cuerpo: CrearTorneoDto) {
+    const { academiaId, organizadorId, desdeTorneoId, ...datos } = cuerpo;
+    return this.torneos.crear(usuario(sesion), { academiaId, organizadorId }, datos, desdeTorneoId);
+  }
+
+  @Get('torneos/:id')
+  detalle(@Sesion() sesion: SesionActiva, @Param('id', uuid) id: string) {
+    return this.torneos.detalle(usuario(sesion), id);
+  }
+
+  @Patch('torneos/:id')
+  actualizar(
+    @Sesion() sesion: SesionActiva,
+    @Param('id', uuid) id: string,
+    @Body() cuerpo: ActualizarTorneoDto,
+  ) {
+    return this.torneos.actualizar(usuario(sesion), id, cuerpo);
+  }
+
+  @Post('torneos/:id/sedes-canchas')
+  agregarCanchas(
+    @Sesion() sesion: SesionActiva,
+    @Param('id', uuid) id: string,
+    @Body() cuerpo: AgregarCanchasDto,
+  ) {
+    return this.torneos.agregarCanchas(
+      usuario(sesion),
+      id,
+      cuerpo.sede,
+      cuerpo.canchas,
+      cuerpo.direccion,
+    );
+  }
+
+  @Delete('torneos/:id/sedes-canchas/:canchaId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  quitarCancha(
+    @Sesion() sesion: SesionActiva,
+    @Param('id', uuid) id: string,
+    @Param('canchaId', uuid) canchaId: string,
+  ) {
+    return this.torneos.quitarCancha(usuario(sesion), id, canchaId);
+  }
+
+  @Post('torneos/:id/categorias')
+  crearCategoria(
+    @Sesion() sesion: SesionActiva,
+    @Param('id', uuid) id: string,
+    @Body() cuerpo: CrearCategoriaTorneoDto,
+  ) {
+    return this.torneos.crearCategoria(usuario(sesion), id, cuerpo);
+  }
+
+  @Patch('torneos/:id/categorias/:cid')
+  actualizarCategoria(
+    @Sesion() sesion: SesionActiva,
+    @Param('id', uuid) id: string,
+    @Param('cid', uuid) cid: string,
+    @Body() cuerpo: ActualizarCategoriaTorneoDto,
+  ) {
+    return this.torneos.actualizarCategoria(usuario(sesion), id, cid, cuerpo);
+  }
+
+  @Post('torneos/:id/invitaciones')
+  invitar(
+    @Sesion() sesion: SesionActiva,
+    @Param('id', uuid) id: string,
+    @Body() cuerpo: InvitarEquiposDto,
+  ) {
+    return this.torneos.invitar(usuario(sesion), id, cuerpo.equipos);
+  }
+
+  @Patch('torneos/:id/invitaciones/:inv')
+  actualizarInvitacion(
+    @Sesion() sesion: SesionActiva,
+    @Param('id', uuid) id: string,
+    @Param('inv', uuid) inv: string,
+    @Body() cuerpo: ActualizarInvitacionDto,
+  ) {
+    return this.torneos.actualizarInvitacion(usuario(sesion), id, inv, cuerpo);
+  }
+
+  @Get('torneos/:id/invitaciones/:inv/compartir')
+  compartir(
+    @Sesion() sesion: SesionActiva,
+    @Param('id', uuid) id: string,
+    @Param('inv', uuid) inv: string,
+  ) {
+    return this.torneos.compartir(usuario(sesion), id, inv);
+  }
+
+  @Get('torneos/:id/inscripciones')
+  inscripciones(
+    @Sesion() sesion: SesionActiva,
+    @Param('id', uuid) id: string,
+    @Query() query: InscripcionesQuery,
+  ) {
+    return this.torneos.inscripciones(usuario(sesion), id, query.categoriaId);
+  }
+
+  @Patch('torneos/:id/inscripciones/:iid')
+  cambiarInscripcion(
+    @Sesion() sesion: SesionActiva,
+    @Param('id', uuid) id: string,
+    @Param('iid', uuid) iid: string,
+    @Body() cuerpo: CambiarInscripcionDto,
+  ) {
+    return this.torneos.cambiarInscripcion(usuario(sesion), id, iid, cuerpo);
+  }
+
+  @Get('torneos/:id/inscripciones/:iid/pagos')
+  pagos(
+    @Sesion() sesion: SesionActiva,
+    @Param('id', uuid) id: string,
+    @Param('iid', uuid) iid: string,
+  ) {
+    return this.torneos.pagos(usuario(sesion), id, iid);
+  }
+
+  @Post('torneos/:id/inscripciones/:iid/pagos')
+  registrarPago(
+    @Sesion() sesion: SesionActiva,
+    @Param('id', uuid) id: string,
+    @Param('iid', uuid) iid: string,
+    @Body() cuerpo: PagoInscripcionDto,
+  ) {
+    return this.torneos.registrarPago(usuario(sesion), id, iid, cuerpo);
+  }
+
+  @Delete('torneos/:id/inscripciones/:iid/pagos/:pagoId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  anularPago(
+    @Sesion() sesion: SesionActiva,
+    @Param('id', uuid) id: string,
+    @Param('iid', uuid) iid: string,
+    @Param('pagoId', uuid) pagoId: string,
+  ) {
+    return this.torneos.anularPago(usuario(sesion), id, iid, pagoId);
+  }
+
+  @Post('torneos/:id/codigos')
+  crearCodigo(
+    @Sesion() sesion: SesionActiva,
+    @Param('id', uuid) id: string,
+    @Body() cuerpo: CrearCodigoTorneoDto,
+  ) {
+    return this.torneos.crearCodigo(usuario(sesion), id, cuerpo);
+  }
+
+  @Post('torneos/canjear')
+  @HttpCode(HttpStatus.OK)
+  canjear(@Sesion() sesion: SesionActiva, @Body() cuerpo: CanjearCodigoTorneoDto) {
+    return this.torneos.canjear(
+      usuario(sesion),
+      cuerpo.codigo,
+      cuerpo.equipoId
+        ? { equipoId: cuerpo.equipoId, categoriaIds: cuerpo.categoriaIds }
+        : undefined,
+    );
+  }
+
+  @Get('torneos/:id/categorias/:cid/sugerencia')
+  sugerencia(
+    @Sesion() sesion: SesionActiva,
+    @Param('id', uuid) id: string,
+    @Param('cid', uuid) cid: string,
+    @Query() query: SugerenciaQuery,
+  ) {
+    return this.torneos.sugerencia(usuario(sesion), id, cid, query);
+  }
+
+  @Get('torneos/:id/categorias/:cid/fases')
+  formato(
+    @Sesion() sesion: SesionActiva,
+    @Param('id', uuid) id: string,
+    @Param('cid', uuid) cid: string,
+    @Query() query: SugerenciaQuery,
+  ) {
+    return this.torneos.formato(usuario(sesion), id, cid, query.sorteo);
+  }
+
+  @Put('torneos/:id/categorias/:cid/fases')
+  guardarFormato(
+    @Sesion() sesion: SesionActiva,
+    @Param('id', uuid) id: string,
+    @Param('cid', uuid) cid: string,
+    @Body() cuerpo: GuardarFormatoDto,
+  ) {
+    return this.torneos.guardarFormato(usuario(sesion), id, cid, cuerpo.formato, cuerpo.sorteo);
+  }
+
+  @Post('torneos/:id/categorias/:cid/aplicar-plantilla')
+  aplicarPlantilla(
+    @Sesion() sesion: SesionActiva,
+    @Param('id', uuid) id: string,
+    @Param('cid', uuid) cid: string,
+    @Body() cuerpo: AplicarPlantillaDto,
+  ) {
+    return this.torneos.aplicarPlantilla(usuario(sesion), id, cid, cuerpo.plantillaId);
+  }
+
+  @Get('torneo-plantillas')
+  plantillas(@Sesion() sesion: SesionActiva, @Query() query: DuenoQuery) {
+    return this.torneos.plantillas(usuario(sesion), query);
+  }
+
+  @Post('torneo-plantillas')
+  crearPlantilla(@Sesion() sesion: SesionActiva, @Body() cuerpo: CrearPlantillaDto) {
+    const { academiaId, organizadorId, ...datos } = cuerpo;
+    return this.torneos.crearPlantilla(usuario(sesion), { academiaId, organizadorId }, datos);
+  }
+
+  @Patch('torneo-plantillas/:tid')
+  actualizarPlantilla(
+    @Sesion() sesion: SesionActiva,
+    @Param('tid', uuid) tid: string,
+    @Body() cuerpo: ActualizarPlantillaDto,
+  ) {
+    return this.torneos.actualizarPlantilla(usuario(sesion), tid, cuerpo);
+  }
+
+  @Delete('torneo-plantillas/:tid')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  borrarPlantilla(@Sesion() sesion: SesionActiva, @Param('tid', uuid) tid: string) {
+    return this.torneos.borrarPlantilla(usuario(sesion), tid);
+  }
+}

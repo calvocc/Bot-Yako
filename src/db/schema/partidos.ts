@@ -7,13 +7,16 @@ import {
   smallint,
   text,
   timestamp,
+  type AnyPgColumn,
   unique,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 import { competencias } from './competencias';
 import { estadoPartidoEnum, estadoTiempoEnum, modoCargaPartidoEnum } from './enums';
 import { usuarios } from './identidad';
 import { equipos, jugadores } from './organizacion';
+import { torneoPartidos } from './torneos';
 
 export const partidos = pgTable(
   'partidos',
@@ -63,8 +66,20 @@ export const partidos = pgTable(
      * invisible para /cargar, que solo miraba `creadoEn`.
      */
     reabiertoEn: timestamp('reabierto_en', { withTimezone: true }),
+    /** Fase 4: el partido de campeonato del que sale esta fila (nulo en los demás). */
+    torneoPartidoId: uuid('torneo_partido_id').references((): AnyPgColumn => torneoPartidos.id, {
+      onDelete: 'set null',
+    }),
+    /** Fase 4: el equipo rival, cuando también usa Yako. */
+    equipoRivalId: uuid('equipo_rival_id').references((): AnyPgColumn => equipos.id, {
+      onDelete: 'set null',
+    }),
   },
   (t) => [
+    // Un equipo no puede duplicar su fila del mismo partido del torneo.
+    uniqueIndex('partidos_torneo_partido_equipo_key')
+      .on(t.torneoPartidoId, t.equipoId)
+      .where(sql`${t.torneoPartidoId} is not null`),
     index('idx_partidos_equipo_estado').on(t.equipoId, t.estado),
     index('idx_partidos_equipo_fecha').on(t.equipoId, t.fecha.desc()),
     check('partidos_cantidad_tiempos_check', sql`${t.cantidadTiempos} between 1 and 6`),

@@ -1119,6 +1119,463 @@ export function documentoOpenApi(): DocumentoOpenApi {
           responses: { '200': { description: 'Configuración actualizada' } },
         },
       },
+      '/torneos': {
+        get: {
+          summary: 'Torneos donde el usuario es organizador o staff',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          responses: { '200': { description: 'OK' } },
+        },
+        post: {
+          summary:
+            'Crea un torneo (paso 1); con desdeTorneoId copia sedes, categorías y formatos, nunca fechas ni equipos',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['nombre'],
+            properties: {
+              academiaId: { type: 'string', format: 'uuid' },
+              organizadorId: { type: 'string', format: 'uuid' },
+              desdeTorneoId: { type: 'string', format: 'uuid' },
+              nombre: { type: 'string' },
+              descripcion: { type: 'string' },
+              fechaInicio: { type: 'string', format: 'date' },
+              fechaFin: { type: 'string', format: 'date' },
+              reglamento: { type: 'string' },
+              premiacion: { type: 'string' },
+              instruccionesPago: { type: 'string' },
+              inscripcionAbierta: { type: 'boolean' },
+            },
+          }),
+          responses: {
+            '201': { description: 'Torneo creado' },
+            '404': { description: 'Sin permiso sobre la academia u organizador' },
+          },
+        },
+      },
+      '/torneos/{id}': {
+        get: {
+          summary:
+            'Torneo con categorías (confirmados y pendientes), sedes y canchas y el rol del usuario',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('id')],
+          responses: { '200': { description: 'OK' } },
+        },
+        patch: {
+          summary: 'Edita los datos del torneo o lo cancela (organizador)',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('id')],
+          requestBody: jsonBody({
+            type: 'object',
+            properties: {
+              nombre: { type: 'string' },
+              descripcion: { type: 'string' },
+              fechaInicio: { type: 'string', format: 'date' },
+              fechaFin: { type: 'string', format: 'date' },
+              reglamento: { type: 'string' },
+              premiacion: { type: 'string' },
+              instruccionesPago: { type: 'string' },
+              inscripcionAbierta: { type: 'boolean' },
+              paginaPublica: { type: 'boolean' },
+              estado: { type: 'string', enum: ['borrador', 'inscripcion', 'cancelado'] },
+            },
+          }),
+          responses: { '200': { description: 'OK' } },
+        },
+      },
+      '/torneos/{id}/sedes-canchas': {
+        post: {
+          summary: 'Agrega una sede con sus canchas (staff)',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('id')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['sede', 'canchas'],
+            properties: {
+              sede: { type: 'string' },
+              direccion: { type: 'string' },
+              canchas: { type: 'array', items: { type: 'string' } },
+            },
+          }),
+          responses: { '201': { description: 'Canchas creadas' } },
+        },
+      },
+      '/torneos/{id}/sedes-canchas/{canchaId}': {
+        delete: {
+          summary: 'Quita una cancha (staff)',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('id'), paramUuid('canchaId')],
+          responses: { '204': { description: 'Quitada' } },
+        },
+      },
+      '/torneos/{id}/categorias': {
+        post: {
+          summary: 'Crea una categoría; el valor de inscripción lo fija el organizador',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('id')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['nombre'],
+            properties: {
+              nombre: { type: 'string' },
+              anioNacimientoDesde: { type: 'integer' },
+              anioNacimientoHasta: { type: 'integer' },
+              cupo: { type: 'integer', minimum: 2 },
+              valorInscripcion: { type: 'integer', minimum: 0 },
+              cantidadTiempos: { type: 'integer' },
+              minutosPorTiempo: { type: 'integer' },
+              soloAlDia: { type: 'boolean' },
+            },
+          }),
+          responses: { '201': { description: 'Categoría creada' } },
+        },
+      },
+      '/torneos/{id}/categorias/{cid}': {
+        patch: {
+          summary: 'Edita una categoría: cupo, "solo al día", cerrar la inscripción, paso actual',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('id'), paramUuid('cid')],
+          requestBody: jsonBody({
+            type: 'object',
+            properties: {
+              nombre: { type: 'string' },
+              anioNacimientoDesde: { type: 'integer' },
+              anioNacimientoHasta: { type: 'integer' },
+              cupo: { type: 'integer', minimum: 2 },
+              valorInscripcion: { type: 'integer', minimum: 0 },
+              cantidadTiempos: { type: 'integer' },
+              minutosPorTiempo: { type: 'integer' },
+              soloAlDia: { type: 'boolean' },
+              inscripcionCerrada: { type: 'boolean' },
+              pasoActual: { type: 'integer', minimum: 1, maximum: 4 },
+            },
+          }),
+          responses: { '200': { description: 'OK' } },
+        },
+      },
+      '/torneos/{id}/invitaciones': {
+        post: {
+          summary:
+            'Invita uno o varios equipos (paso 2); devuelve el enlace personal y el mensaje para WhatsApp y correo',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('id')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['equipos'],
+            properties: {
+              equipos: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  required: ['nombreEquipo', 'categoriaIds'],
+                  properties: {
+                    nombreEquipo: { type: 'string' },
+                    academiaId: { type: 'string', format: 'uuid' },
+                    categoriaIds: { type: 'array', items: { type: 'string', format: 'uuid' } },
+                    contactoNombre: { type: 'string' },
+                    contactoCelular: { type: 'string' },
+                    contactoCorreo: { type: 'string', format: 'email' },
+                  },
+                },
+              },
+            },
+          }),
+          responses: { '201': { description: 'Invitaciones creadas' } },
+        },
+      },
+      '/torneos/{id}/invitaciones/{inv}': {
+        patch: {
+          summary: 'Edita el equipo o el contacto de una invitación',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('id'), paramUuid('inv')],
+          requestBody: jsonBody({
+            type: 'object',
+            properties: {
+              nombreEquipo: { type: 'string' },
+              contactoNombre: { type: 'string' },
+              contactoCelular: { type: 'string' },
+              contactoCorreo: { type: 'string', format: 'email' },
+            },
+          }),
+          responses: { '200': { description: 'OK' } },
+        },
+      },
+      '/torneos/{id}/invitaciones/{inv}/compartir': {
+        get: {
+          summary: 'Mensaje listo para compartir por WhatsApp (wa.me) o correo (mailto)',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('id'), paramUuid('inv')],
+          responses: { '200': { description: 'OK' } },
+        },
+      },
+      '/torneo-invitaciones/{token}': {
+        get: {
+          summary:
+            'Enlace personal de la invitación, sin ingreso: datos del paso 1; la marca como vista',
+          tags: ['Campeonatos'],
+          parameters: [
+            { name: 'token', in: 'path' as const, required: true, schema: { type: 'string' } },
+          ],
+          responses: { '200': { description: 'Invitación' }, '404': { description: 'No existe' } },
+        },
+      },
+      '/torneo-invitaciones/{token}/responder': {
+        post: {
+          summary: 'Acepta o rechaza la invitación (confirmar lo hace el organizador)',
+          tags: ['Campeonatos'],
+          parameters: [
+            { name: 'token', in: 'path' as const, required: true, schema: { type: 'string' } },
+          ],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['aceptar'],
+            properties: { aceptar: { type: 'boolean' } },
+          }),
+          responses: { '200': { description: 'OK' } },
+        },
+      },
+      '/torneos/{id}/inscripciones': {
+        get: {
+          summary: 'Lista del paso 2: estado de la invitación, confirmación, pagado y saldo',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [
+            paramUuid('id'),
+            {
+              name: 'categoriaId',
+              in: 'query' as const,
+              required: false,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: { '200': { description: 'OK' } },
+        },
+      },
+      '/torneos/{id}/inscripciones/{iid}': {
+        patch: {
+          summary:
+            'Confirma, marca no participa, retira o siembra un equipo (respeta cupo y "solo al día")',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('id'), paramUuid('iid')],
+          requestBody: jsonBody({
+            type: 'object',
+            properties: {
+              estado: {
+                type: 'string',
+                enum: ['pendiente', 'confirmada', 'no_participa', 'retirada', 'descalificada'],
+              },
+              siembra: { type: 'integer' },
+            },
+          }),
+          responses: {
+            '200': { description: 'Actualizada' },
+            '409': { description: 'Cupo completo o falta el pago' },
+          },
+        },
+      },
+      '/torneos/{id}/inscripciones/{iid}/pagos': {
+        get: {
+          summary: 'Abonos de la inscripción',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('id'), paramUuid('iid')],
+          responses: { '200': { description: 'OK' } },
+        },
+        post: {
+          summary: 'Registra un abono a la inscripción (organizador, pago manual)',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('id'), paramUuid('iid')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['valor', 'medio'],
+            properties: {
+              valor: { type: 'integer', minimum: 1 },
+              medio: { type: 'string', enum: ['efectivo', 'transferencia', 'otro'] },
+              pagadoEn: { type: 'string', format: 'date' },
+              nota: { type: 'string' },
+            },
+          }),
+          responses: { '201': { description: 'Abono registrado' } },
+        },
+      },
+      '/torneos/{id}/inscripciones/{iid}/pagos/{pagoId}': {
+        delete: {
+          summary: 'Anula un abono (organizador)',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('id'), paramUuid('iid'), paramUuid('pagoId')],
+          responses: { '204': { description: 'Anulado' } },
+        },
+      },
+      '/torneos/{id}/codigos': {
+        post: {
+          summary: 'Código YAKO-XXXXXX: enlace abierto (equipo), staff o planillero (organizador)',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('id')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['proposito'],
+            properties: {
+              proposito: { type: 'string', enum: ['equipo', 'staff', 'planillero'] },
+              categoriaId: { type: 'string', format: 'uuid' },
+              usosMaximos: { type: 'integer' },
+            },
+          }),
+          responses: { '201': { description: 'Código creado' } },
+        },
+      },
+      '/torneos/canjear': {
+        post: {
+          summary:
+            'Canjea un código: suma staff o planillero, o inscribe un equipo por el enlace abierto',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['codigo'],
+            properties: {
+              codigo: { type: 'string' },
+              equipoId: { type: 'string', format: 'uuid' },
+              categoriaIds: { type: 'array', items: { type: 'string', format: 'uuid' } },
+            },
+          }),
+          responses: { '200': { description: 'OK' } },
+        },
+      },
+      '/torneos/{id}/categorias/{cid}/sugerencia': {
+        get: {
+          summary: 'Sugerencia de formato con alternativas y el esquema de cada una (paso 3)',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [
+            paramUuid('id'),
+            paramUuid('cid'),
+            { name: 'fechas', in: 'query' as const, required: false, schema: { type: 'integer' } },
+            {
+              name: 'partidosPorFecha',
+              in: 'query' as const,
+              required: false,
+              schema: { type: 'integer' },
+            },
+            { name: 'sorteo', in: 'query' as const, required: false, schema: { type: 'integer' } },
+          ],
+          responses: { '200': { description: 'OK' } },
+        },
+      },
+      '/torneos/{id}/categorias/{cid}/fases': {
+        get: {
+          summary: 'Formato guardado de la categoría y su esquema',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [
+            paramUuid('id'),
+            paramUuid('cid'),
+            { name: 'sorteo', in: 'query' as const, required: false, schema: { type: 'integer' } },
+          ],
+          responses: { '200': { description: 'OK' } },
+        },
+        put: {
+          summary: 'Guarda el formato (respuestas del paso 3) como fases en borrador',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('id'), paramUuid('cid')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['formato'],
+            properties: { formato: { type: 'object' }, sorteo: { type: 'integer' } },
+          }),
+          responses: { '200': { description: 'OK' } },
+        },
+      },
+      '/torneos/{id}/categorias/{cid}/aplicar-plantilla': {
+        post: {
+          summary: 'Aplica una plantilla propia a la categoría y la deja en el paso 3',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('id'), paramUuid('cid')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['plantillaId'],
+            properties: { plantillaId: { type: 'string', format: 'uuid' } },
+          }),
+          responses: { '201': { description: 'Formato aplicado' } },
+        },
+      },
+      '/torneo-plantillas': {
+        get: {
+          summary: 'Tus plantillas (de la academia o del organizador)',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [
+            {
+              name: 'academiaId',
+              in: 'query' as const,
+              required: false,
+              schema: { type: 'string' },
+            },
+            {
+              name: 'organizadorId',
+              in: 'query' as const,
+              required: false,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: { '200': { description: 'OK' } },
+        },
+        post: {
+          summary:
+            'Guarda una plantilla: reglas o el formato de una categoría; opcionalmente la aplica a otras',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['nombre'],
+            properties: {
+              academiaId: { type: 'string', format: 'uuid' },
+              organizadorId: { type: 'string', format: 'uuid' },
+              nombre: { type: 'string' },
+              config: { type: 'object' },
+              torneoId: { type: 'string', format: 'uuid' },
+              categoriaId: { type: 'string', format: 'uuid' },
+              aplicarA: { type: 'array', items: { type: 'string', format: 'uuid' } },
+            },
+          }),
+          responses: { '201': { description: 'Plantilla creada' } },
+        },
+      },
+      '/torneo-plantillas/{tid}': {
+        patch: {
+          summary: 'Renombra o cambia las reglas de una plantilla',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('tid')],
+          requestBody: jsonBody({
+            type: 'object',
+            properties: { nombre: { type: 'string' }, config: { type: 'object' } },
+          }),
+          responses: { '200': { description: 'OK' } },
+        },
+        delete: {
+          summary: 'Borra una plantilla',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('tid')],
+          responses: { '204': { description: 'Borrada' } },
+        },
+      },
       '/openapi.json': {
         get: {
           summary: 'Documento OpenAPI 3.1 de la API del panel',

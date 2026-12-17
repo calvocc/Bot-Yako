@@ -267,6 +267,13 @@
       "when": 1797459947505,
       "tag": "0037_retencion_y_satisfaccion",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797538375115,
+      "tag": "0038_torneos",
+      "breakpoints": true
     }
   ]
 }
