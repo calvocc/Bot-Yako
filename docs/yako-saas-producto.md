@@ -84,10 +84,12 @@ Detalle completo en `yako-satisfaccion-retencion.md`. En resumen:
 - **Encuesta de salida** cuando un niño se retira.
 
 ### 3.6 Campeonatos
-> **Por redefinir antes de construir:** los torneos se organizan **desde el panel web y desde el bot**. Lo pesado (crear el torneo, armar y editar el calendario, inscripciones, cobro, resolver resultados) se hace en el panel web; lo rápido y en la cancha (inscribirse con código, ver partidos agendados, cargar resultados, consultar tablas, aprobar un resultado o mover un partido) se hace en el bot. El detalle se define y se aprueba (documento y diseño) antes de escribir código. Ver la Fase 4 de `yako-saas-plan.md`.
+> **Redefinido y aprobado el 17 de diciembre de 2026.** El detalle está en `plan-torneos-saas.md`. Lo pesado (crear el torneo, categorías, formato, calendario, inscripciones, cobro y aprobar resultados) se hace en el panel web. Lo rápido y en la cancha (inscribirse con código, ver partidos agendados, cargar en vivo, consultar tablas, aprobar un resultado o mover un partido) se hace en el bot. Antes del código falta aprobar el diseño.
 
 **Para el organizador:**
-- Crear un torneo: formato (liga, grupos, eliminación), categorías, canchas y fechas.
+- Crear un torneo con **varias categorías**. Cada categoría elige una plantilla (liga, grupos con eliminación o eliminación directa) y la ajusta por fases: grupos, clasificados, ida y vuelta, puntos, desempates, empates y tercer puesto.
+- Sumar **staff** (arma formatos, mueve partidos y aprueba) y **planilleros** por cancha.
+- **Aprobar cada resultado**: ninguno cuenta para la tabla ni para los goleadores sin aprobación del organizador o su staff, aunque los dos equipos coincidan.
 - Generación del calendario de partidos.
 - Cobro de la inscripción a los equipos.
 - Página pública del torneo: resultados, tabla de posiciones, goleadores, valla menos vencida y figura del partido.
@@ -97,7 +99,11 @@ Detalle completo en `yako-satisfaccion-retencion.md`. En resumen:
 - La academia (o el equipo) ingresa el código en Yako y queda inscrita.
 - El torneo **aparece como una opción** entre los torneos que está jugando ese equipo.
 - **Los partidos le aparecen ya agendados** con las fechas, horas y canchas que definió el organizador. El entrenador no tiene que crearlos.
-- Los resultados que se registran en vivo alimentan a la vez las estadísticas del niño, del equipo y las tablas del torneo.
+- Los resultados que se registran en vivo alimentan las estadísticas del niño y del equipo. La tabla del torneo usa el resultado que aprueba el organizador.
+- **Academias que no usan Yako** entran como **invitadas** y no se les cobra Yako:
+  - prueba completa de 30 días;
+  - después, gratis mientras dure el torneo, solo con el equipo inscrito; el resto de Yako lo ven con datos de ejemplo y el botón "Activar Yako";
+  - si activan, quedan como referidas del organizador.
 - Si el organizador cambia una fecha, el cambio llega automáticamente a los equipos inscritos.
 
 **Valor estratégico:**
@@ -284,7 +290,7 @@ Variante más flexible:
 
 ### 7.4 Cómo se sabe qué academias trajo cada organizador
 - Con el **código de torneo** (sección 3.6).
-- Una academia que se crea en Yako ingresando el código de un torneo queda **asociada a ese organizador** como referida.
+- Una academia que se crea en Yako ingresando el código de un torneo entra como **academia invitada** y queda **asociada a ese organizador**. Cuenta como referida cuando activa Yako.
 - Una academia que ya era cliente e ingresa el código cuenta como "academia cliente participante" para ese torneo.
 
 ### 7.5 Por qué le conviene al organizador
