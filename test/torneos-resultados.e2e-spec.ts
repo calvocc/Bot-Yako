@@ -13,7 +13,15 @@ import { EventosDominioModule } from '../src/core/eventos-dominio/eventos-domini
 import { RedisModule } from '../src/core/redis/redis.module';
 import { DbModule } from '../src/db/db.module';
 import { DbService } from '../src/db/db.service';
-import { eventos, jugadores, partidos, usuarios } from '../src/db/schema';
+import {
+  eventos,
+  jugadores,
+  partidos,
+  torneoPartidos,
+  torneoPlanillas,
+  usuarios,
+  usuariosTorneos,
+} from '../src/db/schema';
 import { EquiposService } from '../src/equipos/equipos.service';
 import { FacturacionModule } from '../src/facturacion.module';
 import { IdentidadModule } from '../src/identidad/identidad.module';
@@ -41,6 +49,10 @@ describe('Campeonatos: planillas, aprobación y tabla (e2e)', () => {
   let tokenAdmin: string;
   let tokenInv: string;
   let tokenExtrano: string;
+  let tokenPlanillero: string;
+  let cancha1Id: string;
+  let cancha2Id: string;
+  let partido2CanchaId: string | null;
   let torneoId: string;
   let sub11: string;
   let partido1Id: string;
@@ -104,6 +116,7 @@ describe('Campeonatos: planillas, aprobación y tabla (e2e)', () => {
     usuarioAdmin = await nuevoUsuario('RES Marta');
     usuarioInv = await nuevoUsuario('RES Pedro');
     const extrano = await nuevoUsuario('RES Extraño');
+    const planillero = await nuevoUsuario('RES Planillero');
 
     academiaOrg = (await academias.crear('RES Semillas')).id;
     academiaInv = (await academias.crear('RES Halcones')).id;
@@ -122,6 +135,7 @@ describe('Campeonatos: planillas, aprobación y tabla (e2e)', () => {
     tokenAdmin = (await sesiones.crear(usuarioAdmin, 'academia')).token;
     tokenInv = (await sesiones.crear(usuarioInv, 'academia')).token;
     tokenExtrano = (await sesiones.crear(extrano, 'academia')).token;
+    tokenPlanillero = (await sesiones.crear(planillero, 'academia')).token;
   });
 
   afterAll(async () => {
@@ -145,10 +159,14 @@ describe('Campeonatos: planillas, aprobación y tabla (e2e)', () => {
       ).body as { id: string }
     ).id;
 
-    await enviar('post', `/torneos/${torneoId}/sedes-canchas`, tokenAdmin, {
-      sede: 'Sede Norte',
-      canchas: ['Cancha 1', 'Cancha 2'],
-    }).expect(201);
+    const canchasCreadas = (
+      await enviar('post', `/torneos/${torneoId}/sedes-canchas`, tokenAdmin, {
+        sede: 'Sede Norte',
+        canchas: ['Cancha 1', 'Cancha 2'],
+      }).expect(201)
+    ).body as { id: string }[];
+    cancha1Id = canchasCreadas[0].id;
+    cancha2Id = canchasCreadas[1].id;
 
     sub11 = (
       (
@@ -198,7 +216,12 @@ describe('Campeonatos: planillas, aprobación y tabla (e2e)', () => {
     await enviar('post', `/torneos/${torneoId}/calendario/publicar`, tokenAdmin).expect(200);
 
     const cal = (await get(`/torneos/${torneoId}/calendario`, tokenAdmin).expect(200)).body as {
-      partidos: { id: string; local: { nombre: string }; visitante: { nombre: string } }[];
+      partidos: {
+        id: string;
+        cancha: { id: string } | null;
+        local: { nombre: string };
+        visitante: { nombre: string };
+      }[];
     };
     const semillasVsHalcones = cal.partidos.find(
       (p) =>
@@ -209,6 +232,7 @@ describe('Campeonatos: planillas, aprobación y tabla (e2e)', () => {
     partido1Id = semillasVsHalcones!.id;
     const otros = cal.partidos.filter((p) => p.id !== partido1Id);
     partido2Id = otros[0].id;
+    partido2CanchaId = otros[0].cancha?.id ?? null;
     partido3Id = otros[1].id;
   });
 
@@ -320,13 +344,72 @@ describe('Campeonatos: planillas, aprobación y tabla (e2e)', () => {
     };
     expect(cola.enReclamo).toBe(1);
 
+    // Validación de combinaciones ambiguas y penales inválidos en aprobar (400).
+    await enviar('post', `/torneo-partidos/${partido1Id}/aprobar`, tokenAdmin, {
+      fuente: 'local',
+      golesLocal: 2,
+      golesVisitante: 1,
+    }).expect(400);
+    await enviar('post', `/torneo-partidos/${partido1Id}/aprobar`, tokenAdmin, {
+      golesLocal: 2,
+      golesVisitante: 1,
+      penalesLocal: 4,
+      penalesVisitante: 3,
+    }).expect(400);
+
     // Staff reaprueba tras revisar el reclamo.
     await enviar('post', `/torneo-partidos/${partido1Id}/aprobar`, tokenAdmin, {
       golesLocal: 2,
       golesVisitante: 1,
     }).expect(200);
 
-    // Planillero carga planilla para partido2 y staff aprueba con una sola planilla.
+    // Reabrir y cerrar un partido ya confirmado NO altera las planillas históricas.
+    const [filaOrg] = await db.db
+      .select()
+      .from(partidos)
+      .where(and(eq(partidos.torneoPartidoId, partido1Id), eq(partidos.equipoId, equipoOrg)));
+    const planillasAntes = await db.db
+      .select()
+      .from(torneoPlanillas)
+      .where(eq(torneoPlanillas.torneoPartidoId, partido1Id));
+    const partidosService = app.get(PartidosService);
+    await partidosService.reabrir(filaOrg.id);
+    await partidosService.cerrar(filaOrg.id, usuarioAdmin, { propio: 9, rival: 0 });
+    const planillasDespues = await db.db
+      .select()
+      .from(torneoPlanillas)
+      .where(eq(torneoPlanillas.torneoPartidoId, partido1Id));
+    expect(planillasDespues.map((p) => [p.fuente, p.golesLocal, p.golesVisitante])).toEqual(
+      planillasAntes.map((p) => [p.fuente, p.golesLocal, p.golesVisitante]),
+    );
+
+    // Reclamo vencido (>48h desde la aprobación) recibe 409.
+    await db.db
+      .update(torneoPartidos)
+      .set({ aprobadoEn: new Date(Date.now() - 49 * 3_600_000) })
+      .where(eq(torneoPartidos.id, partido1Id));
+    await enviar('post', `/torneo-partidos/${partido1Id}/reclamos`, tokenInv, {
+      motivo: 'Reclamo tardío',
+    }).expect(409);
+
+    // Planillero asignado a otra cancha recibe 403 al intentar cargar planilla fuera de sus canchas.
+    const otraCancha = partido2CanchaId === cancha1Id ? cancha2Id : cancha1Id;
+    const cod = (
+      await enviar('post', `/torneos/${torneoId}/codigos`, tokenAdmin, {
+        proposito: 'planillero',
+      }).expect(201)
+    ).body as { codigo: string };
+    await enviar('post', '/torneos/canjear', tokenPlanillero, { codigo: cod.codigo }).expect(200);
+    await db.db
+      .update(usuariosTorneos)
+      .set({ canchaIds: [otraCancha] })
+      .where(and(eq(usuariosTorneos.torneoId, torneoId), eq(usuariosTorneos.rol, 'planillero')));
+    await enviar('post', `/torneo-partidos/${partido2Id}/planilla`, tokenPlanillero, {
+      golesLocal: 1,
+      golesVisitante: 1,
+    }).expect(403);
+
+    // Staff carga planilla para partido2 y aprueba con una sola planilla.
     await enviar('post', `/torneo-partidos/${partido2Id}/planilla`, tokenAdmin, {
       golesLocal: 1,
       golesVisitante: 1,

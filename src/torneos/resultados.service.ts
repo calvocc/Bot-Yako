@@ -108,6 +108,22 @@ export class ResultadosService {
         .where(eq(torneoPartidos.id, torneoPartidoId))
         .for('update');
       if (!tp) return;
+      if (tp.estado === 'confirmado' || tp.estado === 'walkover') return;
+
+      const [estadoTorneo] = await tx
+        .select({ estado: torneos.estado })
+        .from(torneoFases)
+        .innerJoin(torneoCategorias, eq(torneoCategorias.id, torneoFases.categoriaId))
+        .innerJoin(torneos, eq(torneos.id, torneoCategorias.torneoId))
+        .where(eq(torneoFases.id, tp.faseId))
+        .limit(1);
+      if (
+        !estadoTorneo ||
+        estadoTorneo.estado === 'cancelado' ||
+        estadoTorneo.estado === 'finalizado'
+      ) {
+        return;
+      }
 
       const ladoIds = [tp.localId, tp.visitanteId].filter((x): x is string => Boolean(x));
       if (ladoIds.length === 0) return;
@@ -290,19 +306,14 @@ export class ResultadosService {
   async pendientesDeUsuario(usuarioId: string) {
     const lista = await this.torneos.listar(usuarioId);
     const administrables = lista.filter((t) => t.rol === 'organizador' || t.rol === 'staff');
-    const resultado: {
-      torneoId: string;
-      torneoNombre: string;
-      partidos: Awaited<ReturnType<ResultadosService['cargarColaDeTorneo']>>;
-    }[] = [];
-
-    for (const t of administrables) {
-      const partidosPend = await this.cargarColaDeTorneo(this.db.db, t.id);
-      if (partidosPend.length > 0) {
-        resultado.push({ torneoId: t.id, torneoNombre: t.nombre, partidos: partidosPend });
-      }
-    }
-    return resultado;
+    const colas = await Promise.all(
+      administrables.map(async (t) => ({
+        torneoId: t.id,
+        torneoNombre: t.nombre,
+        partidos: await this.cargarColaDeTorneo(this.db.db, t.id),
+      })),
+    );
+    return colas.filter((c) => c.partidos.length > 0);
   }
 
   private async cargarColaDeTorneo(tx: EjecutorDb, torneoId: string, categoriaId?: string) {
@@ -315,7 +326,6 @@ export class ResultadosService {
         categoria: torneoCategorias.nombre,
         grupo: torneoGrupos.nombre,
         cancha: torneoSedesCanchas,
-        rondas: sql<number>`max(${torneoPartidos.ronda}) over (partition by ${torneoPartidos.faseId})`,
       })
       .from(torneoPartidos)
       .innerJoin(torneoFases, eq(torneoFases.id, torneoPartidos.faseId))
@@ -334,6 +344,7 @@ export class ResultadosService {
     if (filas.length === 0) return [];
 
     const partidoIds = filas.map((f) => f.p.id);
+    const faseIds = [...new Set(filas.map((f) => f.p.faseId))];
     const inscIds = [
       ...new Set(
         filas.flatMap((f) =>
@@ -342,7 +353,7 @@ export class ResultadosService {
       ),
     ];
 
-    const [inscripciones, planillas] = await Promise.all([
+    const [inscripciones, planillas, rondasPorFase] = await Promise.all([
       inscIds.length
         ? tx
             .select({ id: torneoInscripciones.id, nombre: torneoInscripciones.nombreEquipo })
@@ -357,7 +368,17 @@ export class ResultadosService {
         .from(torneoPlanillas)
         .leftJoin(usuarios, eq(usuarios.id, torneoPlanillas.creadoPor))
         .where(inArray(torneoPlanillas.torneoPartidoId, partidoIds)),
+      tx
+        .select({
+          faseId: torneoPartidos.faseId,
+          maxRonda: sql<number>`max(${torneoPartidos.ronda})`,
+        })
+        .from(torneoPartidos)
+        .where(inArray(torneoPartidos.faseId, faseIds))
+        .groupBy(torneoPartidos.faseId),
     ]);
+
+    const rondasDeFase = new Map(rondasPorFase.map((r) => [r.faseId, Number(r.maxRonda)]));
 
     const nombreEquipo = new Map(inscripciones.map((i) => [i.id, i.nombre]));
     const planillasPorPartido = new Map<
@@ -401,7 +422,7 @@ export class ResultadosService {
           copaNombre: f.copaNombre,
           grupo: f.grupo,
           ronda: f.p.ronda,
-          rondas: Number(f.rondas),
+          rondas: rondasDeFase.get(f.p.faseId) ?? f.p.ronda,
           tercerPuesto: f.p.etiquetaLocal === 'Perdedor semi 1',
           vuelta: f.p.vuelta,
           idaVuelta: f.p.vuelta,
@@ -455,6 +476,15 @@ export class ResultadosService {
     const contexto = await this.contextoPartido(this.db.db, partidoId);
     await this.torneos.exigir(usuarioId, contexto.torneoId, 'staff', true);
 
+    const tieneMarcadorManual =
+      entrada.golesLocal !== undefined ||
+      entrada.golesVisitante !== undefined ||
+      entrada.eventos !== undefined;
+    if (entrada.fuente && tieneMarcadorManual) {
+      throw new BadRequestException(
+        'Envía la planilla a aprobar (fuente) o el marcador/eventos corregidos, no ambos a la vez',
+      );
+    }
     if (
       !entrada.fuente &&
       (entrada.golesLocal === undefined || entrada.golesVisitante === undefined)
@@ -462,6 +492,16 @@ export class ResultadosService {
       throw new BadRequestException(
         'Indica la planilla a aprobar (fuente) o el marcador oficial (golesLocal y golesVisitante)',
       );
+    }
+
+    const tienePenalLocal = entrada.penalesLocal !== undefined && entrada.penalesLocal !== null;
+    const tienePenalVisitante =
+      entrada.penalesVisitante !== undefined && entrada.penalesVisitante !== null;
+    if (tienePenalLocal !== tienePenalVisitante) {
+      throw new BadRequestException('Indica los penales de ambos equipos');
+    }
+    if (tienePenalLocal && entrada.penalesLocal === entrada.penalesVisitante) {
+      throw new BadRequestException('La tanda de penales debe tener un ganador');
     }
 
     const eventosManual =
@@ -512,6 +552,12 @@ export class ResultadosService {
         golesLocal = entrada.golesLocal as number;
         golesVisitante = entrada.golesVisitante as number;
         eventosOficiales = eventosManual ?? [];
+      }
+
+      if (tienePenalLocal && golesLocal !== golesVisitante) {
+        throw new BadRequestException(
+          'Solo se pueden registrar penales cuando el partido termina empatado',
+        );
       }
 
       const [actualizado] = await tx
@@ -907,9 +953,17 @@ export class ResultadosService {
     const rol = await this.torneos.rolEnTorneo(usuarioId, torneo);
     if (rol) return { id: torneo.id, nombre: torneo.nombre };
 
-    const equiposUsuario = await this.membresias.equiposDe(usuarioId);
+    const [equiposUsuario, academiasAdmin] = await Promise.all([
+      this.membresias.equiposDe(usuarioId),
+      this.membresias.academiasQueAdministra(usuarioId),
+    ]);
     const equipoIds = equiposUsuario.map((e) => e.equipoId);
-    const academiaIds = [...new Set(equiposUsuario.map((e) => e.academiaId))];
+    const academiaIds = [
+      ...new Set([
+        ...equiposUsuario.map((e) => e.academiaId),
+        ...academiasAdmin.map((a) => a.academiaId),
+      ]),
+    ];
 
     if (equipoIds.length > 0 || academiaIds.length > 0) {
       const [participa] = await this.db.db
@@ -919,6 +973,7 @@ export class ResultadosService {
         .where(
           and(
             eq(torneoCategorias.torneoId, torneoId),
+            inArray(torneoInscripciones.estado, ['confirmada', 'pendiente']),
             equipoIds.length > 0 && academiaIds.length > 0
               ? sql`(${inArray(torneoInscripciones.equipoId, equipoIds)} or ${inArray(torneoInscripciones.academiaId, academiaIds)})`
               : equipoIds.length > 0

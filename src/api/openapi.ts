@@ -1768,7 +1768,12 @@ export function documentoOpenApi(): DocumentoOpenApi {
               eventos: { type: 'array', items: { type: 'object' } },
             },
           }),
-          responses: { '200': { description: 'Planilla guardada' } },
+          responses: {
+            '200': { description: 'Planilla guardada' },
+            '400': { description: 'Eventos inválidos' },
+            '403': { description: 'Partido fuera de las canchas asignadas al planillero' },
+            '409': { description: 'Partido ya oficializado o sin equipos definidos' },
+          },
         },
       },
       '/torneo-partidos/{pid}/aprobar': {
@@ -1788,7 +1793,11 @@ export function documentoOpenApi(): DocumentoOpenApi {
               eventos: { type: 'array', items: { type: 'object' } },
             },
           }),
-          responses: { '200': { description: 'Resultado oficial aprobado' } },
+          responses: {
+            '200': { description: 'Resultado oficial aprobado' },
+            '400': { description: 'Combinación inválida de fuente/marcador o penales' },
+            '409': { description: 'Partido ya aprobado por otro usuario' },
+          },
         },
       },
       '/torneo-partidos/{pid}/walkover': {
@@ -1807,7 +1816,11 @@ export function documentoOpenApi(): DocumentoOpenApi {
               golesPerdedor: { type: 'integer' },
             },
           }),
-          responses: { '200': { description: 'Walkover aprobado' } },
+          responses: {
+            '200': { description: 'Walkover aprobado' },
+            '400': { description: 'Marcador de walkover inválido' },
+            '409': { description: 'Partido ya aprobado' },
+          },
         },
       },
       '/torneo-partidos/{pid}/reclamos': {
@@ -1821,7 +1834,11 @@ export function documentoOpenApi(): DocumentoOpenApi {
             required: ['motivo'],
             properties: { motivo: { type: 'string' } },
           }),
-          responses: { '200': { description: 'Reclamo registrado; vuelve a la cola' } },
+          responses: {
+            '200': { description: 'Reclamo registrado; vuelve a la cola' },
+            '403': { description: 'Solo admins de academias participantes pueden reclamar' },
+            '409': { description: 'Fuera del plazo de 48h o reclamo ya abierto' },
+          },
         },
       },
       '/torneos/{id}/tabla': {

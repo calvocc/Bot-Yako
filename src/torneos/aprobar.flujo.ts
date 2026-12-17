@@ -114,13 +114,13 @@ export class AprobarTorneoFlujo {
     for (const pl of partido.planillas) {
       if (pl.golesLocal === null || pl.golesVisitante === null) continue;
       botones.push({
-        id: `${PREFIJO_APROBAR}${pl.fuente}`,
+        id: `${PREFIJO_APROBAR}${partido.id}:${pl.fuente}`,
         texto: `✅ ${BOTON_FUENTE[pl.fuente]} ${pl.golesLocal}-${pl.golesVisitante}`,
       });
     }
     botones.push(
-      { id: `${PREFIJO_WO}local`, texto: '⚖️ WO Local' },
-      { id: `${PREFIJO_WO}visitante`, texto: '⚖️ WO Visita' },
+      { id: `${PREFIJO_WO}${partido.id}:local`, texto: '⚖️ WO Local' },
+      { id: `${PREFIJO_WO}${partido.id}:visitante`, texto: '⚖️ WO Visita' },
     );
     if (total > 1) {
       botones.push({ id: BOTON_SIGUIENTE, texto: '⏭️ Siguiente' });
@@ -173,7 +173,6 @@ export class AprobarTorneoFlujo {
         }
         const idxBruto = typeof ctx.datos[CLAVE_INDICE] === 'number' ? ctx.datos[CLAVE_INDICE] : 0;
         const idx = idxBruto % pendientes.length;
-        const actual = pendientes[idx];
 
         if (sel === BOTON_SIGUIENTE) {
           const sig = (idx + 1) % pendientes.length;
@@ -186,8 +185,34 @@ export class AprobarTorneoFlujo {
 
         try {
           if (sel.startsWith(PREFIJO_APROBAR)) {
-            const fuente = sel.slice(PREFIJO_APROBAR.length) as
-              'local' | 'visitante' | 'planillero';
+            const resto = sel.slice(PREFIJO_APROBAR.length);
+            const sep = resto.lastIndexOf(':');
+            const partidoId = sep > 0 ? resto.slice(0, sep) : '';
+            const fuente = sep > 0 ? resto.slice(sep + 1) : '';
+            if (fuente !== 'local' && fuente !== 'visitante' && fuente !== 'planillero') {
+              return {
+                tipo: 'repetir',
+                respuesta: this.construirRespuestaItem(
+                  pendientes[idx],
+                  idx,
+                  pendientes.length,
+                  'No entendí la planilla elegida.',
+                ),
+              };
+            }
+            const actual = pendientes.find((p) => p.partido.id === partidoId);
+            if (!actual) {
+              return {
+                tipo: 'repetir',
+                datos: { [CLAVE_INDICE]: 0 },
+                respuesta: this.construirRespuestaItem(
+                  pendientes[0],
+                  0,
+                  pendientes.length,
+                  'ℹ️ Ese partido ya fue aprobado por otro miembro del equipo.',
+                ),
+              };
+            }
             const res = await this.resultados.aprobar(ctx.usuarioId, actual.partido.id, { fuente });
             const restantes = await this.aplanarPendientes(ctx.usuarioId);
             const resumen = textos.aprobar.aprobado(
@@ -210,7 +235,34 @@ export class AprobarTorneoFlujo {
           }
 
           if (sel.startsWith(PREFIJO_WO)) {
-            const ganador = sel.slice(PREFIJO_WO.length) as 'local' | 'visitante';
+            const resto = sel.slice(PREFIJO_WO.length);
+            const sep = resto.lastIndexOf(':');
+            const partidoId = sep > 0 ? resto.slice(0, sep) : '';
+            const ganador = sep > 0 ? resto.slice(sep + 1) : '';
+            if (ganador !== 'local' && ganador !== 'visitante') {
+              return {
+                tipo: 'repetir',
+                respuesta: this.construirRespuestaItem(
+                  pendientes[idx],
+                  idx,
+                  pendientes.length,
+                  'No entendí el ganador del walkover.',
+                ),
+              };
+            }
+            const actual = pendientes.find((p) => p.partido.id === partidoId);
+            if (!actual) {
+              return {
+                tipo: 'repetir',
+                datos: { [CLAVE_INDICE]: 0 },
+                respuesta: this.construirRespuestaItem(
+                  pendientes[0],
+                  0,
+                  pendientes.length,
+                  'ℹ️ Ese partido ya fue aprobado por otro miembro del equipo.',
+                ),
+              };
+            }
             const res = await this.resultados.walkover(ctx.usuarioId, actual.partido.id, {
               ganador,
             });
