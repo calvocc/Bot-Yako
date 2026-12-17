@@ -502,3 +502,83 @@ export class VincularEquiposDto {
   @Type(() => CategoriaVinculadaDto)
   categorias!: CategoriaVinculadaDto[];
 }
+
+// ---------- Entrega 4A-3: planillas, aprobación, walkover y reclamos ----------
+
+export class PlanillaTorneoPartidoDto {
+  @IsInt()
+  @Min(0)
+  @Max(99)
+  golesLocal!: number;
+
+  @IsInt()
+  @Min(0)
+  @Max(99)
+  golesVisitante!: number;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  eventos?: unknown[];
+}
+
+export class AprobarTorneoPartidoDto {
+  @IsOptional()
+  @IsIn(['local', 'visitante', 'planillero'])
+  fuente?: 'local' | 'visitante' | 'planillero';
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(99)
+  golesLocal?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(99)
+  golesVisitante?: number;
+
+  @IsOptional()
+  @ValidateIf((o: AprobarTorneoPartidoDto) => o.penalesLocal !== null)
+  @IsInt()
+  @Min(0)
+  @Max(99)
+  penalesLocal?: number | null;
+
+  @IsOptional()
+  @ValidateIf((o: AprobarTorneoPartidoDto) => o.penalesVisitante !== null)
+  @IsInt()
+  @Min(0)
+  @Max(99)
+  penalesVisitante?: number | null;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  eventos?: unknown[];
+}
+
+export class WalkoverTorneoPartidoDto {
+  @IsIn(['local', 'visitante'])
+  ganador!: 'local' | 'visitante';
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(20)
+  golesGanador?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(20)
+  golesPerdedor?: number;
+}
+
+export class ReclamarTorneoPartidoDto {
+  @Recortar()
+  @IsString()
+  @Length(3, 500)
+  motivo!: string;
+}
