@@ -307,6 +307,41 @@ pnpm db:check        # confirma que esquema y migraciones no divergieron
 
 Hay que revisar el SQL generado antes de commitearlo, sobre todo si toca datos existentes.
 
+### Antes de fusionar una migración: respaldo, huella y ensayo
+
+Los datos de producción son los reales del prototipo y no se pueden perder ni modificar. Toda
+migración es aditiva, y antes de fusionarla se hacen estos pasos:
+
+1. **Respaldo.** Desde un computador propio (no desde el servidor), con `pg_dump` de la misma
+   versión que Supabase (17) o una más nueva, por el _Session pooler_. La contraseña es la de
+   `DATABASE_MIGRATION_URL`:
+
+   ```bash
+   pg_dump "postgresql://postgres.hooyfaxknoetfmweazmy:CONTRASEÑA@aws-0-us-east-1.pooler.supabase.com:5432/postgres" \
+     --format=custom --no-owner --no-privileges --file yako-produccion-AAAA-MM-DD.dump
+   ```
+
+   El archivo tiene datos de niños: va a un lugar privado y no se comparte.
+
+2. **Huella.** Se corre `scripts/huella-produccion.sql` en el _SQL Editor_ de Supabase y se
+   guarda el resultado. Solo devuelve conteos y hashes por tabla, no datos personales.
+
+3. **Ensayo (opcional, recomendado).** Sobre una copia local del dump, en la rama a fusionar:
+
+   ```bash
+   scripts/ensayar-migracion.sh yako-produccion-AAAA-MM-DD.dump
+   ```
+
+   El script levanta un Postgres desechable con Docker (o usa `ENSAYO_URL`), restaura el dump,
+   toma la huella de cada tabla, corre `pnpm db:migrate`, vuelve a tomarla y compara. Debe
+   terminar en `SIN DIFERENCIAS`; si no, sale con código 1 y dice qué tabla cambió. No se conecta
+   a producción.
+
+4. **Después del despliegue.** Se revisan `/health` y los logs de Dokploy, y se corre otra vez la
+   huella: las tablas de datos reales deben dar las mismas filas y el mismo hash. Las que se
+   mueven solas con el uso (`sesiones`, `intentos_ingreso`, `retos_passkey`, `consultas_ia`)
+   pueden cambiar sin que sea un problema.
+
 ---
 
 ## Seguridad

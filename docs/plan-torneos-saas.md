@@ -337,6 +337,7 @@ Todos se documentan en OpenAPI, como los demás endpoints del panel.
 - `PUT /torneos/:id/categorias/:cid/fases` guarda las respuestas del paso 3 como fases en borrador: una de grupos y una de llaves por copa.
 - Pendiente para después: `desde_plantilla_id` al crear el torneo (por ahora la plantilla se aplica por categoría), y los valores de enum `invitada` (4C) e `inscripcion_torneo` (4D): no hacen falta todavía y se agregan cuando se usen.
 - **Ensayo de la migración:** sobre una base en `0037` con datos (30 partidos, 360 eventos, 45 jugadores y sus estadísticas), se aplicó `0038` y se compararon las 61 tablas existentes, filas y contenido: sin diferencias. Antes de desplegar, igual se hace el `pg_dump` de producción.
+- **Huella de producción antes de desplegar** (17 de diciembre de 2026, `scripts/huella-produccion.sql`): 57 tablas, 1.361 filas, 38 migraciones aplicadas. Tablas de referencia: `partidos` 30 (`b7498899…`), `eventos` 718 (`eba246dd…`), `jugadores` 33 (`baa858de…`), `personas` 33 (`02b6d511…`), `partido_titulares` 279 (`0c0f0be9…`), `partido_tiempos` 53 (`59e99cdd…`). Después del despliegue deben dar lo mismo.
 
 - **Piloto:** antes de 4B, correr un torneo real chico (2 a 4 academias) con lo de 4A.
 - **4C y 4A:** se pueden adelantar juntas si el piloto incluye academias que no usan Yako. Mientras 4C no exista, esas academias entran con la prueba de 30 días y después con acceso solo al torneo.
