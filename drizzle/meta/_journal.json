@@ -281,6 +281,13 @@
       "when": 1797541312043,
       "tag": "0039_torneos_calendario",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797546437747,
+      "tag": "0040_torneos_resultados",
+      "breakpoints": true
     }
   ]
 }

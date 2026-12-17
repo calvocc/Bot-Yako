@@ -1736,6 +1736,147 @@ export function documentoOpenApi(): DocumentoOpenApi {
           responses: { '204': { description: 'Borrada' } },
         },
       },
+      '/torneos/{id}/por-aprobar': {
+        get: {
+          summary: 'Cola de partidos por aprobar y en reclamo con versiones lado a lado (staff)',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [
+            paramUuid('id'),
+            {
+              name: 'categoriaId',
+              in: 'query' as const,
+              required: false,
+              schema: { type: 'string', format: 'uuid' },
+            },
+          ],
+          responses: { '200': { description: 'OK' } },
+        },
+      },
+      '/torneo-partidos/{pid}/planilla': {
+        post: {
+          summary: 'Carga o actualiza la planilla del planillero para un partido del torneo',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('pid')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['golesLocal', 'golesVisitante'],
+            properties: {
+              golesLocal: { type: 'integer' },
+              golesVisitante: { type: 'integer' },
+              eventos: { type: 'array', items: { type: 'object' } },
+            },
+          }),
+          responses: { '200': { description: 'Planilla guardada' } },
+        },
+      },
+      '/torneo-partidos/{pid}/aprobar': {
+        post: {
+          summary: 'Aprueba una planilla (fuente) o un marcador oficial corregido (staff)',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('pid')],
+          requestBody: jsonBody({
+            type: 'object',
+            properties: {
+              fuente: { type: 'string', enum: ['local', 'visitante', 'planillero'] },
+              golesLocal: { type: 'integer' },
+              golesVisitante: { type: 'integer' },
+              penalesLocal: { type: ['integer', 'null'] },
+              penalesVisitante: { type: ['integer', 'null'] },
+              eventos: { type: 'array', items: { type: 'object' } },
+            },
+          }),
+          responses: { '200': { description: 'Resultado oficial aprobado' } },
+        },
+      },
+      '/torneo-partidos/{pid}/walkover': {
+        post: {
+          summary:
+            'Declara walkover en un partido del torneo (cuenta en tabla, no en goleadores/valla)',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('pid')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['ganador'],
+            properties: {
+              ganador: { type: 'string', enum: ['local', 'visitante'] },
+              golesGanador: { type: 'integer' },
+              golesPerdedor: { type: 'integer' },
+            },
+          }),
+          responses: { '200': { description: 'Walkover aprobado' } },
+        },
+      },
+      '/torneo-partidos/{pid}/reclamos': {
+        post: {
+          summary: 'Reclama un resultado aprobado dentro de las 48 horas (academia participante)',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('pid')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['motivo'],
+            properties: { motivo: { type: 'string' } },
+          }),
+          responses: { '200': { description: 'Reclamo registrado; vuelve a la cola' } },
+        },
+      },
+      '/torneos/{id}/tabla': {
+        get: {
+          summary: 'Tabla de posiciones por categoría y grupo con desempates configurados',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [
+            paramUuid('id'),
+            {
+              name: 'categoriaId',
+              in: 'query' as const,
+              required: false,
+              schema: { type: 'string', format: 'uuid' },
+            },
+          ],
+          responses: { '200': { description: 'OK' } },
+        },
+      },
+      '/torneos/{id}/goleadores': {
+        get: {
+          summary:
+            'Goleadores del torneo por categoría (excluye walkovers, nombres cortos Ley 1581)',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [
+            paramUuid('id'),
+            {
+              name: 'categoriaId',
+              in: 'query' as const,
+              required: false,
+              schema: { type: 'string', format: 'uuid' },
+            },
+          ],
+          responses: { '200': { description: 'OK' } },
+        },
+      },
+      '/torneos/{id}/valla': {
+        get: {
+          summary:
+            'Valla menos vencida y figura de la fecha/torneo por categoría (excluye walkovers)',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [
+            paramUuid('id'),
+            {
+              name: 'categoriaId',
+              in: 'query' as const,
+              required: false,
+              schema: { type: 'string', format: 'uuid' },
+            },
+          ],
+          responses: { '200': { description: 'OK' } },
+        },
+      },
       '/openapi.json': {
         get: {
           summary: 'Documento OpenAPI 3.1 de la API del panel',

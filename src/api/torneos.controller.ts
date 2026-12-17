@@ -15,6 +15,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { CalendarioService } from '../torneos/calendario.service';
+import { ResultadosService } from '../torneos/resultados.service';
 import { TorneosService } from '../torneos/torneos.service';
 import { AutenticadoGuard, Sesion } from './autenticado.guard';
 import type { SesionActiva } from './sesiones.service';
@@ -25,6 +26,7 @@ import {
   ActualizarTorneoDto,
   AgregarCanchasDto,
   AplicarPlantillaDto,
+  AprobarTorneoPartidoDto,
   CalendarioQuery,
   CambiarInscripcionDto,
   CanjearCodigoTorneoDto,
@@ -40,8 +42,11 @@ import {
   InvitarEquiposDto,
   MoverPartidoDto,
   PagoInscripcionDto,
+  PlanillaTorneoPartidoDto,
   PublicarCalendarioDto,
+  ReclamarTorneoPartidoDto,
   SugerenciaQuery,
+  WalkoverTorneoPartidoDto,
 } from './torneos.dto';
 
 const uuid = new ParseUUIDPipe();
@@ -66,6 +71,7 @@ export class TorneosController {
   constructor(
     private readonly torneos: TorneosService,
     private readonly calendarios: CalendarioService,
+    private readonly resultados: ResultadosService,
   ) {}
 
   @Get('torneos')
@@ -353,5 +359,83 @@ export class TorneosController {
   @HttpCode(HttpStatus.NO_CONTENT)
   borrarPlantilla(@Sesion() sesion: SesionActiva, @Param('tid', uuid) tid: string) {
     return this.torneos.borrarPlantilla(usuario(sesion), tid);
+  }
+
+  // ---------- Entrega 4A-3: planillas, aprobación, reclamos y estadísticas ----------
+
+  @Get('torneos/:id/por-aprobar')
+  porAprobar(
+    @Sesion() sesion: SesionActiva,
+    @Param('id', uuid) id: string,
+    @Query() query: InscripcionesQuery,
+  ) {
+    return this.resultados.porAprobar(usuario(sesion), id, query.categoriaId);
+  }
+
+  @Post('torneo-partidos/:pid/planilla')
+  @HttpCode(HttpStatus.OK)
+  cargarPlanilla(
+    @Sesion() sesion: SesionActiva,
+    @Param('pid', uuid) pid: string,
+    @Body() cuerpo: PlanillaTorneoPartidoDto,
+  ) {
+    return this.resultados.cargarPlanilla(usuario(sesion), pid, cuerpo);
+  }
+
+  @Post('torneo-partidos/:pid/aprobar')
+  @HttpCode(HttpStatus.OK)
+  aprobarPartido(
+    @Sesion() sesion: SesionActiva,
+    @Param('pid', uuid) pid: string,
+    @Body() cuerpo: AprobarTorneoPartidoDto,
+  ) {
+    return this.resultados.aprobar(usuario(sesion), pid, cuerpo);
+  }
+
+  @Post('torneo-partidos/:pid/walkover')
+  @HttpCode(HttpStatus.OK)
+  walkoverPartido(
+    @Sesion() sesion: SesionActiva,
+    @Param('pid', uuid) pid: string,
+    @Body() cuerpo: WalkoverTorneoPartidoDto,
+  ) {
+    return this.resultados.walkover(usuario(sesion), pid, cuerpo);
+  }
+
+  @Post('torneo-partidos/:pid/reclamos')
+  @HttpCode(HttpStatus.OK)
+  reclamarPartido(
+    @Sesion() sesion: SesionActiva,
+    @Param('pid', uuid) pid: string,
+    @Body() cuerpo: ReclamarTorneoPartidoDto,
+  ) {
+    return this.resultados.reclamar(usuario(sesion), pid, cuerpo.motivo);
+  }
+
+  @Get('torneos/:id/tabla')
+  tabla(
+    @Sesion() sesion: SesionActiva,
+    @Param('id', uuid) id: string,
+    @Query() query: InscripcionesQuery,
+  ) {
+    return this.resultados.tabla(usuario(sesion), id, query.categoriaId);
+  }
+
+  @Get('torneos/:id/goleadores')
+  goleadores(
+    @Sesion() sesion: SesionActiva,
+    @Param('id', uuid) id: string,
+    @Query() query: InscripcionesQuery,
+  ) {
+    return this.resultados.goleadores(usuario(sesion), id, query.categoriaId);
+  }
+
+  @Get('torneos/:id/valla')
+  valla(
+    @Sesion() sesion: SesionActiva,
+    @Param('id', uuid) id: string,
+    @Query() query: InscripcionesQuery,
+  ) {
+    return this.resultados.valla(usuario(sesion), id, query.categoriaId);
   }
 }

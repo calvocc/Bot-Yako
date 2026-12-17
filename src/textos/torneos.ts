@@ -42,4 +42,14 @@ export const textos = {
     proximos: 'Próximos',
     jugados: 'Jugados',
   },
+
+  aprobar: {
+    sinPendientes: () => 'No tienes partidos de torneo por aprobar en este momento.',
+    salio: () => 'Listo, puedes volver a revisar resultados cuando quieras con /torneoaprobar.',
+    todosListos: () => 'No quedan más partidos pendientes por aprobar.',
+    aprobado: (local: string, visitante: string, gl: number, gv: number) =>
+      `✅ Aprobado: ${local} ${gl}-${gv} ${visitante}. Ya cuenta para la tabla y goleadores.`,
+    walkover: (local: string, visitante: string, gl: number, gv: number) =>
+      `⚖️ Walkover aprobado: ${local} ${gl}-${gv} ${visitante}. Cuenta para la tabla (no para goleadores ni valla).`,
+  },
 };

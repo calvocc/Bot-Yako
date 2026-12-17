@@ -84,6 +84,14 @@ describe('documentoOpenApi', () => {
       '/torneos/{id}/partidos/{pid}',
       '/torneo-invitaciones/{token}/equipos',
       '/torneo-plantillas',
+      '/torneos/{id}/por-aprobar',
+      '/torneo-partidos/{pid}/planilla',
+      '/torneo-partidos/{pid}/aprobar',
+      '/torneo-partidos/{pid}/walkover',
+      '/torneo-partidos/{pid}/reclamos',
+      '/torneos/{id}/tabla',
+      '/torneos/{id}/goleadores',
+      '/torneos/{id}/valla',
       '/openapi.json',
     ];
 

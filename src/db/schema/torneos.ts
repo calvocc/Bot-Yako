@@ -474,6 +474,19 @@ export const torneoPartidos = pgTable(
     golesVisitante: smallint('goles_visitante'),
     penalesLocal: smallint('penales_local'),
     penalesVisitante: smallint('penales_visitante'),
+    /** Qué planilla quedó oficial (nulo si se corrigió a mano o fue walkover). */
+    fuenteOficial: fuentePlanillaTorneoEnum('fuente_oficial'),
+    /** Eventos oficiales congelados al aprobar (goles, tarjetas, asistencias); vacío en walkover. */
+    eventosOficiales: jsonb('eventos_oficiales')
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    /** Reclamo abierto sobre el resultado aprobado (dentro de 48h). */
+    reclamoMotivo: text('reclamo_motivo'),
+    reclamoPor: uuid('reclamo_por').references(() => usuarios.id, { onDelete: 'set null' }),
+    reclamoInscripcionId: uuid('reclamo_inscripcion_id').references(() => torneoInscripciones.id, {
+      onDelete: 'set null',
+    }),
+    reclamoEn: timestamp('reclamo_en', { withTimezone: true }),
     aprobadoPor: uuid('aprobado_por').references(() => usuarios.id),
     aprobadoEn: timestamp('aprobado_en', { withTimezone: true }),
     creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
