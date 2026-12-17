@@ -121,6 +121,12 @@ Son el punto de partida que usa la sugerencia del paso 3. El organizador acepta 
 | **Grupos y copas por puesto** | Fase de grupos + una fase de llaves por copa | 4 grupos de 4; 1.º y 2.º a la Copa 1, 3.º a la Copa 2, 4.º a la Copa 3; nadie queda eliminado |
 | **Eliminación directa**       | 1 fase de llaves                             | 16 equipos, partido único, con tercer puesto                                                  |
 
+**Plantillas propias.** Además de las cuatro de Yako, el organizador tiene "Tus plantillas":
+
+- **Guardar como plantilla:** desde el paso 3, el formato que armó se guarda con un nombre. Se guardan **las reglas, no los equipos**: tamaño de grupo, partidos por cruce, cuántos pasan, a qué copa va cada puesto, nombres de las copas, partido único o ida y vuelta, y tercer puesto. Al usarla con otro número de equipos, Yako arma grupos del mismo tamaño y recalcula partidos y fechas.
+- **Aplicarla a otras categorías:** al guardarla se pueden marcar otras categorías del mismo torneo para aplicarla de una vez; cada una queda en su paso 3 para revisarla.
+- **Empezar desde un torneo anterior:** en el paso 1 se elige "en blanco", un torneo anterior o una plantilla guardada. De un torneo anterior se copian sedes y canchas, categorías con su valor, reglamento, premiación, instrucciones de pago y el formato de cada categoría. **Nunca se copian fechas, equipos ni resultados**, y el torneo anterior no cambia.
+
 ### 5.2 Qué se edita por fase
 
 | Ajuste             | Fases de grupos o liga                                                                                        | Fases de llaves                                                                    |
@@ -212,9 +218,11 @@ Garantías en la base:
 | `torneo_partidos`              | El partido compartido: fase, grupo o llave, fecha, cancha, local y visitante (pueden ser nulos en las llaves), punteros de avance, estado (`pendiente_equipos` → `programado` → `por_aprobar` / `en_reclamo` → `confirmado` / `walkover`), resultado oficial, penales, aprobado por y cuándo                                     |
 | `torneo_planillas`             | Una versión por fuente (local, visitante o planillero): marcador y eventos, con referencia al `partidos` de esa academia cuando aplica                                                                                                                                                                                           |
 | `usuarios_torneos`             | Staff y planilleros del torneo, con sus canchas asignadas                                                                                                                                                                                                                                                                        |
+| `torneo_plantillas`            | Plantilla propia: dueño (`academia_id` **o** `organizador_id`, con CHECK), nombre, configuración JSON validada con el mismo esquema zod de las fases (sección 5.2), veces usada, creada y actualizada                                                                                                                            |
 | `torneo_referidos`             | Academia que llegó por el código de un torneo: organizador, fecha, estado (`invitada` / `activada`)                                                                                                                                                                                                                              |
 
 - **Cambios en tablas que ya existen:** son solo aditivos.
+  - `torneos` recibe `copiado_de_torneo_id`, que admite nulo: de qué torneo se copió al crearlo.
   - `partidos` recibe `torneo_partido_id` y `equipo_rival_id`, que admiten nulo, más el índice único parcial.
   - `estado_cuenta_academia` recibe el valor `invitada`.
   - `conceptos_cobro` recibe el valor `inscripcion_torneo`, si se cobra con el módulo de cobros (sección 11).
@@ -283,7 +291,9 @@ Garantías en la base:
 
 Endpoints `/api/v1` que comparten el panel y el bot. El rol mínimo va entre paréntesis.
 
-- `GET/POST /torneos`, `GET/PATCH /torneos/:id` (organizador)
+- `GET/POST /torneos` (con `desde_torneo_id` o `desde_plantilla_id` opcional), `GET/PATCH /torneos/:id` (organizador)
+- `GET/POST /torneo-plantillas`, `PATCH/DELETE /torneo-plantillas/:tid` (organizador): tus plantillas
+- `POST /torneos/:id/categorias/:cid/aplicar-plantilla` (staff): aplica una plantilla a una categoría y la deja en el paso 3
 - `POST /torneos/:id/categorias`, `PATCH /torneos/:id/categorias/:cid` (staff)
 - `POST /torneos/:id/invitaciones`, `PATCH /torneos/:id/invitaciones/:inv` (staff): agregar equipos o pegar una lista; devuelve el enlace y el texto listo para compartir
 - `GET /invitaciones/:token`, `POST /invitaciones/:token/responder` (la academia invitada): ver la invitación y aceptarla o rechazarla
