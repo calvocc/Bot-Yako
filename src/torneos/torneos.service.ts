@@ -135,6 +135,9 @@ export interface OpcionConEsquema {
 
 const ESTADOS_SIN_CUPO: EstadoInscripcion[] = ['no_participa', 'retirada', 'descalificada'];
 
+/** Un PATCH sin ningún campo: no hay nada que escribir (Drizzle falla con un `set` vacío). */
+const sinCambios = (datos: object): boolean => Object.values(datos).every((v) => v === undefined);
+
 /**
  * Campeonatos, pasos 1 y 2 (`docs/plan-torneos-saas.md` §5 y §12), más la
  * sugerencia de formato y las plantillas. Los permisos se resuelven acá:
@@ -233,18 +236,36 @@ export class TorneosService {
     if (!torneo || !rol) throw new NotFoundException('Torneo no encontrado');
     if (NIVEL[rol] < NIVEL[minimo]) throw new ForbiddenException('No tienes permiso para esto');
     if (escritura) {
-      if (torneo.academiaOrganizadoraId) {
-        if (await this.membresias.academiaEnSoloLectura(torneo.academiaOrganizadoraId)) {
-          throw new ForbiddenException(
-            'La academia organizadora está en solo lectura hasta pagar la factura de Yako',
-          );
-        }
-      }
+      await this.exigirDuenoActivo(torneo);
       if (torneo.estado === 'cancelado' || torneo.estado === 'finalizado') {
         throw new ConflictException('El torneo está cancelado o finalizado');
       }
     }
     return { torneo, rol };
+  }
+
+  /** 403 si la academia o la cuenta de organizador dueña del torneo está en solo lectura. */
+  private async exigirDuenoActivo(
+    torneo: Pick<Torneo, 'academiaOrganizadoraId' | 'organizadorId'>,
+    tx: EjecutorDb = this.db.db,
+  ): Promise<void> {
+    if (torneo.academiaOrganizadoraId) {
+      if (await this.membresias.academiaEnSoloLectura(torneo.academiaOrganizadoraId)) {
+        throw new ForbiddenException(
+          'La academia organizadora está en solo lectura hasta pagar la factura de Yako',
+        );
+      }
+      return;
+    }
+    if (torneo.organizadorId) {
+      const [org] = await tx
+        .select({ estado: organizadores.estado })
+        .from(organizadores)
+        .where(eq(organizadores.id, torneo.organizadorId));
+      if (org?.estado === 'solo_lectura') {
+        throw new ForbiddenException('La cuenta de organizador está en solo lectura');
+      }
+    }
   }
 
   // ---------- Paso 1: torneo, sedes y canchas, categorías ----------
@@ -256,7 +277,7 @@ export class TorneosService {
       .from(usuariosOrganizadores)
       .where(eq(usuariosOrganizadores.usuarioId, usuarioId));
     const staff = await this.db.db
-      .select({ id: usuariosTorneos.torneoId })
+      .select({ id: usuariosTorneos.torneoId, rol: usuariosTorneos.rol })
       .from(usuariosTorneos)
       .where(eq(usuariosTorneos.usuarioId, usuarioId));
 
@@ -287,12 +308,18 @@ export class TorneosService {
       .from(torneos)
       .where(or(...condiciones))
       .orderBy(desc(torneos.creadoEn));
-    return Promise.all(
-      filas.map(async (t) => ({
-        ...this.vistaTorneo(t),
-        rol: await this.rolEnTorneo(usuarioId, t),
-      })),
-    );
+    // El rol sale de las tres consultas de arriba, sin volver a la base por torneo.
+    const academiasAdmin = new Set(admin.map((a) => a.academiaId));
+    const orgsMiembro = new Set(orgs.map((o) => o.id));
+    const rolStaff = new Map(staff.map((s) => [s.id, s.rol]));
+    return filas.map((t) => ({
+      ...this.vistaTorneo(t),
+      rol:
+        (t.academiaOrganizadoraId && academiasAdmin.has(t.academiaOrganizadoraId)) ||
+        (t.organizadorId && orgsMiembro.has(t.organizadorId))
+          ? ('organizador' as const)
+          : (rolStaff.get(t.id) ?? null),
+    }));
   }
 
   private vistaTorneo(t: Torneo) {
@@ -484,11 +511,8 @@ export class TorneosService {
       datos.fechaInicio === undefined ? torneo.fechaInicio : datos.fechaInicio,
       datos.fechaFin === undefined ? torneo.fechaFin : datos.fechaFin,
     );
-    if (
-      datos.estado === 'borrador' &&
-      torneo.estado !== 'borrador' &&
-      torneo.estado !== 'inscripcion'
-    ) {
+    const empezo = torneo.estado !== 'borrador' && torneo.estado !== 'inscripcion';
+    if (empezo && (datos.estado === 'borrador' || datos.estado === 'inscripcion')) {
       throw new ConflictException('El torneo ya empezó');
     }
     const [fila] = await this.db.db
@@ -591,9 +615,16 @@ export class TorneosService {
       throw new ForbiddenException('El valor de la inscripción lo fija el organizador');
     }
     this.validarCategoria({
-      anioNacimientoDesde: datos.anioNacimientoDesde ?? actual.anioNacimientoDesde,
-      anioNacimientoHasta: datos.anioNacimientoHasta ?? actual.anioNacimientoHasta,
+      anioNacimientoDesde:
+        datos.anioNacimientoDesde === undefined
+          ? actual.anioNacimientoDesde
+          : datos.anioNacimientoDesde,
+      anioNacimientoHasta:
+        datos.anioNacimientoHasta === undefined
+          ? actual.anioNacimientoHasta
+          : datos.anioNacimientoHasta,
     });
+    if (sinCambios(datos)) return this.vistaCategoria(actual);
     try {
       const [c] = await this.db.db
         .update(torneoCategorias)
@@ -636,6 +667,17 @@ export class TorneosService {
         if (c.inscripcionCerrada) {
           throw new ConflictException(`La inscripción de ${c.nombre} está cerrada`);
         }
+      }
+    }
+
+    const academiaIds = [...new Set(lista.flatMap((e) => (e.academiaId ? [e.academiaId] : [])))];
+    if (academiaIds.length) {
+      const existentes = await this.db.db
+        .select({ id: academias.id })
+        .from(academias)
+        .where(inArray(academias.id, academiaIds));
+      if (existentes.length !== academiaIds.length) {
+        throw new NotFoundException('Academia no encontrada');
       }
     }
 
@@ -741,13 +783,17 @@ export class TorneosService {
     datos: Partial<Omit<EquipoInvitado, 'categoriaIds'>>,
   ): Promise<InvitacionCreada> {
     const { torneo } = await this.exigir(usuarioId, torneoId, 'staff', true);
-    const [inv] = await this.db.db
-      .update(torneoInvitaciones)
-      .set({ ...datos, nombreEquipo: datos.nombreEquipo?.trim() })
-      .where(
-        and(eq(torneoInvitaciones.id, invitacionId), eq(torneoInvitaciones.torneoId, torneoId)),
-      )
-      .returning();
+    const donde = and(
+      eq(torneoInvitaciones.id, invitacionId),
+      eq(torneoInvitaciones.torneoId, torneoId),
+    );
+    const [inv] = sinCambios(datos)
+      ? await this.db.db.select().from(torneoInvitaciones).where(donde)
+      : await this.db.db
+          .update(torneoInvitaciones)
+          .set({ ...datos, nombreEquipo: datos.nombreEquipo?.trim() })
+          .where(donde)
+          .returning();
     if (!inv) throw new NotFoundException('Invitación no encontrada');
     if (datos.nombreEquipo) {
       await this.db.db
@@ -842,23 +888,39 @@ export class TorneosService {
     if (torneo.estado !== 'borrador' && torneo.estado !== 'inscripcion') {
       throw new ConflictException('La inscripción de este torneo ya cerró');
     }
-    await this.db.db
-      .update(torneoInvitaciones)
-      .set({ estado: aceptar ? 'aceptada' : 'rechazada', respondidaEn: new Date() })
-      .where(eq(torneoInvitaciones.id, inv.id));
-    // Rechazar deja las inscripciones como "no participa"; aceptar no confirma:
-    // confirmar lo hace siempre el organizador o su staff.
-    if (!aceptar) {
-      await this.db.db
-        .update(torneoInscripciones)
-        .set({ estado: 'no_participa' })
-        .where(
-          and(
-            eq(torneoInscripciones.invitacionId, inv.id),
-            eq(torneoInscripciones.estado, 'pendiente'),
-          ),
-        );
-    }
+    // Rechazar deja las inscripciones pendientes como "no participa". Aceptar
+    // (también después de rechazar) las devuelve a pendiente en las categorías
+    // que siguen abiertas; no confirma: eso lo hace el organizador o su staff.
+    await this.db.db.transaction(async (tx) => {
+      await tx
+        .update(torneoInvitaciones)
+        .set({ estado: aceptar ? 'aceptada' : 'rechazada', respondidaEn: new Date() })
+        .where(eq(torneoInvitaciones.id, inv.id));
+      if (aceptar) {
+        await tx
+          .update(torneoInscripciones)
+          .set({ estado: 'pendiente' })
+          .where(
+            and(
+              eq(torneoInscripciones.invitacionId, inv.id),
+              eq(torneoInscripciones.estado, 'no_participa'),
+              sql`${torneoInscripciones.categoriaId} in (
+                select ${torneoCategorias.id} from ${torneoCategorias}
+                where ${torneoCategorias.inscripcionCerrada} = false)`,
+            ),
+          );
+      } else {
+        await tx
+          .update(torneoInscripciones)
+          .set({ estado: 'no_participa' })
+          .where(
+            and(
+              eq(torneoInscripciones.invitacionId, inv.id),
+              eq(torneoInscripciones.estado, 'pendiente'),
+            ),
+          );
+      }
+    });
     return { estado: aceptar ? 'aceptada' : 'rechazada' };
   }
 
@@ -918,8 +980,8 @@ export class TorneosService {
     }));
   }
 
-  private async inscripcion(torneoId: string, inscripcionId: string) {
-    const [fila] = await this.db.db
+  private async inscripcion(torneoId: string, inscripcionId: string, tx: EjecutorDb = this.db.db) {
+    const [fila] = await tx
       .select({ i: torneoInscripciones, c: torneoCategorias })
       .from(torneoInscripciones)
       .innerJoin(torneoCategorias, eq(torneoCategorias.id, torneoInscripciones.categoriaId))
@@ -952,9 +1014,23 @@ export class TorneosService {
   ) {
     await this.exigir(usuarioId, torneoId, 'staff', true);
     return this.db.db.transaction(async (tx) => {
-      const { i, c } = await this.inscripcion(torneoId, inscripcionId);
-      // Bloquea la categoría: dos confirmaciones a la vez no pasan el cupo.
-      await tx.execute(sql`select id from torneo_categorias where id = ${c.id} for update`);
+      const { c: cat } = await this.inscripcion(torneoId, inscripcionId, tx);
+      // Bloquea la categoría (dos confirmaciones a la vez no pasan el cupo) y
+      // la inscripción, y solo después lee lo que valida.
+      await tx.execute(sql`select id from torneo_categorias where id = ${cat.id} for update`);
+      await tx.execute(
+        sql`select id from torneo_inscripciones where id = ${inscripcionId} for update`,
+      );
+      const { i, c } = await this.inscripcion(torneoId, inscripcionId, tx);
+      if (sinCambios(datos)) {
+        return {
+          id: i.id,
+          estado: i.estado,
+          siembra: i.siembra,
+          confirmadaEn: i.confirmadaEn,
+          cuentaParaCupo: !ESTADOS_SIN_CUPO.includes(i.estado),
+        };
+      }
 
       if (datos.estado === 'confirmada' && i.estado !== 'confirmada') {
         if (c.soloAlDia && (await this.pagadoDe(i.id, tx)) < i.valorInscripcion) {
@@ -1016,8 +1092,10 @@ export class TorneosService {
   ) {
     await this.exigir(usuarioId, torneoId, 'organizador', true);
     return this.db.db.transaction(async (tx) => {
-      const { i } = await this.inscripcion(torneoId, inscripcionId);
-      await tx.execute(sql`select id from torneo_inscripciones where id = ${i.id} for update`);
+      await tx.execute(
+        sql`select id from torneo_inscripciones where id = ${inscripcionId} for update`,
+      );
+      const { i } = await this.inscripcion(torneoId, inscripcionId, tx);
       const pagado = await this.pagadoDe(i.id, tx);
       const saldo = i.valorInscripcion - pagado;
       if (saldo <= 0) throw new ConflictException('La inscripción ya está paga');
@@ -1064,19 +1142,24 @@ export class TorneosService {
 
   async anularPago(usuarioId: string, torneoId: string, inscripcionId: string, pagoId: string) {
     await this.exigir(usuarioId, torneoId, 'organizador', true);
-    const { i } = await this.inscripcion(torneoId, inscripcionId);
-    const [fila] = await this.db.db
-      .update(torneoInscripcionesPagos)
-      .set({ anuladoEn: new Date() })
-      .where(
-        and(
-          eq(torneoInscripcionesPagos.id, pagoId),
-          eq(torneoInscripcionesPagos.inscripcionId, i.id),
-          isNull(torneoInscripcionesPagos.anuladoEn),
-        ),
-      )
-      .returning({ id: torneoInscripcionesPagos.id });
-    if (!fila) throw new NotFoundException('Pago no encontrado');
+    await this.db.db.transaction(async (tx) => {
+      await tx.execute(
+        sql`select id from torneo_inscripciones where id = ${inscripcionId} for update`,
+      );
+      const { i } = await this.inscripcion(torneoId, inscripcionId, tx);
+      const [fila] = await tx
+        .update(torneoInscripcionesPagos)
+        .set({ anuladoEn: new Date() })
+        .where(
+          and(
+            eq(torneoInscripcionesPagos.id, pagoId),
+            eq(torneoInscripcionesPagos.inscripcionId, i.id),
+            isNull(torneoInscripcionesPagos.anuladoEn),
+          ),
+        )
+        .returning({ id: torneoInscripcionesPagos.id });
+      if (!fila) throw new NotFoundException('Pago no encontrado');
+    });
   }
 
   // ---------- Códigos: enlace abierto, staff y planillero ----------
@@ -1152,6 +1235,7 @@ export class TorneosService {
       if (torneo.estado === 'cancelado' || torneo.estado === 'finalizado') {
         throw new ConflictException('El torneo está cancelado o finalizado');
       }
+      await this.exigirDuenoActivo(torneo, tx);
 
       if (c.proposito !== 'equipo') {
         await tx
@@ -1171,6 +1255,9 @@ export class TorneosService {
         return { torneoId: c.torneoId, torneo: torneo.nombre, rol: c.proposito, inscripciones: [] };
       }
 
+      if (torneo.estado !== 'borrador' && torneo.estado !== 'inscripcion') {
+        throw new ConflictException('La inscripción de este torneo ya cerró');
+      }
       if (!torneo.inscripcionAbierta) throw new ConflictException('El enlace abierto está apagado');
       if (!equipo) throw new BadRequestException('Elige el equipo que inscribes');
       const [eq_] = await tx
@@ -1213,9 +1300,10 @@ export class TorneosService {
         .onConflictDoNothing()
         .returning({ id: torneoInscripciones.id, categoriaId: torneoInscripciones.categoriaId });
       if (!nuevas.length) throw new ConflictException('Ese equipo ya está inscrito');
+      // Un uso por equipo inscrito: `usos_maximos` cuenta equipos.
       await tx
         .insert(torneoCodigosCanjes)
-        .values({ codigoId: c.id, usuarioId })
+        .values({ codigoId: c.id, usuarioId, equipoId: eq_.id })
         .onConflictDoNothing();
       return { torneoId: c.torneoId, torneo: torneo.nombre, rol: null, inscripciones: nuevas };
     });
@@ -1223,8 +1311,8 @@ export class TorneosService {
 
   // ---------- Paso 3: sugerencia, formato y plantillas ----------
 
-  private async confirmados(categoriaId: string): Promise<string[]> {
-    const filas = await this.db.db
+  private async confirmados(categoriaId: string, tx: EjecutorDb = this.db.db): Promise<string[]> {
+    const filas = await tx
       .select({ nombre: torneoInscripciones.nombreEquipo })
       .from(torneoInscripciones)
       .where(
@@ -1309,11 +1397,21 @@ export class TorneosService {
     return r.data;
   }
 
-  private async escribirFases(categoriaId: string, formato: Formato, sorteo: number) {
-    const nombres = sortear(await this.confirmados(categoriaId), sorteo);
-    const esquema = calcularEsquema(formato, nombres);
-    await this.db.db.transaction(async (tx) => {
+  /**
+   * Con `ejecutor` dentro de una transacción, corre en ella (como savepoint):
+   * así `crearPlantilla` aplica a varias categorías todo o nada.
+   */
+  private async escribirFases(
+    categoriaId: string,
+    formato: Formato,
+    sorteo: number,
+    ejecutor: EjecutorDb = this.db.db,
+  ) {
+    let esquema!: ReturnType<typeof calcularEsquema>;
+    await ejecutor.transaction(async (tx) => {
       await tx.execute(sql`select id from torneo_categorias where id = ${categoriaId} for update`);
+      const nombres = sortear(await this.confirmados(categoriaId, tx), sorteo);
+      esquema = calcularEsquema(formato, nombres);
       const empezadas = await tx
         .select({ id: torneoFases.id })
         .from(torneoFases)
@@ -1341,7 +1439,10 @@ export class TorneosService {
           config: formato,
         });
       });
-      if (filas.length) await tx.insert(torneoFases).values(filas);
+      // Eliminación directa con menos de 2 confirmados todavía no arma llaves,
+      // pero el formato se guarda igual, en una fase de llaves en borrador.
+      if (!filas.length) filas.push({ categoriaId, orden: 1, tipo: 'llaves', config: formato });
+      await tx.insert(torneoFases).values(filas);
       await tx
         .update(torneoCategorias)
         .set({ pasoActual: sql`greatest(${torneoCategorias.pasoActual}, 3)` })
@@ -1440,28 +1541,41 @@ export class TorneosService {
     } else {
       throw new BadRequestException('Envía las reglas o la categoría de la que sale la plantilla');
     }
-    const [p] = await this.db.db
-      .insert(torneoPlantillas)
-      .values({
-        academiaId: dueno.academiaId ?? null,
-        organizadorId: dueno.organizadorId ?? null,
-        nombre: datos.nombre.trim(),
-        config: reglas,
-        creadoPor: usuarioId,
-      })
-      .returning();
-    const aplicadas: string[] = [];
-    if (datos.torneoId && datos.aplicarA?.length) {
-      for (const cid of datos.aplicarA) {
-        await this.aplicarPlantilla(usuarioId, datos.torneoId, cid, p.id);
-        aplicadas.push(cid);
+    // Se valida todo antes de escribir, y plantilla y aplicación van en una
+    // sola transacción: si una categoría falla, no queda nada a medias.
+    const aplicarA = [...new Set(datos.aplicarA ?? [])];
+    if (aplicarA.length) {
+      if (!datos.torneoId) {
+        throw new BadRequestException('Para aplicar la plantilla indica el torneo');
       }
+      const { torneo } = await this.exigir(usuarioId, datos.torneoId, 'staff', true);
+      const mismoDueno = dueno.academiaId
+        ? torneo.academiaOrganizadoraId === dueno.academiaId
+        : torneo.organizadorId === dueno.organizadorId;
+      if (!mismoDueno) {
+        throw new BadRequestException('La plantilla y el torneo deben ser del mismo dueño');
+      }
+      for (const cid of aplicarA) await this.categoria(datos.torneoId, cid);
     }
-    const [final] = await this.db.db
-      .select()
-      .from(torneoPlantillas)
-      .where(eq(torneoPlantillas.id, p.id));
-    return { ...this.vistaPlantilla(final), aplicadaA: aplicadas };
+    const final = await this.db.db.transaction(async (tx) => {
+      const [p] = await tx
+        .insert(torneoPlantillas)
+        .values({
+          academiaId: dueno.academiaId ?? null,
+          organizadorId: dueno.organizadorId ?? null,
+          nombre: datos.nombre.trim(),
+          config: reglas,
+          creadoPor: usuarioId,
+        })
+        .returning();
+      for (const cid of aplicarA) await this.aplicarReglas(tx, cid, p);
+      const [despues] = await tx
+        .select()
+        .from(torneoPlantillas)
+        .where(eq(torneoPlantillas.id, p.id));
+      return despues;
+    });
+    return { ...this.vistaPlantilla(final), aplicadaA: aplicarA };
   }
 
   async actualizarPlantilla(
@@ -1508,10 +1622,23 @@ export class TorneosService {
         (p.organizadorId && p.organizadorId === torneo.organizadorId));
     if (!delDueno) throw new NotFoundException('Plantilla no encontrada');
 
+    return this.db.db.transaction((tx) => this.aplicarReglas(tx, categoriaId, p));
+  }
+
+  private async aplicarReglas(
+    tx: EjecutorDb,
+    categoriaId: string,
+    p: typeof torneoPlantillas.$inferSelect,
+  ) {
     const reglas = this.parsear(plantillaSchema, p.config);
-    const n = (await this.confirmados(categoriaId)).length;
-    const resultado = await this.escribirFases(categoriaId, formatoDesdePlantilla(reglas, n), 0);
-    await this.db.db
+    const n = (await this.confirmados(categoriaId, tx)).length;
+    const resultado = await this.escribirFases(
+      categoriaId,
+      formatoDesdePlantilla(reglas, n),
+      0,
+      tx,
+    );
+    await tx
       .update(torneoPlantillas)
       .set({ vecesUsada: sql`${torneoPlantillas.vecesUsada} + 1` })
       .where(eq(torneoPlantillas.id, p.id));

@@ -386,18 +386,32 @@ export const torneoCodigos = pgTable(
   ],
 );
 
+/**
+ * Un canje por uso del código. Staff y planillero: uno por persona. Enlace
+ * abierto (`equipo`): uno por equipo inscrito, así `usos_maximos` cuenta
+ * equipos y un mismo admin no lo gasta con un solo uso.
+ */
 export const torneoCodigosCanjes = pgTable(
   'torneo_codigos_canjes',
   {
+    id: uuid('id').primaryKey().defaultRandom(),
     codigoId: uuid('codigo_id')
       .notNull()
       .references(() => torneoCodigos.id, { onDelete: 'cascade' }),
     usuarioId: uuid('usuario_id')
       .notNull()
       .references(() => usuarios.id, { onDelete: 'cascade' }),
+    equipoId: uuid('equipo_id').references(() => equipos.id, { onDelete: 'cascade' }),
     canjeadoEn: timestamp('canjeado_en', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [primaryKey({ columns: [t.codigoId, t.usuarioId] })],
+  (t) => [
+    uniqueIndex('torneo_codigos_canjes_usuario_key')
+      .on(t.codigoId, t.usuarioId)
+      .where(sql`${t.equipoId} is null`),
+    uniqueIndex('torneo_codigos_canjes_equipo_key')
+      .on(t.codigoId, t.equipoId)
+      .where(sql`${t.equipoId} is not null`),
+  ],
 );
 
 /** Staff y planilleros del torneo. */

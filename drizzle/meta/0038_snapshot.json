@@ -1,5 +1,5 @@
 {
-  "id": "aa4e4b6b-3357-4b58-bf2d-dd53abcb5bae",
+  "id": "6156a43f-dfcd-442e-b17f-8d47bf8619a9",
   "prevId": "a1353c57-d701-42df-b2b5-09ca3817d5ad",
   "version": "7",
   "dialect": "postgresql",
@@ -7603,6 +7603,13 @@
       "name": "torneo_codigos_canjes",
       "schema": "",
       "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
         "codigo_id": {
           "name": "codigo_id",
           "type": "uuid",
@@ -7615,6 +7622,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "equipo_id": {
+          "name": "equipo_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "canjeado_en": {
           "name": "canjeado_en",
           "type": "timestamp with time zone",
@@ -7623,7 +7636,52 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "torneo_codigos_canjes_usuario_key": {
+          "name": "torneo_codigos_canjes_usuario_key",
+          "columns": [
+            {
+              "expression": "codigo_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "usuario_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"torneo_codigos_canjes\".\"equipo_id\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "torneo_codigos_canjes_equipo_key": {
+          "name": "torneo_codigos_canjes_equipo_key",
+          "columns": [
+            {
+              "expression": "codigo_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "equipo_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"torneo_codigos_canjes\".\"equipo_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "torneo_codigos_canjes_codigo_id_torneo_codigos_id_fk": {
           "name": "torneo_codigos_canjes_codigo_id_torneo_codigos_id_fk",
@@ -7650,17 +7708,22 @@
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
+        },
+        "torneo_codigos_canjes_equipo_id_equipos_id_fk": {
+          "name": "torneo_codigos_canjes_equipo_id_equipos_id_fk",
+          "tableFrom": "torneo_codigos_canjes",
+          "tableTo": "equipos",
+          "columnsFrom": [
+            "equipo_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
-      "compositePrimaryKeys": {
-        "torneo_codigos_canjes_codigo_id_usuario_id_pk": {
-          "name": "torneo_codigos_canjes_codigo_id_usuario_id_pk",
-          "columns": [
-            "codigo_id",
-            "usuario_id"
-          ]
-        }
-      },
+      "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},

@@ -59,10 +59,11 @@ CREATE TABLE "torneo_codigos" (
 );
 --> statement-breakpoint
 CREATE TABLE "torneo_codigos_canjes" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"codigo_id" uuid NOT NULL,
 	"usuario_id" uuid NOT NULL,
-	"canjeado_en" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "torneo_codigos_canjes_codigo_id_usuario_id_pk" PRIMARY KEY("codigo_id","usuario_id")
+	"equipo_id" uuid,
+	"canjeado_en" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE "torneo_fases" (
@@ -265,6 +266,7 @@ ALTER TABLE "torneo_codigos" ADD CONSTRAINT "torneo_codigos_categoria_id_torneo_
 ALTER TABLE "torneo_codigos" ADD CONSTRAINT "torneo_codigos_creado_por_usuarios_id_fk" FOREIGN KEY ("creado_por") REFERENCES "public"."usuarios"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "torneo_codigos_canjes" ADD CONSTRAINT "torneo_codigos_canjes_codigo_id_torneo_codigos_id_fk" FOREIGN KEY ("codigo_id") REFERENCES "public"."torneo_codigos"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "torneo_codigos_canjes" ADD CONSTRAINT "torneo_codigos_canjes_usuario_id_usuarios_id_fk" FOREIGN KEY ("usuario_id") REFERENCES "public"."usuarios"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "torneo_codigos_canjes" ADD CONSTRAINT "torneo_codigos_canjes_equipo_id_equipos_id_fk" FOREIGN KEY ("equipo_id") REFERENCES "public"."equipos"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "torneo_fases" ADD CONSTRAINT "torneo_fases_categoria_id_torneo_categorias_id_fk" FOREIGN KEY ("categoria_id") REFERENCES "public"."torneo_categorias"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "torneo_grupos" ADD CONSTRAINT "torneo_grupos_fase_id_torneo_fases_id_fk" FOREIGN KEY ("fase_id") REFERENCES "public"."torneo_fases"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "torneo_grupos_equipos" ADD CONSTRAINT "torneo_grupos_equipos_grupo_id_torneo_grupos_id_fk" FOREIGN KEY ("grupo_id") REFERENCES "public"."torneo_grupos"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -304,6 +306,8 @@ ALTER TABLE "usuarios_organizadores" ADD CONSTRAINT "usuarios_organizadores_orga
 ALTER TABLE "usuarios_torneos" ADD CONSTRAINT "usuarios_torneos_usuario_id_usuarios_id_fk" FOREIGN KEY ("usuario_id") REFERENCES "public"."usuarios"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "usuarios_torneos" ADD CONSTRAINT "usuarios_torneos_torneo_id_torneos_id_fk" FOREIGN KEY ("torneo_id") REFERENCES "public"."torneos"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "idx_torneo_codigos_torneo" ON "torneo_codigos" USING btree ("torneo_id","proposito");--> statement-breakpoint
+CREATE UNIQUE INDEX "torneo_codigos_canjes_usuario_key" ON "torneo_codigos_canjes" USING btree ("codigo_id","usuario_id") WHERE "torneo_codigos_canjes"."equipo_id" is null;--> statement-breakpoint
+CREATE UNIQUE INDEX "torneo_codigos_canjes_equipo_key" ON "torneo_codigos_canjes" USING btree ("codigo_id","equipo_id") WHERE "torneo_codigos_canjes"."equipo_id" is not null;--> statement-breakpoint
 CREATE INDEX "idx_torneo_grupos_equipos_inscripcion" ON "torneo_grupos_equipos" USING btree ("inscripcion_id");--> statement-breakpoint
 CREATE INDEX "idx_torneo_inscripciones_categoria" ON "torneo_inscripciones" USING btree ("categoria_id","estado");--> statement-breakpoint
 CREATE INDEX "idx_torneo_inscripciones_invitacion" ON "torneo_inscripciones" USING btree ("invitacion_id");--> statement-breakpoint

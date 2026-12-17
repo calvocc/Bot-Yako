@@ -1,6 +1,6 @@
 import { type INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import request from 'supertest';
 import type { App } from 'supertest/types';
 import { AcademiasService } from '../src/academias/academias.service';
@@ -12,7 +12,7 @@ import { ConversacionModule } from '../src/conversacion/conversacion.module';
 import { RedisModule } from '../src/core/redis/redis.module';
 import { DbModule } from '../src/db/db.module';
 import { DbService } from '../src/db/db.service';
-import { usuarios } from '../src/db/schema';
+import { organizadores, usuarios, usuariosOrganizadores } from '../src/db/schema';
 import { EquiposService } from '../src/equipos/equipos.service';
 import { FacturacionModule } from '../src/facturacion.module';
 import { IdentidadModule } from '../src/identidad/identidad.module';
@@ -624,6 +624,189 @@ describe('Campeonatos: pasos 1 y 2 (e2e)', () => {
       await enviar('post', `/torneos/${torneoId}/categorias`, tokenAdmin, {
         nombre: 'Sub-15',
       }).expect(409);
+    });
+  });
+
+  describe('revisión: casos borde', () => {
+    let tid: string;
+    let cat: string;
+    const token = (enlace: string) => enlace.split('/').pop() as string;
+    const responder = (t: string, aceptar: boolean) =>
+      request(servidor())
+        .post(`/api/v1/torneo-invitaciones/${t}/responder`)
+        .send({ aceptar })
+        .expect(200);
+
+    beforeAll(async () => {
+      tid = b(
+        await enviar('post', '/torneos', tokenAdmin, {
+          academiaId,
+          nombre: 'TOR Revisión',
+        }).expect(201),
+      ).id;
+      cat = b(
+        await enviar('post', `/torneos/${tid}/categorias`, tokenAdmin, {
+          nombre: 'Sub-12',
+          anioNacimientoDesde: 2016,
+          anioNacimientoHasta: 2017,
+        }).expect(201),
+      ).id;
+    });
+
+    it('un PATCH vacío no falla y quitar un límite de años con null funciona', async () => {
+      await enviar('patch', `/torneos/${tid}/categorias/${cat}`, tokenAdmin, {}).expect(200);
+      const r = await enviar('patch', `/torneos/${tid}/categorias/${cat}`, tokenAdmin, {
+        anioNacimientoDesde: null,
+        anioNacimientoHasta: 2015,
+      }).expect(200);
+      expect(b(r)).toMatchObject({ anioNacimientoDesde: null, anioNacimientoHasta: 2015 });
+
+      const inv = filas(
+        await enviar('post', `/torneos/${tid}/invitaciones`, tokenAdmin, {
+          equipos: [{ nombreEquipo: 'Vacío FC', categoriaIds: [cat] }],
+        }).expect(201),
+      )[0];
+      await enviar('patch', `/torneos/${tid}/invitaciones/${inv.id}`, tokenAdmin, {}).expect(200);
+      const [i] = filas<InscripcionR>(
+        await get(`/torneos/${tid}/inscripciones`, tokenAdmin).expect(200),
+      );
+      const r2 = await enviar('patch', `/torneos/${tid}/inscripciones/${i.id}`, tokenAdmin, {});
+      expect(r2.status).toBe(200);
+      expect(b(r2).estado).toBe('pendiente');
+    });
+
+    it('invitar con una academia que no existe responde 404, no 500', async () => {
+      await enviar('post', `/torneos/${tid}/invitaciones`, tokenAdmin, {
+        equipos: [
+          {
+            nombreEquipo: 'Fantasma',
+            academiaId: '00000000-0000-4000-8000-000000000000',
+            categoriaIds: [cat],
+          },
+        ],
+      }).expect(404);
+    });
+
+    it('aceptar después de rechazar devuelve las inscripciones a pendiente', async () => {
+      const inv = filas(
+        await enviar('post', `/torneos/${tid}/invitaciones`, tokenAdmin, {
+          equipos: [{ nombreEquipo: 'Indecisos FC', categoriaIds: [cat] }],
+        }).expect(201),
+      )[0];
+      await responder(token(inv.enlace), false);
+      const estado = async () =>
+        de(
+          filas<InscripcionR>(await get(`/torneos/${tid}/inscripciones`, tokenAdmin).expect(200)),
+          'Indecisos FC',
+        ).estado;
+      expect(await estado()).toBe('no_participa');
+      await responder(token(inv.enlace), true);
+      expect(await estado()).toBe('pendiente');
+    });
+
+    it('eliminación directa sin confirmados guarda el formato igual', async () => {
+      const ruta = `/torneos/${tid}/categorias/${cat}/fases`;
+      await enviar('put', ruta, tokenAdmin, { formato: { inicio: 'directo' } }).expect(200);
+      const r = b(await get(ruta, tokenAdmin).expect(200));
+      expect(r.formato).toMatchObject({ inicio: 'directo' });
+    });
+
+    it('una plantilla que no se puede aplicar no queda creada a medias', async () => {
+      const antes = filas(await get(`/torneo-plantillas?academiaId=${academiaId}`, tokenAdmin));
+      await enviar('post', '/torneo-plantillas', tokenAdmin, {
+        academiaId,
+        nombre: 'TOR A medias',
+        torneoId: tid,
+        categoriaId: cat,
+        // La segunda es de otro torneo: falla y no se escribe nada.
+        aplicarA: [cat, cat, sub9],
+      }).expect(404);
+      const despues = filas(await get(`/torneo-plantillas?academiaId=${academiaId}`, tokenAdmin));
+      expect(despues).toHaveLength(antes.length);
+
+      const r = await enviar('post', '/torneo-plantillas', tokenAdmin, {
+        academiaId,
+        nombre: 'TOR Directa',
+        torneoId: tid,
+        categoriaId: cat,
+        aplicarA: [cat, cat],
+      }).expect(201);
+      expect(b(r)).toMatchObject({ vecesUsada: 1, aplicadaA: [cat] });
+    });
+
+    it('el enlace abierto cuenta equipos y no sirve con el torneo en curso', async () => {
+      const codigo = b(
+        await enviar('post', `/torneos/${tid}/codigos`, tokenAdmin, {
+          proposito: 'equipo',
+          usosMaximos: 1,
+        }).expect(201),
+      ).codigo;
+      const equipos = app.get(EquiposService);
+      const segundo = (
+        await equipos.crear(
+          otraAcademiaId,
+          'Halcones B',
+          { cantidadTiempos: 2, minutosPorTiempo: 25 },
+          await nuevoUsuario('TOR Creador'),
+        )
+      ).id;
+      await enviar('post', '/torneos/canjear', tokenOtro, {
+        codigo,
+        equipoId: equipoOtra,
+        categoriaIds: [cat],
+      }).expect(200);
+      // Un solo uso: el mismo admin no inscribe un segundo equipo.
+      await enviar('post', '/torneos/canjear', tokenOtro, {
+        codigo,
+        equipoId: segundo,
+        categoriaIds: [cat],
+      }).expect(409);
+
+      const otro = b(
+        await enviar('post', `/torneos/${tid}/codigos`, tokenAdmin, { proposito: 'equipo' }).expect(
+          201,
+        ),
+      ).codigo;
+      await db.db.execute(sql`update torneos set estado = 'en_curso' where id = ${tid}`);
+      await enviar('post', '/torneos/canjear', tokenOtro, {
+        codigo: otro,
+        equipoId: segundo,
+        categoriaIds: [cat],
+      }).expect(409);
+      // Un torneo en curso no vuelve a inscripción ni a borrador.
+      await enviar('patch', `/torneos/${tid}`, tokenAdmin, { estado: 'inscripcion' }).expect(409);
+      await enviar('patch', `/torneos/${tid}`, tokenAdmin, { estado: 'borrador' }).expect(409);
+    });
+
+    it('una cuenta de organizador en solo lectura no edita su torneo', async () => {
+      const [org] = await db.db
+        .insert(organizadores)
+        .values({ nombre: 'TOR Liga del Sur' })
+        .returning({ id: organizadores.id });
+      try {
+        const yo = await nuevoUsuario('TOR Organizadora');
+        await db.db.insert(usuariosOrganizadores).values({ usuarioId: yo, organizadorId: org.id });
+        const t = (await app.get(SesionesService).crear(yo, 'academia')).token;
+        const torneo = b(
+          await enviar('post', '/torneos', t, {
+            organizadorId: org.id,
+            nombre: 'TOR Copa del Sur',
+          }).expect(201),
+        ).id;
+        await enviar('patch', `/torneos/${torneo}`, t, { descripcion: 'Activa' }).expect(200);
+        await db.db
+          .update(organizadores)
+          .set({ estado: 'solo_lectura' })
+          .where(eq(organizadores.id, org.id));
+        await enviar('patch', `/torneos/${torneo}`, t, { descripcion: 'Bloqueada' }).expect(403);
+        await enviar('post', `/torneos/${torneo}/categorias`, t, { nombre: 'Sub-8' }).expect(403);
+        expect(filas(await get('/torneos', t).expect(200))[0]).toMatchObject({
+          rol: 'organizador',
+        });
+      } finally {
+        await db.db.execute(sql`delete from torneos where organizador_id = ${org.id}`);
+        await db.db.delete(organizadores).where(eq(organizadores.id, org.id));
+      }
     });
   });
 });

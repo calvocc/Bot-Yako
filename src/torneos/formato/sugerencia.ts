@@ -37,12 +37,20 @@ export interface Sugerencia {
 
 const formato = (f: Partial<Formato> & Pick<Formato, 'inicio'>): Formato => formatoSchema.parse(f);
 
-/** Cuántos grupos de 4 (o de 5 si no da exacto). */
+/** Máximo de grupos que admite el formato (`formatoSchema.grupos`). */
+const MAX_GRUPOS = 16;
+
+/**
+ * Cuántos grupos de 4 (o de 5 si no da exacto), entre 1 y 16. Con más de 80
+ * equipos los grupos quedan más grandes: 16 es el tope del formato.
+ */
 export function gruposDeCuatroOCinco(n: number): number {
-  if (n % 4 === 0) return n / 4;
-  if (n % 5 === 0) return n / 5;
+  const acotar = (g: number) => Math.max(1, Math.min(MAX_GRUPOS, g));
+  if (n < 4) return 1;
+  if (n % 4 === 0) return acotar(n / 4);
+  if (n % 5 === 0) return acotar(n / 5);
   const g = Math.floor(n / 4);
-  return Math.ceil(n / g) <= 5 ? g : Math.ceil(n / 4);
+  return acotar(Math.ceil(n / g) <= 5 ? g : Math.ceil(n / 4));
 }
 
 function candidatas(n: number): [PlantillaYako, string, Formato][] {

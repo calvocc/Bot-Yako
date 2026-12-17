@@ -233,6 +233,15 @@ describe('sugerirFormato (§5.0)', () => {
     expect(s.opciones[2].plantilla).toBe('eliminacion_directa');
   });
 
+  it('con muchos equipos no pasa de 16 grupos (el tope del formato)', () => {
+    for (const n of [68, 72, 80, 81, 100, 256]) {
+      const s = sugerirFormato(n);
+      expect(s.opciones.length).toBeGreaterThan(0);
+      for (const o of s.opciones) expect(o.formato.grupos).toBeLessThanOrEqual(16);
+    }
+    expect(sugerirFormato(68).opciones[0].formato.grupos).toBe(16);
+  });
+
   it('grupos de 5 cuando no da exacto en 4', () => {
     expect(sugerirFormato(15).opciones[0].formato.grupos).toBe(3);
     expect(sugerirFormato(11).opciones[0].formato.grupos).toBe(3);
