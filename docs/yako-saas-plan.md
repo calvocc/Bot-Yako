@@ -67,7 +67,7 @@ El diseño está publicado en un artifact (lienzo de diseño): https://claude.ai
 3. **Producción y la regla de la sección 0.** `yako-bot` aplica las migraciones al arrancar, así que de la 0028 a la 0037 ya corrieron (o correrán al desplegar) en producción. Sacar ya un `pg_dump` completo (guardado fuera de Dokploy y Supabase, con prueba de restauración) y repetirlo antes de cada migración nueva. **Confirmar si se sacó el `pg_dump` antes de que corrieran la 0036 y la 0037**; si no se sacó, sacarlo ya.
 4. **Wompi**: pago en línea de la factura de Yako (cuenta de Yako) y de las mensualidades (cuenta de cada academia). Se activa cuando haya cuenta.
 5. **Creación de partidos con IA (mejora bot):** interpretar solicitudes en lenguaje natural para crear partidos completando los campos provistos y pidiendo solo lo faltante.
-6. **Fase 4, campeonatos**: documento aprobado (`docs/plan-torneos-saas.md`); falta aprobar el diseño de las pantallas antes del código.
+6. **Fase 4, campeonatos**: documento y diseño de pantallas aprobados (`docs/plan-torneos-saas.md`). La entrega 4A va en partes; la 4A-1 (modelo, formato y API de los pasos 1 y 2) está en revisión.
 7. **Transversal y valores por definir**: aunque ya quedó la tabla y el flujo de consentimiento Ley 1581 para encuestas y datos (`autorizaciones_acudiente`, Telegram y `/familia` en `#90`/`#91`/`yako-panel#9`), faltan el documento formal revisado con abogado, la política de privacidad, términos, aceptación en onboarding (`/invitarjugador`), exportar/borrar datos y los valores definitivos de la sección 4.
 8. **Prototipo de Retención:** la sección 3j dice que el prototipo visual se aprobó, pero el lienzo de diseño no tiene pantallas de Retención ni de encuestas. Si está en otro artifact, enlazarlo aquí.
 
@@ -208,7 +208,7 @@ Sigue la hoja de ruta del doc (sección 12) partida en entregas que se pueden us
 
 ### Fase 4: Campeonatos y organizadores aliados
 
-> **Documento redefinido el 17 de diciembre de 2026 (`docs/plan-torneos-saas.md`); **aprobado por el usuario el mismo día**; falta aprobar el diseño de las pantallas.** Decisiones:
+> **Documento redefinido el 17 de diciembre de 2026 (`docs/plan-torneos-saas.md`); **aprobado por el usuario el mismo día**, igual que el diseño de las pantallas. En construcción: 4A-1 en revisión.** Decisiones:
 >
 > - crean torneos tanto las academias como las cuentas de organizador;
 > - todos los equipos entran con código; las academias que no usan Yako entran como **invitadas**, con prueba de 30 días y luego plan invitado gratis limitado al equipo del torneo;

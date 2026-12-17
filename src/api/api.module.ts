@@ -14,6 +14,7 @@ import { IaModule } from '../ia/ia.module';
 import { IdentidadModule } from '../identidad/identidad.module';
 import { OrganizacionModule } from '../organizacion.module';
 import { RetencionModule } from '../retencion.module';
+import { TorneosModule } from '../torneos/torneos.module';
 import { AcademiaController } from './academia.controller';
 import { AccesoService } from './acceso.service';
 import { AutenticadoGuard } from './autenticado.guard';
@@ -30,6 +31,8 @@ import { OpenApiController } from './openapi.controller';
 import { PanelService } from './panel.service';
 import { RetencionApiController } from './retencion.controller';
 import { SesionesService } from './sesiones.service';
+import { TorneoInvitacionController } from './torneo-invitacion.controller';
+import { TorneosController } from './torneos.controller';
 import { YoController } from './yo.controller';
 
 /**
@@ -49,6 +52,7 @@ import { YoController } from './yo.controller';
     EntrenamientosModule,
     IaModule,
     RetencionModule,
+    TorneosModule,
   ],
   controllers: [
     YoController,
@@ -60,6 +64,8 @@ import { YoController } from './yo.controller';
     IaAcademiaController,
     RetencionApiController,
     InvitadosAuthController,
+    TorneosController,
+    TorneoInvitacionController,
     OpenApiController,
   ],
   providers: [

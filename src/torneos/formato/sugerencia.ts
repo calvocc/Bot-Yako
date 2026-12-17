@@ -128,7 +128,7 @@ export function sugerirFormato(equipos: number, disponible: Disponibilidad = {})
   }
   const aviso =
     primera === -1
-      ? 'Ninguna opción cabe en tus fechas: agrega fechas o canchas, o ajusta el formato.'
+      ? `Ninguna opción cabe en tus fechas. ${opciones[0].motivo} Agrega fechas o canchas, o ajusta el formato.`
       : primera > 0
         ? `La opción habitual no cabe: ${opciones[1].motivo}`
         : null;

@@ -67,6 +67,17 @@ describe('documentoOpenApi', () => {
       '/academias/{academiaId}/retencion/familias/{semaforoId}/seguimientos',
       '/academias/{academiaId}/retencion/recalcular',
       '/academias/{academiaId}/retencion/configuracion',
+      '/torneos',
+      '/torneos/{id}',
+      '/torneos/{id}/categorias/{cid}',
+      '/torneos/{id}/invitaciones',
+      '/torneo-invitaciones/{token}',
+      '/torneos/{id}/inscripciones/{iid}',
+      '/torneos/{id}/inscripciones/{iid}/pagos',
+      '/torneos/canjear',
+      '/torneos/{id}/categorias/{cid}/sugerencia',
+      '/torneos/{id}/categorias/{cid}/fases',
+      '/torneo-plantillas',
       '/openapi.json',
     ];
 
