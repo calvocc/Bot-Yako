@@ -462,6 +462,13 @@ export const torneoPartidos = pgTable(
       { onDelete: 'set null' },
     ),
     siguienteLado: text('siguiente_lado'),
+    /** El número P del esquema de llaves (P1, P2…); nulo en grupos. */
+    llave: smallint('llave'),
+    /** El partido de vuelta de un cruce a ida y vuelta. */
+    vuelta: boolean('vuelta').notNull().default(false),
+    /** "Ganador P3", "1.º A"… mientras no se sabe quién juega. */
+    etiquetaLocal: text('etiqueta_local'),
+    etiquetaVisitante: text('etiqueta_visitante'),
     estado: estadoPartidoTorneoEnum('estado').notNull().default('pendiente_equipos'),
     golesLocal: smallint('goles_local'),
     golesVisitante: smallint('goles_visitante'),
