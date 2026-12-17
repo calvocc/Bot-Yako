@@ -414,8 +414,14 @@ export class TorneosService {
     const categorias = await tx
       .select()
       .from(torneoCategorias)
-      .where(eq(torneoCategorias.torneoId, origenId));
-    for (const c of categorias) {
+      .where(eq(torneoCategorias.torneoId, origenId))
+      .orderBy(
+        asc(torneoCategorias.orden),
+        asc(torneoCategorias.creadoEn),
+        asc(torneoCategorias.id),
+      );
+    // En una transacción todas comparten `creado_en`: el orden va explícito.
+    for (const [i, c] of categorias.entries()) {
       const [nueva] = await tx
         .insert(torneoCategorias)
         .values({
@@ -428,7 +434,7 @@ export class TorneosService {
           cantidadTiempos: c.cantidadTiempos,
           minutosPorTiempo: c.minutosPorTiempo,
           soloAlDia: c.soloAlDia,
-          orden: c.orden,
+          orden: i,
         })
         .returning({ id: torneoCategorias.id });
       const fases = await tx.select().from(torneoFases).where(eq(torneoFases.categoriaId, c.id));
@@ -440,7 +446,8 @@ export class TorneosService {
             tipo: f.tipo,
             copaOrden: f.copaOrden,
             copaNombre: f.copaNombre,
-            config: f.config,
+            // Los equipos no se copian: tampoco el reparto ni la foto de inscritos.
+            config: { ...(f.config as object), reparto: undefined, inscritos: undefined },
           })),
         );
       }
@@ -594,7 +601,15 @@ export class TorneosService {
     try {
       const [c] = await this.db.db
         .insert(torneoCategorias)
-        .values({ ...datos, pasoActual: 1, torneoId, nombre: datos.nombre.trim() })
+        .values({
+          ...datos,
+          pasoActual: 1,
+          torneoId,
+          nombre: datos.nombre.trim(),
+          // Al final de la lista, también después de copiar un torneo.
+          orden: sql`(select coalesce(max(${torneoCategorias.orden}) + 1, 0)
+            from ${torneoCategorias} where ${torneoCategorias.torneoId} = ${torneoId})`,
+        })
         .returning();
       return this.vistaCategoria(c);
     } catch (e) {

@@ -32,7 +32,6 @@ export const textos = {
   },
 
   torneo: {
-    preguntaEquipo: '¿De qué equipo?',
     sinPartidos: () => 'Ese equipo no tiene partidos de torneo publicados.',
     titulo: (torneo: string) => `🏆 ${torneo}`,
     linea: (p: LineaPartidoTorneo) =>

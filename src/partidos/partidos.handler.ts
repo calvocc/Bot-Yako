@@ -19,9 +19,10 @@ import { EquiposService } from '../equipos/equipos.service';
 import { MembresiasService } from '../identidad/membresias.service';
 import { textos as textosComunes } from '../textos/comunes';
 import { textos } from '../textos/partidos';
-import { describirFecha } from './fechas';
+import { textos as textosTorneo } from '../textos/torneos';
+import { describirFecha, hoyLocal } from './fechas';
 import { describirMarcador, type Partido } from './partido.mapper';
-import { PartidosService } from './partidos.service';
+import { type PartidoDeTorneo, PartidosService } from './partidos.service';
 
 @Injectable()
 export class PartidosHandler {
@@ -102,6 +103,56 @@ export class PartidosHandler {
       texto: bloques.join('\n\n'),
       botones: [botonComando('nuevopartido', textos.listar.botonCrearPartido)],
     };
+  }
+
+  /**
+   * `/torneo` — los partidos de torneo de cada equipo del usuario: primero
+   * los próximos, con hora y cancha; después los últimos jugados.
+   */
+  async torneo(usuarioId?: string): Promise<RespuestaBot> {
+    if (!usuarioId) return { texto: textosComunes.primeroUsaStart() };
+
+    const equipos = await this.membresias.equiposDe(usuarioId);
+
+    if (equipos.length === 0) return respuestaSinEquipos();
+
+    const hoy = hoyLocal();
+    const t = textosTorneo.torneo;
+    const bloques: string[] = [];
+
+    for (const equipo of equipos) {
+      const lista = await this.partidos.deTorneoDe(equipo.equipoId);
+
+      if (lista.length === 0) {
+        bloques.push(`*${equipo.equipoNombre}*\n${t.sinPartidos()}`);
+        continue;
+      }
+
+      const porTorneo = new Map<string, PartidoDeTorneo[]>();
+      for (const p of lista) porTorneo.set(p.torneo, [...(porTorneo.get(p.torneo) ?? []), p]);
+
+      const partes = [`*${equipo.equipoNombre}*`];
+      for (const [torneo, deEste] of porTorneo) {
+        const proximos = deEste.filter((p) => p.estado !== 'cerrado' && p.fecha >= hoy);
+        const jugados = deEste.filter((p) => p.estado === 'cerrado').slice(-5);
+        const linea = (p: PartidoDeTorneo, conMarcador: boolean) =>
+          t.linea({
+            fecha: describirFecha(p.fecha, hoy),
+            hora: p.hora,
+            rival: conMarcador ? `${p.rival} ${p.marcador}` : p.rival,
+            lugar: p.lugar,
+            etapa: p.etapa,
+            estado: p.estado === 'en_progreso' ? '🔴 en juego' : '',
+          });
+        partes.push(t.titulo(torneo));
+        if (proximos.length)
+          partes.push(t.proximos, ...proximos.slice(0, 10).map((p) => linea(p, false)));
+        if (jugados.length) partes.push(t.jugados, ...jugados.map((p) => linea(p, true)));
+      }
+      bloques.push(partes.join('\n'));
+    }
+
+    return { texto: bloques.join('\n\n') };
   }
 
   private linea(partido: Partido): string {

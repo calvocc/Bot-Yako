@@ -50,6 +50,23 @@ const jsonBody = (schema: Record<string, unknown>) => ({
   content: { 'application/json': { schema } },
 });
 
+/** Disponibilidad de una cancha: `[{ dia, desde, hasta }]`. */
+const FRANJAS = {
+  type: 'array',
+  items: {
+    type: 'object',
+    required: ['dia', 'desde', 'hasta'],
+    properties: {
+      dia: {
+        type: 'string',
+        enum: ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'],
+      },
+      desde: { type: 'string', pattern: '^\\d{2}:\\d{2}$' },
+      hasta: { type: 'string', pattern: '^\\d{2}:\\d{2}$' },
+    },
+  },
+};
+
 export function documentoOpenApi(): DocumentoOpenApi {
   return {
     openapi: '3.1.0',
@@ -1212,6 +1229,96 @@ export function documentoOpenApi(): DocumentoOpenApi {
           parameters: [paramUuid('id'), paramUuid('canchaId')],
           responses: { '204': { description: 'Quitada' } },
         },
+        patch: {
+          summary: 'Días y franjas en que se puede jugar en la cancha (staff, paso 4)',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('id'), paramUuid('canchaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['disponibilidad'],
+            properties: { disponibilidad: FRANJAS },
+          }),
+          responses: { '200': { description: 'OK' }, '400': { description: 'Franja inválida' } },
+        },
+      },
+      '/torneos/{id}/calendario/generar': {
+        post: {
+          summary:
+            'Genera grupos y partidos (llaves incluidas) de las categorías con formato y los agenda en las canchas (staff)',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('id')],
+          requestBody: jsonBody({
+            type: 'object',
+            properties: {
+              categoriaIds: { type: 'array', items: { type: 'string', format: 'uuid' } },
+              duracionMinutos: { type: 'integer', minimum: 15, maximum: 240 },
+              disponibilidad: FRANJAS,
+            },
+          }),
+          responses: {
+            '200': { description: 'El calendario (como GET /calendario)' },
+            '400': { description: 'Sin fechas del torneo o sin formato' },
+            '409': { description: 'Ya publicado, o el reparto manual quedó desactualizado' },
+          },
+        },
+      },
+      '/torneos/{id}/calendario': {
+        get: {
+          summary:
+            'La grilla: partidos por fecha, cancha y hora, los sin programar y los choques (planillero)',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [
+            paramUuid('id'),
+            {
+              name: 'fecha',
+              in: 'query' as const,
+              required: false,
+              schema: { type: 'string', format: 'date' },
+            },
+          ],
+          responses: { '200': { description: 'OK' } },
+        },
+      },
+      '/torneos/{id}/calendario/publicar': {
+        post: {
+          summary:
+            'Publica el calendario: cada equipo de Yako recibe sus partidos y un aviso (staff)',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('id')],
+          requestBody: jsonBody({
+            type: 'object',
+            properties: {
+              categoriaIds: { type: 'array', items: { type: 'string', format: 'uuid' } },
+            },
+          }),
+          responses: { '200': { description: 'Cuántas fases, partidos y filas de equipos' } },
+        },
+      },
+      '/torneos/{id}/partidos/{pid}': {
+        patch: {
+          summary:
+            'Mueve un partido (o lo deja sin programar con las tres en nulo); responde los choques. Si está publicado, avisa a los equipos',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('id'), paramUuid('pid')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['fecha', 'hora', 'canchaId'],
+            properties: {
+              fecha: { type: ['string', 'null'], format: 'date' },
+              hora: { type: ['string', 'null'], pattern: '^\\d{2}:\\d{2}$' },
+              canchaId: { type: ['string', 'null'], format: 'uuid' },
+            },
+          }),
+          responses: {
+            '200': { description: 'El partido y sus choques' },
+            '409': { description: 'Ya se jugó' },
+          },
+        },
       },
       '/torneos/{id}/categorias': {
         post: {
@@ -1327,6 +1434,58 @@ export function documentoOpenApi(): DocumentoOpenApi {
             { name: 'token', in: 'path' as const, required: true, schema: { type: 'string' } },
           ],
           responses: { '200': { description: 'Invitación' }, '404': { description: 'No existe' } },
+        },
+      },
+      '/torneo-invitaciones/{token}/equipos': {
+        get: {
+          summary:
+            'Con sesión de admin de la academia invitada: sus categorías y los equipos de Yako que puede elegir',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [
+            { name: 'token', in: 'path' as const, required: true, schema: { type: 'string' } },
+          ],
+          responses: { '200': { description: 'OK' }, '403': { description: 'Otra academia' } },
+        },
+        post: {
+          summary:
+            'Elige con qué equipos juega cada categoría, con nombre propio; los extra quedan como inscripciones pendientes',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [
+            { name: 'token', in: 'path' as const, required: true, schema: { type: 'string' } },
+          ],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['categorias'],
+            properties: {
+              categorias: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  required: ['categoriaId', 'equipos'],
+                  properties: {
+                    categoriaId: { type: 'string', format: 'uuid' },
+                    equipos: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        required: ['equipoId', 'nombre'],
+                        properties: {
+                          equipoId: { type: 'string', format: 'uuid' },
+                          nombre: { type: 'string' },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          }),
+          responses: {
+            '200': { description: 'Lo que devuelve el GET' },
+            '409': { description: 'Equipo ya inscrito o inscripción cerrada' },
+          },
         },
       },
       '/torneo-invitaciones/{token}/responder': {
@@ -1477,7 +1636,8 @@ export function documentoOpenApi(): DocumentoOpenApi {
       },
       '/torneos/{id}/categorias/{cid}/fases': {
         get: {
-          summary: 'Formato guardado de la categoría y su esquema',
+          summary:
+            'Formato guardado de la categoría, su esquema, el reparto en grupos y el aviso si cambiaron los confirmados',
           tags: ['Campeonatos'],
           security: SEGURIDAD_SESION,
           parameters: [

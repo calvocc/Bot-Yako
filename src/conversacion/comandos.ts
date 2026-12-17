@@ -85,6 +85,7 @@ export const COMANDOS: readonly DefinicionComando[] = [
   },
   { nombre: 'nuevopartido', descripcion: '🆚 Crear un partido', rolMinimo: 'editor' },
   { nombre: 'partidos', descripcion: '🗓️ Ver los últimos partidos', rolMinimo: 'viewer' },
+  { nombre: 'torneo', descripcion: '🏆 Ver los partidos de torneo', rolMinimo: 'viewer' },
   { nombre: 'cargar', descripcion: '🔴 Cargar eventos de un partido', rolMinimo: 'editor' },
   {
     nombre: 'finalizar',

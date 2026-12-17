@@ -17,6 +17,7 @@ import { EquiposService } from '../src/equipos/equipos.service';
 import { FacturacionModule } from '../src/facturacion.module';
 import { IdentidadModule } from '../src/identidad/identidad.module';
 import { OrganizacionModule } from '../src/organizacion.module';
+import { PartidosHandler } from '../src/partidos/partidos.handler';
 import { PartidosService } from '../src/partidos/partidos.service';
 
 /**
@@ -68,6 +69,7 @@ describe('Campeonatos: calendario (e2e)', () => {
   let equipoA: string;
   let equipoB: string;
   let tokenAdmin: string;
+  let usuarioHalcones: string;
   let tokenHalcones: string;
   let tokenExtrano: string;
   let torneoId: string;
@@ -134,6 +136,7 @@ describe('Campeonatos: calendario (e2e)', () => {
     const formato = { cantidadTiempos: 2, minutosPorTiempo: 25 };
     const admin = await nuevoUsuario('CAL Marta');
     const halcones = await nuevoUsuario('CAL Pedro');
+    usuarioHalcones = halcones;
     const extrano = await nuevoUsuario('CAL Extraño');
 
     academiaId = (await academias.crear('CAL Semillas')).id;
@@ -344,6 +347,13 @@ describe('Campeonatos: calendario (e2e)', () => {
     // Los de torneo futuros no aparecen en /cargar.
     const abiertos = await app.get(PartidosService).abiertosDe(equipoA);
     expect(abiertos).toHaveLength(0);
+
+    // /torneo en el bot: los próximos, con hora, cancha y etapa.
+    const bot = await app.get(PartidosHandler, { strict: false }).torneo(usuarioHalcones);
+    expect(bot.texto).toContain('🏆 CAL Copa Sabatina');
+    expect(bot.texto).toContain('Próximos');
+    expect(bot.texto).toContain('Tabla · Fecha');
+    expect(bot.texto).toContain('Unidad Norte, Cancha');
 
     // Regenerar después de publicar: 409.
     await enviar('post', `/torneos/${torneoId}/calendario/generar`, tokenAdmin).expect(409);

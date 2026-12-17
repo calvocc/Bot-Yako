@@ -34,6 +34,7 @@ import {
   choques,
   type Disponibilidad,
   disponibilidadSchema,
+  etapaDeTorneo,
   type PartidoEnGrilla,
   type PartidoPorAgendar,
   planDePartidos,
@@ -43,8 +44,6 @@ import { TorneosService } from './torneos.service';
 
 /** Turno de cancha por defecto al generar, en minutos. */
 const DURACION_POR_DEFECTO = 60;
-
-const NOMBRE_RONDA = ['Final', 'Semifinal', 'Cuartos', 'Octavos', 'Dieciseisavos'];
 
 /** `HH:MM:SS` de Postgres a `HH:MM`. */
 const hhmm = (h: string | null): string | null => (h ? h.slice(0, 5) : null);
@@ -439,7 +438,7 @@ export class CalendarioService {
     return visibles.map((f) => ({
       id: f.p.id,
       categoria: { id: f.categoriaId, nombre: f.categoria },
-      etapa: CalendarioService.etapa({
+      etapa: etapaDeTorneo({
         tipo: f.faseTipo,
         copaNombre: (copasPorCategoria.get(f.categoriaId)?.size ?? 0) > 1 ? f.copaNombre : null,
         grupo: f.grupo,
@@ -461,25 +460,6 @@ export class CalendarioService {
       estado: f.p.estado,
       publicado: f.faseEstado !== 'borrador',
     }));
-  }
-
-  /** "Grupo A · Fecha 2", "Copa Oro · Semifinal (ida)", "Tercer puesto". */
-  static etapa(e: {
-    tipo: 'grupos' | 'llaves';
-    copaNombre: string | null;
-    grupo: string | null;
-    ronda: number;
-    rondas: number;
-    tercerPuesto: boolean;
-    vuelta: boolean;
-    idaVuelta: boolean;
-  }): string {
-    if (e.tipo === 'grupos') return `${e.grupo ?? 'Grupos'} · Fecha ${e.ronda}`;
-    const ronda = e.tercerPuesto
-      ? 'Tercer puesto'
-      : (NOMBRE_RONDA[e.rondas - e.ronda] ?? `Ronda ${e.ronda}`);
-    const pierna = e.idaVuelta ? (e.vuelta ? ' (vuelta)' : ' (ida)') : '';
-    return `${e.copaNombre ? `${e.copaNombre} · ` : ''}${ronda}${pierna}`;
   }
 
   // ---------- Mover ----------
