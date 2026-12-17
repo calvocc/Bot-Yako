@@ -2,7 +2,7 @@
 
 > **Documento aprobado por el usuario el 17 de diciembre de 2026**, con un ajuste del mismo día: el torneo se arma por pasos (sección 5). Reemplaza el diseño anterior, que era solo para el bot. Es la Fase 4 de `yako-saas-plan.md`.
 >
-> **Orden:** el documento ya está aprobado; ahora sigue el diseño de las pantallas en el artifact (mismo criterio que la Fase 2). No se escribe código hasta que los dos estén aprobados.
+> **Orden:** el documento y el **diseño de las pantallas están aprobados** (17 de diciembre de 2026, lienzo del panel, sección Campeonatos: pasos 1 a 4, esquema en vivo en el formato, plantillas propias y pestaña Esquema en la página pública). Sigue la entrega 4A.
 >
 > **Regla de datos (sección 0 del plan):** los datos que ya existen en producción no se pierden ni se modifican.
 >
