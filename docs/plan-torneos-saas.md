@@ -159,11 +159,11 @@ En el paso 3, el organizador no llena un formulario de fases: responde preguntas
 5. ¿Y los que no pasan? Siguen jugando en otras copas, o quedan eliminados. Si siguen, cada puesto restante elige su copa (Copa 2, Copa 3, Copa 4) o "eliminado". Dos puestos pueden ir a la misma copa. **Las copas se llaman Copa 1, Copa 2… por defecto, y el organizador les pone el nombre que quiera** escribiéndolo sobre el mapa.
 6. ¿Cómo se juegan las llaves? Partido único o ida y vuelta, y con o sin tercer puesto.
 
-**El mapa** muestra, siempre al día:
+**El esquema del torneo** se dibuja al lado, tal como va a quedar, y cambia con cada respuesta. Así el organizador ve si es lo que imaginaba y lo corrige antes de seguir:
 
 - el total de partidos y de fechas, y si cabe en las fechas del paso 1;
-- los grupos, con cada puesto pintado del color de su copa;
-- **cada copa como un cuadro de llaves** (cuartos, semifinal, final), con los cruces escritos ("1.º A contra 2.º D", "Ganador P1"). Si una copa no tiene potencia de 2, los mejores sembrados pasan directo (_bye_).
+- los grupos con los **equipos confirmados ya sorteados** (botón "Sortear de nuevo"; después se pueden mover a mano), y abajo a qué copa va cada puesto, con su color;
+- **cada copa como un cuadro de llaves** (cuartos, semifinal, final), con los cruces escritos ("1.º A contra 2.º D", "Ganador P1") y la **fecha estimada** de cada ronda ("Fecha 4 · sáb 6 mar"). Si una copa no tiene potencia de 2, los mejores sembrados pasan directo (_bye_).
 
 Las tres sugerencias de 5.0 solo cargan respuestas iniciales; el organizador puede cambiar cualquiera.
 
@@ -257,7 +257,7 @@ Garantías en la base:
 ## 10. Página pública del torneo
 
 - Es un enlace sin ingreso: calendario, resultados aprobados, tabla por categoría, goleadores, valla menos vencida y figura del partido.
-- **Esquema del torneo:** los grupos, con el color de la copa a la que pasó cada equipo, y el cuadro de llaves de cada copa con el nombre que le puso el organizador. Los cruces se llenan solos al aprobar cada resultado ("Ganador semi 1" pasa a ser el equipo). Es la misma vista del panel y se puede compartir por WhatsApp.
+- **Esquema del torneo:** los grupos, con el color de la copa a la que pasó cada equipo, y el cuadro de llaves de cada copa con el nombre que le puso el organizador. Los cruces se llenan solos al aprobar cada resultado ("Ganador semi 1" pasa a ser el equipo). Es el mismo esquema que el organizador vio al armar el formato (paso 3), ahora con equipos y resultados. Va en una pestaña "Esquema" de la página pública y se puede compartir por WhatsApp.
 - **Menores (Ley 1581):** nombre corto e inicial del apellido (por ejemplo, "Juan P."). Nunca foto, fecha de nacimiento ni documento.
 - El organizador puede apagar la página pública, o mostrar solo los equipos sin los niños.
 - La página lleva "Hecho con Yako" y un botón para academias, como canal de adquisición.
