@@ -30,25 +30,27 @@ Dokploy sigue la rama `main` del repo (`customGitBranch: main`, `autoDeploy` ant
 
 ## Variables de entorno
 
-| Variable                       | Obligatoria | De dónde sale                                                                             |
-| ------------------------------ | :---------: | ----------------------------------------------------------------------------------------- |
-| `NODE_ENV`                     |      —      | `production`                                                                              |
-| `PORT`                         |      —      | El contenedor escucha 3000; Dokploy publica el dominio hacia ese puerto                   |
-| `APP_VERSION`                  |      —      | Opcional: si se define, `/health` la reporta en vez de la de `package.json`               |
-| `DATABASE_URL`                 |     ✅      | Supabase → Settings → Database → Connection string → **Transaction pooler** (puerto 6543) |
-| `DATABASE_MIGRATION_URL`       |     ✅      | La misma pantalla → **Direct connection** (puerto 5432)                                   |
-| `TELEGRAM_BOT_TOKEN`           |     ✅      | BotFather                                                                                 |
-| `TELEGRAM_WEBHOOK_SECRET`      |     ✅      | Cadena aleatoria: `openssl rand -hex 32`                                                  |
-| `TELEGRAM_WEBHOOK_URL`         |      —      | El dominio público de Dokploy                                                             |
-| `REDIS_URL`                    |      —      | Upstash → la URL `rediss://…`                                                             |
-| `OPENAI_API_KEY`               |      —      | platform.openai.com → API keys. Sin ella, la IA queda apagada                             |
-| `META_API_KEY`                 |      —      | dev.meta.ai → API keys. Para `IA_PROVEEDOR=meta`                                          |
-| `IA_ESFUERZO`                  |      —      | Solo Meta: cuánto razona Muse (`low` por defecto; `medium` si responde flojo)             |
-| `IA_PROVEEDOR`                 |      —      | `openai` (por defecto) o `meta` (Muse). Se usa solo el elegido                            |
-| `IA_MODELO`                    |      —      | Por defecto `gpt-4o-mini` (openai) o `muse-ember-1.1` (meta). Cambiar de modelo es esto   |
-| `IA_PREGUNTAS_POR_DIA`         |      —      | Tope de preguntas y análisis del staff por equipo y por día (por defecto 30)              |
-| `IA_PREGUNTAS_FAMILIA_POR_DIA` |      —      | Tope de preguntas y análisis de cada familia por día, aparte del staff (por defecto 5)    |
-| `PANEL_ORIGEN`                 |      —      | Origen del panel web (`https://panel…`): habilita CORS con cookie solo para él            |
+| Variable                       | Obligatoria | De dónde sale                                                                                        |
+| ------------------------------ | :---------: | ---------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`                     |      —      | `production`                                                                                         |
+| `PORT`                         |      —      | El contenedor escucha 3000; Dokploy publica el dominio hacia ese puerto                              |
+| `APP_VERSION`                  |      —      | Opcional: si se define, `/health` la reporta en vez de la de `package.json`                          |
+| `DATABASE_URL`                 |     ✅      | Supabase → Settings → Database → Connection string → **Transaction pooler** (puerto 6543)            |
+| `DATABASE_MIGRATION_URL`       |     ✅      | La misma pantalla → **Direct connection** (puerto 5432)                                              |
+| `TELEGRAM_BOT_TOKEN`           |     ✅      | BotFather                                                                                            |
+| `TELEGRAM_WEBHOOK_SECRET`      |     ✅      | Cadena aleatoria: `openssl rand -hex 32`                                                             |
+| `TELEGRAM_WEBHOOK_URL`         |      —      | El dominio público de Dokploy                                                                        |
+| `REDIS_URL`                    |      —      | Upstash → la URL `rediss://…`                                                                        |
+| `OPENAI_API_KEY`               |      —      | platform.openai.com → API keys. Sin ella, la IA queda apagada                                        |
+| `META_API_KEY`                 |      —      | dev.meta.ai → API keys. Para `IA_PROVEEDOR=meta`                                                     |
+| `IA_ESFUERZO`                  |      —      | Solo Meta: cuánto razona Muse (`low` por defecto; `medium` si responde flojo)                        |
+| `IA_PROVEEDOR`                 |      —      | `openai` (por defecto) o `meta` (Muse). Se usa solo el elegido                                       |
+| `IA_MODELO`                    |      —      | Por defecto `gpt-4o-mini` (openai) o `muse-ember-1.1` (meta). Cambiar de modelo es esto              |
+| `IA_PREGUNTAS_POR_DIA`         |      —      | Tope de preguntas y análisis del staff por equipo y por día (por defecto 30)                         |
+| `IA_PREGUNTAS_FAMILIA_POR_DIA` |      —      | Tope de preguntas y análisis de cada familia por día, aparte del staff (por defecto 5)               |
+| `PANEL_ORIGEN`                 |  Con panel  | Origen del panel (`https://panel…`): CORS con cookie, origen de las passkeys y enlace de `/invitado` |
+| `WEBAUTHN_ORIGIN`              |      —      | Orígenes de las passkeys, separados por coma. Si falta, se usa `PANEL_ORIGEN`                        |
+| `WEBAUTHN_RP_ID`               |      —      | Dominio de las passkeys. Si falta, sale del primer origen                                            |
 
 Las cuatro obligatorias se validan al arrancar: si falta alguna, el proceso no levanta y el log dice
 cuál. Es deliberado — es preferible un despliegue que falla claro a un bot a medio configurar
@@ -270,7 +272,13 @@ mismo proyecto **Yako**, como la aplicación `yako-panel`:
   muestra Dokploy en la pestaña Deployments; esa URL dispara despliegues, así que no se comparte. Si
   se regenera en Dokploy, hay que actualizarla en GitHub. También se puede lanzar a mano con Deploy.
 - El servidor del panel llama a la API con `Authorization: Bearer`, así que no le aplican las
-  restricciones de cookie entre sitios de la sección anterior y `PANEL_ORIGEN` no hace falta.
+  restricciones de cookie entre sitios de la sección anterior.
+- Aun así, `yako-bot` **necesita `PANEL_ORIGEN`** con el dominio del panel: es el origen de las
+  passkeys (huella o Face ID; sin él o sin `WEBAUTHN_ORIGIN`, la API no arranca las passkeys en
+  producción) y arma el enlace que entrega `/invitado`. Hoy `PANEL_ORIGEN` y `WEBAUTHN_ORIGIN`
+  apuntan al dominio del panel. Si el panel cambia de dominio, hay que cambiar las dos; las
+  passkeys ya registradas quedan atadas al dominio anterior y cada usuario tendrá que registrar la
+  suya de nuevo.
 - **Ingreso provisional**: se abre una sesión desde la terminal de `yako-bot` en Dokploy
   (`node dist/scripts/crear-sesion.js telegram:<id de Telegram>`) y se pega el token en `/ingresar`.
 - La migración `0033_panel_api_base` (tablas del panel) ya corrió en producción al desplegar el PR

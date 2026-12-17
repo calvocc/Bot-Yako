@@ -1,6 +1,6 @@
 # Yako — Satisfacción de las familias y alerta de retiro (Fase 3)
 
-> **Documento aprobado por el usuario el 16 de diciembre de 2026.** Diseño de la Fase 3 de `yako-saas-plan.md`. Antes del código faltan: decidir los puntos de la sección 10 y aprobar el diseño de las pantallas (mismo criterio que la Fase 2).
+> **Documento aprobado por el usuario el 16 de diciembre de 2026. Implementado** en calvocc/Bot-Yako#90, calvocc/Bot-Yako#91 y calvocc/yako-panel#9 (sección 3j de `yako-saas-plan.md`). Las decisiones de la sección 10 ya están tomadas. El semáforo quedó como un puntaje de riesgo; ver la nota de la sección 5.
 > Relacionado con: `yako-saas-producto.md` §3.5 (resumen), `yako-saas-plan.md` (plan técnico).
 
 > **Regla de datos:** los datos que ya existen en producción no se pierden ni se modifican (sección 0 de `yako-saas-plan.md`). Todo lo de esta fase son tablas nuevas y señales calculadas; nada reescribe asistencia, pagos, partidos ni eventos.
@@ -76,6 +76,26 @@ La salida programada no pinta rojo por sí sola (ya es un retiro decidido): disp
 
 El director puede marcar "Hablé con la familia" con una nota corta; eso queda en el historial y apaga el aviso.
 
+> **Cómo quedó implementado (calvocc/Bot-Yako#90).** La tabla de colores de arriba fue el punto de partida. El código (`src/retencion/calculo-riesgo.ts`) calcula un **puntaje de riesgo de 0 a 100** por niño, en 4 pilares con tope cada uno:
+>
+> - **Asistencia**, hasta 35 puntos: asistencia reciente bajo el umbral, caída frente a su propia línea base y racha de ausencias.
+> - **Minutos**, hasta 30 puntos: partidos sin minutos y caída de minutos frente al plantel.
+> - **Pagos**, hasta 30 puntos: mora, "suele pagar tarde" y dejar de pagar con pronto pago.
+> - **Satisfacción**, hasta 40 puntos: respuestas de las familias y la voz del niño.
+>
+> Encima del puntaje van las **reglas directas**:
+>
+> - una respuesta "Mal" / "No" / 1–2, o tres 😞 seguidos, pinta **rojo** sin importar el puntaje;
+> - una respuesta tibia, o dos 😞 seguidos, pinta como mínimo **amarillo**.
+>
+> El color de la familia toma lo peor de sus niños:
+>
+> - **rojo** con una regla directa roja, un puntaje de 60 o más, o 2 pilares fuertes;
+> - **amarillo** con una regla directa amarilla, un puntaje de 30 o más, o 1 pilar fuerte;
+> - **verde** en los demás casos.
+>
+> Hay mínimos de muestra para no alarmar en vacaciones o con equipos nuevos. Además se marcan los niños nuevos y los que vuelven, y se muestra la tendencia semanal. Los umbrales por defecto son 15 días de mora, 60 % de asistencia y 3 partidos sin minutos; cada academia los puede cambiar en `configuracion_retencion`. Cuando 3 o más familias de un equipo, y al menos el 25 % de él, están en riesgo, se muestra una alerta estructural del equipo.
+
 ## 6. Encuesta de salida
 
 Se dispara cuando la academia **inactiva a un niño o programa su salida** (`NinosService`). La familia recibe tres preguntas:
@@ -119,10 +139,19 @@ Se dispara cuando la academia **inactiva a un niño o programa su salida** (`Nin
 - **IA de academia** (`/academia`): suma el semáforo y las respuestas a `alertas_academia`, para preguntas como "¿qué familias están por irse y por qué?".
 - **Panel de padres**: la pregunta pendiente como tarjeta.
 
-## 10. Por decidir con el usuario
+## 10. Decisiones tomadas
 
-- Frecuencia exacta de las preguntas y el límite mensual por defecto.
-- Umbrales del semáforo (días de mora, partidos sin minutos, porcentaje de asistencia).
-- Si el entrenador ve las respuestas de las familias de su equipo, o solo el director.
-- Texto final de las plantillas de WhatsApp y su costo por academia.
-- Si la academia puede apagar la voz del niño o la encuesta de salida.
+Cerradas antes del código e implementadas en calvocc/Bot-Yako#90, calvocc/Bot-Yako#91 y calvocc/yako-panel#9:
+
+- **Modelo del semáforo:** puntaje de 0 a 100 en 4 pilares más reglas directas (nota de la sección 5).
+- **Umbrales por defecto:**
+  - 15 días de mora, 60 % de asistencia y 3 partidos sin minutos;
+  - cada academia los puede cambiar.
+- **Frecuencia y límite de preguntas:**
+  - como máximo 2 preguntas cortas al mes por mensajería; en `/familia` no hay límite, porque no cuesta;
+  - al menos 7 días entre dos preguntas a la misma familia, y 60 días antes de repetir la misma pregunta.
+- **Voz del niño:** cada 7 días por Telegram o el panel, y cada 14 días por WhatsApp.
+- **Quién ve las respuestas:** el director. El entrenador ve solo los agregados de su equipo, salvo que la academia lo cambie.
+- **Apagar funciones:** cada academia puede apagar, por separado, la voz del niño y la encuesta de salida.
+- **Niños sin acudiente:** cuentan como su propia familia (`per:<personaId>`).
+- **Pendiente:** el texto final de las plantillas de WhatsApp y su costo por academia. Se define cuando esté la cuenta de Meta; mientras tanto, las preguntas salen por Telegram y por `/familia`.

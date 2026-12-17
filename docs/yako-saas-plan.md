@@ -12,7 +12,7 @@ Decisiones que siguen vigentes:
 - Panel en Next.js que consume la API de Yako (NestJS), nunca Supabase directo. Vive en su propio repositorio: calvocc/yako-panel (sección 3g).
 - Postgres portable: nada de Supabase Auth, Storage ni PostgREST en código nuevo. Hoy el código no usa nada de Supabase.
 
-## Estado al 16 de diciembre de 2026: qué está listo y qué falta
+## Estado al 17 de diciembre de 2026: qué está listo y qué falta
 
 ### Listo (fusionado en `main`)
 
@@ -62,13 +62,15 @@ El diseño está publicado en un artifact (lienzo de diseño): https://claude.ai
 
 ### Falta (por prioridad)
 
-1. **Canal WhatsApp (pendiente de cuenta verificada en Meta):** el ingreso sin contraseña con Telegram (confirmación por botón y QR), passkeys WebAuthn (huella / Face ID), sesión larga, cambio de cara, el portal completo de familias y las encuestas de retención por Telegram/panel ya están en producción (`Bot-Yako#85`, `#90`, `#91` y `yako-panel#1` a `#9`). Solo falta conectar **WhatsApp** (`POST /webhook/whatsapp`, auto-vínculo de acudientes por celular en `acudientes_contacto`, notificaciones/encuestas a padres con etiquetas ya validadas `≤ 20` caracteres y respaldo pago de código) cuando haya número de empresa verificado en Meta.
+1. **Canal WhatsApp (pendiente de cuenta verificada en Meta):** el ingreso sin contraseña con Telegram (confirmación por botón y QR), passkeys WebAuthn (huella / Face ID), sesión larga, cambio de cara, el portal completo de familias y las encuestas de retención por Telegram/panel ya están en producción (`Bot-Yako#85`, `#90`, `#91` y `yako-panel#1` a `#9`). Solo falta conectar **WhatsApp** (`POST /webhook/whatsapp`, auto-vínculo de acudientes por celular en `acudientes_contacto`, notificaciones/encuestas a padres con etiquetas ya validadas `≤ 20` caracteres y respaldo pago de código) cuando haya número de empresa verificado en Meta. **Mientras tanto, los padres entran y responden por Telegram, y eso es un paso intermedio**: ya se había decidido que los padres usan WhatsApp y no Telegram (el diseño aprobado dice "Entrar con WhatsApp"), así que hasta que esté Meta la mayoría de las familias no podrá entrar al portal ni recibir las encuestas.
 2. **Subida directa de archivos para la foto del menor:** hoy el padre puede guardar/quitar la foto autorizada del menor (Ley 1581) mediante URL HTTPS en `/familia/hijos/[personaId]`; falta agregar la carga directa desde galería/cámara a almacenamiento de objetos cuando se defina proveedor.
-3. **Producción y la regla de la sección 0.** `yako-bot` aplica las migraciones al arrancar, así que de la 0028 a la 0037 ya corrieron (o correrán al desplegar) en producción. Sacar ya un `pg_dump` completo (guardado fuera de Dokploy y Supabase, con prueba de restauración) y repetirlo antes de cada migración nueva.
+3. **Producción y la regla de la sección 0.** `yako-bot` aplica las migraciones al arrancar, así que de la 0028 a la 0037 ya corrieron (o correrán al desplegar) en producción. Sacar ya un `pg_dump` completo (guardado fuera de Dokploy y Supabase, con prueba de restauración) y repetirlo antes de cada migración nueva. **Confirmar si se sacó el `pg_dump` antes de que corrieran la 0036 y la 0037**; si no se sacó, sacarlo ya.
 4. **Wompi**: pago en línea de la factura de Yako (cuenta de Yako) y de las mensualidades (cuenta de cada academia). Se activa cuando haya cuenta.
 5. **Creación de partidos con IA (mejora bot):** interpretar solicitudes en lenguaje natural para crear partidos completando los campos provistos y pidiendo solo lo faltante.
 6. **Fase 4, campeonatos**: redefinir campeonatos (web y bot) y aprobar su diseño antes del código.
 7. **Transversal y valores por definir**: aunque ya quedó la tabla y el flujo de consentimiento Ley 1581 para encuestas y datos (`autorizaciones_acudiente`, Telegram y `/familia` en `#90`/`#91`/`yako-panel#9`), faltan el documento formal revisado con abogado, la política de privacidad, términos, aceptación en onboarding (`/invitarjugador`), exportar/borrar datos y los valores definitivos de la sección 4.
+8. **Decidir la nota de los partidos ya jugados.** La nota y el MVP se calculan al vuelo con la fórmula vigente (`src/eventos/puntaje.ts`), así que la fórmula de calvocc/Bot-Yako#75 cambió las notas y los MVP históricos del equipo del prototipo. No se tocó ningún dato guardado, pero en la demo el historial se ve distinto al original. Hay que decidir si eso está bien o si se congela la nota de los partidos cerrados, guardándola en una tabla nueva, de forma aditiva.
+9. **Prototipo de Retención:** la sección 3j dice que el prototipo visual se aprobó, pero el lienzo de diseño no tiene pantallas de Retención ni de encuestas. Si está en otro artifact, enlazarlo aquí.
 
 ## 0. Regla obligatoria: los datos existentes no se pierden ni se modifican
 
