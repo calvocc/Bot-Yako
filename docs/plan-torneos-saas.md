@@ -247,6 +247,7 @@ Garantías en la base:
 | Cola de aprobación con las versiones lado a lado      |    ✅     |   ✅ (aprobar con un toque)    |
 | Mover un partido                                      |    ✅     |          ✅ (rápido)           |
 | Tabla, goleadores, valla y figura                     |    ✅     |               ✅               |
+| Esquema del torneo: grupos y el cuadro de cada copa   |    ✅     |      ✅ (enlace o imagen)      |
 | Reclamar un resultado                                 |    ✅     |               ✅               |
 | Panel del aliado (referidas, créditos, torneo gratis) |    ✅     |               —                |
 
@@ -256,6 +257,7 @@ Garantías en la base:
 ## 10. Página pública del torneo
 
 - Es un enlace sin ingreso: calendario, resultados aprobados, tabla por categoría, goleadores, valla menos vencida y figura del partido.
+- **Esquema del torneo:** los grupos, con el color de la copa a la que pasó cada equipo, y el cuadro de llaves de cada copa con el nombre que le puso el organizador. Los cruces se llenan solos al aprobar cada resultado ("Ganador semi 1" pasa a ser el equipo). Es la misma vista del panel y se puede compartir por WhatsApp.
 - **Menores (Ley 1581):** nombre corto e inicial del apellido (por ejemplo, "Juan P."). Nunca foto, fecha de nacimiento ni documento.
 - El organizador puede apagar la página pública, o mostrar solo los equipos sin los niños.
 - La página lleva "Hecho con Yako" y un botón para academias, como canal de adquisición.
