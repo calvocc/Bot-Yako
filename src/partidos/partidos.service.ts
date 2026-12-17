@@ -1,5 +1,5 @@
 import { Injectable, Optional } from '@nestjs/common';
-import { and, desc, eq, getTableColumns, gte, lte, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, gte, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { CacheRapidaService } from '../core/cache/cache-rapida.service';
 import { claveEnCancha, claveEstadoPartido } from '../core/cache/claves-cache';
 import { EventosDominio } from '../core/eventos-dominio/eventos-dominio.service';
@@ -8,6 +8,7 @@ import type { FormatoPartido } from '../equipos/equipos.service';
 import { competencias, partidos, usuarios } from '../db/schema';
 import { mapearPartido, type Partido } from './partido.mapper';
 import { TiemposService } from './tiempos.service';
+import { hoyLocal } from './fechas';
 
 /** Una vez cargado, un partido deja de ofrecerse en /cargar pasado este tiempo. */
 const HORAS_LIMITE_CARGA = 24;
@@ -110,6 +111,8 @@ export class PartidosService {
           eq(partidos.equipoId, equipoId),
           ne(partidos.estado, 'cerrado'),
           or(ne(partidos.tiempoEstado, 'en_curso'), gte(partidos.tiempoIniciadoEn, limiteEn)),
+          // Los de torneo aparecen el día del partido, no desde que se publica el calendario.
+          or(isNull(partidos.torneoPartidoId), lte(partidos.fecha, hoyLocal())),
         ),
       )
       .orderBy(desc(partidos.fecha), desc(partidos.creadoEn))

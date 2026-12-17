@@ -565,7 +565,7 @@ export class TorneosService {
     if (!borradas.length) throw new NotFoundException('Cancha no encontrada');
   }
 
-  private async categoria(torneoId: string, categoriaId: string) {
+  async categoria(torneoId: string, categoriaId: string) {
     const [c] = await this.db.db
       .select()
       .from(torneoCategorias)
@@ -1315,10 +1315,7 @@ export class TorneosService {
   // ---------- Paso 3: sugerencia, formato y plantillas ----------
 
   /** Los confirmados de la categoría, en orden estable (siembra, confirmación, id). */
-  private async confirmados(
-    categoriaId: string,
-    tx: EjecutorDb = this.db.db,
-  ): Promise<EquipoReparto[]> {
+  async confirmados(categoriaId: string, tx: EjecutorDb = this.db.db): Promise<EquipoReparto[]> {
     return tx
       .select({
         id: torneoInscripciones.id,
