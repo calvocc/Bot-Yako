@@ -53,6 +53,20 @@ export function gruposDeCuatroOCinco(n: number): number {
   return acotar(Math.ceil(n / g) <= 5 ? g : Math.ceil(n / 4));
 }
 
+/**
+ * Mejores del puesto siguiente que completan la Copa 1 hasta la potencia de 2
+ * (12 equipos en 3 grupos, pasan 2: con 2 mejores terceros hay cuartos).
+ * 0 si ya es potencia de 2 o si harían falta más que los grupos.
+ */
+export function mejoresParaCompletar(grupos: number, pasan: number): number {
+  const total = grupos * pasan;
+  if (grupos < 2 || total < 2) return 0;
+  let p = 1;
+  while (p < total) p *= 2;
+  const falta = p - total;
+  return falta <= grupos ? falta : 0;
+}
+
 function candidatas(n: number): [PlantillaYako, string, Formato][] {
   if (n <= 6) {
     return [
@@ -79,19 +93,30 @@ function candidatas(n: number): [PlantillaYako, string, Formato][] {
     [
       'grupos_copas',
       'Grupos y copas por puesto',
-      formato({ inicio: 'grupos', grupos: g, pasan: 2, resto: 'copas' }),
+      formato({
+        inicio: 'grupos',
+        grupos: g,
+        pasan: 2,
+        mejores: mejoresParaCompletar(g, 2),
+        resto: 'copas',
+      }),
     ],
     [
       'grupos_eliminacion',
       'Grupos y eliminación',
-      formato({ inicio: 'grupos', grupos: g, pasan: 2 }),
+      formato({ inicio: 'grupos', grupos: g, pasan: 2, mejores: mejoresParaCompletar(g, 2) }),
     ],
   ];
   if (n <= 20) {
     opciones.push([
       'grupos_eliminacion',
       'Grupos de 3 y llaves',
-      formato({ inicio: 'grupos', grupos: Math.floor(n / 3), pasan: 2 }),
+      formato({
+        inicio: 'grupos',
+        grupos: Math.floor(n / 3),
+        pasan: 2,
+        mejores: mejoresParaCompletar(Math.floor(n / 3), 2),
+      }),
     ]);
   } else {
     opciones.push(['eliminacion_directa', 'Eliminación directa', formato({ inicio: 'directo' })]);

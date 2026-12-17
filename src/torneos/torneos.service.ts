@@ -31,7 +31,10 @@ import { MembresiasService } from '../identidad/membresias.service';
 import { hoyLocal } from '../partidos/fechas';
 import { type Compartir, compartirInvitacion } from './compartir';
 import {
+  avisoDeInscritos,
   calcularEsquema,
+  type EquipoReparto,
+  erroresDeReparto,
   type Esquema,
   type Formato,
   formatoDesdePlantilla,
@@ -39,7 +42,7 @@ import {
   plantillaDesdeFormato,
   plantillaSchema,
   type ReglasPlantilla,
-  sortear,
+  repartir,
   type Sugerencia,
   sugerirFormato,
 } from './formato';
@@ -1311,9 +1314,18 @@ export class TorneosService {
 
   // ---------- Paso 3: sugerencia, formato y plantillas ----------
 
-  private async confirmados(categoriaId: string, tx: EjecutorDb = this.db.db): Promise<string[]> {
-    const filas = await tx
-      .select({ nombre: torneoInscripciones.nombreEquipo })
+  /** Los confirmados de la categoría, en orden estable (siembra, confirmación, id). */
+  private async confirmados(
+    categoriaId: string,
+    tx: EjecutorDb = this.db.db,
+  ): Promise<EquipoReparto[]> {
+    return tx
+      .select({
+        id: torneoInscripciones.id,
+        nombre: torneoInscripciones.nombreEquipo,
+        academiaId: torneoInscripciones.academiaId,
+        siembra: torneoInscripciones.siembra,
+      })
       .from(torneoInscripciones)
       .where(
         and(
@@ -1321,8 +1333,19 @@ export class TorneosService {
           eq(torneoInscripciones.estado, 'confirmada'),
         ),
       )
-      .orderBy(asc(torneoInscripciones.siembra), asc(torneoInscripciones.confirmadaEn));
-    return filas.map((f) => f.nombre);
+      .orderBy(
+        asc(torneoInscripciones.siembra),
+        asc(torneoInscripciones.confirmadaEn),
+        asc(torneoInscripciones.id),
+      );
+  }
+
+  /** El esquema con los equipos reales: reparto (manual o sorteado) y siembra. */
+  static esquemaCon(formato: Formato, equipos: readonly EquipoReparto[], semilla?: number) {
+    const r = repartir(formato, equipos, semilla ?? formato.sorteo);
+    const nombres = r.orden.map((e) => e.nombre);
+    const grupos = formato.inicio === 'grupos' ? r.grupos.map((g) => g.map((e) => e.nombre)) : [];
+    return { esquema: calcularEsquema(formato, nombres, grupos), reparto: r };
   }
 
   /** Una fecha por semana entre el inicio y el fin del torneo. */
@@ -1345,18 +1368,21 @@ export class TorneosService {
   }> {
     const { torneo } = await this.exigir(usuarioId, torneoId, 'staff');
     await this.categoria(torneoId, categoriaId);
-    const nombres = sortear(await this.confirmados(categoriaId), opciones.sorteo ?? 0);
+    const equipos = await this.confirmados(categoriaId);
     const fechas =
       opciones.fechas ?? TorneosService.fechasEntre(torneo.fechaInicio, torneo.fechaFin);
-    const s: Sugerencia = sugerirFormato(nombres.length, {
+    const s: Sugerencia = sugerirFormato(equipos.length, {
       fechas,
       partidosPorFecha: opciones.partidosPorFecha ?? null,
     });
     return {
-      equipos: nombres.length,
+      equipos: equipos.length,
       fechasDisponibles: fechas,
       aviso: s.aviso,
-      opciones: s.opciones.map((o) => ({ ...o, esquema: calcularEsquema(o.formato, nombres) })),
+      opciones: s.opciones.map((o) => ({
+        ...o,
+        esquema: TorneosService.esquemaCon(o.formato, equipos, opciones.sorteo ?? 0).esquema,
+      })),
     };
   }
 
@@ -1370,12 +1396,13 @@ export class TorneosService {
     torneoId: string,
     categoriaId: string,
     entrada: unknown,
-    sorteo = 0,
+    sorteo?: number,
   ) {
     await this.exigir(usuarioId, torneoId, 'staff', true);
     await this.categoria(torneoId, categoriaId);
     const formato = this.parsear(formatoSchema, entrada);
-    return this.escribirFases(categoriaId, formato, sorteo);
+    if (sorteo !== undefined) formato.sorteo = sorteo;
+    return this.escribirFases(categoriaId, formato);
   }
 
   private parsear<T>(
@@ -1403,15 +1430,26 @@ export class TorneosService {
    */
   private async escribirFases(
     categoriaId: string,
-    formato: Formato,
-    sorteo: number,
+    entrada: Formato,
     ejecutor: EjecutorDb = this.db.db,
   ) {
-    let esquema!: ReturnType<typeof calcularEsquema>;
+    let esquema!: Esquema;
+    let formato = entrada;
     await ejecutor.transaction(async (tx) => {
       await tx.execute(sql`select id from torneo_categorias where id = ${categoriaId} for update`);
-      const nombres = sortear(await this.confirmados(categoriaId, tx), sorteo);
-      esquema = calcularEsquema(formato, nombres);
+      const equipos = await this.confirmados(categoriaId, tx);
+      const ids = equipos.map((e) => e.id);
+      if (formato.inicio !== 'grupos') formato = { ...formato, reparto: undefined };
+      if (formato.reparto?.length) {
+        const errores = erroresDeReparto(formato.reparto, ids);
+        if (errores.length) throw new BadRequestException(errores);
+        // El reparto manual manda sobre la cantidad de grupos.
+        const grupos = formato.reparto.length;
+        formato = { ...formato, grupos, mejores: Math.min(formato.mejores, grupos) };
+      }
+      // Foto de los confirmados al guardar: `GET .../fases` avisa si cambian.
+      formato = { ...formato, inscritos: ids };
+      esquema = TorneosService.esquemaCon(formato, equipos).esquema;
       const empezadas = await tx
         .select({ id: torneoFases.id })
         .from(torneoFases)
@@ -1451,7 +1489,7 @@ export class TorneosService {
     return { formato, esquema };
   }
 
-  async formato(usuarioId: string, torneoId: string, categoriaId: string, sorteo = 0) {
+  async formato(usuarioId: string, torneoId: string, categoriaId: string, sorteo?: number) {
     await this.exigir(usuarioId, torneoId, 'planillero');
     await this.categoria(torneoId, categoriaId);
     const [fase] = await this.db.db
@@ -1460,10 +1498,25 @@ export class TorneosService {
       .where(eq(torneoFases.categoriaId, categoriaId))
       .orderBy(asc(torneoFases.orden))
       .limit(1);
-    if (!fase) return { formato: null, esquema: null };
+    if (!fase) return { formato: null, esquema: null, reparto: null, aviso: null };
     const formato = formatoSchema.parse(fase.config);
-    const nombres = sortear(await this.confirmados(categoriaId), sorteo);
-    return { formato, esquema: calcularEsquema(formato, nombres) };
+    const equipos = await this.confirmados(categoriaId);
+    const { esquema, reparto } = TorneosService.esquemaCon(formato, equipos, sorteo);
+    return {
+      formato,
+      esquema,
+      reparto: {
+        estado: reparto.estado,
+        grupos:
+          formato.inicio === 'grupos'
+            ? reparto.grupos.map((g) => g.map((e) => ({ id: e.id, nombre: e.nombre })))
+            : [],
+      },
+      aviso: avisoDeInscritos(
+        formato,
+        equipos.map((e) => e.id),
+      ),
+    };
   }
 
   private async plantilla(usuarioId: string, plantillaId: string, escritura: boolean) {
@@ -1632,12 +1685,7 @@ export class TorneosService {
   ) {
     const reglas = this.parsear(plantillaSchema, p.config);
     const n = (await this.confirmados(categoriaId, tx)).length;
-    const resultado = await this.escribirFases(
-      categoriaId,
-      formatoDesdePlantilla(reglas, n),
-      0,
-      tx,
-    );
+    const resultado = await this.escribirFases(categoriaId, formatoDesdePlantilla(reglas, n), tx);
     await tx
       .update(torneoPlantillas)
       .set({ vecesUsada: sql`${torneoPlantillas.vecesUsada} + 1` })
