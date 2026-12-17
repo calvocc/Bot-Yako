@@ -82,8 +82,8 @@ En la vida real, el formato sale de cuántos equipos se confirman. Por eso el pa
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **1. Datos del torneo**      | Nombre, descripción, fechas, sedes y canchas, reglamento (texto o PDF), premiación. **Categorías**, con edad, cupo máximo y **valor de inscripción** de cada una. Instrucciones para pagar la inscripción.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | **2. Invitar y confirmar**   | El organizador agrega cada equipo: nombre, academia, categorías, y el nombre, celular y correo de contacto. También puede pegar una lista. Cada invitación lleva **todo lo del paso 1** y un enlace personal. Botones **"Compartir por WhatsApp"** y **"Compartir por correo"** (abren la app del organizador con el mensaje ya escrito) y "Copiar enlace". El enlace abierto es opcional y sus solicitudes salen en la misma lista. En esa **misma lista**, cada equipo muestra el estado de la invitación (enviada → vista → aceptada o rechazada), un botón **Confirmar** y la marca **pagó / no pagó** (con abonos). Arriba, cuántos van confirmados por categoría y el interruptor "solo confirmar equipos al día"; abajo, cerrar la inscripción de la categoría. |
-| **3. Formato sugerido**      | Con los equipos confirmados de la categoría, Yako propone **la mejor opción y 1 o 2 alternativas**. Cada una dice cuántos partidos son, cuántas fechas necesita y si cabe en las fechas y canchas del paso 1. El organizador elige una y la **edita libremente** por fases (5.2). Es solo una sugerencia: nada se aplica sin que el organizador la acepte.                                                                                                                                                                                                                                                                                                                                                                                                             |
-| **4. Calendario y publicar** | El calendario editable (5.3). Al publicarlo, los partidos llegan a cada equipo.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| **3. Formato sugerido**      | Con los equipos confirmados de la categoría, Yako propone **la mejor opción y 1 o 2 alternativas**. Cada una dice cuántos partidos son, cuántas fechas necesita y si cabe en las fechas y canchas del paso 1. El organizador la ajusta **respondiendo preguntas** (5.3) mientras al lado se dibuja el **mapa del torneo**: grupos, copas y llaves. Es solo una sugerencia: nada se aplica sin que el organizador la acepte.                                                                                                                                                                                                                                                                                                                                            |
+| **4. Calendario y publicar** | El calendario editable (5.2). Al publicarlo, los partidos llegan a cada equipo.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 ```
 Torneo (nombre, organizador, fechas, sedes y canchas, reglamento, estado)
@@ -98,15 +98,15 @@ Torneo (nombre, organizador, fechas, sedes y canchas, reglamento, estado)
 
 Es una función pura, con pruebas. Recibe: equipos confirmados, fechas disponibles, canchas por fecha y duración del partido.
 
-| Equipos confirmados | Sugerencia                                     | Alternativa                              |
-| ------------------- | ---------------------------------------------- | ---------------------------------------- |
-| 3 a 6               | Liga ida y vuelta                              | Liga solo ida, más final entre 1.º y 2.º |
-| 7 a 10              | Liga solo ida                                  | 2 grupos, más semis y final              |
-| 11 a 20             | Grupos de 4 (de 5 si no da exacto), más llaves | Grupos de 3, más llaves                  |
-| Más de 20           | Grupos de 4 o 5, más llaves desde octavos      | Eliminación directa con _byes_           |
+| Equipos confirmados | Sugerencia                                                   | Alternativa                                            |
+| ------------------- | ------------------------------------------------------------ | ------------------------------------------------------ |
+| 3 a 6               | Liga ida y vuelta                                            | Liga solo ida, más final entre 1.º y 2.º               |
+| 7 a 10              | Liga solo ida                                                | 2 grupos, más semis y final                            |
+| 11 a 20             | Grupos de 4 (de 5 si no da exacto), más **copas por puesto** | Grupos y eliminación; o grupos de 3, más llaves        |
+| Más de 20           | Grupos de 4 o 5, más copas por puesto desde octavos          | Grupos y eliminación; o eliminación directa con _byes_ |
 
 - Si la opción no cabe en las fechas disponibles, Yako baja a la siguiente y explica por qué ("necesita 9 fechas y tienes 6").
-- Prefiere que cada equipo juegue **al menos 3 partidos**, porque en fútbol infantil importa jugar.
+- Prefiere que cada equipo juegue **al menos 3 partidos**, porque en fútbol infantil importa jugar. Por eso, con grupos, la sugerencia por defecto es **que nadie quede eliminado**: todos siguen en alguna copa según su puesto.
 - Con un número impar de equipos en una liga, uno descansa en cada fecha.
 - Más adelante, la IA puede explicar la sugerencia en palabras; la regla sigue siendo determinista.
 
@@ -114,25 +114,26 @@ Es una función pura, con pruebas. Recibe: equipos confirmados, fechas disponibl
 
 Son el punto de partida que usa la sugerencia del paso 3. El organizador acepta la sugerida o elige otra, y luego la ajusta.
 
-| Plantilla                | Fases que crea                  | Ejemplo                                                     |
-| ------------------------ | ------------------------------- | ----------------------------------------------------------- |
-| **Liga**                 | 1 fase todos contra todos       | 10 equipos, ida y vuelta                                    |
-| **Grupos y eliminación** | Fase de grupos + fase de llaves | 4 grupos de 4; pasan los 2 primeros; cuartos, semis y final |
-| **Eliminación directa**  | 1 fase de llaves                | 16 equipos, partido único, con tercer puesto                |
+| Plantilla                     | Fases que crea                               | Ejemplo                                                                                        |
+| ----------------------------- | -------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| **Liga**                      | 1 fase todos contra todos                    | 10 equipos, ida y vuelta                                                                       |
+| **Grupos y eliminación**      | Fase de grupos + fase de llaves              | 4 grupos de 4; pasan los 2 primeros; cuartos, semis y final                                    |
+| **Grupos y copas por puesto** | Fase de grupos + una fase de llaves por copa | 4 grupos de 4; 1.º y 2.º a la Copa Oro, 3.º a la Plata, 4.º a la Bronce; nadie queda eliminado |
+| **Eliminación directa**       | 1 fase de llaves                             | 16 equipos, partido único, con tercer puesto                                                   |
 
 ### 5.2 Qué se edita por fase
 
-| Ajuste             | Fases de grupos o liga                                                                            | Fases de llaves                                                                    |
-| ------------------ | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| Cantidad de grupos | 1 (liga) a N; reparto automático, por sorteo o manual                                             | —                                                                                  |
-| Partidos por cruce | Ida, o ida y vuelta                                                                               | Partido único, o ida y vuelta                                                      |
-| Puntos             | Ganar, empatar y perder (por defecto 3 / 1 / 0); punto extra por ganar en penales (opcional)      | —                                                                                  |
-| Desempates         | Orden editable: puntos, diferencia de goles, goles a favor, duelo directo, menos tarjetas, sorteo | —                                                                                  |
-| Clasificados       | Cuántos pasan por grupo, y los mejores terceros (opcional)                                        | —                                                                                  |
-| Cruces             | —                                                                                                 | Automáticos (1.º A contra 2.º B…), por siembra o manuales                          |
-| Empate             | Vale como empate                                                                                  | Penales (se cargan aparte), gol de visitante (opcional) o lo decide el organizador |
-| Tercer puesto      | —                                                                                                 | Sí o no                                                                            |
-| Tiempos            | Duración y número de tiempos (fútbol infantil: 2 × 20, 2 × 25…)                                   | Igual                                                                              |
+| Ajuste             | Fases de grupos o liga                                                                                                   | Fases de llaves                                                                    |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| Cantidad de grupos | 1 (liga) a N; reparto automático, por sorteo o manual                                                                    | —                                                                                  |
+| Partidos por cruce | Ida, o ida y vuelta                                                                                                      | Partido único, o ida y vuelta                                                      |
+| Puntos             | Ganar, empatar y perder (por defecto 3 / 1 / 0); punto extra por ganar en penales (opcional)                             | —                                                                                  |
+| Desempates         | Orden editable: puntos, diferencia de goles, goles a favor, duelo directo, menos tarjetas, sorteo                        | —                                                                                  |
+| Clasificados       | **Destino de cada puesto** del grupo: una copa (Oro, Plata, Bronce, Cobre…) o eliminado; los mejores terceros (opcional) | —                                                                                  |
+| Cruces             | —                                                                                                                        | Automáticos (1.º A contra 2.º B…), por siembra o manuales                          |
+| Empate             | Vale como empate                                                                                                         | Penales (se cargan aparte), gol de visitante (opcional) o lo decide el organizador |
+| Tercer puesto      | —                                                                                                                        | Sí o no                                                                            |
+| Tiempos            | Duración y número de tiempos (fútbol infantil: 2 × 20, 2 × 25…)                                                          | Igual                                                                              |
 
 - La configuración de cada fase se guarda como JSON y se valida con un esquema (zod). Así se pueden agregar ajustes sin migrar.
 - Las reglas de generación son **funciones puras con pruebas**:
@@ -146,6 +147,27 @@ Son el punto de partida que usa la sugerencia del paso 3. El organizador acepta 
 - **Cambiar el formato:**
   - antes del primer partido aprobado de la categoría, se puede cambiar todo;
   - después, solo se pueden editar las **fases que no han empezado**. Lo aprobado nunca se recalcula con reglas nuevas.
+
+### 5.3 Armar el formato respondiendo preguntas
+
+En el paso 3, el organizador no llena un formulario de fases: responde preguntas en orden, y a la derecha se dibuja el **mapa del torneo** con cada respuesta.
+
+1. ¿Empiezan jugando en grupos? (sí / no, eliminación directa)
+2. ¿En cuántos grupos repartes los N equipos? **Se escribe el número.** Si no da exacto, los grupos quedan desparejos (por ejemplo 5, 5 y 6) y el mapa lo muestra.
+3. ¿Cuántas veces se enfrentan dentro del grupo? (una vez / ida y vuelta)
+4. ¿Cuántos de cada grupo pasan a la copa principal? **Se escribe el número**, de 0 al tamaño del grupo más pequeño. Con 0 no hay copa: la tabla del grupo define el campeón.
+5. ¿Y los que no pasan? Siguen jugando en otras copas, o quedan eliminados. Si siguen, cada puesto restante elige su copa (Plata, Bronce, Cobre) o "eliminado". Dos puestos pueden ir a la misma copa.
+6. ¿Cómo se juegan las llaves? Partido único o ida y vuelta, y con o sin tercer puesto.
+
+**El mapa** muestra, siempre al día:
+
+- el total de partidos y de fechas, y si cabe en las fechas del paso 1;
+- los grupos, con cada puesto pintado del color de su copa;
+- **cada copa como un cuadro de llaves** (cuartos, semifinal, final), con los cruces escritos ("1.º A contra 2.º D", "Ganador P1"). Si una copa no tiene potencia de 2, los mejores sembrados pasan directo (_bye_).
+
+Las tres sugerencias de 5.0 solo cargan respuestas iniciales; el organizador puede cambiar cualquiera.
+
+**Modelo:** cada copa es una fase de llaves (`torneo_fases`, tipo `llaves`) con `copa` (nombre y orden). La configuración JSON de la fase de grupos guarda `destinos`: para cada puesto, la copa o `eliminado`. Al cerrar los grupos, una función pura arma los cruces de cada copa a partir de esos destinos.
 
 ## 6. El partido del torneo, de punta a punta
 
@@ -181,7 +203,7 @@ Garantías en la base:
 | `usuarios_organizadores`       | Quién administra cada cuenta de organizador                                                                                                                                                                                                                                                                                      |
 | `torneos`                      | Nombre, organizador (`academia_organizadora_id` **o** `organizador_id`, con un CHECK que exige exactamente uno), descripción, fechas, `reglamento`, `premiacion`, `instrucciones_pago`, `inscripcion_abierta` (el enlace abierto), estado (`borrador` → `inscripcion` → `en_curso` → `finalizado` / `cancelado`), enlace público |
 | `torneo_categorias`            | Categoría del torneo: nombre, rango de edad o año de nacimiento, cupo, valor de inscripción, paso actual (1 a 4), `inscripcion_cerrada`                                                                                                                                                                                          |
-| `torneo_fases`                 | Fase de una categoría: orden, tipo (`grupos` / `llaves`), configuración JSON validada (sección 5.2), estado                                                                                                                                                                                                                      |
+| `torneo_fases`                 | Fase de una categoría: orden, tipo (`grupos` / `llaves`), `copa` (nombre, solo en llaves: Oro, Plata…), configuración JSON validada (secciones 5.2 y 5.3, con los `destinos` por puesto), estado                                                                                                                                 |
 | `torneo_grupos`                | Grupos de una fase y sus equipos                                                                                                                                                                                                                                                                                                 |
 | `torneo_sedes_canchas`         | Sedes y canchas del torneo, con su disponibilidad                                                                                                                                                                                                                                                                                |
 | `torneo_invitaciones`          | Una por equipo invitado: nombre del equipo, academia (si ya existe), categorías, contacto (nombre, celular, correo), enlace personal, estado (`enviada` / `vista` / `aceptada` / `rechazada`)                                                                                                                                    |
