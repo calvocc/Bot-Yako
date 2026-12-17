@@ -1,6 +1,6 @@
 # Yako: campeonatos y organizadores aliados (Fase 4)
 
-> **Documento aprobado por el usuario el 17 de diciembre de 2026.** Reemplaza el diseño anterior, que era solo para el bot. Es la Fase 4 de `yako-saas-plan.md`.
+> **Documento aprobado por el usuario el 17 de diciembre de 2026**, con un ajuste del mismo día: el torneo se arma por pasos (sección 5). Reemplaza el diseño anterior, que era solo para el bot. Es la Fase 4 de `yako-saas-plan.md`.
 >
 > **Orden:** el documento ya está aprobado; ahora sigue el diseño de las pantallas en el artifact (mismo criterio que la Fase 2). No se escribe código hasta que los dos estén aprobados.
 >
@@ -19,16 +19,16 @@ Que un organizador arme un campeonato completo (categorías, formato, canchas, c
 
 ## 2. Decisiones tomadas
 
-| #   | Tema                    | Decisión                                                                                                                                                                                                   |
-| --- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Quién crea campeonatos  | Una **academia cliente**: sus torneos van incluidos, sin costo adicional. Un **organizador sin academia**: tiene su propia cuenta de organizador y paga por torneo o con créditos (§7 del producto).       |
-| 2   | Cómo entran los equipos | Todos entran con el **código del torneo**. Si la academia no usa Yako, entra como **academia invitada**: no se le cobra Yako y se le ofrece activarlo desde el panel.                                      |
-| 3   | Academia invitada       | Prueba completa de 30 días. Después, **plan invitado** gratis mientras dure el torneo, limitado al equipo inscrito. Al terminar el torneo: 30 días de solo lectura y luego queda el historial (sección 4). |
-| 4   | Resultados              | **Siempre los aprueba el organizador** o su staff, aunque los dos equipos coincidan. Nada cuenta para la tabla ni para los goleadores sin aprobación.                                                      |
-| 5   | Quién registra          | Cada equipo carga en vivo con el bot, como hoy. El organizador también puede asignar un **planillero** por cancha. El organizador aprueba la versión oficial: elige una versión o la corrige.              |
-| 6   | Estructura y formato    | Un campeonato tiene **varias categorías**. Cada categoría elige una **plantilla** (liga, grupos con eliminación, eliminación directa) y luego la edita **por fases**. Lo arma el organizador o su staff.   |
-| 7   | Inscripción             | Se cobra con Yako, con **pago manual** en la primera versión. El valor va por equipo y se puede fijar uno distinto por categoría. Wompi llega después.                                                     |
-| 8   | Superficies             | Lo pesado se hace en el **panel web** y lo rápido en el **bot** (sección 9).                                                                                                                               |
+| #   | Tema                    | Decisión                                                                                                                                                                                                                                                                                                                                        |
+| --- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Quién crea campeonatos  | Una **academia cliente**: sus torneos van incluidos, sin costo adicional. Un **organizador sin academia**: tiene su propia cuenta de organizador y paga por torneo o con créditos (§7 del producto).                                                                                                                                            |
+| 2   | Cómo entran los equipos | El organizador **invita a cada equipo** (nombre, categorías, contacto) y cada invitación tiene su enlace personal. Si quiere, también activa un **enlace abierto** (el código del torneo) para que otros equipos pidan inscribirse. Si la academia no usa Yako, entra como **academia invitada**: no se le cobra Yako y se le ofrece activarlo. |
+| 3   | Academia invitada       | Prueba completa de 30 días. Después, **plan invitado** gratis mientras dure el torneo, limitado al equipo inscrito. Al terminar el torneo: 30 días de solo lectura y luego queda el historial (sección 4).                                                                                                                                      |
+| 4   | Resultados              | **Siempre los aprueba el organizador** o su staff, aunque los dos equipos coincidan. Nada cuenta para la tabla ni para los goleadores sin aprobación.                                                                                                                                                                                           |
+| 5   | Quién registra          | Cada equipo carga en vivo con el bot, como hoy. El organizador también puede asignar un **planillero** por cancha. El organizador aprueba la versión oficial: elige una versión o la corrige.                                                                                                                                                   |
+| 6   | Estructura y formato    | Un campeonato tiene **varias categorías**. El torneo **se arma por pasos** (sección 5): el formato no se elige al crear la categoría, sino que **Yako lo sugiere según los equipos confirmados**, y el organizador o su staff lo edita por fases.                                                                                               |
+| 7   | Inscripción             | Se cobra con Yako, con **pago manual** en la primera versión. El valor se fija por categoría. **Confirmar y pagar van por separado**: Yako muestra quién no ha pagado, y el organizador puede activar "solo confirmar equipos al día". Wompi llega después.                                                                                     |
+| 8   | Superficies             | Lo pesado se hace en el **panel web** y lo rápido en el **bot** (sección 9). Por ahora, las invitaciones se **comparten** desde el WhatsApp o el correo del organizador, con el mensaje ya escrito.                                                                                                                                             |
 
 ## 3. Actores y permisos
 
@@ -74,19 +74,46 @@ Una academia que canjea el código de un torneo y no usa Yako se crea con la cue
 - **Academia que ya es cliente** y canjea un código: no cambia nada en su cuenta, inscribe su equipo y cuenta como "academia cliente participante" para la regla de torneo gratis.
 - **Familias de una academia invitada:** pueden entrar al portal y ver el torneo y las estadísticas de su hijo en el torneo. Los cobros y las encuestas no les llegan hasta que la academia active Yako.
 
-## 5. Estructura: torneo, categorías y fases
+## 5. El torneo se arma por pasos
+
+En la vida real, el formato sale de cuántos equipos se confirman. Por eso el panel guía al organizador con un asistente de 5 pasos, con el avance visible. **Cada categoría avanza a su ritmo**: Sub-9 puede estar en el paso 4 mientras Sub-11 sigue confirmando equipos.
+
+| Paso                         | Qué se hace                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **1. Datos del torneo**      | Nombre, descripción, fechas, sedes y canchas, reglamento (texto o PDF), premiación. **Categorías**, con edad, cupo máximo y **valor de inscripción** de cada una. Instrucciones para pagar la inscripción.                                                                                                                                                                                                                                                          |
+| **2. Invitar equipos**       | El organizador agrega cada equipo: nombre, academia, categorías, y el nombre, celular y correo de contacto. También puede pegar una lista. Cada invitación lleva **todo lo del paso 1** y un enlace personal. Botones **"Compartir por WhatsApp"** y **"Compartir por correo"** (abren la app del organizador con el mensaje ya escrito) y "Copiar enlace". El enlace abierto es opcional. Cada invitación tiene un estado: enviada → vista → aceptada o rechazada. |
+| **3. Confirmar equipos**     | Un tablero por categoría con tres columnas: **Pendientes**, **Confirmados** y **No participan**. El organizador o el staff confirma a mano, uno por uno o varios a la vez. Se ve el pago de cada equipo (pagado, abono o sin pagar), está el interruptor "solo confirmar equipos al día" y se puede cerrar la inscripción de la categoría.                                                                                                                          |
+| **4. Formato sugerido**      | Con los equipos confirmados de la categoría, Yako propone **la mejor opción y 1 o 2 alternativas**. Cada una dice cuántos partidos son, cuántas fechas necesita y si cabe en las fechas y canchas del paso 1. El organizador elige una y la **edita libremente** por fases (5.2). Es solo una sugerencia: nada se aplica sin que el organizador la acepte.                                                                                                          |
+| **5. Calendario y publicar** | El calendario editable (5.3). Al publicarlo, los partidos llegan a cada equipo.                                                                                                                                                                                                                                                                                                                                                                                     |
 
 ```
-Torneo (nombre, organizador, fechas, sedes y canchas, estado)
- └─ Categoría (Sub-9, Sub-11 femenino…; valor de inscripción, cupos)
+Torneo (nombre, organizador, fechas, sedes y canchas, reglamento, estado)
+ └─ Categoría (Sub-9, Sub-11 femenino…; valor de inscripción, cupo, paso actual)
+     ├─ Invitaciones y equipos confirmados
      └─ Fase 1, Fase 2… (grupos, liga, llaves)
          └─ Grupo A, B… / Llave
              └─ Partido del torneo (fecha, hora, cancha, local, visitante)
 ```
 
+### 5.0 Cómo sugiere Yako el formato
+
+Es una función pura, con pruebas. Recibe: equipos confirmados, fechas disponibles, canchas por fecha y duración del partido.
+
+| Equipos confirmados | Sugerencia                                     | Alternativa                              |
+| ------------------- | ---------------------------------------------- | ---------------------------------------- |
+| 3 a 6               | Liga ida y vuelta                              | Liga solo ida, más final entre 1.º y 2.º |
+| 7 a 10              | Liga solo ida                                  | 2 grupos, más semis y final              |
+| 11 a 20             | Grupos de 4 (de 5 si no da exacto), más llaves | Grupos de 3, más llaves                  |
+| Más de 20           | Grupos de 4 o 5, más llaves desde octavos      | Eliminación directa con _byes_           |
+
+- Si la opción no cabe en las fechas disponibles, Yako baja a la siguiente y explica por qué ("necesita 9 fechas y tienes 6").
+- Prefiere que cada equipo juegue **al menos 3 partidos**, porque en fútbol infantil importa jugar.
+- Con un número impar de equipos en una liga, uno descansa en cada fecha.
+- Más adelante, la IA puede explicar la sugerencia en palabras; la regla sigue siendo determinista.
+
 ### 5.1 Plantillas
 
-Al crear una categoría, el organizador elige una plantilla y luego la ajusta.
+Son el punto de partida que usa la sugerencia del paso 4. El organizador acepta la sugerida o elige otra, y luego la ajusta.
 
 | Plantilla                | Fases que crea                  | Ejemplo                                                     |
 | ------------------------ | ------------------------------- | ----------------------------------------------------------- |
@@ -149,21 +176,22 @@ Garantías en la base:
 
 ## 7. Modelo de datos (todo nuevo; migración solo aditiva)
 
-| Tabla                          | Para qué                                                                                                                                                                                                                                                                                     |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `organizadores`                | Cuenta de organizador sin academia: nombre, contacto, estado de cuenta y créditos                                                                                                                                                                                                            |
-| `usuarios_organizadores`       | Quién administra cada cuenta de organizador                                                                                                                                                                                                                                                  |
-| `torneos`                      | Nombre, organizador (`academia_organizadora_id` **o** `organizador_id`, con un CHECK que exige exactamente uno), fechas, estado (`borrador` → `inscripcion` → `en_curso` → `finalizado` / `cancelado`), enlace público                                                                       |
-| `torneo_categorias`            | Categoría del torneo: nombre, rango de edad o año de nacimiento, cupos, valor de inscripción                                                                                                                                                                                                 |
-| `torneo_fases`                 | Fase de una categoría: orden, tipo (`grupos` / `llaves`), configuración JSON validada (sección 5.2), estado                                                                                                                                                                                  |
-| `torneo_grupos`                | Grupos de una fase y sus equipos                                                                                                                                                                                                                                                             |
-| `torneo_sedes_canchas`         | Sedes y canchas del torneo, con su disponibilidad                                                                                                                                                                                                                                            |
-| `torneo_inscripciones`         | Equipo inscrito en una categoría: estado (`pendiente` / `aprobada` / `retirada` / `descalificada`), siembra, cobro de inscripción                                                                                                                                                            |
-| `torneo_codigos` (+ `_canjes`) | Código `YAKO-XXXXXX` con propósito `equipo`, `staff` o `planillero` y categoría opcional; mismo molde que `invitaciones`                                                                                                                                                                     |
-| `torneo_partidos`              | El partido compartido: fase, grupo o llave, fecha, cancha, local y visitante (pueden ser nulos en las llaves), punteros de avance, estado (`pendiente_equipos` → `programado` → `por_aprobar` / `en_reclamo` → `confirmado` / `walkover`), resultado oficial, penales, aprobado por y cuándo |
-| `torneo_planillas`             | Una versión por fuente (local, visitante o planillero): marcador y eventos, con referencia al `partidos` de esa academia cuando aplica                                                                                                                                                       |
-| `usuarios_torneos`             | Staff y planilleros del torneo, con sus canchas asignadas                                                                                                                                                                                                                                    |
-| `torneo_referidos`             | Academia que llegó por el código de un torneo: organizador, fecha, estado (`invitada` / `activada`)                                                                                                                                                                                          |
+| Tabla                          | Para qué                                                                                                                                                                                                                                                                                                                         |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `organizadores`                | Cuenta de organizador sin academia: nombre, contacto, estado de cuenta y créditos                                                                                                                                                                                                                                                |
+| `usuarios_organizadores`       | Quién administra cada cuenta de organizador                                                                                                                                                                                                                                                                                      |
+| `torneos`                      | Nombre, organizador (`academia_organizadora_id` **o** `organizador_id`, con un CHECK que exige exactamente uno), descripción, fechas, `reglamento`, `premiacion`, `instrucciones_pago`, `inscripcion_abierta` (el enlace abierto), estado (`borrador` → `inscripcion` → `en_curso` → `finalizado` / `cancelado`), enlace público |
+| `torneo_categorias`            | Categoría del torneo: nombre, rango de edad o año de nacimiento, cupo, valor de inscripción, paso actual (1 a 5), `inscripcion_cerrada`                                                                                                                                                                                          |
+| `torneo_fases`                 | Fase de una categoría: orden, tipo (`grupos` / `llaves`), configuración JSON validada (sección 5.2), estado                                                                                                                                                                                                                      |
+| `torneo_grupos`                | Grupos de una fase y sus equipos                                                                                                                                                                                                                                                                                                 |
+| `torneo_sedes_canchas`         | Sedes y canchas del torneo, con su disponibilidad                                                                                                                                                                                                                                                                                |
+| `torneo_invitaciones`          | Una por equipo invitado: nombre del equipo, academia (si ya existe), categorías, contacto (nombre, celular, correo), enlace personal, estado (`enviada` / `vista` / `aceptada` / `rechazada`)                                                                                                                                    |
+| `torneo_inscripciones`         | Equipo en una categoría (llega por invitación o por el enlace abierto): estado (`pendiente` / `confirmada` / `no_participa` / `retirada` / `descalificada`), quién confirmó, siembra, cobro de inscripción                                                                                                                       |
+| `torneo_codigos` (+ `_canjes`) | Código `YAKO-XXXXXX` con propósito `equipo` (el enlace abierto), `staff` o `planillero` y categoría opcional; mismo molde que `invitaciones`                                                                                                                                                                                     |
+| `torneo_partidos`              | El partido compartido: fase, grupo o llave, fecha, cancha, local y visitante (pueden ser nulos en las llaves), punteros de avance, estado (`pendiente_equipos` → `programado` → `por_aprobar` / `en_reclamo` → `confirmado` / `walkover`), resultado oficial, penales, aprobado por y cuándo                                     |
+| `torneo_planillas`             | Una versión por fuente (local, visitante o planillero): marcador y eventos, con referencia al `partidos` de esa academia cuando aplica                                                                                                                                                                                           |
+| `usuarios_torneos`             | Staff y planilleros del torneo, con sus canchas asignadas                                                                                                                                                                                                                                                                        |
+| `torneo_referidos`             | Academia que llegó por el código de un torneo: organizador, fecha, estado (`invitada` / `activada`)                                                                                                                                                                                                                              |
 
 - **Cambios en tablas que ya existen:** son solo aditivos.
   - `partidos` recibe `torneo_partido_id` y `equipo_rival_id`, que admiten nulo, más el índice único parcial.
@@ -186,12 +214,14 @@ Garantías en la base:
 
 | Tarea                                                 | Panel web | Bot (Telegram, luego WhatsApp) |
 | ----------------------------------------------------- | :-------: | :----------------------------: |
-| Crear torneo, categorías, sedes y canchas             |    ✅     |               —                |
-| Formato por categoría (plantilla y fases)             |    ✅     |               —                |
+| Crear torneo, categorías, sedes y canchas (paso 1)    |    ✅     |               —                |
+| Invitar equipos y compartir la invitación (paso 2)    |    ✅     |    ✅ (compartir el enlace)    |
+| Confirmar equipos por categoría (paso 3)              |    ✅     |               —                |
+| Formato sugerido y editable (paso 4)                  |    ✅     |               —                |
 | Generar, editar y publicar el calendario              |    ✅     |               —                |
 | Generar códigos (equipo, staff, planillero)           |    ✅     |         ✅ (compartir)         |
-| Canjear el código e inscribir un equipo               |    ✅     |               ✅               |
-| Aprobar inscripciones y cobro de inscripción          |    ✅     |               —                |
+| Aceptar la invitación o pedir inscripción             |    ✅     |               ✅               |
+| Cobro de inscripción                                  |    ✅     |               —                |
 | Ver los partidos agendados de mi equipo               |    ✅     |               ✅               |
 | Cargar el partido en vivo (equipo o planillero)       |     —     |               ✅               |
 | Cola de aprobación con las versiones lado a lado      |    ✅     |   ✅ (aprobar con un toque)    |
@@ -233,11 +263,14 @@ Endpoints `/api/v1` que comparten el panel y el bot. El rol mínimo va entre par
 
 - `GET/POST /torneos`, `GET/PATCH /torneos/:id` (organizador)
 - `POST /torneos/:id/categorias`, `PATCH /torneos/:id/categorias/:cid` (staff)
-- `PUT /torneos/:id/categorias/:cid/fases` (staff): plantilla y ajustes
+- `POST /torneos/:id/invitaciones`, `PATCH /torneos/:id/invitaciones/:inv` (staff): agregar equipos o pegar una lista; devuelve el enlace y el texto listo para compartir
+- `GET /invitaciones/:token`, `POST /invitaciones/:token/responder` (la academia invitada): ver la invitación y aceptarla o rechazarla
+- `GET /torneos/:id/categorias/:cid/sugerencia` (staff): la sugerencia de formato con sus alternativas
+- `PUT /torneos/:id/categorias/:cid/fases` (staff): plantilla elegida y ajustes
 - `POST /torneos/:id/categorias/:cid/calendario/generar`, `PATCH /torneo-partidos/:pid` (staff)
 - `POST /torneos/:id/codigos` (organizador)
-- `POST /torneos/canjear` (admin de la academia que inscribe)
-- `GET /torneos/:id/inscripciones`, `PATCH /torneos/:id/inscripciones/:iid` (organizador)
+- `POST /torneos/canjear` (admin de la academia que inscribe): el enlace abierto
+- `GET /torneos/:id/inscripciones`, `PATCH /torneos/:id/inscripciones/:iid` (staff): confirmar, no participa o retirar
 - `POST /torneos/:id/inscripciones/:iid/pagos` (organizador)
 - `GET /torneos/:id/por-aprobar`, `POST /torneo-partidos/:pid/aprobar`, `POST /torneo-partidos/:pid/walkover` (staff)
 - `POST /torneo-partidos/:pid/reclamos` (academia participante)
@@ -248,13 +281,13 @@ Todos se documentan en OpenAPI, como los demás endpoints del panel.
 
 ## 13. Entregas propuestas (un PR por entrega)
 
-| Entrega | Qué trae                                                                                                                                                                                                                                |
-| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **4A**  | Modelo completo (una sola migración aditiva), cuenta de organizador, códigos, categorías con plantilla **liga**, calendario editable, partidos agendados en cada equipo, planillas, cola de aprobación, tabla y goleadores; panel y bot |
-| **4B**  | Plantillas **grupos con eliminación** y **eliminación directa**, fases editables, penales, tercer puesto y avance automático de llaves                                                                                                  |
-| **4C**  | **Academia invitada**: prueba de 30 días, plan invitado, pantallas de muestra, "Activar Yako" y referidos                                                                                                                               |
-| **4D**  | Cobro de inscripción, precio por torneo, regla de torneo gratis, créditos y panel del aliado                                                                                                                                            |
-| **4E**  | Página pública del torneo y avisos a las familias                                                                                                                                                                                       |
+| Entrega | Qué trae                                                                                                                                                                                                                                                                                                             |
+| ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **4A**  | Modelo completo (una sola migración aditiva), cuenta de organizador, **pasos 1 a 3** (datos, invitaciones que se comparten, confirmación por categoría), **sugerencia de formato para liga**, calendario editable, partidos agendados en cada equipo, planillas, cola de aprobación, tabla y goleadores; panel y bot |
+| **4B**  | Sugerencias y plantillas de **grupos con eliminación** y **eliminación directa**, fases editables, penales, tercer puesto y avance automático de llaves                                                                                                                                                              |
+| **4C**  | **Academia invitada**: prueba de 30 días, plan invitado, pantallas de muestra, "Activar Yako" y referidos                                                                                                                                                                                                            |
+| **4D**  | Cobro de inscripción, precio por torneo, regla de torneo gratis, créditos y panel del aliado                                                                                                                                                                                                                         |
+| **4E**  | Página pública del torneo y avisos a las familias                                                                                                                                                                                                                                                                    |
 
 - **Piloto:** antes de 4B, correr un torneo real chico (2 a 4 academias) con lo de 4A.
 - **4C y 4A:** se pueden adelantar juntas si el piloto incluye academias que no usan Yako. Mientras 4C no exista, esas academias entran con la prueba de 30 días y después con acceso solo al torneo.
@@ -268,6 +301,7 @@ Todos se documentan en OpenAPI, como los demás endpoints del panel.
 - Tope de IA del plan invitado.
 - Plazo para reclamar un resultado (propuesta: 48 horas) y días antes del recordatorio de partidos por aprobar.
 - Si un organizador sin academia puede convertir su cuenta en academia más adelante.
+- Envío automático de invitaciones: con la cuenta de WhatsApp de Meta y un proveedor de correo (por ejemplo, Resend). Mientras tanto, se comparten desde el teléfono del organizador.
 
 ## 15. Cómo se valida
 
