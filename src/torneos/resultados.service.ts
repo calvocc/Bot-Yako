@@ -33,6 +33,7 @@ import {
   calcularGoleadores,
   calcularTabla,
   calcularVallaMenosVencida,
+  combinarEventosOficiales,
   compararPlanillas,
   eventosPlanillaSchema,
   nombreCortoMenor,
@@ -488,23 +489,25 @@ export class ResultadosService {
       let eventosOficiales: EventoPlanillaTorneo[];
 
       if (entrada.fuente) {
-        const [pl] = await tx
+        const filasPlanillas = await tx
           .select()
           .from(torneoPlanillas)
-          .where(
-            and(
-              eq(torneoPlanillas.torneoPartidoId, partidoId),
-              eq(torneoPlanillas.fuente, entrada.fuente),
-            ),
-          )
-          .limit(1);
+          .where(eq(torneoPlanillas.torneoPartidoId, partidoId));
+        const pl = filasPlanillas.find((f) => f.fuente === entrada.fuente);
         if (!pl || pl.golesLocal === null || pl.golesVisitante === null) {
           throw new BadRequestException(`No hay planilla de ${entrada.fuente} para aprobar`);
         }
         golesLocal = pl.golesLocal;
         golesVisitante = pl.golesVisitante;
         fuenteOficial = entrada.fuente;
-        eventosOficiales = eventosPlanillaSchema.catch([]).parse(pl.eventos);
+        const comparables = filasPlanillas.map((f) => ({
+          fuente: f.fuente,
+          golesLocal: f.golesLocal,
+          golesVisitante: f.golesVisitante,
+          eventos: eventosPlanillaSchema.catch([]).parse(f.eventos),
+        }));
+        const elegida = comparables.find((c) => c.fuente === entrada.fuente)!;
+        eventosOficiales = combinarEventosOficiales(elegida, comparables);
       } else {
         golesLocal = entrada.golesLocal as number;
         golesVisitante = entrada.golesVisitante as number;

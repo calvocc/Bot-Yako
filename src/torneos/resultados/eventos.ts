@@ -100,3 +100,39 @@ export function compararPlanillas(planillas: readonly PlanillaComparable[]): Com
     diferencias,
   };
 }
+
+/**
+ * Cuando se aprueba la planilla de un equipo (`local` o `visitante`) y existe
+ * la planilla del otro equipo con el mismo marcador, conserva los eventos del
+ * lado propio reportados por cada equipo (porque cada equipo conoce los nombres
+ * de sus propios jugadores, no los del rival).
+ */
+export function combinarEventosOficiales(
+  elegida: PlanillaComparable,
+  todas: readonly PlanillaComparable[],
+): EventoPlanillaTorneo[] {
+  if (elegida.fuente !== 'local' && elegida.fuente !== 'visitante') {
+    return [...elegida.eventos];
+  }
+  const otroLado: 'local' | 'visitante' = elegida.fuente === 'local' ? 'visitante' : 'local';
+  const otra = todas.find(
+    (p) =>
+      p.fuente === otroLado &&
+      p.golesLocal === elegida.golesLocal &&
+      p.golesVisitante === elegida.golesVisitante,
+  );
+  if (!otra) return [...elegida.eventos];
+
+  const eventosOtroPropios = otra.eventos.filter((e) => e.lado === otroLado);
+  if (eventosOtroPropios.length === 0) return [...elegida.eventos];
+
+  const eventosElegidaPropios = elegida.eventos.filter((e) => e.lado === elegida.fuente);
+  return [...eventosElegidaPropios, ...eventosOtroPropios].sort((a, b) => {
+    const tA = a.tiempo ?? 99;
+    const tB = b.tiempo ?? 99;
+    if (tA !== tB) return tA - tB;
+    const mA = a.minuto ?? 999;
+    const mB = b.minuto ?? 999;
+    return mA - mB;
+  });
+}

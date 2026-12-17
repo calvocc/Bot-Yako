@@ -4,6 +4,7 @@ import {
   calcularGoleadores,
   calcularTabla,
   calcularVallaMenosVencida,
+  combinarEventosOficiales,
   compararPlanillas,
   nombreCortoMenor,
   type EventoPlanillaTorneo,
@@ -53,6 +54,35 @@ describe('torneos/resultados — funciones puras (4A-3)', () => {
     expect(dif.estado).toBe('difieren');
     expect(dif.diferencias[0]).toContain('Local: 2-1');
     expect(dif.diferencias[0]).toContain('Visitante: 2-2');
+  });
+
+  it('combina eventos propios de ambos equipos cuando sus planillas coinciden en marcador', () => {
+    const planillaLocal = {
+      fuente: 'local' as const,
+      golesLocal: 1,
+      golesVisitante: 2,
+      eventos: [ev('local', 'gol', 'Lucas M.', 'j-loc')],
+    };
+    const planillaVisitante = {
+      fuente: 'visitante' as const,
+      golesLocal: 1,
+      golesVisitante: 2,
+      eventos: [
+        ev('visitante', 'gol', 'Samuel R.', 'j-vis'),
+        ev('visitante', 'gol', 'Samuel R.', 'j-vis'),
+      ],
+    };
+    const combinados = combinarEventosOficiales(planillaLocal, [planillaLocal, planillaVisitante]);
+    expect(combinados.map((e) => `${e.lado}:${e.jugadorNombre}`)).toEqual([
+      'local:Lucas M.',
+      'visitante:Samuel R.',
+      'visitante:Samuel R.',
+    ]);
+
+    // Si los marcadores difieren, no mezcla eventos de la otra planilla.
+    const distinta = { ...planillaVisitante, golesVisitante: 3 };
+    const sinMezclar = combinarEventosOficiales(planillaLocal, [planillaLocal, distinta]);
+    expect(sinMezclar.map((e) => e.jugadorNombre)).toEqual(['Lucas M.']);
   });
 
   it('ordena la tabla aplicando desempates en el orden configurado (incluyendo duelo directo y tarjetas)', () => {
