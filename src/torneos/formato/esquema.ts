@@ -12,6 +12,8 @@ export interface PuestoGrupo {
   puesto: number;
   /** `tabla` cuando nadie pasa a llaves: la tabla define al campeón. */
   destino: Destino | 'tabla';
+  /** Cuántos de este puesto (los mejores entre los grupos) completan la Copa 1. */
+  mejores?: number;
 }
 
 export interface GrupoEsquema {
@@ -72,6 +74,58 @@ const NOMBRES_RONDA: Record<number, string> = {
 
 const ordinal = (p: number): string => `${p}.º`;
 
+/**
+ * Orden estándar de un cuadro de `p` lugares (potencia de 2), por número de
+ * siembra: para 8, 1-8, 4-5, 2-7, 3-6. Así el 1.º y el 2.º sembrado solo se
+ * cruzan en la final, y los _byes_ caen en los mejores sembrados.
+ */
+export function ordenDeLlave(p: number): number[] {
+  let orden = [1];
+  while (orden.length < p) {
+    const total = orden.length * 2 + 1;
+    orden = orden.flatMap((s) => [s, total - s]);
+  }
+  return orden;
+}
+
+/** Grupo de un lugar sembrado ("2.º B" → "B"), o nulo si no viene de un grupo. */
+const grupoDe = (lugar: string | null): string | null =>
+  lugar ? (/^\d+\.º ([A-P])$/.exec(lugar)?.[1] ?? null) : null;
+
+/** Puesto de un lugar sembrado ("2.º B" → 2), o nulo. */
+const puestoDe = (lugar: string | null): number | null => {
+  const m = lugar ? /^(\d+)\.º/.exec(lugar) : null;
+  return m ? Number(m[1]) : null;
+};
+
+/**
+ * Evita que dos equipos del mismo grupo se crucen en la primera ronda:
+ * intercambia el segundo lugar con el de otro cruce del mismo puesto, si así
+ * ninguno de los dos cruces queda con equipos del mismo grupo.
+ */
+export function separarMismoGrupo(pares: [string, string | null][]): [string, string | null][] {
+  const r = pares.map(([a, b]) => [a, b] as [string, string | null]);
+  const choca = ([a, b]: [string, string | null]) => {
+    const ga = grupoDe(a);
+    return ga !== null && ga === grupoDe(b);
+  };
+  for (let i = 0; i < r.length; i++) {
+    if (!choca(r[i])) continue;
+    for (let d = 1; d < r.length; d++) {
+      const candidatos = [i + d, i - d].filter((j) => j >= 0 && j < r.length);
+      const j = candidatos.find((k) => {
+        if (puestoDe(r[k][1]) !== puestoDe(r[i][1])) return false;
+        return !choca([r[i][0], r[k][1]]) && !choca([r[k][0], r[i][1]]);
+      });
+      if (j !== undefined) {
+        [r[i][1], r[j][1]] = [r[j][1], r[i][1]];
+        break;
+      }
+    }
+  }
+  return r;
+}
+
 /** Tamaños de los grupos: si no da exacto, los primeros llevan uno más. */
 export function tamanosDeGrupos(n: number, grupos: number): number[] {
   const g = Math.max(1, Math.min(grupos, Math.max(1, Math.floor(n / 2))));
@@ -117,11 +171,13 @@ export function destinoDePuesto(
 
 /**
  * Calcula el esquema para los equipos dados (nombres, ya en el orden del
- * sorteo) o para un número de equipos.
+ * sorteo) o para un número de equipos. Con `gruposArmados` (el reparto ya
+ * hecho, manual o separando academias) usa esos grupos tal cual.
  */
 export function calcularEsquema(
   formato: Formato,
   equiposONumero: readonly string[] | number,
+  gruposArmados?: readonly (readonly string[])[],
 ): Esquema {
   const nombres = typeof equiposONumero === 'number' ? [] : [...equiposONumero];
   const n = typeof equiposONumero === 'number' ? equiposONumero : nombres.length;
@@ -129,23 +185,47 @@ export function calcularEsquema(
   const idaVueltaCruce = formato.cruce === 'ida_vuelta';
   const conGrupos = formato.inicio === 'grupos';
 
-  const tamanos = conGrupos && n >= 2 ? tamanosDeGrupos(n, formato.grupos) : [];
+  const tamanos =
+    conGrupos && gruposArmados?.length
+      ? gruposArmados.map((x) => x.length)
+      : conGrupos && n >= 2
+        ? tamanosDeGrupos(n, formato.grupos)
+        : [];
   const g = tamanos.length;
   const maxGrupo = g ? Math.max(...tamanos) : 0;
   const minGrupo = g ? Math.min(...tamanos) : 0;
   const pasan = conGrupos ? Math.max(0, Math.min(minGrupo, formato.pasan)) : 0;
+  // Los mejores del puesto siguiente que completan la Copa 1 (los "mejores terceros").
+  const mejores =
+    conGrupos && g >= 2 && pasan > 0 && pasan < minGrupo ? Math.min(formato.mejores ?? 0, g) : 0;
 
   // Equipos de cada copa, en orden de siembra: todos los 1.º, luego los 2.º…
   const sembrados = new Map<Copa, string[]>();
+  const agregar = (d: Copa, lugar: string) => {
+    const lista = sembrados.get(d) ?? [];
+    lista.push(lugar);
+    sembrados.set(d, lista);
+  };
   if (conGrupos) {
     for (let puesto = 1; puesto <= maxGrupo; puesto++) {
+      const d = destinoDePuesto(formato, pasan, puesto);
+      if (mejores && puesto === pasan + 1) {
+        // Los mejores van a la Copa 1, después de los clasificados directos;
+        // los demás de ese puesto siguen a su destino.
+        for (let k = 1; k <= mejores; k++) agregar('C1', `Mejor ${ordinal(puesto)} ${k}`);
+        if (d !== 'eliminado' && d !== 'tabla') {
+          const resto = tamanos.filter((t) => t >= puesto).length - mejores;
+          // Uno solo no arma copa: juega la del puesto siguiente, como su mejor sembrado.
+          const d2 = puesto < maxGrupo ? destinoDePuesto(formato, pasan, puesto + 1) : d;
+          const destino = resto === 1 && d2 !== 'eliminado' && d2 !== 'tabla' ? d2 : d;
+          for (let k = 1; k <= resto; k++) agregar(destino, `Otro ${ordinal(puesto)} ${k}`);
+        }
+        continue;
+      }
+      if (d === 'eliminado' || d === 'tabla') continue;
       for (let i = 0; i < g; i++) {
         if (puesto > tamanos[i]) continue;
-        const d = destinoDePuesto(formato, pasan, puesto);
-        if (d === 'eliminado' || d === 'tabla') continue;
-        const lista = sembrados.get(d) ?? [];
-        lista.push(g === 1 ? `${ordinal(puesto)} de la tabla` : `${ordinal(puesto)} ${LETRAS[i]}`);
-        sembrados.set(d, lista);
+        agregar(d, g === 1 ? `${ordinal(puesto)} de la tabla` : `${ordinal(puesto)} ${LETRAS[i]}`);
       }
     }
   } else if (n >= 2) {
@@ -168,13 +248,19 @@ export function calcularEsquema(
     const m = eq.length;
     let p = 1;
     while (p < m) p *= 2;
-    const lugares: (string | null)[] = [...eq, ...Array<null>(p - m).fill(null)];
+    // Siembra estándar: el sembrado s va en la posición de `ordenDeLlave`;
+    // los que faltan para la potencia de 2 son _byes_ de los mejores.
+    const orden = ordenDeLlave(p);
+    let pares: [string, string | null][] = [];
+    for (let i = 0; i < p; i += 2) {
+      const [s1, s2] = [orden[i], orden[i + 1]];
+      pares.push([eq[s1 - 1], s2 <= m ? eq[s2 - 1] : null]);
+    }
+    if (g >= 2) pares = separarMismoGrupo(pares);
 
     type Cruce = { numero: number | null; a: string; b: string | null };
     let actual: Cruce[] = [];
-    for (let i = 0; i < p / 2; i++) {
-      const a = lugares[i] as string;
-      const b = lugares[p - 1 - i];
+    for (const [a, b] of pares) {
       // Un bye no es partido: no lleva número ni fecha.
       actual.push({ numero: b ? ++numero : null, a, b });
     }
@@ -225,7 +311,11 @@ export function calcularEsquema(
     });
   }
 
-  const reparto = nombres.length && g ? repartirEnGrupos(nombres, tamanos) : tamanos.map(() => []);
+  const reparto = gruposArmados?.length
+    ? gruposArmados.map((x) => [...x])
+    : nombres.length && g
+      ? repartirEnGrupos(nombres, tamanos)
+      : tamanos.map(() => []);
   const grupos: GrupoEsquema[] = tamanos.map((t, i) => ({
     letra: g === 1 ? '' : LETRAS[i],
     tamano: t,
@@ -233,6 +323,7 @@ export function calcularEsquema(
     puestos: Array.from({ length: t }, (_, k) => ({
       puesto: k + 1,
       destino: destinoDePuesto(formato, pasan, k + 1),
+      ...(mejores && k + 1 === pasan + 1 ? { mejores } : {}),
     })),
   }));
 

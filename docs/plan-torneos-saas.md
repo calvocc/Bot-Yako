@@ -2,7 +2,11 @@
 
 > **Documento aprobado por el usuario el 17 de diciembre de 2026**, con un ajuste del mismo día: el torneo se arma por pasos (sección 5). Reemplaza el diseño anterior, que era solo para el bot. Es la Fase 4 de `yako-saas-plan.md`.
 >
+<<<<<<< HEAD
+> **Orden:** el documento y el **diseño de las pantallas están aprobados** (17 de diciembre de 2026, lienzo del panel, sección Campeonatos: pasos 1 a 4, esquema en vivo en el formato, plantillas propias y pestaña Esquema en la página pública). La entrega 4A va en partes (sección 13): **4A-1 está hecha** (PR #95, en producción) y **4A-2 está en revisión**.
+=======
 > **Orden:** el documento y el **diseño de las pantallas están aprobados** (17 de diciembre de 2026, lienzo del panel, sección Campeonatos: pasos 1 a 4, esquema en vivo en el formato, plantillas propias y pestaña Esquema en la página pública). La entrega 4A va en partes (sección 13); **4A-1 ya está fusionada en `main` (`Bot-Yako#95`)** y **4A-4 (parte 1, pantallas de pasos 1 a 3 e invitación pública) está en revisión (`yako-panel#10`)**.
+>>>>>>> origin/main
 >
 > **Regla de datos (sección 0 del plan):** los datos que ya existen en producción no se pierden ni se modifican.
 >
@@ -129,17 +133,18 @@ Son el punto de partida que usa la sugerencia del paso 3. El organizador acepta 
 
 ### 5.2 Qué se edita por fase
 
-| Ajuste             | Fases de grupos o liga                                                                                        | Fases de llaves                                                                    |
-| ------------------ | ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| Cantidad de grupos | 1 (liga) a N; reparto automático, por sorteo o manual                                                         | —                                                                                  |
-| Partidos por cruce | Ida, o ida y vuelta                                                                                           | Partido único, o ida y vuelta                                                      |
-| Puntos             | Ganar, empatar y perder (por defecto 3 / 1 / 0); punto extra por ganar en penales (opcional)                  | —                                                                                  |
-| Desempates         | Orden editable: puntos, diferencia de goles, goles a favor, duelo directo, menos tarjetas, sorteo             | —                                                                                  |
-| Clasificados       | **Destino de cada puesto** del grupo: una copa (Copa 1, Copa 2…) o eliminado; los mejores terceros (opcional) | —                                                                                  |
-| Cruces             | —                                                                                                             | Automáticos (1.º A contra 2.º B…), por siembra o manuales                          |
-| Empate             | Vale como empate                                                                                              | Penales (se cargan aparte), gol de visitante (opcional) o lo decide el organizador |
-| Tercer puesto      | —                                                                                                             | Sí o no                                                                            |
-| Tiempos            | Duración y número de tiempos (fútbol infantil: 2 × 20, 2 × 25…)                                               | Igual                                                                              |
+| Ajuste             | Fases de grupos o liga                                                                                          | Fases de llaves                                                                         |
+| ------------------ | --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Cantidad de grupos | 1 (liga) a N; reparto automático, por sorteo o manual                                                           | —                                                                                       |
+| Partidos por cruce | Ida, o ida y vuelta                                                                                             | Partido único, o ida y vuelta                                                           |
+| Puntos             | Ganar, empatar y perder (por defecto 3 / 1 / 0); punto extra por ganar en penales (opcional)                    | —                                                                                       |
+| Desempates         | Orden editable. Por defecto: puntos, diferencia de goles, goles a favor, duelo directo, menos tarjetas, sorteo  | —                                                                                       |
+| Walkover           | Marcador editable, 3–0 por defecto (ver abajo)                                                                  | Igual                                                                                   |
+| Clasificados       | **Destino de cada puesto** del grupo: una copa (Copa 1, Copa 2…) o eliminado; los mejores siguientes (opcional) | —                                                                                       |
+| Cruces             | —                                                                                                               | Siembra estándar (1.º contra el último), sin cruces del mismo grupo en la primera ronda |
+| Empate             | Vale como empate                                                                                                | Penales (se cargan aparte), gol de visitante (opcional) o lo decide el organizador      |
+| Tercer puesto      | —                                                                                                               | Sí o no; la final y el tercer puesto son siempre a partido único                        |
+| Tiempos            | Duración y número de tiempos (fútbol infantil: 2 × 20, 2 × 25…)                                                 | Igual                                                                                   |
 
 - La configuración de cada fase se guarda como JSON y se valida con un esquema (zod). Así se pueden agregar ajustes sin migrar.
 - Las reglas de generación son **funciones puras con pruebas**:
@@ -150,6 +155,17 @@ Son el punto de partida que usa la sugerencia del paso 3. El organizador acepta 
   - el generador propone las fechas según los días, horas y canchas disponibles que define el organizador;
   - el organizador **arrastra y edita** cualquier partido: fecha, hora y cancha;
   - Yako avisa si un equipo tiene dos partidos a la misma hora, o si una cancha tiene dos partidos a la misma hora.
+- **Reglas de la tabla (las usa 4A-3):**
+  - **walkover:** el marcador por defecto es 3–0 y se puede editar. Esos goles cuentan para la tabla (diferencia y goles a favor), pero **no** para goleadores ni para la valla menos vencida;
+  - **desempates:** se aplican en el orden guardado; "sorteo" va al final.
+- **Llaves:**
+  - **siembra estándar:** para 8 lugares, 1 contra 8, 4 contra 5, 2 contra 7 y 3 contra 6. Así el 1.º y el 2.º sembrado solo se cruzan en la final, y los _byes_ caen en los mejores;
+  - con 2 grupos o más, **ningún cruce de la primera ronda junta dos equipos del mismo grupo**: se cambia el rival con el cruce vecino del mismo nivel cuando se puede;
+  - con ida y vuelta, **la final y el tercer puesto son siempre a partido único**.
+- **Reparto en grupos:**
+  - los sembrados van primero, en su orden; el resto, en el orden del **sorteo**. El sorteo usa una semilla guardada con el formato, así el reparto se puede volver a dibujar igual;
+  - la serpentina se corrige con intercambios para que **dos equipos de la misma academia no caigan en el mismo grupo** cuando hay grupos suficientes. Los cabezas de grupo no se mueven;
+  - el reparto manual (grupos armados a mano) se guarda con el formato. Si después se confirma o se retira un equipo, `GET .../fases` avisa la diferencia. Sin reparto manual, el reparto se recalcula solo con la semilla. Con reparto manual desactualizado, generar el calendario responde 409 hasta reajustarlo en el paso 3.
 - **Cambiar el formato:**
   - antes del primer partido aprobado de la categoría, se puede cambiar todo;
   - después, solo se pueden editar las **fases que no han empezado**. Lo aprobado nunca se recalcula con reglas nuevas.
@@ -161,9 +177,9 @@ En el paso 3, el organizador no llena un formulario de fases: responde preguntas
 1. ¿Cómo empiezan a jugar? En grupos, **todos contra todos (liga)** o eliminación directa. La liga es una de las cuatro plantillas de partida; si se quiere cerrar con final o semifinal, se dice en la pregunta 4 cuántos de la tabla pasan.
 2. ¿En cuántos grupos repartes los N equipos? **Se escribe el número.** Si no da exacto, los grupos quedan desparejos (por ejemplo 5, 5 y 6) y el mapa lo muestra.
 3. ¿Cuántas veces se enfrentan dentro del grupo? (una vez / ida y vuelta)
-4. ¿Cuántos de cada grupo pasan a la copa principal? **Se escribe el número**, de 0 al tamaño del grupo más pequeño. Con 0 no hay copa: la tabla del grupo define el campeón.
+4. ¿Cuántos de cada grupo pasan a la copa principal? **Se escribe el número**, de 0 al tamaño del grupo más pequeño. Con 0 no hay copa: la tabla del grupo define el campeón. Si `grupos × pasan` no es potencia de 2, se ofrece **completar el cuadro con los X mejores siguientes** ("mejores terceros"): entran a la Copa 1 después de los clasificados directos, y los demás de ese puesto siguen a su destino. Por ejemplo, 12 equipos en 3 grupos, pasan 2 y 2 mejores terceros dan cuartos de final; 24 en 6 grupos con 4 mejores dan octavos. La sugerencia de 5.0 ya lo propone. Los mejores no pueden ser más que los grupos.
 5. ¿Y los que no pasan? Siguen jugando en otras copas, o quedan eliminados. Si siguen, cada puesto restante elige su copa (Copa 2, Copa 3, Copa 4) o "eliminado". Dos puestos pueden ir a la misma copa. **Las copas se llaman Copa 1, Copa 2… por defecto, y el organizador les pone el nombre que quiera** escribiéndolo sobre el mapa.
-6. ¿Cómo se juegan las llaves? Partido único o ida y vuelta, y con o sin tercer puesto.
+6. ¿Cómo se juegan las llaves? Partido único o ida y vuelta (la final y el tercer puesto, siempre a partido único), y con o sin tercer puesto.
 
 **El esquema del torneo** se dibuja al lado, tal como va a quedar, y cambia con cada respuesta. Así el organizador ve si es lo que imaginaba y lo corrige antes de seguir:
 
@@ -298,7 +314,9 @@ Endpoints `/api/v1` que comparten el panel y el bot. El rol mínimo va entre par
 - `GET /invitaciones/:token`, `POST /invitaciones/:token/responder` (la academia invitada): ver la invitación y aceptarla o rechazarla
 - `GET /torneos/:id/categorias/:cid/sugerencia` (staff): la sugerencia de formato con sus alternativas
 - `PUT /torneos/:id/categorias/:cid/fases` (staff): plantilla elegida y ajustes
-- `POST /torneos/:id/categorias/:cid/calendario/generar`, `PATCH /torneo-partidos/:pid` (staff)
+- `PATCH /torneos/:id/sedes-canchas/:canchaId` (staff): la disponibilidad de la cancha, `[{ dia, desde, hasta }]`
+- `POST /torneos/:id/calendario/generar`, `POST /torneos/:id/calendario/publicar`, `PATCH /torneos/:id/partidos/:pid` (staff); `GET /torneos/:id/calendario` (planillero)
+- `GET/POST /torneo-invitaciones/:token/equipos` (admin de la academia invitada, con sesión): elegir con qué equipos de Yako juega cada categoría
 - `POST /torneos/:id/codigos` (organizador)
 - `POST /torneos/canjear` (admin de la academia que inscribe): el enlace abierto
 - `GET /torneos/:id/inscripciones`, `PATCH /torneos/:id/inscripciones/:iid` (staff): confirmar, no participa o retirar
@@ -315,20 +333,20 @@ Todos se documentan en OpenAPI, como los demás endpoints del panel.
 | Entrega | Qué trae                                                                                                                                                                                                                                                                                                                            |
 | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **4A**  | Modelo completo (una sola migración aditiva), cuenta de organizador, **pasos 1 y 2** (datos; invitaciones que se comparten, con confirmación y pago en la misma lista), **sugerencia de formato para liga**, calendario editable, partidos agendados en cada equipo, planillas, cola de aprobación, tabla y goleadores; panel y bot |
-| **4B**  | Sugerencias y plantillas de **grupos con eliminación** y **eliminación directa**, fases editables, penales, tercer puesto y avance automático de llaves                                                                                                                                                                             |
+| **4B**  | Operación de llaves y copas: cierre de grupos, cruces reales con los clasificados y los mejores siguientes, fases editables después de publicar, penales y avance automático del ganador (las sugerencias y plantillas de las 4 formas ya llegaron en 4A-1)                                                                         |
 | **4C**  | **Academia invitada**: prueba de 30 días, plan invitado, pantallas de muestra, "Activar Yako" y referidos                                                                                                                                                                                                                           |
 | **4D**  | Cobro de inscripción, precio por torneo, regla de torneo gratis, créditos y panel del aliado                                                                                                                                                                                                                                        |
 | **4E**  | Página pública del torneo y avisos a las familias                                                                                                                                                                                                                                                                                   |
 
 **La 4A va en partes, un PR cada una:**
 
-| Parte              | Qué trae                                                                                                                                                                                                                                                                           | Estado                                |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
-| **4A-1**           | Migración `0038_torneos` (todo el modelo de la sección 7); funciones puras de formato (`src/torneos/formato`: liga por el círculo, esquema con copas y _byes_, sugerencia de 5.0, sorteo, plantillas); API de los pasos 1 y 2, sugerencia, guardar el formato y plantillas propias | Listo (`calvocc/Bot-Yako#95`)         |
-| **4A-4 (parte 1)** | Pantallas en `yako-panel` conectadas a la API de 4A-1: listado de Campeonatos, resumen del torneo, pasos 1, 2 y 3 (mapa en vivo + plantillas) e invitación pública sin login                                                                                                       | En revisión (`calvocc/yako-panel#10`) |
-| 4A-2               | Calendario: generar, editar y publicar; partidos agendados en `partidos` de cada equipo; bot `/torneo`                                                                                                                                                                             | Pendiente                             |
-| 4A-3               | Planillas, cola de aprobación, tabla y goleadores; bot `/torneoaprobar`                                                                                                                                                                                                            | Pendiente                             |
-| 4A-4 (parte 2)     | Pantallas en `yako-panel` dependientes de 4A-2 y 4A-3: Paso 4 (Calendario editable), Resultados por aprobar (lado a lado) y Tabla/goleadores/valla/figura                                                                                                                          | Pendiente (esperando 4A-2 y 4A-3)     |
+| Parte              | Qué trae                                                                                                                                                                                                                                                                                                                   | Estado                                            |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| **4A-1**           | Migración `0038_torneos` (todo el modelo de la sección 7); funciones puras de formato (`src/torneos/formato`: liga por el círculo, esquema con copas y _byes_, sorteo, plantillas, y la sugerencia de 5.0 con las 4 plantillas, no solo liga); API de los pasos 1 y 2, sugerencia, guardar el formato y plantillas propias | Listo (`calvocc/Bot-Yako#95`)                     |
+| **4A-2**           | Calendario: generar, editar y publicar; partidos agendados en `partidos` de cada equipo; vincular equipos; bot `/torneo`                                                                                                                                                                                                   | Listo (`calvocc/Bot-Yako#96`)                     |
+| **4A-4 (parte 1)** | Pantallas en `yako-panel` conectadas a la API de 4A-1: listado de Campeonatos, resumen del torneo, pasos 1, 2 y 3 (mapa en vivo + plantillas) e invitación pública sin login                                                                                                                                               | Listo (`calvocc/yako-panel#10`)                   |
+| 4A-3               | Planillas, cola de aprobación, tabla y goleadores; bot `/torneoaprobar`                                                                                                                                                                                                                                                    | Pendiente                                         |
+| 4A-4 (parte 2)     | Pantallas en `yako-panel`: Paso 4 (Calendario editable, desbloqueado por 4A-2), Resultados por aprobar (lado a lado) y Tabla/goleadores/valla/figura                                                                                                                                                                       | Pendiente (Paso 4 listo para conectar; resto 4A-3) |
 
 **Notas de 4A-4 (estado de pantallas en `yako-panel`):**
 
@@ -339,8 +357,8 @@ Todos se documentan en OpenAPI, como los demás endpoints del panel.
   - **Paso 2 · Invitar y confirmar (`/[torneoId]/invitar`):** agregar equipo individual o `PEGAR UNA LISTA`, filtros por categoría, switch `SOLO CONFIRMAR EQUIPOS AL DÍA`, confirmación, **Drawer lateral de abonos** (registrar/anular pagos), cierre/reapertura de inscripción, vista previa `ASÍ LLEGA LA INVITACIÓN` (burbuja verde, editar contacto, WhatsApp, correo y copiar enlace) y tarjeta `ENLACE ABIERTO`.
   - **Paso 3 · Formato, mapa en vivo y plantillas (`/[torneoId]/categorias/[categoriaId]/formato`):** tarjetas de sugerencia (`SUGERIDA`/`ALTERNATIVA`, `CABE`/`NO CABE`), sección `TUS PLANTILLAS` (probar, aplicar, eliminar y guardar formato actual aplicándolo a otras categorías), las 6 preguntas interactivas y el mapa en vivo (grupos sorteados con `SORTEAR DE NUEVO`, destinos por puesto, nombres de copas editables inline y cuadros de llaves con conectores).
   - **Invitación pública sin login (`/torneos/invitacion/[token]`):** ruta liberada en `proxy.ts`, ficha del campeonato con reglamento desplegable, botones `ACEPTAR LA INVITACIÓN` / `NO PARTICIPAMOS`, pantalla 404 amigable y alternador de tema.
-- **Pantallas pendientes en `yako-panel` (esperando endpoints de backend; se construyen y conectan al cerrar cada entrega):**
-  - **Al terminar 4A-2 (Calendario):** crear pantalla **Paso 4 · Calendario editable por canchas y aviso de choques**, habilitar el enlace del paso `4 CALENDARIO` en `components/torneos/barra-pasos.tsx` y el CTA `ACEPTAR Y SEGUIR: CALENDARIO →` en el Paso 3.
+- **Pantallas pendientes en `yako-panel` (se construyen y conectan al cerrar cada entrega):**
+  - **Desbloqueado por 4A-2 (Calendario):** crear pantalla **Paso 4 · Calendario editable por canchas y aviso de choques**, habilitar el enlace del paso `4 CALENDARIO` en `components/torneos/barra-pasos.tsx`, el CTA `ACEPTAR Y SEGUIR: CALENDARIO →` en el Paso 3 y el flujo autenticado de vincular equipos desde la invitación.
   - **Al terminar 4A-3 (Planillas, aprobación y estadísticas):** crear pantallas **Resultados por aprobar (versiones lado a lado)** (escritorio + móvil) y **Tabla, goleadores, valla y figura**, habilitar la pestaña `JUEGO` en Campeonatos para equipos participantes y enlazarlas desde el resumen del torneo.
   - **Al terminar 4C (Academia invitada):** pantallas de **prueba completa de 30 días** y **plan invitado** (datos de muestra marcados "Ejemplo" y botón `Activar Yako`).
   - **Al terminar 4D (Aliados y cobro por torneo):** vista y cara de **Cuenta de organizador aliado** (progreso de torneo gratis, referidas y créditos).
@@ -355,6 +373,16 @@ Todos se documentan en OpenAPI, como los demás endpoints del panel.
 - Pendiente para después: `desde_plantilla_id` al crear el torneo (por ahora la plantilla se aplica por categoría), y los valores de enum `invitada` (4C) e `inscripcion_torneo` (4D): no hacen falta todavía y se agregan cuando se usen.
 - **Ensayo de la migración:** sobre una base en `0037` con datos (30 partidos, 360 eventos, 45 jugadores y sus estadísticas), se aplicó `0038` y se compararon las 61 tablas existentes, filas y contenido: sin diferencias. Antes de desplegar, igual se hace el `pg_dump` de producción.
 - **Huella de producción antes de desplegar** (17 de diciembre de 2026, `scripts/huella-produccion.sql`): 57 tablas, 1.361 filas, 38 migraciones aplicadas. Tablas de referencia: `partidos` 30 (`b7498899…`), `eventos` 718 (`eba246dd…`), `jugadores` 33 (`baa858de…`), `personas` 33 (`02b6d511…`), `partido_titulares` 279 (`0c0f0be9…`), `partido_tiempos` 53 (`59e99cdd…`). Después del despliegue deben dar lo mismo.
+
+**Notas de 4A-2:**
+
+- **Ajustes al formato del paso 3** (antes del calendario): mejores siguientes, siembra estándar sin cruces del mismo grupo, sorteo y reparto manual guardados con aviso si cambian los confirmados, desempates y walkover por defecto, y equipos de la misma academia en grupos distintos (5.2 y 5.3). `GET .../fases` devuelve además el reparto (`automatico`, `manual` o `manual_desactualizado`) y el aviso.
+- **Migración `0039_torneos_calendario`** (aditiva): `torneo_partidos` suma `llave`, `vuelta` y `etiqueta_local` / `etiqueta_visitante` ("Ganador P3", "1.º A", "Perdedor semi 1"), que ocupan el lugar del equipo mientras no se sabe quién juega.
+- **El calendario incluye las llaves:** semis, final, copas y tercer puesto quedan creados, conectados (`siguiente_partido_id` y lado; con ida y vuelta, el puntero va en la vuelta) y agendados. El avance automático del ganador llega con 4B.
+- **Agenda:** los días de juego son los días entre el inicio y el fin del torneo en que alguna cancha tiene disponibilidad; la fecha k del torneo va al k-ésimo día de juego. Cada cancha se parte en turnos de `duracionMinutos` (60 por defecto) y los partidos de todas las categorías se reparten sin pisar lo ya ocupado y sin que un equipo juegue dos a la vez. Lo que no cabe queda **sin programar**. Regenerar reemplaza lo generado; después de publicar, regenerar responde 409 y solo se mueven partidos.
+- **Vincular equipos:** al abrir su invitación con sesión, el admin de la academia elige con cuáles de sus equipos juega cada categoría, con nombre propio ("Halcones 2015-A", "Halcones 2015-B"). El primero completa la inscripción que ya existía y cada uno más es una inscripción nueva, pendiente de confirmar. Todos los equipos de una invitación son de la misma academia.
+- **Filas en `partidos`:** al publicar, cada lado con equipo de Yako recibe su fila (rival, `equipo_rival_id` si el rival también usa Yako, competencia con el nombre del torneo en esa academia, tiempos de la categoría). Mover un partido publicado actualiza la fecha y avisa al equipo y a sus familias. Si queda sin fecha o cambia el equipo, se borra solo la fila de torneo que sigue `pendiente`; nunca una ya cargada ni una que no sea de torneo.
+- `/cargar` no muestra los partidos de torneo antes de su día. `/torneo` (viewer) muestra los partidos de torneo de cada equipo: próximos con hora, cancha y etapa, y los últimos jugados.
 
 - **Piloto:** antes de 4B, correr un torneo real chico (2 a 4 academias) con lo de 4A.
 - **4C y 4A:** se pueden adelantar juntas si el piloto incluye academias que no usan Yako. Mientras 4C no exista, esas academias entran con la prueba de 30 días y después con acceso solo al torneo.

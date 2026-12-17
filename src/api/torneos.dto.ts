@@ -16,6 +16,8 @@ import {
   Max,
   MaxLength,
   Min,
+  IsDefined,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 
@@ -403,4 +405,100 @@ export class ActualizarPlantillaDto {
 export class AplicarPlantillaDto {
   @IsUUID()
   plantillaId!: string;
+}
+
+// ---------- Paso 4: calendario ----------
+
+const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+export class DisponibilidadCanchaDto {
+  /** `[{ dia, desde, hasta }]`, validada con zod (`src/torneos/calendario/disponibilidad.ts`). */
+  @IsArray()
+  @ArrayMaxSize(50)
+  disponibilidad!: unknown[];
+}
+
+export class GenerarCalendarioDto {
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(64)
+  @IsUUID('4', { each: true })
+  categoriaIds?: string[];
+
+  /** Turno de cancha en minutos; 60 por defecto. */
+  @IsOptional()
+  @IsInt()
+  @Min(15)
+  @Max(240)
+  duracionMinutos?: number;
+
+  /** Si viene, se aplica a todas las canchas del torneo. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  disponibilidad?: unknown[];
+}
+
+export class CalendarioQuery {
+  @IsOptional()
+  @Matches(FECHA, MENSAJE_FECHA)
+  fecha?: string;
+}
+
+/** Las tres en nulo dejan el partido sin programar. */
+export class MoverPartidoDto {
+  @IsDefined()
+  @ValidateIf((o: MoverPartidoDto) => o.fecha !== null)
+  @Matches(FECHA, MENSAJE_FECHA)
+  fecha!: string | null;
+
+  @IsDefined()
+  @ValidateIf((o: MoverPartidoDto) => o.hora !== null)
+  @Matches(HORA, { message: 'La hora va como HH:MM' })
+  hora!: string | null;
+
+  @IsDefined()
+  @ValidateIf((o: MoverPartidoDto) => o.canchaId !== null)
+  @IsUUID()
+  canchaId!: string | null;
+}
+
+export class PublicarCalendarioDto {
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(64)
+  @IsUUID('4', { each: true })
+  categoriaIds?: string[];
+}
+
+class EquipoVinculadoDto {
+  @IsUUID()
+  equipoId!: string;
+
+  /** Nombre del equipo en el torneo ("Halcones 2015-A"). */
+  @Recortar()
+  @IsString()
+  @Length(1, 80)
+  nombre!: string;
+}
+
+class CategoriaVinculadaDto {
+  @IsUUID()
+  categoriaId!: string;
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(8)
+  @ValidateNested({ each: true })
+  @Type(() => EquipoVinculadoDto)
+  equipos!: EquipoVinculadoDto[];
+}
+
+export class VincularEquiposDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(64)
+  @ValidateNested({ each: true })
+  @Type(() => CategoriaVinculadaDto)
+  categorias!: CategoriaVinculadaDto[];
 }

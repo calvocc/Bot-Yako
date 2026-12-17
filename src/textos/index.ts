@@ -16,6 +16,7 @@ import { textos as permisos } from './permisos';
 import { textos as resumen } from './resumen';
 import { textosRetencion as retencion } from './retencion';
 import { textos as router } from './router';
+import { textos as torneos } from './torneos';
 
 /**
  * Catálogo centralizado de todos los textos y botones que ve un usuario.
@@ -52,4 +53,5 @@ export const textos = {
   ia,
   retencion,
   router,
+  torneos,
 };

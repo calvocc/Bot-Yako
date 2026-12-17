@@ -14,6 +14,7 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
+import { CalendarioService } from '../torneos/calendario.service';
 import { TorneosService } from '../torneos/torneos.service';
 import { AutenticadoGuard, Sesion } from './autenticado.guard';
 import type { SesionActiva } from './sesiones.service';
@@ -24,17 +25,22 @@ import {
   ActualizarTorneoDto,
   AgregarCanchasDto,
   AplicarPlantillaDto,
+  CalendarioQuery,
   CambiarInscripcionDto,
   CanjearCodigoTorneoDto,
   CrearCategoriaTorneoDto,
   CrearCodigoTorneoDto,
   CrearPlantillaDto,
   CrearTorneoDto,
+  DisponibilidadCanchaDto,
   DuenoQuery,
+  GenerarCalendarioDto,
   GuardarFormatoDto,
   InscripcionesQuery,
   InvitarEquiposDto,
+  MoverPartidoDto,
   PagoInscripcionDto,
+  PublicarCalendarioDto,
   SugerenciaQuery,
 } from './torneos.dto';
 
@@ -57,7 +63,10 @@ function usuario(sesion: SesionActiva): string {
 @Controller('api/v1')
 @UseGuards(AutenticadoGuard)
 export class TorneosController {
-  constructor(private readonly torneos: TorneosService) {}
+  constructor(
+    private readonly torneos: TorneosService,
+    private readonly calendarios: CalendarioService,
+  ) {}
 
   @Get('torneos')
   listar(@Sesion() sesion: SesionActiva) {
@@ -107,6 +116,60 @@ export class TorneosController {
     @Param('canchaId', uuid) canchaId: string,
   ) {
     return this.torneos.quitarCancha(usuario(sesion), id, canchaId);
+  }
+
+  @Patch('torneos/:id/sedes-canchas/:canchaId')
+  disponibilidad(
+    @Sesion() sesion: SesionActiva,
+    @Param('id', uuid) id: string,
+    @Param('canchaId', uuid) canchaId: string,
+    @Body() cuerpo: DisponibilidadCanchaDto,
+  ) {
+    return this.calendarios.actualizarDisponibilidad(
+      usuario(sesion),
+      id,
+      canchaId,
+      cuerpo.disponibilidad,
+    );
+  }
+
+  @Post('torneos/:id/calendario/generar')
+  @HttpCode(HttpStatus.OK)
+  generarCalendario(
+    @Sesion() sesion: SesionActiva,
+    @Param('id', uuid) id: string,
+    @Body() cuerpo: GenerarCalendarioDto,
+  ) {
+    return this.calendarios.generar(usuario(sesion), id, cuerpo);
+  }
+
+  @Get('torneos/:id/calendario')
+  calendario(
+    @Sesion() sesion: SesionActiva,
+    @Param('id', uuid) id: string,
+    @Query() query: CalendarioQuery,
+  ) {
+    return this.calendarios.calendario(usuario(sesion), id, query.fecha);
+  }
+
+  @Patch('torneos/:id/partidos/:pid')
+  moverPartido(
+    @Sesion() sesion: SesionActiva,
+    @Param('id', uuid) id: string,
+    @Param('pid', uuid) pid: string,
+    @Body() cuerpo: MoverPartidoDto,
+  ) {
+    return this.calendarios.moverPartido(usuario(sesion), id, pid, cuerpo);
+  }
+
+  @Post('torneos/:id/calendario/publicar')
+  @HttpCode(HttpStatus.OK)
+  publicarCalendario(
+    @Sesion() sesion: SesionActiva,
+    @Param('id', uuid) id: string,
+    @Body() cuerpo: PublicarCalendarioDto,
+  ) {
+    return this.calendarios.publicar(usuario(sesion), id, cuerpo.categoriaIds);
   }
 
   @Post('torneos/:id/categorias')

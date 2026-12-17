@@ -1,5 +1,5 @@
 import { Injectable, Optional } from '@nestjs/common';
-import { and, desc, eq, getTableColumns, gte, lte, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, gte, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { CacheRapidaService } from '../core/cache/cache-rapida.service';
 import { claveEnCancha, claveEstadoPartido } from '../core/cache/claves-cache';
 import { EventosDominio } from '../core/eventos-dominio/eventos-dominio.service';
@@ -7,7 +7,21 @@ import { DbService, type EjecutorDb } from '../db/db.service';
 import type { FormatoPartido } from '../equipos/equipos.service';
 import { competencias, partidos, usuarios } from '../db/schema';
 import { mapearPartido, type Partido } from './partido.mapper';
+
+export interface PartidoDeTorneo {
+  id: string;
+  fecha: string;
+  hora: string | null;
+  rival: string;
+  estado: Partido['estado'];
+  marcador: string;
+  torneo: string;
+  lugar: string | null;
+  etapa: string;
+}
 import { TiemposService } from './tiempos.service';
+import { hoyLocal } from './fechas';
+import { etapaDeTorneo } from '../torneos/calendario/etapa';
 
 /** Una vez cargado, un partido deja de ofrecerse en /cargar pasado este tiempo. */
 const HORAS_LIMITE_CARGA = 24;
@@ -110,12 +124,107 @@ export class PartidosService {
           eq(partidos.equipoId, equipoId),
           ne(partidos.estado, 'cerrado'),
           or(ne(partidos.tiempoEstado, 'en_curso'), gte(partidos.tiempoIniciadoEn, limiteEn)),
+          // Los de torneo aparecen el día del partido, no desde que se publica el calendario.
+          or(isNull(partidos.torneoPartidoId), lte(partidos.fecha, hoyLocal())),
         ),
       )
       .orderBy(desc(partidos.fecha), desc(partidos.creadoEn))
       .limit(limite);
 
     return filas.map((f) => mapearPartido(f, f.competenciaNombre));
+  }
+
+  /**
+   * `/torneo`: las filas de torneo del equipo con lo que vive en el torneo
+   * (hora, cancha, etapa). Solo existen las de calendarios publicados.
+   */
+  async deTorneoDe(equipoId: string): Promise<PartidoDeTorneo[]> {
+    const filas = await this.db.db.execute<{
+      id: string;
+      fecha: string;
+      rival: string;
+      estado: Partido['estado'];
+      marcador_propio: number;
+      marcador_rival: number;
+      propio_confirmado: number | null;
+      rival_confirmado: number | null;
+      hora: string | null;
+      torneo: string;
+      tipo: 'grupos' | 'llaves';
+      copa_nombre: string | null;
+      copas: number;
+      grupo: string | null;
+      ronda: number;
+      rondas: number;
+      vuelta: boolean;
+      ida_vuelta: boolean;
+      tercer_puesto: boolean;
+      sede: string | null;
+      cancha: string | null;
+    }>(sql`
+      with base as (
+        select p.id, p.fecha::text as fecha, p.rival, p.estado,
+          p.marcador_propio, p.marcador_rival,
+          p.marcador_propio_confirmado as propio_confirmado,
+          p.marcador_rival_confirmado as rival_confirmado,
+          tp.hora::text as hora, t.nombre as torneo, f.tipo, f.copa_nombre,
+          (select count(*)::int from torneo_fases y
+            where y.categoria_id = f.categoria_id and y.tipo = 'llaves') as copas,
+          g.nombre as grupo, tp.ronda,
+          (select max(x.ronda)::int from torneo_partidos x where x.fase_id = tp.fase_id) as rondas,
+          tp.vuelta,
+          exists (select 1 from torneo_partidos x
+            where x.fase_id = tp.fase_id and x.llave = tp.llave and x.vuelta) as ida_vuelta,
+          coalesce(tp.etiqueta_local = 'Perdedor semi 1', false) as tercer_puesto,
+          c.sede, c.cancha
+        from partidos p
+        join torneo_partidos tp on tp.id = p.torneo_partido_id
+        join torneo_fases f on f.id = tp.fase_id
+        join torneo_categorias tc on tc.id = f.categoria_id
+        join torneos t on t.id = tc.torneo_id
+        left join torneo_grupos g on g.id = tp.grupo_id
+        left join torneo_sedes_canchas c on c.id = tp.cancha_id
+        where p.equipo_id = ${equipoId}
+      ),
+      abiertos as (
+        select * from base
+        where estado <> 'cerrado'
+        order by fecha asc, hora asc nulls last
+        limit 40
+      ),
+      cerrados as (
+        select * from base
+        where estado = 'cerrado'
+        order by fecha desc, hora desc nulls last
+        limit 20
+      )
+      select * from (
+        select * from abiertos
+        union all
+        select * from cerrados
+      ) combinados
+      order by fecha asc, hora asc nulls last
+    `);
+    return filas.map((f) => ({
+      id: f.id,
+      fecha: f.fecha,
+      hora: f.hora ? f.hora.slice(0, 5) : null,
+      rival: f.rival,
+      estado: f.estado,
+      marcador: `${f.propio_confirmado ?? f.marcador_propio}-${f.rival_confirmado ?? f.marcador_rival}`,
+      torneo: f.torneo,
+      lugar: f.sede && f.cancha ? `${f.sede}, ${f.cancha}` : null,
+      etapa: etapaDeTorneo({
+        tipo: f.tipo,
+        copaNombre: f.copas > 1 ? f.copa_nombre : null,
+        grupo: f.grupo,
+        ronda: f.ronda,
+        rondas: f.rondas,
+        tercerPuesto: f.tercer_puesto,
+        vuelta: f.vuelta,
+        idaVuelta: f.ida_vuelta,
+      }),
+    }));
   }
 
   async recientesDe(equipoId: string, limite = PARTIDOS_POR_LISTA): Promise<Partido[]> {

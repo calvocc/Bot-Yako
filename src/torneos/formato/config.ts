@@ -13,6 +13,17 @@ export type Destino = Copa | 'eliminado';
 
 const copaSchema = z.enum(COPAS);
 
+/** Criterios de desempate de la tabla, en el orden en que se aplican. */
+export const DESEMPATES = [
+  'puntos',
+  'diferencia_gol',
+  'goles_favor',
+  'duelo_directo',
+  'menos_tarjetas',
+  'sorteo',
+] as const;
+export type Desempate = (typeof DESEMPATES)[number];
+
 const reglasBase = z.object({
   /** Pregunta 1: empiezan en grupos (una liga es un solo grupo) o en eliminación directa. */
   inicio: z.enum(['grupos', 'directo']),
@@ -20,6 +31,11 @@ const reglasBase = z.object({
   vuelta: z.enum(['ida', 'ida_vuelta']).default('ida'),
   /** Pregunta 4: cuántos de cada grupo pasan a la Copa 1. 0 = la tabla define al campeón. */
   pasan: z.number().int().min(0).max(32).default(0),
+  /**
+   * Pregunta 4 (si el cuadro no es potencia de 2): los mejores del puesto
+   * siguiente (los "mejores terceros") que completan la Copa 1.
+   */
+  mejores: z.number().int().min(0).max(16).default(0),
   /** Pregunta 5: los que no pasan siguen en otras copas o quedan eliminados. */
   resto: z.enum(['copas', 'eliminados']).default('eliminados'),
   /** Destino de cada puesto que no pasa a la Copa 1 (clave: el puesto, "3", "4"…). */
@@ -38,13 +54,41 @@ const reglasBase = z.object({
       perder: z.number().int().min(0).max(10),
     })
     .default({ ganar: 3, empatar: 1, perder: 0 }),
+  /** Orden de desempate de la tabla (lo aplica 4A-3). */
+  desempates: z
+    .array(z.enum(DESEMPATES))
+    .min(1)
+    .refine((d) => new Set(d).size === d.length, 'Un criterio de desempate está repetido')
+    .default([...DESEMPATES]),
+  /**
+   * Marcador de un walkover. Cuenta para la tabla, pero no para goleadores
+   * ni para la valla menos vencida.
+   */
+  walkover: z
+    .object({
+      ganador: z.number().int().min(0).max(20),
+      perdedor: z.number().int().min(0).max(20),
+    })
+    .refine((w) => w.ganador > w.perdedor, 'El ganador del walkover debe tener más goles')
+    .default({ ganador: 3, perdedor: 0 }),
 });
 
 /** El formato aplicado a una categoría: con el número de grupos. */
-export const formatoSchema = reglasBase.extend({
-  /** Pregunta 2: en cuántos grupos se reparten los equipos. 1 = liga. */
-  grupos: z.number().int().min(1).max(16).default(1),
-});
+export const formatoSchema = reglasBase
+  .extend({
+    /** Pregunta 2: en cuántos grupos se reparten los equipos. 1 = liga. */
+    grupos: z.number().int().min(1).max(16).default(1),
+    /** Semilla del sorteo ("Sortear de nuevo" la cambia). */
+    sorteo: z.number().int().min(0).max(2147483647).default(0),
+    /** Grupos armados a mano: ids de inscripción por grupo. Sin esto, se reparte solo. */
+    reparto: z.array(z.array(z.uuid()).min(1)).min(1).max(16).optional(),
+    /** Inscripciones confirmadas al guardar: para avisar si después cambian. Lo llena el servidor. */
+    inscritos: z.array(z.uuid()).optional(),
+  })
+  .refine((f) => f.mejores <= f.grupos, {
+    message: 'Los mejores siguientes no pueden ser más que los grupos',
+    path: ['mejores'],
+  });
 export type Formato = z.infer<typeof formatoSchema>;
 export type FormatoEntrada = z.input<typeof formatoSchema>;
 
@@ -61,14 +105,20 @@ export type ReglasPlantilla = z.infer<typeof plantillaSchema>;
 export function formatoDesdePlantilla(reglas: ReglasPlantilla, n: number): Formato {
   const { tamGrupo, ...resto } = reglas;
   const grupos = Math.max(1, Math.min(16, Math.round(n / Math.min(tamGrupo, Math.max(n, 1)))));
-  return { ...resto, grupos };
+  return { ...resto, grupos, mejores: Math.min(resto.mejores, grupos), sorteo: 0 };
 }
 
 /** Reglas para guardar como plantilla el formato de una categoría con `n` equipos. */
 export function plantillaDesdeFormato(formato: Formato, n: number): ReglasPlantilla {
-  const { grupos, ...resto } = formato;
+  // La plantilla no guarda lo propio de una categoría: sorteo, reparto ni inscritos.
+  const resto: Partial<Formato> = { ...formato };
+  delete resto.sorteo;
+  delete resto.reparto;
+  delete resto.inscritos;
+  delete resto.grupos;
+  const grupos = formato.grupos;
   const tamGrupo = formato.inicio === 'directo' ? Math.max(2, n) : Math.ceil(n / grupos);
-  return { ...resto, tamGrupo: Math.max(2, Math.min(64, tamGrupo)) };
+  return plantillaSchema.parse({ ...resto, tamGrupo: Math.max(2, Math.min(64, tamGrupo)) });
 }
 
 export function nombreCopa(formato: Pick<Formato, 'nombresCopas'>, copa: Copa): string {

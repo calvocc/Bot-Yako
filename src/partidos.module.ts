@@ -88,6 +88,11 @@ export class PartidosModule implements OnModuleInit {
       ejecutar: (_ctx, usuarioId) => this.handler.listar(usuarioId),
     });
 
+    this.router.registrarComando('torneo', {
+      tipo: 'respuesta',
+      ejecutar: (_ctx, usuarioId) => this.handler.torneo(usuarioId),
+    });
+
     // Atajos internos, solo alcanzables por botón (no van en el catálogo de
     // /ayuda): "Editar partido"/"Finalizar" tras /reabrir, que ya saben
     // equipo y partido y no tienen que volver a preguntarlos.

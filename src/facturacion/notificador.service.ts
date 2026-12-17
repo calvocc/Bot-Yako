@@ -8,6 +8,7 @@ import {
   equipos,
   identidadesUsuario,
   jugadores,
+  personas,
   usuariosEquipos,
   usuariosJugadores,
 } from '../db/schema';
@@ -75,6 +76,41 @@ export class NotificadorService {
       .where(and(eq(equipos.academiaId, academiaId), eq(usuariosEquipos.rol, 'admin')));
 
     return this.enviar(registro, destinos, `admins de ${academiaId}`, texto);
+  }
+
+  /**
+   * A la gente del equipo (admin, editores y viewers), por su chat privado:
+   * el aviso de un partido de torneo que cambió de fecha u hora.
+   */
+  async avisarEquipo(equipoId: string, texto: string): Promise<number> {
+    const registro = this.registro();
+
+    if (!registro) return 0;
+
+    const destinos = await this.db.db
+      .selectDistinct({ canal: identidadesUsuario.canal, chatId: identidadesUsuario.canalUserId })
+      .from(usuariosEquipos)
+      .innerJoin(identidadesUsuario, eq(identidadesUsuario.usuarioId, usuariosEquipos.usuarioId))
+      .where(eq(usuariosEquipos.equipoId, equipoId));
+
+    return this.enviar(registro, destinos, `equipo ${equipoId}`, texto);
+  }
+
+  /** Los niños activos de un equipo con persona activa: a quiénes avisar por sus papás. */
+  async personasDelEquipo(equipoId: string): Promise<string[]> {
+    const filas = await this.db.db
+      .selectDistinct({ personaId: jugadores.personaId })
+      .from(jugadores)
+      .innerJoin(personas, eq(personas.id, jugadores.personaId))
+      .where(
+        and(
+          eq(jugadores.equipoId, equipoId),
+          eq(jugadores.activo, true),
+          eq(personas.estado, 'activo'),
+        ),
+      );
+
+    return filas.flatMap((f) => (f.personaId ? [f.personaId] : []));
   }
 
   /**

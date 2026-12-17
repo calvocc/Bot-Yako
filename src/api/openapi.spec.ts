@@ -77,6 +77,12 @@ describe('documentoOpenApi', () => {
       '/torneos/canjear',
       '/torneos/{id}/categorias/{cid}/sugerencia',
       '/torneos/{id}/categorias/{cid}/fases',
+      '/torneos/{id}/sedes-canchas/{canchaId}',
+      '/torneos/{id}/calendario',
+      '/torneos/{id}/calendario/generar',
+      '/torneos/{id}/calendario/publicar',
+      '/torneos/{id}/partidos/{pid}',
+      '/torneo-invitaciones/{token}/equipos',
       '/torneo-plantillas',
       '/openapi.json',
     ];
