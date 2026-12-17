@@ -1,8 +1,8 @@
 # Yako: campeonatos y organizadores aliados (Fase 4)
 
-> **Borrador para aprobar**, redefinido con el usuario el 17 de diciembre de 2026. Reemplaza el diseño anterior, que era solo para el bot. Es la Fase 4 de `yako-saas-plan.md`.
+> **Documento aprobado por el usuario el 17 de diciembre de 2026.** Reemplaza el diseño anterior, que era solo para el bot. Es la Fase 4 de `yako-saas-plan.md`.
 >
-> **Orden:** primero se aprueba este documento; después, el diseño de las pantallas en el artifact (mismo criterio que la Fase 2). No se escribe código hasta que los dos estén aprobados.
+> **Orden:** el documento ya está aprobado; ahora sigue el diseño de las pantallas en el artifact (mismo criterio que la Fase 2). No se escribe código hasta que los dos estén aprobados.
 >
 > **Regla de datos (sección 0 del plan):** los datos que ya existen en producción no se pierden ni se modifican.
 >

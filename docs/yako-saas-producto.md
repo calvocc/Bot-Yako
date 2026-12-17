@@ -84,7 +84,7 @@ Detalle completo en `yako-satisfaccion-retencion.md`. En resumen:
 - **Encuesta de salida** cuando un niño se retira.
 
 ### 3.6 Campeonatos
-> **Redefinido el 17 de diciembre de 2026; falta aprobarlo.** El detalle está en `plan-torneos-saas.md`. Lo pesado (crear el torneo, categorías, formato, calendario, inscripciones, cobro y aprobar resultados) se hace en el panel web. Lo rápido y en la cancha (inscribirse con código, ver partidos agendados, cargar en vivo, consultar tablas, aprobar un resultado o mover un partido) se hace en el bot. Antes del código falta aprobar el documento y el diseño.
+> **Redefinido y aprobado el 17 de diciembre de 2026.** El detalle está en `plan-torneos-saas.md`. Lo pesado (crear el torneo, categorías, formato, calendario, inscripciones, cobro y aprobar resultados) se hace en el panel web. Lo rápido y en la cancha (inscribirse con código, ver partidos agendados, cargar en vivo, consultar tablas, aprobar un resultado o mover un partido) se hace en el bot. Antes del código falta aprobar el diseño.
 
 **Para el organizador:**
 - Crear un torneo con **varias categorías**. Cada categoría elige una plantilla (liga, grupos con eliminación o eliminación directa) y la ajusta por fases: grupos, clasificados, ida y vuelta, puntos, desempates, empates y tercer puesto.
