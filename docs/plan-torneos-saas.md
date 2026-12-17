@@ -1,338 +1,286 @@
-# Torneos cross-club en Bot-Yako: viabilidad + diseño técnico
+# Yako: campeonatos y organizadores aliados (Fase 4)
 
-**Estado:** propuesta guardada para arrancar más adelante — todavía no se construyó
-nada de esto. Es la Fase 4+ del roadmap (ver `yako-requerimientos.md`), evaluada en
-detalle para no perderla de foco cuando se decida encararla.
-
-## Contexto
-
-El usuario quiere evaluar llevar Bot-Yako "un nivel más arriba": convertirlo en un SaaS
-donde clubes/organizaciones puedan **crear torneos, cobrar por su uso, ver estadísticas
-básicas del campeonato** (cómo va, tabla de posiciones), y donde **padres y dueños de
-equipo vean cómo anda el torneo, su hijo, su equipo, y los goleadores** — replicando lo
-que ya hacen apps comerciales de gestión de torneos. La pregunta concreta: ¿es viable
-agregar esto al bot, permitiendo crear competencias/torneos con formato y cantidad de
-equipos elegibles, agregar equipos, y que padres/dueños vean el progreso?
-
-Durante el scoping con el usuario se definió el alcance más ambicioso a propósito
-(no el incremental):
-
-- **Cross-club desde el arranque**: un organizador arma un torneo e invita equipos de
-  OTRAS academias, no solo las propias.
-- **Fixture automático desde el arranque**: el bot genera el calendario (fechas/cruces)
-  según el formato elegido, no solo agrupa partidos cargados a mano.
-- **Equipos totalmente externos**: un club que nunca usó el bot debe poder sumarse solo
-  para ese torneo.
-- **Aprobación obligatoria del organizador**: ningún resultado cuenta para la tabla o
-  los goleadores del torneo sin que el organizador (o alguien de su staff) lo apruebe
-  a mano — ni siquiera si ambos equipos coinciden — para que padres o clubes no puedan
-  inflar sus propias estadísticas sin control.
-- **Monetización explícitamente fuera de este plan**: se diseña la funcionalidad; el
-  cobro/planes queda para la Fase 4 ya prevista en `docs/yako-requerimientos.md`.
-
-Este documento es el resultado de: explorar a fondo el código y los docs existentes,
-un diseño técnico detallado (con dos rondas de ajuste sobre los puntos de arriba), y
-mi propia lectura de viabilidad de negocio.
+> **Borrador para aprobar**, redefinido con el usuario el 17 de diciembre de 2026. Reemplaza el diseño anterior, que era solo para el bot. Es la Fase 4 de `yako-saas-plan.md`.
+>
+> **Orden:** primero se aprueba este documento; después, el diseño de las pantallas en el artifact (mismo criterio que la Fase 2). No se escribe código hasta que los dos estén aprobados.
+>
+> **Regla de datos (sección 0 del plan):** los datos que ya existen en producción no se pierden ni se modifican.
+>
+> - Todo lo de esta fase son tablas nuevas, columnas nuevas que admiten nulo y valores nuevos en los enums.
+> - `competencias` (la etiqueta de hoy para filtrar estadísticas) no se toca, y los partidos ya jugados no cambian.
+>
+> Relacionado con: `yako-saas-producto.md` §3.6 y §7 (producto y aliados) y `yako-saas-plan.md` (plan técnico).
 
 ---
 
-## Veredicto de viabilidad
+## 1. Objetivo
 
-**Técnica: alta.** El código es chico (~18k LOC), modular (NestJS por dominio) y ya
-tiene, reusables tal cual, casi todas las piezas que este feature necesita: el motor
-de conversación (`src/conversacion/flow-engine.service.ts`) hace barato agregar
-comandos/flujos nuevos; el patrón código+canje de `invitaciones.service.ts` resuelve
-"invitar a alguien externo" sin inventar nada; la jerarquía de roles (`roles.ts` +
-`cumpleRol`) es directamente reusable para un rol nuevo de torneo; el patrón de vistas
-SQL de agregación (`drizzle/0011_estadisticas_por_competencia.sql`) es el molde directo
-para la tabla de posiciones y goleadores del torneo. Nada del diseño obliga a tocar
-`competencias` ni a romper el modelo de partidos existente (ver diseño más abajo) —
-es una expansión aditiva, no una reescritura.
+Que un organizador arme un campeonato completo (categorías, formato, canchas, calendario, inscripción y resultados) desde el panel web. Las academias participantes juegan sus partidos con el bot como hoy y los partidos les llegan ya agendados. Además, cada campeonato pone a Yako frente a academias que todavía no lo usan, y les deja probarlo.
 
-**De producto/negocio: medio-alta, con un riesgo real de alcance.** Esto no es "una
-función más" — es el único feature del bot con mecánica de red real: hoy el bot es una
-herramienta privada por club (el valor de una academia no depende de que otras
-academias también lo usen); un torneo cross-club sí depende de eso, y es exactamente
-lo que justifica cobrar como SaaS a un organizador (vender acceso a algo que conecta
-equipos, no solo licencia de software por club). Es una oportunidad genuina.
+## 2. Decisiones tomadas
 
-El riesgo: el alcance elegido (cross-club + fixture automático + aprobación humana +
-equipos externos, todo desde el arranque) es la versión más grande posible de este
-feature, construida sin validar todavía con un torneo real si el canal conversacional
-(texto + botones, sin panel web) alcanza para que un organizador administre un torneo
-completo — algo que hoy el bot nunca hizo (toda su UX fue pensada para "cargar MI
-partido", no para "administrar un cruce de 8 equipos ajenos"). Mi recomendación
-(sección de fases más abajo) es construir primero un recorte real y chico (liga simple)
-y correr un torneo de verdad con él antes de invertir en las fases más grandes
-(brackets, grupos), no porque el resto no valga la pena sino porque es la forma más
-barata de descubrir si falta un panel web antes de construir dos fases más de bot.
+| #   | Tema                    | Decisión                                                                                                                                                                                                   |
+| --- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Quién crea campeonatos  | Una **academia cliente**: sus torneos van incluidos, sin costo adicional. Un **organizador sin academia**: tiene su propia cuenta de organizador y paga por torneo o con créditos (§7 del producto).       |
+| 2   | Cómo entran los equipos | Todos entran con el **código del torneo**. Si la academia no usa Yako, entra como **academia invitada**: no se le cobra Yako y se le ofrece activarlo desde el panel.                                      |
+| 3   | Academia invitada       | Prueba completa de 30 días. Después, **plan invitado** gratis mientras dure el torneo, limitado al equipo inscrito. Al terminar el torneo: 30 días de solo lectura y luego queda el historial (sección 4). |
+| 4   | Resultados              | **Siempre los aprueba el organizador** o su staff, aunque los dos equipos coincidan. Nada cuenta para la tabla ni para los goleadores sin aprobación.                                                      |
+| 5   | Quién registra          | Cada equipo carga en vivo con el bot, como hoy. El organizador también puede asignar un **planillero** por cancha. El organizador aprueba la versión oficial: elige una versión o la corrige.              |
+| 6   | Estructura y formato    | Un campeonato tiene **varias categorías**. Cada categoría elige una **plantilla** (liga, grupos con eliminación, eliminación directa) y luego la edita **por fases**. Lo arma el organizador o su staff.   |
+| 7   | Inscripción             | Se cobra con Yako, con **pago manual** en la primera versión. El valor va por equipo y se puede fijar uno distinto por categoría. Wompi llega después.                                                     |
+| 8   | Superficies             | Lo pesado se hace en el **panel web** y lo rápido en el **bot** (sección 9).                                                                                                                               |
 
----
+## 3. Actores y permisos
 
-## Qué existe hoy (relevante para este diseño)
+| Actor                     | Quién es                                                                                     | Qué puede hacer                                                                                                                        |
+| ------------------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| **Organizador**           | Un admin de la academia organizadora, o un miembro de la cuenta de organizador               | Todo: crear y editar el torneo, categorías, formato, calendario, inscripciones, cobro, staff, aprobar resultados, cancelar             |
+| **Staff del torneo**      | Persona que el organizador suma con un código de staff                                       | Armar formatos y calendario, mover partidos, aprobar resultados y walkovers. No cobra, no cancela el torneo y no suma staff            |
+| **Planillero**            | Persona que el organizador suma con un código de planillero, asignada a una o varias canchas | Cargar en vivo los partidos de sus canchas (una planilla más). No aprueba                                                              |
+| **Academia participante** | Academia con un equipo inscrito (cliente o invitada)                                         | Ver sus partidos agendados, cargarlos en vivo, ver tabla, goleadores y el calendario completo de su categoría, y reclamar un resultado |
+| **Familias**              | Acudientes de los niños inscritos                                                            | Ver el calendario, los resultados aprobados, la tabla y las estadísticas de su hijo en el torneo                                       |
+| **Público**               | Cualquiera con el enlace                                                                     | Página pública del torneo (sección 10)                                                                                                 |
 
-- **`competencias`** (`src/db/schema/competencias.ts`) es una etiqueta plana por
-  academia (`{id, academiaId, nombre}`), sin fixture, formato, equipos inscriptos ni
-  estado. La usa `/stats` y `/tabla` para desglosar las stats de un equipo por
-  campeonato — pero es "mis stats en este torneo", nunca una tabla de posiciones
-  cruzada entre equipos.
-- **`partidos`** (`src/db/schema/partidos.ts`): `equipoId` (FK real) + `rival`
-  (**texto libre**, sin FK) — hoy no existe ningún vínculo entre "mi equipo" y "el
-  equipo rival" como entidades del sistema. `marcadorPropioConfirmado`/
-  `marcadorRivalConfirmado` existen, pero son el marcador que confirma **quien cierra
-  ESE partido puntual** (una sola fila, una sola academia) — no sirven para reconciliar
-  dos versiones de un mismo partido, y no se tocan en este diseño.
-- **Multi-tenancy ya usable**: `academias` (1) → `equipos` (N) ya soporta multi-equipo
-  por club; `usuarios_equipos` (rol admin/editor/viewer) + `usuarios_jugadores`
-  (vínculo padre↔hijo, acceso derivado en runtime) ya resuelven permisos por equipo.
-  No hay nada por encima de `academia` (ni "organización paga varias academias" ni
-  ninguna capa de billing) — confirmado, cero código de planes/Stripe/facturación
-  hoy; `academia` es la futura unidad de facturación prevista en los docs.
-- **Onboarding actual** (`onboarding.flujo.ts`): cualquiera crea una academia con un
-  nombre (sin verificación) y de ahí un equipo, quedando admin automático
-  (`EquiposService.crear` asigna el rol en la misma transacción). Esto **ya resuelve**
-  el caso "equipo que nunca usó el bot": no hace falta ningún concepto especial de
-  "equipo invitado liviano", alcanza con el onboarding + canjear el código del torneo.
-- **Solo Telegram está conectado**; WhatsApp no. Toda interacción es conversacional
-  (texto + botones limitados), sin superficie web — relevante para el riesgo de
-  producto de arriba.
+- Los roles siguen el molde jerárquico de `src/identidad/roles.ts`: `planillero < staff < organizador`.
+- El rol de organizador se **deriva**: es admin de la academia organizadora, o es miembro de la cuenta de organizador. Solo se guardan las filas de staff y de planillero.
+- Ver un torneo no da acceso a nada más del equipo rival: ni su plantilla completa, ni sus cobros, ni sus otros partidos. La única puerta nueva entre academias es la consulta del torneo.
 
----
+## 4. Cuentas: organizador y academia invitada
 
-## Diseño técnico
+### 4.1 Cuenta de organizador
 
-### Modelo de datos
+- Es nueva y está aparte de `academias`. La tiene quien organiza torneos y no tiene academia (una liga o una empresa de eventos).
+- Una academia cliente no necesita esta cuenta: organiza como academia, y sus torneos van incluidos.
+- El organizador sin academia paga **por torneo**, salvo que cumpla la regla de torneo gratis o tenga créditos (sección 11). El cobro es manual en la primera versión, como la factura de Yako.
 
-`competencias` **no se toca**. Todo lo cross-club vive en tablas nuevas.
+### 4.2 Academia invitada
 
-- **`torneos`**: `nombre`, `formato` (`liga` | `eliminacion_directa` | `grupos_eliminacion`),
-  `cantidadEquipos`, `idaYVuelta`, `fechaInicio`, `estado`
-  (`inscripcion` → `fixture_generado` → `en_curso` → `finalizado`/`cancelado`),
-  `academiaOrganizadoraId` (FK `academias`, `RESTRICT` — no cascade, a propósito: borrar
-  la academia anfitriona no debe arrastrar en cascada el historial de otras academias),
-  `creadoPor`.
-- **`torneo_equipos`** (inscripción): `torneoId`, `equipoId`, `estado`
-  (`confirmado`/`retirado`/`descalificado`), `grupo` (si aplica), `sembrado`. Único
-  `(torneoId, equipoId)`.
-- **`torneo_invitaciones` / `..._canjes`**: mismo molde que `invitaciones`/
-  `invitaciones_canjes` (código `YAKO-XXXXXX`), pero el canje inscribe un **equipo
-  entero** (elegido entre los que administra quien canjea) en vez de vincular un
-  usuario a un rol — un caso con postcondición distinta al de `InvitacionesService`,
-  por eso es una tabla espejo y no una extensión del servicio existente. El cupo real
-  se valida contando `torneo_equipos` confirmados contra `cantidadEquipos` al momento
-  del canje (no un contador fijo en la invitación).
-  - Un campo `proposito` (`'equipo' | 'staff'`) distingue si el código inscribe un
-    equipo o suma a alguien como staff del torneo (ver roles) — mismo mecanismo de
-    código+canje para ambos casos, sin una cuarta tabla.
-- **`torneo_partidos`** (el cruce compartido — pieza central): `torneoId`, `ronda`,
-  `etiquetaRonda`, `grupo`, `equipoLocalId`/`equipoVisitanteId` (nullable: en un
-  bracket, rondas futuras no conocen los equipos todavía), `avanzaDesdeLocalId`/
-  `avanzaDesdeVisitanteId` (apuntan al cruce anterior cuyo ganador ocupa este slot),
-  `avanzaDeGrupoLocal`/`posicionGrupoLocal` (equivalente para "1ro del Grupo A"),
-  `fechaProgramada`, `estado` (`pendiente_equipos` → `programado` →
-  `listo_para_aprobar`/`en_disputa` → `confirmado`/`walkover`), `golesLocalOficial`/
-  `golesVisitanteOficial`, `resolucion`, `aprobadoPor`/`aprobadoEn`. Un CHECK
-  garantiza a nivel de base que **nada llega a `confirmado`/`walkover` sin
-  `aprobadoPor` no nulo** — ninguna publicación automática es posible, ni por bug.
-- **`usuarios_torneos`**: `torneoId`, `usuarioId`, `rol` (`staff`|`organizador`),
-  mismo patrón jerárquico que `usuarios_equipos`/`roles.ts`. `'organizador'` sigue
-  siendo **100% derivado** (`esAdminDeAcademia(usuarioId, academiaOrganizadoraId)`,
-  ya existe) — esta tabla en la práctica solo guarda filas `'staff'`, gente que el
-  organizador suma únicamente para aprobar resultados (no puede invitar equipos,
-  generar fixture ni cancelar el torneo). Se suma vía el mismo código de invitación
-  de arriba (`proposito='staff'`), consistente con cómo se invita a todo lo demás en
-  el bot.
-- **Cambios en `partidos`** (mínimos, todo nullable): `+torneoPartidoId`
-  (FK `torneo_partidos`), `+equipoRivalId` (FK `equipos`, nullable). `rival` (texto)
-  **no cambia** — sigue siendo el nombre legible, y ahora además, cuando se conoce,
-  se guarda el id real. Índice único parcial `(torneoPartidoId, equipoId)` evita que
-  una misma academia duplique su fila para un mismo cruce.
+Una academia que canjea el código de un torneo y no usa Yako se crea con la cuenta en el estado nuevo **`invitada`**. Es un valor que se agrega al enum `estado_cuenta_academia`. **No se le cobra Yako mientras sea invitada.**
 
-Cada academia participante sigue creando **su propia fila `partidos`** para el cruce,
-con el mismo flujo de carga (en vivo/post partido) que ya existe — cero cambio de
-comportamiento para "cargar mi partido", solo dos campos nuevos opcionales.
+| Etapa                  | Cuándo                                        | Qué tiene                                                                                                                                                                                                                                                                                                                                                                           |
+| ---------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **1. Prueba completa** | 30 días desde el primer ingreso               | Yako completo con sus propios datos: todos sus equipos, cobros a familias, retención, IA y PDF                                                                                                                                                                                                                                                                                      |
+| **2. Plan invitado**   | Del día 31 hasta que termina su último torneo | **Solo el equipo inscrito.** Incluye: partidos del torneo en vivo, estadísticas, tabla, asistencia y entrenamientos de ese equipo, PDF de sus partidos del torneo con marca Yako, e IA con un tope bajo (por ejemplo, 5 preguntas por semana). No incluye otros equipos, cobros a familias ni retención: esas pantallas muestran **datos de ejemplo** y el botón **"Activar Yako"** |
+| **3. Cierre**          | 30 días después de terminar su último torneo  | Solo lectura de todo lo que cargó                                                                                                                                                                                                                                                                                                                                                   |
+| **4. Historial**       | Después del cierre                            | Solo el historial de sus torneos. Sus datos se guardan y no se borran                                                                                                                                                                                                                                                                                                               |
 
-### Fixture automático
+- **Torneo largo (una liga de un año):** el límite no es de tiempo sino de alcance. La academia sigue jugando todo el año gratis, pero solo con el equipo del torneo. Lo demás de Yako lo ve como muestra.
+- **Datos de ejemplo:** son ficticios y fijos, nunca de otra academia. Llevan una marca visible: "Ejemplo".
+- **Lo que queda bloqueado** usa el mismo mecanismo que el modo solo lectura (`exigirEscritura` en `src/api/acceso.service.ts`), con un motivo nuevo (`plan_invitado`), para que el panel muestre la muestra en vez de un error.
+- **Activar Yako:**
+  - la academia pasa al **período de gracia normal** (Fase 1A) sin perder nada;
+  - queda registrada como **academia referida** del organizador del torneo (sección 11);
+  - desde ahí paga como cualquier academia, por niño activo y mes vencido.
+- **Academia que ya es cliente** y canjea un código: no cambia nada en su cuenta, inscribe su equipo y cuenta como "academia cliente participante" para la regla de torneo gratis.
+- **Familias de una academia invitada:** pueden entrar al portal y ver el torneo y las estadísticas de su hijo en el torneo. Los cobros y las encuestas no les llegan hasta que la academia active Yako.
 
-- **Liga (v1, Fase A)**: método del círculo clásico para round-robin; sin
-  dependencias entre cruces, se generan todos de una con `equipoLocalId`/
-  `equipoVisitanteId` ya poblados. Ida y vuelta = repetir invirtiendo local/visitante.
-- **Eliminación directa (Fase B)**: tamaño de cuadro = potencia de 2 más cercana;
-  byes asignados a los mejores `sembrado` (v1: orden de inscripción); un bye no
-  genera fila, el equipo pasa directo al slot de la ronda siguiente. Rondas futuras
-  se pre-crean en `pendiente_equipos` con punteros `avanzaDesde*Id`, y se completan
-  solas cuando el cruce alimentador llega a `confirmado`.
-- **Grupos + eliminación (Fase C)**: mismo generador de liga, una vez por grupo;
-  al confirmarse todos los cruces de un grupo se calculan posiciones (Pts→Dif→GF) y
-  se resuelven los slots de bracket que dependían de ellas. El esquema de arriba ya
-  contempla esto (`avanzaDeGrupo*`) sin necesitar otra migración después.
-- **Empates en fase eliminatoria**: v1 no modela penales — exige un resultado
-  decisivo manual del organizador o un walkover.
+## 5. Estructura: torneo, categorías y fases
 
-### Reconciliación y aprobación obligatoria
+```
+Torneo (nombre, organizador, fechas, sedes y canchas, estado)
+ └─ Categoría (Sub-9, Sub-11 femenino…; valor de inscripción, cupos)
+     └─ Fase 1, Fase 2… (grupos, liga, llaves)
+         └─ Grupo A, B… / Llave
+             └─ Partido del torneo (fecha, hora, cancha, local, visitante)
+```
 
-Cuando una academia cierra su partido (flujo actual, sin cambios), un gancho liviano
-(nuevo `GanchoCierrePartidoRegistry`, mismo patrón que ya usa el repo para desacoplar
-módulos — `TorneosModule` importa `PartidosModule`, nunca al revés) dispara la
-reconciliación:
+### 5.1 Plantillas
 
-1. Solo un lado cerró → sin cambios (`programado`).
-2. Ambos cerraron y **coinciden** → `listo_para_aprobar` (¡no `confirmado`!). Un
-   marcador que coincide es más rápido de aprobar, pero **igual necesita un toque
-   humano** — este es el punto central del requisito de integridad del usuario.
-3. Ambos cerraron y **no coinciden** → `en_disputa`.
-4. `/torneoresolver` (rol mínimo `staff`) atiende ambas colas: un tap aprueba lo que
-   ya coincide; una disputa se resuelve eligiendo una versión, cargando un valor
-   distinto, o declarando walkover — el organizador/staff siempre tiene la última
-   palabra, puede pisar lo que cargó cualquiera de los dos equipos.
-5. El avance de fixture (completar el siguiente cruce del bracket) se dispara
-   **solo** al llegar a `confirmado` — nunca antes.
+Al crear una categoría, el organizador elige una plantilla y luego la ajusta.
 
-Las vistas de tabla y goleadores del torneo (`estadisticas_torneo_equipo`,
-`estadisticas_jugador_torneo`, mismo molde que `drizzle/0011_estadisticas_por_competencia.sql`)
-solo cuentan `torneo_partidos.estado IN ('confirmado','walkover')` — por el CHECK de
-arriba, eso implica siempre aprobación humana. No queda ningún camino de
-autopublicación, ni para el resultado ni para los goleadores (el join de goleadores
-exige explícitamente el `torneo_partido` confirmado, no solo el partido cerrado del
-lado de una academia).
+| Plantilla                | Fases que crea                  | Ejemplo                                                     |
+| ------------------------ | ------------------------------- | ----------------------------------------------------------- |
+| **Liga**                 | 1 fase todos contra todos       | 10 equipos, ida y vuelta                                    |
+| **Grupos y eliminación** | Fase de grupos + fase de llaves | 4 grupos de 4; pasan los 2 primeros; cuartos, semis y final |
+| **Eliminación directa**  | 1 fase de llaves                | 16 equipos, partido único, con tercer puesto                |
 
-### Quién ve qué
+### 5.2 Qué se edita por fase
 
-Cualquier usuario con acceso viewer+ (incluyendo el acceso derivado de padre/tutor
-vía `usuarios_jugadores`, ya existente) a **cualquier** equipo inscripto y confirmado
-en un torneo puede ver la tabla, el fixture y los goleadores completos de ese torneo
-— cruzando a propósito el aislamiento por academia de hoy, porque esos datos son
-públicos entre participantes de un mismo campeonato. Eso no da acceso a nada más del
-equipo rival (su plantilla, sus permisos, sus otros partidos) — la única puerta nueva
-es esa consulta torneo-scoped.
+| Ajuste             | Fases de grupos o liga                                                                            | Fases de llaves                                                                    |
+| ------------------ | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Cantidad de grupos | 1 (liga) a N; reparto automático, por sorteo o manual                                             | —                                                                                  |
+| Partidos por cruce | Ida, o ida y vuelta                                                                               | Partido único, o ida y vuelta                                                      |
+| Puntos             | Ganar, empatar y perder (por defecto 3 / 1 / 0); punto extra por ganar en penales (opcional)      | —                                                                                  |
+| Desempates         | Orden editable: puntos, diferencia de goles, goles a favor, duelo directo, menos tarjetas, sorteo | —                                                                                  |
+| Clasificados       | Cuántos pasan por grupo, y los mejores terceros (opcional)                                        | —                                                                                  |
+| Cruces             | —                                                                                                 | Automáticos (1.º A contra 2.º B…), por siembra o manuales                          |
+| Empate             | Vale como empate                                                                                  | Penales (se cargan aparte), gol de visitante (opcional) o lo decide el organizador |
+| Tercer puesto      | —                                                                                                 | Sí o no                                                                            |
+| Tiempos            | Duración y número de tiempos (fútbol infantil: 2 × 20, 2 × 25…)                                   | Igual                                                                              |
 
-### Superficie conversacional
+- La configuración de cada fase se guarda como JSON y se valida con un esquema (zod). Así se pueden agregar ajustes sin migrar.
+- Las reglas de generación son **funciones puras con pruebas**:
+  - liga: método del círculo, con número de equipos par o impar (en impar, un equipo descansa cada fecha);
+  - llaves: cuadro de potencia de 2 con _byes_ para los mejores sembrados;
+  - grupos: el mismo generador de liga, una vez por grupo.
+- **Calendario:**
+  - el generador propone las fechas según los días, horas y canchas disponibles que define el organizador;
+  - el organizador **arrastra y edita** cualquier partido: fecha, hora y cancha;
+  - Yako avisa si un equipo tiene dos partidos a la misma hora, o si una cancha tiene dos partidos a la misma hora.
+- **Cambiar el formato:**
+  - antes del primer partido aprobado de la categoría, se puede cambiar todo;
+  - después, solo se pueden editar las **fases que no han empezado**. Lo aprobado nunca se recalcula con reglas nuevas.
 
-Nuevo módulo `TorneosModule` (mismo estilo que `PartidosModule`), comandos nuevos:
-`/torneocrear` (wizard: nombre → formato → cantidad de equipos → ida y vuelta → fecha),
-`/torneounirse <código>` (canjea, elige cuál de tus equipos inscribe si administrás
-más de uno), `/torneo` (hub: tabla / fixture / goleadores / cargar mi partido, y si
-sos organizador: invitar / generar fixture / resolver disputas), `/torneoresolver`,
-`/torneostaff` (sumar staff). Reusa pasos ya existentes (`pasoSelectorEquipo`,
-paginación) y el mecanismo de "saltar a un paso posterior con datos precargados" que
-`reabrir.flujo.ts` ya usa hoy para no duplicar el flujo de carga de partido.
+## 6. El partido del torneo, de punta a punta
 
-**Único cambio en código existente**: `PartidosService.crear()`/`NuevoPartido` ganan
-dos campos opcionales (`torneoPartidoId?`, `equipoRivalId?`), igual que
-`competenciaId` ya es opcional ahí hoy.
+1. **Agendado:**
+   - al publicar el calendario, cada equipo inscrito recibe **su partido ya creado** en `partidos` (con `torneo_partido_id`), con fecha, hora, cancha y rival. El entrenador no lo crea;
+   - si el rival también usa Yako, se guarda su `equipo_rival_id`;
+   - en las llaves, los partidos de rondas futuras se muestran como "Ganador de Cuartos 1" y se completan solos.
+2. **Cambio de fecha:** el organizador mueve el partido y el cambio llega solo a los dos equipos, con aviso a los entrenadores y a las familias.
+3. **En vivo:** cada equipo carga con el bot, como hoy (goles, tarjetas, cambios, minutos). El planillero, si lo hay, carga la suya. Cada una es una **planilla**: local, visitante y planillero.
+4. **Cola de aprobación:**
+   - al cerrar las planillas, el partido pasa a "Por aprobar";
+   - el organizador o su staff ve las versiones **lado a lado**, con las diferencias marcadas;
+   - el organizador puede aprobar una versión con un toque, corregir y aprobar, o declarar walkover;
+   - si una sola planilla llegó, igual se puede aprobar.
+5. **Reclamo:** una academia puede reclamar un resultado aprobado dentro de las 48 horas siguientes. El partido vuelve a la cola con el motivo, y el organizador decide.
+6. **Después de aprobar:**
+   - el resultado oficial alimenta la tabla, los goleadores, la valla menos vencida y la figura del partido;
+   - cuando el partido es de llaves, completa el siguiente cruce;
+   - las estadísticas propias de cada equipo y de cada niño siguen saliendo de su propia planilla, como hoy. El torneo usa la versión oficial.
+7. **Recordatorios:** Yako avisa al organizador y al staff cuando hay partidos por aprobar hace más de X días. Nunca se aprueba solo.
 
----
+Garantías en la base:
 
-## Fases de entrega (dentro del alcance ya decidido)
+- un CHECK impide que un partido del torneo quede `confirmado` o `walkover` sin `aprobado_por`;
+- un índice único parcial `(torneo_partido_id, equipo_id)` en `partidos` impide que un equipo duplique su fila del mismo partido;
+- la aprobación usa `select … for update` sobre el partido del torneo, igual que `PartidosService.cerrar()`.
 
-**Fase A — Liga cross-club de punta a punta.** Todo el schema de una sola vez
-(incluidas columnas de bracket/grupos aunque no se usen aún, para no migrar de nuevo
-después). Solo formato `liga`. Alta de torneo, invitación y canje de equipos (propios
-o completamente nuevos vía onboarding), carga de partidos igual que hoy, gancho de
-reconciliación con aprobación obligatoria (`listo_para_aprobar`/`en_disputa`,
-`/torneoresolver`), vistas de tabla/goleadores, `/torneo` de lectura con el control de
-acceso cross-equipo. Esto solo ya cubre el caso más común (liga local entre academias)
-de punta a punta, con integridad de datos garantizada.
+## 7. Modelo de datos (todo nuevo; migración solo aditiva)
 
-**Fase B — Eliminación directa + notificaciones.** Bracket con byes y avance
-automático tras aprobación. Recordatorios proactivos (cruce sin cargar, resultado
-esperando aprobación hace X días) — sin auto-aprobar nunca, solo avisar.
+| Tabla                          | Para qué                                                                                                                                                                                                                                                                                     |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `organizadores`                | Cuenta de organizador sin academia: nombre, contacto, estado de cuenta y créditos                                                                                                                                                                                                            |
+| `usuarios_organizadores`       | Quién administra cada cuenta de organizador                                                                                                                                                                                                                                                  |
+| `torneos`                      | Nombre, organizador (`academia_organizadora_id` **o** `organizador_id`, con un CHECK que exige exactamente uno), fechas, estado (`borrador` → `inscripcion` → `en_curso` → `finalizado` / `cancelado`), enlace público                                                                       |
+| `torneo_categorias`            | Categoría del torneo: nombre, rango de edad o año de nacimiento, cupos, valor de inscripción                                                                                                                                                                                                 |
+| `torneo_fases`                 | Fase de una categoría: orden, tipo (`grupos` / `llaves`), configuración JSON validada (sección 5.2), estado                                                                                                                                                                                  |
+| `torneo_grupos`                | Grupos de una fase y sus equipos                                                                                                                                                                                                                                                             |
+| `torneo_sedes_canchas`         | Sedes y canchas del torneo, con su disponibilidad                                                                                                                                                                                                                                            |
+| `torneo_inscripciones`         | Equipo inscrito en una categoría: estado (`pendiente` / `aprobada` / `retirada` / `descalificada`), siembra, cobro de inscripción                                                                                                                                                            |
+| `torneo_codigos` (+ `_canjes`) | Código `YAKO-XXXXXX` con propósito `equipo`, `staff` o `planillero` y categoría opcional; mismo molde que `invitaciones`                                                                                                                                                                     |
+| `torneo_partidos`              | El partido compartido: fase, grupo o llave, fecha, cancha, local y visitante (pueden ser nulos en las llaves), punteros de avance, estado (`pendiente_equipos` → `programado` → `por_aprobar` / `en_reclamo` → `confirmado` / `walkover`), resultado oficial, penales, aprobado por y cuándo |
+| `torneo_planillas`             | Una versión por fuente (local, visitante o planillero): marcador y eventos, con referencia al `partidos` de esa academia cuando aplica                                                                                                                                                       |
+| `usuarios_torneos`             | Staff y planilleros del torneo, con sus canchas asignadas                                                                                                                                                                                                                                    |
+| `torneo_referidos`             | Academia que llegó por el código de un torneo: organizador, fecha, estado (`invitada` / `activada`)                                                                                                                                                                                          |
 
-**Fase C — Grupos + eliminación híbrida, y equipos que abandonan a mitad de torneo**
-(walkover automático a los partidos futuros de un equipo retirado; siembra manual).
+- **Cambios en tablas que ya existen:** son solo aditivos.
+  - `partidos` recibe `torneo_partido_id` y `equipo_rival_id`, que admiten nulo, más el índice único parcial.
+  - `estado_cuenta_academia` recibe el valor `invitada`.
+  - `conceptos_cobro` recibe el valor `inscripcion_torneo`, si se cobra con el módulo de cobros (sección 11).
+- **Vistas:** tabla de posiciones, goleadores, valla menos vencida y figura, siguiendo el molde de `drizzle/0011_estadisticas_por_competencia.sql`. Solo cuentan partidos `confirmado` o `walkover`.
+- **RLS activo** en todas las tablas nuevas, como en las demás.
 
-**Fase D (fuera de este plan) — Monetización.** Nada en este diseño asume gratuidad:
-`academiaOrganizadoraId` sigue apuntando a la futura unidad de facturación ya prevista
-en el roadmap (`docs/yako-requerimientos.md`, Fase 4); un límite futuro ("torneos
-activos por plan") se puede chequear dentro de `TorneosService.crear()` sin rediseño.
+## 8. Código que se reutiliza
 
-**Recomendación mía, no solo de ingeniería**: antes de arrancar la Fase B, correr un
-torneo real (chico, 2-4 academias) con lo construido en Fase A. Es la forma más barata
-de descubrir si el canal conversacional alcanza para un organizador real, o si hace
-falta algo más (aunque sea un resumen semanal en texto plano vía WhatsApp/Telegram)
-antes de invertir en brackets y grupos.
+- Código y canje: `src/invitaciones/invitaciones.service.ts`.
+- Roles: `src/identidad/roles.ts` y `membresias.service.ts` (`esAdminDeAcademia`, `cumpleRol`).
+- Solo lectura y motivo del bloqueo: `src/api/acceso.service.ts` (`exigirEscritura`) y `src/facturacion` (estados de cuenta).
+- Cobro de inscripción: las reglas y el patrón de `src/cobros` (cuentas, abonos, comprobante en PDF).
+- Carga en vivo: `src/partidos/partidos.service.ts` y `src/eventos/cargar.flujo.ts`.
+- Cierre del partido hacia el torneo: el bus `src/core/eventos-dominio`, que ya usa retención. `TorneosModule` escucha y `PartidosModule` no lo conoce.
+- Alias de menores en la página pública y en la IA: `Seudonimos`.
 
----
+## 9. Qué se hace en cada superficie
 
-## Riesgos y mitigaciones
+| Tarea                                                 | Panel web | Bot (Telegram, luego WhatsApp) |
+| ----------------------------------------------------- | :-------: | :----------------------------: |
+| Crear torneo, categorías, sedes y canchas             |    ✅     |               —                |
+| Formato por categoría (plantilla y fases)             |    ✅     |               —                |
+| Generar, editar y publicar el calendario              |    ✅     |               —                |
+| Generar códigos (equipo, staff, planillero)           |    ✅     |         ✅ (compartir)         |
+| Canjear el código e inscribir un equipo               |    ✅     |               ✅               |
+| Aprobar inscripciones y cobro de inscripción          |    ✅     |               —                |
+| Ver los partidos agendados de mi equipo               |    ✅     |               ✅               |
+| Cargar el partido en vivo (equipo o planillero)       |     —     |               ✅               |
+| Cola de aprobación con las versiones lado a lado      |    ✅     |   ✅ (aprobar con un toque)    |
+| Mover un partido                                      |    ✅     |          ✅ (rápido)           |
+| Tabla, goleadores, valla y figura                     |    ✅     |               ✅               |
+| Reclamar un resultado                                 |    ✅     |               ✅               |
+| Panel del aliado (referidas, créditos, torneo gratis) |    ✅     |               —                |
 
-1. **Una academia no carga a tiempo / abandona.** El organizador puede resolver
-   igual (una sola versión disponible, o walkover) vía `/torneoresolver` — nunca
-   bloquea el resto del fixture.
-2. **Dos academias no coinciden nunca.** Queda `en_disputa`, visible como "sin
-   confirmar" en la tabla (nunca se finge un resultado) — el organizador resuelve
-   unilateralmente, siempre hay salida.
-3. **El organizador/staff es ahora el cuello de botella obligatorio de todo el
-   torneo** (consecuencia directa de que no hay autopublicación, ni por acuerdo entre
-   partes ni por plazo vencido). Mitigación v1, confirmada con el usuario: solo un
-   aviso/recordatorio a organizador y staff cuando hay cruces esperando hace X días
-   — nunca una transición automática de estado. La tabla debe mostrar de forma
-   visible cuántos cruces siguen sin aprobar, para que nadie confunda "sin aprobar"
-   con "no hubo partido".
-4. **Un solo organizador (admin único de la academia anfitriona) desaparece.**
-   Cualquier otro admin de esa misma academia ya cuenta como organizador (rol
-   derivado) — alcanza con que la academia tenga más de un admin. No hay respaldo
-   fuera de la academia organizadora en v1.
-5. **Goleadores incompletos** si una academia carga sin detalle de eventos (modo
-   post-partido sin goleadores). Riesgo heredado de hoy, se corrige con un aviso
-   explícito en la respuesta, no con un fix de datos.
-6. **Concurrencia** (dos cierres casi simultáneos reconciliando el mismo cruce).
-   Mitigado con `select ... for update` sobre `torneo_partidos`, mismo patrón que
-   `PartidosService.cerrar()` ya usa.
-7. **Doble carga por la misma academia.** Bloqueado a nivel de base por el índice
-   único parcial `(torneoPartidoId, equipoId)`.
-8. **Cero impacto en lo existente.** Todas las columnas nuevas son nullable, todas
-   las tablas son nuevas; ningún constraint/default de `partidos` o `competencias`
-   cambia — el flujo de carga de partidos propios (sin torneo) queda exactamente
-   igual.
+- **Panel web:** una sección nueva, **Campeonatos**, en la cara de academia, y una cara nueva, **Organizador**, para la cuenta de organizador. La academia invitada usa la cara de academia, con las restricciones de la sección 4.2.
+- **Bot:** comandos `/torneo` (centro: mis partidos, tabla, goleadores), `/torneounirse <código>` y, para organizador y staff, `/torneoaprobar` y `/torneomover`. La carga en vivo reutiliza el flujo de hoy, con los datos ya llenos.
 
----
+## 10. Página pública del torneo
 
-## Archivos críticos (para cuando se decida construir)
+- Es un enlace sin ingreso: calendario, resultados aprobados, tabla por categoría, goleadores, valla menos vencida y figura del partido.
+- **Menores (Ley 1581):** nombre corto e inicial del apellido (por ejemplo, "Juan P."). Nunca foto, fecha de nacimiento ni documento.
+- El organizador puede apagar la página pública, o mostrar solo los equipos sin los niños.
+- La página lleva "Hecho con Yako" y un botón para academias, como canal de adquisición.
 
-- `src/db/schema/torneos.ts` (nuevo) — `torneos`, `torneo_equipos`,
-  `torneo_invitaciones(+canjes)`, `torneo_partidos`, `usuarios_torneos`.
-- `src/db/schema/partidos.ts` — agrega `torneoPartidoId`/`equipoRivalId` + índice
-  único parcial.
-- `src/db/schema/enums.ts` — enums nuevos (`formato_torneo`, `estado_torneo`,
-  `estado_torneo_partido`, `resolucion_torneo_partido`, `rol_torneo`).
-- `src/partidos/partidos.service.ts` — único cambio en código existente (dos campos
-  opcionales).
-- `src/eventos/cargar.flujo.ts` — punto de enganche del gancho de cierre.
-- `drizzle/0011_estadisticas_por_competencia.sql` — patrón de referencia directo
-  para las vistas nuevas de tabla/goleadores.
-- `src/identidad/membresias.service.ts` y `src/identidad/roles.ts` —
-  `esAdminDeAcademia`/`rolEn`/`cumpleRol`, base del rol de organizador/staff, sin
-  cambios.
-- `src/invitaciones/invitaciones.service.ts` — patrón de código+canje a espejar en
-  el servicio nuevo de invitaciones de torneo.
-- `src/partidos.module.ts` — plantilla de wiring para `src/torneos.module.ts`.
-- Nuevo bajo `src/torneos/`: `torneos.service.ts`, `fixture-liga.ts`,
-  `fixture-eliminacion.ts`, `torneo-invitaciones.service.ts`,
-  `torneo-reconciliacion.service.ts`, `torneo-consulta.service.ts`,
-  `torneo-crear.flujo.ts`, `torneo-unirse.flujo.ts`, `torneo.flujo.ts`,
-  `torneo-cargar.flujo.ts`, `torneo-resolver.flujo.ts`, `torneos.handler.ts`.
+## 11. Cobros y aliados
 
----
+- **Inscripción (pago manual):**
+  - el organizador fija el valor por equipo, y puede fijar uno distinto por categoría;
+  - marca quién pagó, con abonos;
+  - Yako emite el comprobante en PDF;
+  - se reutilizan las reglas de `src/cobros`, donde el que cobra es el organizador y el que paga es la academia participante;
+  - una inscripción sin pagar puede bloquear la aprobación del equipo si el organizador lo elige.
+- **Precio del torneo:**
+  - una academia cliente no paga nada adicional;
+  - un organizador sin academia paga por torneo, salvo que cumpla la regla de torneo gratis o pague con créditos.
+- **Torneo gratis o créditos (propuesta del producto, §7.3):**
+  - el torneo sale gratis con X academias cliente participantes o con N academias nuevas que activan su suscripción;
+  - cada academia referida que activa Yako le da créditos al organizador.
+- **Referidos:** una academia que se crea con el código de un torneo queda en `torneo_referidos`. Cuenta para el organizador si activa Yako dentro de la ventana de N días.
+- **Panel del aliado:** academias participantes, cuántas usan Yako, referidas, créditos, y cuánto le falta para que su torneo salga gratis.
 
-## Cómo validar esto
+## 12. API compartida
 
-**Antes de escribir código:** validar con un organizador real (el propio usuario u
-otro club) si el flujo puramente conversacional alcanza para administrar un torneo
-— es un riesgo de producto, no de código, y no se resuelve escribiendo más diseño.
+Endpoints `/api/v1` que comparten el panel y el bot. El rol mínimo va entre paréntesis.
 
-**Al construir la Fase A:**
-- Unit tests para `fixture-liga.ts` (round-robin con N par/impar, con y sin ida y
-  vuelta) — mismo patrón que specs puras ya existentes en el repo (`fechas.spec.ts`,
-  `minuto.spec.ts`).
-- Unit tests para `torneo-reconciliacion.service.ts`: un solo lado cerrado, ambos
-  coinciden (→ `listo_para_aprobar`, nunca `confirmado` sin toque humano), ambos no
-  coinciden (→ `en_disputa`), concurrencia de dos cierres simultáneos.
-- Un e2e conversacional (siguiendo el patrón de `test/carga-conversacion.e2e-spec.ts`)
-  que arme un torneo de 4 equipos de 2 academias distintas (una de ellas creada desde
-  cero vía onboarding), canjee invitaciones, cargue ambos lados de un cruce, y
-  verifique que la tabla **no** se actualiza hasta que un staff aprueba.
-- Migraciones Drizzle nuevas corriendo limpio, `npx jest`, `tsc --noEmit` y `eslint`
-  sin errores — mismo checklist que cualquier cambio en este repo.
-- Piloto real: correr un torneo chico de punta a punta antes de decidir invertir en
-  la Fase B.
+- `GET/POST /torneos`, `GET/PATCH /torneos/:id` (organizador)
+- `POST /torneos/:id/categorias`, `PATCH /torneos/:id/categorias/:cid` (staff)
+- `PUT /torneos/:id/categorias/:cid/fases` (staff): plantilla y ajustes
+- `POST /torneos/:id/categorias/:cid/calendario/generar`, `PATCH /torneo-partidos/:pid` (staff)
+- `POST /torneos/:id/codigos` (organizador)
+- `POST /torneos/canjear` (admin de la academia que inscribe)
+- `GET /torneos/:id/inscripciones`, `PATCH /torneos/:id/inscripciones/:iid` (organizador)
+- `POST /torneos/:id/inscripciones/:iid/pagos` (organizador)
+- `GET /torneos/:id/por-aprobar`, `POST /torneo-partidos/:pid/aprobar`, `POST /torneo-partidos/:pid/walkover` (staff)
+- `POST /torneo-partidos/:pid/reclamos` (academia participante)
+- `GET /torneos/:id/tabla`, `/goleadores`, `/valla`, `/calendario` (participante; versión pública sin ingreso)
+- `GET /organizadores/:id/aliado` (organizador)
+
+Todos se documentan en OpenAPI, como los demás endpoints del panel.
+
+## 13. Entregas propuestas (un PR por entrega)
+
+| Entrega | Qué trae                                                                                                                                                                                                                                |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **4A**  | Modelo completo (una sola migración aditiva), cuenta de organizador, códigos, categorías con plantilla **liga**, calendario editable, partidos agendados en cada equipo, planillas, cola de aprobación, tabla y goleadores; panel y bot |
+| **4B**  | Plantillas **grupos con eliminación** y **eliminación directa**, fases editables, penales, tercer puesto y avance automático de llaves                                                                                                  |
+| **4C**  | **Academia invitada**: prueba de 30 días, plan invitado, pantallas de muestra, "Activar Yako" y referidos                                                                                                                               |
+| **4D**  | Cobro de inscripción, precio por torneo, regla de torneo gratis, créditos y panel del aliado                                                                                                                                            |
+| **4E**  | Página pública del torneo y avisos a las familias                                                                                                                                                                                       |
+
+- **Piloto:** antes de 4B, correr un torneo real chico (2 a 4 academias) con lo de 4A.
+- **4C y 4A:** se pueden adelantar juntas si el piloto incluye academias que no usan Yako. Mientras 4C no exista, esas academias entran con la prueba de 30 días y después con acceso solo al torneo.
+
+## 14. Por decidir
+
+- Precio por torneo para el organizador sin academia, y si depende del número de equipos.
+- Regla exacta de torneo gratis: cuántas academias cliente o nuevas.
+- Valor de un crédito y cuántos cuesta un torneo.
+- Ventana de referidos (N días).
+- Tope de IA del plan invitado.
+- Plazo para reclamar un resultado (propuesta: 48 horas) y días antes del recordatorio de partidos por aprobar.
+- Si un organizador sin academia puede convertir su cuenta en academia más adelante.
+
+## 15. Cómo se valida
+
+- **Pruebas unitarias de las funciones puras:**
+  - generadores de liga (par e impar, ida y vuelta), de grupos y de llaves (con _byes_);
+  - desempates;
+  - avance de llaves;
+  - ciclo de la academia invitada.
+- **Pruebas de la cola de aprobación:**
+  - una sola planilla;
+  - dos planillas que coinciden: igual queda por aprobar;
+  - dos planillas distintas;
+  - reclamo;
+  - dos aprobaciones al mismo tiempo.
+- **Prueba de punta a punta:** un torneo de 4 equipos de 2 academias, una de ellas invitada creada con el código. Se cargan las dos planillas y se verifica que la tabla no cambia hasta que el staff aprueba.
+- **Migración:** se ensaya en una copia de producción, con conteo de filas antes y después (sección 0), y `pg_dump` antes de correrla.
