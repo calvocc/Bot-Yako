@@ -84,6 +84,20 @@ export class AcademiaController {
     private readonly invitadosService: InvitadosService,
   ) {}
 
+  @Get('academias/:academiaId/temporadas')
+  async temporadasAcademia(
+    @Sesion() sesion: SesionActiva,
+    @Param('academiaId', uuid) academiaId: string,
+  ) {
+    const acceso = await this.acceso.exigirAcademia(staff(sesion), academiaId, 'viewer');
+    const temporadas = await this.panel.temporadasDeAcademia(
+      academiaId,
+      acceso.todosLosEquipos ? null : acceso.equipoIds,
+    );
+
+    return { temporadas };
+  }
+
   @Get('academias/:academiaId/equipos')
   async equipos(
     @Sesion() sesion: SesionActiva,
@@ -134,7 +148,12 @@ export class AcademiaController {
   ) {
     await this.acceso.exigirEquipoSesion(sesion, equipoId, 'viewer');
 
-    return { jugadores: await this.panel.jugadoresDeEquipo(equipoId, query.temporada) };
+    const [jugadores, temporadasDisponibles] = await Promise.all([
+      this.panel.jugadoresDeEquipo(equipoId, query.temporada),
+      this.panel.temporadasDeEquipo(equipoId),
+    ]);
+
+    return { jugadores, temporadasDisponibles };
   }
 
   @Get('equipos/:equipoId/estadisticas')

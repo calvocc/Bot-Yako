@@ -324,6 +324,15 @@ export function documentoOpenApi(): DocumentoOpenApi {
           responses: { '200': { description: 'Asistencia del equipo' } },
         },
       },
+      '/academias/{academiaId}/temporadas': {
+        get: {
+          summary: 'Años con partidos cerrados en los equipos visibles de la academia',
+          tags: ['Equipos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          responses: { '200': { description: 'Lista de temporadas con datos' } },
+        },
+      },
       '/equipos/{equipoId}/jugadores': {
         get: {
           summary: 'Carrusel de jugadores activos del equipo con foto y stats de temporada',
