@@ -194,7 +194,13 @@ describe('API del panel (e2e)', () => {
 
       const e = await get('/yo', tokenEntrenador).expect(200);
       expect(cuerpo(e).academias).toEqual([
-        { id: academiaId, nombre: 'API Semillas', rol: 'editor', estadoCuenta: 'gracia' },
+        expect.objectContaining({
+          id: academiaId,
+          nombre: 'API Semillas',
+          rol: 'editor',
+          estadoCuenta: 'gracia',
+          todosLosEquipos: false,
+        }),
       ]);
     });
 
