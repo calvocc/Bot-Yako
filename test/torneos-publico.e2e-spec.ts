@@ -175,62 +175,41 @@ describe('Campeonatos: página pública (Ley 1581), portal familia y recordatori
       }).expect(201)
     ).body as { id: string };
 
-    const inv1 = (
+    const invs = (
       await enviar('post', `/torneos/${torneo.id}/invitaciones`, tokenAdmin, {
-        nombreEquipo: 'PUB4E Halcones',
-        categoriaIds: [cat.id],
-        equipoId: equipoLocalId,
+        equipos: [
+          { nombreEquipo: 'PUB4E Halcones', academiaId, categoriaIds: [cat.id] },
+          { nombreEquipo: 'PUB4E Tigres', academiaId, categoriaIds: [cat.id] },
+          { nombreEquipo: 'PUB4E Pumas', categoriaIds: [cat.id] },
+          { nombreEquipo: 'PUB4E Leones', categoriaIds: [cat.id] },
+        ],
       }).expect(201)
-    ).body as { inscripciones: { id: string }[] };
-    const inv2 = (
-      await enviar('post', `/torneos/${torneo.id}/invitaciones`, tokenAdmin, {
-        nombreEquipo: 'PUB4E Tigres',
-        categoriaIds: [cat.id],
-        equipoId: equipoVisitanteId,
-      }).expect(201)
-    ).body as { inscripciones: { id: string }[] };
+    ).body as { enlace: string }[];
 
-    await enviar(
-      'patch',
-      `/torneos/${torneo.id}/inscripciones/${inv1.inscripciones[0].id}`,
-      tokenAdmin,
-      {
+    const tkLocal = invs[0].enlace.split('/').pop() as string;
+    const tkVisit = invs[1].enlace.split('/').pop() as string;
+
+    await enviar('post', `/torneo-invitaciones/${tkLocal}/equipos`, tokenAdmin, {
+      categorias: [
+        { categoriaId: cat.id, equipos: [{ equipoId: equipoLocalId, nombre: 'PUB4E Halcones' }] },
+      ],
+    }).expect(200);
+    await enviar('post', `/torneo-invitaciones/${tkVisit}/equipos`, tokenAdmin, {
+      categorias: [
+        { categoriaId: cat.id, equipos: [{ equipoId: equipoVisitanteId, nombre: 'PUB4E Tigres' }] },
+      ],
+    }).expect(200);
+
+    const inscs = (await get(`/torneos/${torneo.id}/inscripciones`, tokenAdmin).expect(200))
+      .body as { id: string }[];
+    for (const i of inscs) {
+      await enviar('patch', `/torneos/${torneo.id}/inscripciones/${i.id}`, tokenAdmin, {
         estado: 'confirmada',
-      },
-    ).expect(200);
-    await enviar(
-      'patch',
-      `/torneos/${torneo.id}/inscripciones/${inv2.inscripciones[0].id}`,
-      tokenAdmin,
-      {
-        estado: 'confirmada',
-      },
-    ).expect(200);
+      }).expect(200);
+    }
 
     await enviar('put', `/torneos/${torneo.id}/categorias/${cat.id}/fases`, tokenAdmin, {
-      formato: {
-        inicio: 'grupos',
-        grupos: 1,
-        vuelta: 'ida',
-        pasan: 0,
-        mejores: 0,
-        resto: 'eliminados',
-        destinos: {},
-        cruce: 'unico',
-        empateLlaves: 'penales',
-        tercerPuesto: false,
-        nombresCopas: {},
-        puntos: { ganar: 3, empatar: 1, perder: 0 },
-        desempates: [
-          'puntos',
-          'diferencia_gol',
-          'goles_favor',
-          'duelo_directo',
-          'menos_tarjetas',
-          'sorteo',
-        ],
-        walkover: { ganador: 3, perdedor: 0 },
-      },
+      formato: { inicio: 'grupos', grupos: 1, pasan: 2 },
     }).expect(200);
 
     await enviar('post', `/torneos/${torneo.id}/calendario/generar`, tokenAdmin, {}).expect(200);
@@ -238,16 +217,22 @@ describe('Campeonatos: página pública (Ley 1581), portal familia y recordatori
 
     // 3. Cargar planilla sin aprobar -> en la página pública el marcador NO se muestra todavía.
     const cal = (await get(`/torneos/${torneo.id}/calendario`, tokenAdmin).expect(200)).body as {
-      partidos: { id: string }[];
+      partidos: { id: string; local: { nombre: string }; visitante: { nombre: string } }[];
     };
-    const partidoId = cal.partidos[0].id;
+    const partidoNuestro = cal.partidos.find(
+      (p) => p.local.nombre === 'PUB4E Halcones' || p.visitante.nombre === 'PUB4E Halcones',
+    );
+    expect(partidoNuestro).toBeDefined();
+    const partidoId = partidoNuestro!.id;
+    const ladoNuestro: 'local' | 'visitante' =
+      partidoNuestro!.local.nombre === 'PUB4E Halcones' ? 'local' : 'visitante';
 
     await db.db.insert(torneoPlanillas).values({
       torneoPartidoId: partidoId,
       fuente: 'local',
-      golesLocal: 2,
-      golesVisitante: 0,
-      eventos: [{ lado: 'local', tipo: 'gol', minuto: 12, jugadorNombre: 'Mateo Gómez' }],
+      golesLocal: ladoNuestro === 'local' ? 2 : 0,
+      golesVisitante: ladoNuestro === 'visitante' ? 2 : 0,
+      eventos: [{ lado: ladoNuestro, tipo: 'gol', minuto: 12, jugadorNombre: 'Mateo Gómez' }],
       creadoPor: usuarioAdmin,
       creadoEn: new Date(Date.now() - 72 * 3_600_000),
     });
@@ -280,11 +265,14 @@ describe('Campeonatos: página pública (Ley 1581), portal familia y recordatori
       goleadores: { categorias: { goleadores: { nombre: string; goles: number }[] }[] };
       valla: { categorias: { valla: unknown[]; figuraTorneo: { nombre: string } | null }[] };
     };
+    const golesEsperadosLocal = ladoNuestro === 'local' ? 2 : 0;
+    const golesEsperadosVisitante = ladoNuestro === 'visitante' ? 2 : 0;
+
     expect(pubDespues.torneo.organizador).toBe('PUB4E Academia Central');
     expect(pubDespues.partidos.find((p) => p.id === partidoId)).toMatchObject({
       estado: 'confirmado',
-      golesLocal: 2,
-      golesVisitante: 0,
+      golesLocal: golesEsperadosLocal,
+      golesVisitante: golesEsperadosVisitante,
     });
     expect(pubDespues.goleadores.categorias[0].goleadores[0]).toMatchObject({
       nombre: 'Mateo G.',
@@ -305,7 +293,10 @@ describe('Campeonatos: página pública (Ley 1581), portal familia y recordatori
     expect(tFam).toBeDefined();
     expect(tFam?.slugPublico).toBe(torneo.slugPublico);
     expect(tFam?.equipos[0].hijos).toContain('Mateo Gómez');
-    expect(tFam?.ultimoResultado).toMatchObject({ golesLocal: 2, golesVisitante: 0 });
+    expect(tFam?.ultimoResultado).toMatchObject({
+      golesLocal: golesEsperadosLocal,
+      golesVisitante: golesEsperadosVisitante,
+    });
 
     // 6. Modo solo-equipos (`mostrarJugadoresPublico: false`) oculta goleadores y figuras.
     await enviar('patch', `/torneos/${torneo.id}`, tokenAdmin, {
