@@ -639,12 +639,12 @@ describe('Campeonatos: llaves, copas y avance automático (e2e)', () => {
       categoriaIds: [catManualId],
     }).expect(200);
 
-    const cal = (
-      await get(`/torneos/${torneoId}/calendario?categoriaId=${catManualId}`, tokenAdmin).expect(
-        200,
-      )
-    ).body as { partidos: { id: string; etapa: string }[] };
-    const pGrupos = cal.partidos.filter((p) => p.etapa.startsWith('Grupo '));
+    const cal = (await get(`/torneos/${torneoId}/calendario`, tokenAdmin).expect(200)).body as {
+      partidos: { id: string; etapa: string; categoria: { id: string } }[];
+    };
+    const pGrupos = cal.partidos.filter(
+      (p) => p.categoria.id === catManualId && p.etapa.startsWith('Grupo '),
+    );
     expect(pGrupos).toHaveLength(2);
 
     // Empezar los grupos y retirar un equipo después de publicar (cambia confirmados de hoy).
