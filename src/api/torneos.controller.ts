@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -291,6 +292,11 @@ export class TorneosController {
   @HttpCode(HttpStatus.OK)
   canjear(@Sesion() sesion: SesionActiva, @Body() cuerpo: CanjearCodigoTorneoDto) {
     const uid = usuario(sesion);
+    if (cuerpo.equipoId && cuerpo.nuevaAcademia) {
+      throw new BadRequestException(
+        'Elige inscribir un equipo existente o crear una academia invitada, no ambos',
+      );
+    }
     if (cuerpo.nuevaAcademia) {
       return this.invitada.unirsePorCodigo(uid, {
         codigo: cuerpo.codigo,

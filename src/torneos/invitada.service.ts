@@ -14,6 +14,7 @@ import {
   consultasIaAcademia,
   cuentasAcademia,
   equipos,
+  organizadores,
   torneoCategorias,
   torneoCodigos,
   torneoCodigosCanjes,
@@ -30,15 +31,18 @@ import { normalizarCodigo } from '../invitaciones/invitaciones.service';
 import { hoyLocal, sumarDias } from '../partidos/fechas';
 import { CalendarioService } from './calendario.service';
 import {
+  DIAS_PRUEBA_INVITADA,
   evaluarCicloInvitada,
   motivoBloqueoInvitada,
   type AmbitoEscrituraAcademia,
+  type CodigoBloqueoInvitada,
   type EtapaInvitada,
   type EvaluacionCicloInvitada,
   type MotivoBloqueoInvitada,
 } from './invitada';
 
-const ESTADOS_TORNEO_ACTIVO = new Set(['borrador', 'inscripcion', 'en_curso']);
+const ESTADOS_TORNEO_ACTIVO_LISTA = ['inscripcion', 'en_curso'] as const;
+const ESTADOS_TORNEO_ACTIVO = new Set<string>(ESTADOS_TORNEO_ACTIVO_LISTA);
 const ESTADOS_INSCRIPCION_VIGENTE = ['confirmada', 'pendiente'] as const;
 const MS_SIETE_DIAS = 7 * 86_400_000;
 
@@ -193,40 +197,128 @@ export class AcademiaInvitadaService {
   async evaluarBloqueoEscritura(
     academiaId: string,
     ambito: AmbitoEscrituraAcademia,
-    equipoId?: string,
+    equipoIds?: string | readonly string[],
     hoy: string = hoyLocal(),
   ): Promise<MotivoBloqueoInvitada | null> {
-    const estado = await this.estadoDe(academiaId, hoy);
-    if (!estado) return null;
+    const [cuenta] = await this.db.db
+      .select({
+        estado: cuentasAcademia.estado,
+        invitadaDesde: cuentasAcademia.invitadaDesde,
+        creadoEn: cuentasAcademia.creadoEn,
+      })
+      .from(cuentasAcademia)
+      .where(eq(cuentasAcademia.academiaId, academiaId))
+      .limit(1);
+
+    if (!cuenta || cuenta.estado !== 'invitada') return null;
+
+    const invitadaDesde = cuenta.invitadaDesde ?? hoyLocal(cuenta.creadoEn);
+    const pruebaHasta = sumarDias(invitadaDesde, DIAS_PRUEBA_INVITADA - 1);
+    if (hoy <= pruebaHasta) return null;
+
+    const participaciones = await this.db.db
+      .select({
+        equipoId: torneoInscripciones.equipoId,
+        torneoEstado: torneos.estado,
+        fechaFin: torneos.fechaFin,
+        actualizadoEn: torneos.actualizadoEn,
+      })
+      .from(torneoInscripciones)
+      .innerJoin(torneoCategorias, eq(torneoCategorias.id, torneoInscripciones.categoriaId))
+      .innerJoin(torneos, eq(torneos.id, torneoCategorias.torneoId))
+      .where(
+        and(
+          eq(torneoInscripciones.academiaId, academiaId),
+          inArray(torneoInscripciones.estado, [...ESTADOS_INSCRIPCION_VIGENTE]),
+        ),
+      );
+
+    const equiposPermitidos = new Set<string>();
+    let tieneTorneoActivo = false;
+    let fechaFinUltimoTorneo: string | null = null;
+
+    for (const p of participaciones) {
+      if (ESTADOS_TORNEO_ACTIVO.has(p.torneoEstado)) {
+        tieneTorneoActivo = true;
+        if (p.equipoId) equiposPermitidos.add(p.equipoId);
+      } else {
+        const fin = p.fechaFin ?? hoyLocal(p.actualizadoEn);
+        if (!fechaFinUltimoTorneo || fin > fechaFinUltimoTorneo) {
+          fechaFinUltimoTorneo = fin;
+        }
+      }
+    }
+
+    const ciclo = evaluarCicloInvitada({
+      invitadaDesde,
+      hoy,
+      tieneTorneoActivo,
+      fechaFinUltimoTorneo,
+    });
+
+    const ids = typeof equipoIds === 'string' ? [equipoIds] : equipoIds ? [...equipoIds] : [];
     const equipoPermitidoEnTorneo =
-      ambito === 'equipo' && Boolean(equipoId && estado.equiposPermitidosIds.includes(equipoId));
+      ambito === 'equipo' && ids.some((id) => equiposPermitidos.has(id));
+
     return motivoBloqueoInvitada({
-      etapa: estado.etapa,
+      etapa: ciclo.etapa,
       ambito,
       equipoPermitidoEnTorneo,
     });
   }
 
   /**
-   * Para `AgenteAcademiaService`: devuelve el límite semanal de IA si la academia
-   * invitada ya salió de la prueba completa (5/semana en `plan_invitado`, 0 en cierre/historial).
+   * Para `AgenteAcademiaService` y `AgenteService`: devuelve el límite semanal de IA
+   * si la academia invitada ya salió de la prueba completa (5/semana en `plan_invitado`,
+   * 0 en cierre/historial).
    */
   async cuotaIaPara(
     academiaId: string,
     ahora: Date = new Date(),
-  ): Promise<{ etapa: EtapaInvitada; limiteSemanal: number; usadasSemana: number } | null> {
+  ): Promise<{
+    etapa: EtapaInvitada;
+    motivo: CodigoBloqueoInvitada;
+    limiteSemanal: number;
+    usadasSemana: number;
+  } | null> {
     const estado = await this.estadoDe(academiaId, hoyLocal(ahora), ahora);
     if (!estado || estado.topeIaSemanal === null) return null;
+    const motivo: CodigoBloqueoInvitada =
+      estado.etapa === 'plan_invitado'
+        ? 'plan_invitado'
+        : estado.etapa === 'cierre'
+          ? 'invitada_cierre'
+          : 'invitada_historial';
     return {
       etapa: estado.etapa,
+      motivo,
       limiteSemanal: estado.topeIaSemanal,
       usadasSemana: estado.iaUsadasSemana ?? 0,
     };
   }
 
+  /** Variante por equipo para `AgenteService` (IA por equipo en el bot). */
+  async cuotaIaDeEquipo(
+    equipoId: string,
+    ahora: Date = new Date(),
+  ): Promise<{
+    etapa: EtapaInvitada;
+    motivo: CodigoBloqueoInvitada;
+    limiteSemanal: number;
+    usadasSemana: number;
+  } | null> {
+    const [equipo] = await this.db.db
+      .select({ academiaId: equipos.academiaId })
+      .from(equipos)
+      .where(eq(equipos.id, equipoId))
+      .limit(1);
+    if (!equipo) return null;
+    return this.cuotaIaPara(equipo.academiaId, ahora);
+  }
+
   /**
-   * Academias (de las dadas) donde las familias NO deben ver cobros ni encuestas
-   * (están en estado `invitada` fuera de la prueba completa).
+   * Academias (de las dadas) donde cobros y encuestas están desactivados por ser
+   * invitadas fuera de la prueba completa de 30 días. Se resuelve en 1 sola consulta.
    */
   async academiasSinCobrosNiEncuestasFamilia(
     academiaIds: readonly string[],
@@ -236,7 +328,11 @@ export class AcademiaInvitadaService {
     if (!unicas.length) return new Set();
 
     const invitadas = await this.db.db
-      .select({ academiaId: cuentasAcademia.academiaId })
+      .select({
+        academiaId: cuentasAcademia.academiaId,
+        invitadaDesde: cuentasAcademia.invitadaDesde,
+        creadoEn: cuentasAcademia.creadoEn,
+      })
       .from(cuentasAcademia)
       .where(
         and(inArray(cuentasAcademia.academiaId, unicas), eq(cuentasAcademia.estado, 'invitada')),
@@ -244,9 +340,44 @@ export class AcademiaInvitadaService {
     if (!invitadas.length) return new Set();
 
     const bloqueadas = new Set<string>();
-    for (const { academiaId } of invitadas) {
-      const estado = await this.estadoDe(academiaId, hoy);
-      if (estado && estado.muestraEjemploCobros) bloqueadas.add(academiaId);
+    for (const fila of invitadas) {
+      const invitadaDesde = fila.invitadaDesde ?? hoyLocal(fila.creadoEn);
+      const pruebaHasta = sumarDias(invitadaDesde, DIAS_PRUEBA_INVITADA - 1);
+      if (hoy > pruebaHasta) bloqueadas.add(fila.academiaId);
+    }
+    return bloqueadas;
+  }
+
+  /**
+   * Academias invitadas que ya están en etapa `cierre` o `historial` (solo lectura total),
+   * evaluadas en lote (máximo 2 consultas) para integrarse al bot (`MembresiasService`).
+   */
+  async academiasInvitadasEnSoloLectura(
+    academiaIds: readonly string[],
+    hoy: string = hoyLocal(),
+  ): Promise<Set<string>> {
+    const fueraDePrueba = await this.academiasSinCobrosNiEncuestasFamilia(academiaIds, hoy);
+    if (!fueraDePrueba.size) return new Set();
+
+    const activas = await this.db.db
+      .selectDistinct({ academiaId: torneoInscripciones.academiaId })
+      .from(torneoInscripciones)
+      .innerJoin(torneoCategorias, eq(torneoCategorias.id, torneoInscripciones.categoriaId))
+      .innerJoin(torneos, eq(torneos.id, torneoCategorias.torneoId))
+      .where(
+        and(
+          inArray(torneoInscripciones.academiaId, [...fueraDePrueba]),
+          inArray(torneoInscripciones.estado, [...ESTADOS_INSCRIPCION_VIGENTE]),
+          inArray(torneos.estado, [...ESTADOS_TORNEO_ACTIVO_LISTA]),
+        ),
+      );
+    const conTorneoActivo = new Set(
+      activas.map((a) => a.academiaId).filter((id): id is string => Boolean(id)),
+    );
+
+    const bloqueadas = new Set<string>();
+    for (const id of fueraDePrueba) {
+      if (!conTorneoActivo.has(id)) bloqueadas.add(id);
     }
     return bloqueadas;
   }
@@ -266,6 +397,13 @@ export class AcademiaInvitadaService {
     const nombreEquipo = entrada.nombreEquipo.trim();
     if (!nombreAcademia) throw new BadRequestException('Escribe el nombre de tu academia');
     if (!nombreEquipo) throw new BadRequestException('Escribe el nombre de tu equipo');
+
+    const existentes = await this.membresias.academiasQueAdministra(usuarioId);
+    if (existentes.length > 0) {
+      throw new ConflictException(
+        'Ya tienes una academia en Yako; inscribe uno de tus equipos en lugar de crear una academia invitada',
+      );
+    }
 
     const tiempos = entrada.cantidadTiempos ?? 2;
     const minutos = entrada.minutosPorTiempo ?? 25;
@@ -290,6 +428,7 @@ export class AcademiaInvitadaService {
 
       const [torneo] = await tx.select().from(torneos).where(eq(torneos.id, c.torneoId));
       if (!torneo) throw new NotFoundException('Torneo no encontrado');
+      await this.exigirDuenoTorneoActivoEn(tx, torneo);
       if (torneo.estado !== 'borrador' && torneo.estado !== 'inscripcion') {
         throw new ConflictException('La inscripción de este torneo ya cerró');
       }
@@ -344,7 +483,7 @@ export class AcademiaInvitadaService {
 
       await tx
         .insert(torneoCodigosCanjes)
-        .values({ codigoId: c.id, usuarioId })
+        .values({ codigoId: c.id, usuarioId, equipoId: equipo.id })
         .onConflictDoNothing();
 
       return {
@@ -371,6 +510,13 @@ export class AcademiaInvitadaService {
     const nombreAcademia = entrada.nombreAcademia.trim();
     if (!nombreAcademia) throw new BadRequestException('Escribe el nombre de tu academia');
 
+    const existentes = await this.membresias.academiasQueAdministra(usuarioId);
+    if (existentes.length > 0) {
+      throw new ConflictException(
+        'Ya tienes una academia en Yako; elige uno de tus equipos para aceptar esta invitación',
+      );
+    }
+
     const tiempos = entrada.cantidadTiempos ?? 2;
     const minutos = entrada.minutosPorTiempo ?? 25;
 
@@ -394,6 +540,7 @@ export class AcademiaInvitadaService {
       if (!torneo || torneo.estado === 'cancelado' || torneo.estado === 'finalizado') {
         throw new ConflictException('El torneo ya está cancelado o finalizado');
       }
+      await this.exigirDuenoTorneoActivoEn(tx, torneo);
 
       const nombreEquipo = (entrada.nombreEquipo ?? inv.nombreEquipo).trim();
       if (!nombreEquipo) throw new BadRequestException('Escribe el nombre de tu equipo');
@@ -554,5 +701,28 @@ export class AcademiaInvitadaService {
       .onConflictDoNothing();
 
     return { academia, equipo };
+  }
+
+  private async exigirDuenoTorneoActivoEn(
+    tx: EjecutorDb,
+    torneo: { academiaOrganizadoraId: string | null; organizadorId: string | null },
+  ): Promise<void> {
+    if (torneo.academiaOrganizadoraId) {
+      if (await this.membresias.academiaEnSoloLectura(torneo.academiaOrganizadoraId)) {
+        throw new ForbiddenException(
+          'La academia organizadora está en solo lectura hasta pagar la factura de Yako',
+        );
+      }
+      return;
+    }
+    if (torneo.organizadorId) {
+      const [org] = await tx
+        .select({ estado: organizadores.estado })
+        .from(organizadores)
+        .where(eq(organizadores.id, torneo.organizadorId));
+      if (org?.estado === 'solo_lectura') {
+        throw new ForbiddenException('La cuenta de organizador está en solo lectura');
+      }
+    }
   }
 }

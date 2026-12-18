@@ -76,7 +76,12 @@ Formato:
 export type ConsultaCuotaIaInvitada = (
   academiaId: string,
   ahora: Date,
-) => Promise<{ etapa: string; limiteSemanal: number; usadasSemana: number } | null>;
+) => Promise<{
+  etapa: string;
+  motivo: string;
+  limiteSemanal: number;
+  usadasSemana: number;
+} | null>;
 
 @Injectable()
 export class AgenteAcademiaService {
@@ -115,7 +120,12 @@ export class AgenteAcademiaService {
     if (this.cuotaInvitada) {
       const cuotaInv = await this.cuotaInvitada(entrada.academiaId, ahora);
       if (cuotaInv && cuotaInv.usadasSemana >= cuotaInv.limiteSemanal) {
-        return { tipo: 'cuota', limite: cuotaInv.limiteSemanal };
+        return {
+          tipo: 'cuota',
+          limite: cuotaInv.limiteSemanal,
+          motivoInvitada: cuotaInv.motivo,
+          etapaInvitada: cuotaInv.etapa,
+        };
       }
     }
 

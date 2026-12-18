@@ -65,9 +65,17 @@ export class IaAcademiaController {
     });
 
     if (resultado.tipo === 'cuota') {
+      if (resultado.limite === 0) {
+        throw new ForbiddenException({
+          message:
+            'Tu torneo finalizó y la IA no está disponible en solo lectura. Activa Yako para seguir consultándola.',
+          codigo: resultado.motivoInvitada ?? 'invitada_cierre',
+          etapa: resultado.etapaInvitada ?? 'cierre',
+        });
+      }
       const mensaje =
-        resultado.limite === 0
-          ? 'Tu torneo finalizó y la IA no está disponible en solo lectura. Activa Yako para seguir consultándola.'
+        resultado.motivoInvitada === 'plan_invitado'
+          ? `La academia alcanzó el tope de ${resultado.limite} preguntas a la IA esta semana (plan invitado). Activa Yako para ampliar el límite.`
           : `La academia alcanzó el tope de ${resultado.limite} preguntas a la IA`;
       throw new HttpException(mensaje, HttpStatus.TOO_MANY_REQUESTS);
     }

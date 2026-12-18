@@ -82,11 +82,14 @@ export function evaluarCicloInvitada(entrada: {
     };
   }
 
-  // Si el último torneo terminó antes de acabar los 30 días de prueba, el cierre de 30 días
-  // corre desde el final de la prueba (nunca acorta el período de cierre respecto al día 30).
-  const baseCierre =
-    fechaFinUltimoTorneo && fechaFinUltimoTorneo > pruebaHasta ? fechaFinUltimoTorneo : pruebaHasta;
-  const cierreHasta = sumarDias(baseCierre, DIAS_CIERRE_INVITADA);
+  // Si el último torneo terminó durante los 30 días de prueba, el cierre inicia el día 31
+  // (`pruebaHasta + 1`); si terminó después, corre desde `fechaFinUltimoTorneo`. En ambos
+  // casos dura exactamente `DIAS_CIERRE_INVITADA` días inclusive (`inicioCierre + 29`).
+  const inicioCierre =
+    fechaFinUltimoTorneo && fechaFinUltimoTorneo > pruebaHasta
+      ? fechaFinUltimoTorneo
+      : sumarDias(pruebaHasta, 1);
+  const cierreHasta = sumarDias(inicioCierre, DIAS_CIERRE_INVITADA - 1);
 
   if (hoy <= cierreHasta) {
     return {

@@ -272,7 +272,11 @@ export class NuevoEquipoFlujo {
       };
     }
 
-    // Pudo pasar a solo lectura mientras tenía la conversación abierta.
+    // Pudo pasar a plan invitado / cierre o solo lectura mientras tenía la conversación abierta.
+    const bloqueoInv = await this.membresias.bloqueoInvitada(academiaId, 'general');
+    if (bloqueoInv) {
+      return { tipo: 'finalizar', respuesta: { texto: bloqueoInv.mensaje } };
+    }
     if (await this.membresias.academiaEnSoloLectura(academiaId)) {
       return { tipo: 'finalizar', respuesta: { texto: textosFacturacion.bloqueado() } };
     }

@@ -1608,6 +1608,16 @@ export function documentoOpenApi(): DocumentoOpenApi {
             properties: {
               codigo: { type: 'string' },
               equipoId: { type: 'string', format: 'uuid' },
+              nuevaAcademia: {
+                type: 'object',
+                required: ['nombreAcademia', 'nombreEquipo'],
+                properties: {
+                  nombreAcademia: { type: 'string' },
+                  nombreEquipo: { type: 'string' },
+                  cantidadTiempos: { type: 'integer' },
+                  minutosPorTiempo: { type: 'integer' },
+                },
+              },
               categoriaIds: { type: 'array', items: { type: 'string', format: 'uuid' } },
             },
           }),

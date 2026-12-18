@@ -193,10 +193,20 @@ export class TorneosService {
       if (!(await this.membresias.esAdminDeAcademia(usuarioId, dueno.academiaId))) {
         throw new NotFoundException('Academia no encontrada');
       }
-      if (escritura && (await this.membresias.academiaEnSoloLectura(dueno.academiaId))) {
-        throw new ForbiddenException(
-          'La academia está en solo lectura hasta pagar la factura de Yako',
-        );
+      if (escritura) {
+        const bloqueo = await this.membresias.bloqueoInvitada(dueno.academiaId, 'general');
+        if (bloqueo) {
+          throw new ForbiddenException({
+            message: bloqueo.mensaje,
+            codigo: bloqueo.codigo,
+            etapa: bloqueo.etapa,
+          });
+        }
+        if (await this.membresias.academiaEnSoloLectura(dueno.academiaId)) {
+          throw new ForbiddenException(
+            'La academia está en solo lectura hasta pagar la factura de Yako',
+          );
+        }
       }
       return;
     }
@@ -266,6 +276,17 @@ export class TorneosService {
     tx: EjecutorDb = this.db.db,
   ): Promise<void> {
     if (torneo.academiaOrganizadoraId) {
+      const bloqueo = await this.membresias.bloqueoInvitada(
+        torneo.academiaOrganizadoraId,
+        'general',
+      );
+      if (bloqueo) {
+        throw new ForbiddenException({
+          message: bloqueo.mensaje,
+          codigo: bloqueo.codigo,
+          etapa: bloqueo.etapa,
+        });
+      }
       if (await this.membresias.academiaEnSoloLectura(torneo.academiaOrganizadoraId)) {
         throw new ForbiddenException(
           'La academia organizadora está en solo lectura hasta pagar la factura de Yako',

@@ -72,7 +72,7 @@ Una academia que canjea el código de un torneo y no usa Yako se crea con la cue
   - queda registrada como **academia referida** del organizador del torneo (sección 11);
   - desde ahí paga como cualquier academia, por niño activo y mes vencido.
 - **Academia que ya es cliente** y canjea un código: no cambia nada en su cuenta, inscribe su equipo y cuenta como "academia cliente participante" para la regla de torneo gratis.
-- **Familias de una academia invitada:** pueden entrar al portal y ver el torneo y las estadísticas de su hijo en el torneo. Los cobros y las encuestas no les llegan hasta que la academia active Yako.
+- **Familias de una academia invitada:** pueden entrar al portal y ver el torneo y las estadísticas de su hijo en el torneo. Fuera de la prueba completa de 30 días, los cobros y las encuestas no se generan ni llegan a las familias hasta que la academia active Yako.
 
 ## 5. El torneo se arma por pasos
 

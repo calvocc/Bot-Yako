@@ -164,7 +164,13 @@ export class PreguntaAcademiaFlujo {
     });
 
     if (resultado.tipo === 'cuota') {
-      return { tipo: 'finalizar', respuesta: { texto: textos.cuotaAcademia(resultado.limite) } };
+      const texto =
+        resultado.limite === 0
+          ? textos.cuotaInvitadaCerrada
+          : resultado.motivoInvitada === 'plan_invitado'
+            ? textos.cuotaInvitadaSemanal(resultado.limite)
+            : textos.cuotaAcademia(resultado.limite);
+      return { tipo: 'finalizar', respuesta: { texto } };
     }
 
     if (resultado.tipo === 'error') {

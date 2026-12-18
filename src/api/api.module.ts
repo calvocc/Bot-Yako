@@ -4,6 +4,8 @@ import { AuthService } from '../auth/auth.service';
 import { AutorizarIngresoFlujo } from '../auth/autorizar-ingreso.flujo';
 import { PasskeysService } from '../auth/passkeys.service';
 import { CobrosModule } from '../cobros.module';
+import { CobrosService } from '../cobros/cobros.service';
+import { ComprobantesService } from '../cobros/comprobantes.service';
 import { ConversacionModule } from '../conversacion/conversacion.module';
 import { FlowRegistry } from '../conversacion/flow-registry.service';
 import { Router } from '../conversacion/router.service';
@@ -11,10 +13,13 @@ import { EntrenamientosModule } from '../entrenamientos.module';
 import { EstadisticasModule } from '../estadisticas.module';
 import { FacturacionModule } from '../facturacion.module';
 import { AgenteAcademiaService } from '../ia/agente-academia.service';
+import { AgenteService } from '../ia/agente.service';
 import { IaModule } from '../ia/ia.module';
 import { IdentidadModule } from '../identidad/identidad.module';
+import { MembresiasService } from '../identidad/membresias.service';
 import { OrganizacionModule } from '../organizacion.module';
 import { RetencionModule } from '../retencion.module';
+import { EncuestasService } from '../retencion/encuestas.service';
 import { AcademiaInvitadaService } from '../torneos/invitada.service';
 import { TorneosModule } from '../torneos/torneos.module';
 import { AcademiaController } from './academia.controller';
@@ -93,6 +98,11 @@ export class ApiModule implements OnModuleInit {
     private readonly autorizarIngresoFlujo: AutorizarIngresoFlujo,
     private readonly acceso: AccesoService,
     private readonly familia: FamiliaService,
+    private readonly membresias: MembresiasService,
+    private readonly cobros: CobrosService,
+    private readonly comprobantes: ComprobantesService,
+    private readonly encuestas: EncuestasService,
+    private readonly agente: AgenteService,
     private readonly agenteAcademia: AgenteAcademiaService,
     private readonly invitada: AcademiaInvitadaService,
   ) {}
@@ -102,15 +112,27 @@ export class ApiModule implements OnModuleInit {
     this.registro.registrar(this.autorizarIngresoFlujo.construir());
     this.router.registrarComando('invitado', { tipo: 'flujo', flujoId: FLUJO_INVITADO });
 
-    // Gancho de Fase 4C (academia invitada): bloqueos de escritura, tope semanal de IA y familias.
-    this.acceso.registrarValidadorInvitada((academiaId, ambito, equipoId) =>
+    // Ganchos de Fase 4C (academia invitada): API, bot, crons de cobros/encuestas y cuota IA.
+    this.acceso.registrarValidadorInvitada((academiaId, ambito, equipoIds) =>
+      this.invitada.evaluarBloqueoEscritura(academiaId, ambito, equipoIds),
+    );
+    this.membresias.registrarConsultaInvitadasSoloLectura((academiaIds) =>
+      this.invitada.academiasInvitadasEnSoloLectura(academiaIds),
+    );
+    this.membresias.registrarValidadorInvitada((academiaId, ambito, equipoId) =>
       this.invitada.evaluarBloqueoEscritura(academiaId, ambito, equipoId),
     );
-    this.familia.registrarConsultaInvitadasSinCobros((academiaIds, hoy) =>
-      this.invitada.academiasSinCobrosNiEncuestasFamilia(academiaIds, hoy),
-    );
+    const sinCobrosNiEncuestas = (academiaIds: readonly string[], hoy: string) =>
+      this.invitada.academiasSinCobrosNiEncuestasFamilia(academiaIds, hoy);
+    this.familia.registrarConsultaInvitadasSinCobros(sinCobrosNiEncuestas);
+    this.cobros.registrarConsultaInvitadasSinCobros(sinCobrosNiEncuestas);
+    this.comprobantes.registrarConsultaInvitadasSinCobros(sinCobrosNiEncuestas);
+    this.encuestas.registrarConsultaInvitadasSinEncuestas(sinCobrosNiEncuestas);
     this.agenteAcademia.registrarCuotaInvitada((academiaId, ahora) =>
       this.invitada.cuotaIaPara(academiaId, ahora),
+    );
+    this.agente.registrarCuotaInvitada((equipoId, ahora) =>
+      this.invitada.cuotaIaDeEquipo(equipoId, ahora),
     );
   }
 }

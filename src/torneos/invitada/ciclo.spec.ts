@@ -85,18 +85,18 @@ describe('torneos/invitada — ciclo puro de academia invitada (4C)', () => {
     );
   });
 
-  it('pasa a cierre (30 días solo lectura) al terminar el último torneo y luego a historial', () => {
+  it('pasa a cierre (30 días solo lectura inclusive) al terminar el último torneo y luego a historial', () => {
     // Torneo terminó el 2027-05-10 (después del día 30 de prueba: 2027-03-30).
-    // Cierre va del 2027-05-11 hasta 2027-06-09 (30 días después de 2027-05-10).
+    // Cierre va del 2027-05-10 hasta 2027-06-08 inclusive (30 días exactos).
     const cierreDia1 = evaluarCicloInvitada({
       invitadaDesde: '2027-03-01',
-      hoy: '2027-05-11',
+      hoy: '2027-05-10',
       tieneTorneoActivo: false,
       fechaFinUltimoTorneo: '2027-05-10',
     });
     expect(cierreDia1).toMatchObject({
       etapa: 'cierre',
-      cierreHasta: '2027-06-09',
+      cierreHasta: '2027-06-08',
       diasRestantes: DIAS_CIERRE_INVITADA,
       puedeEscribirFull: false,
       puedeEscribirTorneo: false,
@@ -110,15 +110,24 @@ describe('torneos/invitada — ciclo puro de academia invitada (4C)', () => {
       })?.codigo,
     ).toBe('invitada_cierre');
 
+    const cierreUltimoDia = evaluarCicloInvitada({
+      invitadaDesde: '2027-03-01',
+      hoy: '2027-06-08',
+      tieneTorneoActivo: false,
+      fechaFinUltimoTorneo: '2027-05-10',
+    });
+    expect(cierreUltimoDia.etapa).toBe('cierre');
+    expect(cierreUltimoDia.diasRestantes).toBe(1);
+
     const historial = evaluarCicloInvitada({
       invitadaDesde: '2027-03-01',
-      hoy: '2027-06-10',
+      hoy: '2027-06-09',
       tieneTorneoActivo: false,
       fechaFinUltimoTorneo: '2027-05-10',
     });
     expect(historial).toMatchObject({
       etapa: 'historial',
-      cierreHasta: '2027-06-09',
+      cierreHasta: '2027-06-08',
       diasRestantes: 0,
       puedeEscribirFull: false,
       puedeEscribirTorneo: false,

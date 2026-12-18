@@ -87,7 +87,7 @@ export class YoController {
         id: academiaId,
         nombre: academiaNombre,
         rol,
-        estadoCuenta: estadoPorAcademia.get(academiaId) ?? 'exenta',
+        estadoCuenta: estadoPorAcademia.get(academiaId) ?? null,
       })),
     };
   }

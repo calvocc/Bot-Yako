@@ -344,7 +344,9 @@ export class FamiliaService {
       });
     }
 
-    const academiasVistas = new Set(vinculos.map((h) => h.academiaId));
+    const academiasVistas = new Set(
+      vinculos.map((h) => h.academiaId).filter((id) => !sinCobros.has(id)),
+    );
     for (const academiaId of academiasVistas) {
       void this.encuestas?.registrarActividadFamilia({
         academiaId,
