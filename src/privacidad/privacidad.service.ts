@@ -15,6 +15,7 @@ import {
   acudientesContacto,
   autorizacionesAcudiente,
   cuentasCobro,
+  encuestasSalida,
   entrenamientoPresentes,
   entrenamientos,
   equipos,
@@ -100,7 +101,7 @@ export interface ExportacionDatosFamilia {
     contactosRegistrados: {
       nombre: string;
       parentesco: string | null;
-      celular: string;
+      celular: string | null;
     }[];
     autorizaciones: {
       tipo: string;
@@ -201,6 +202,7 @@ export class PrivacidadService {
             this.db.db
               .select({
                 personaId: acudientesContacto.personaId,
+                usuarioId: acudientesContacto.usuarioId,
                 nombre: acudientesContacto.nombre,
                 parentesco: acudientesContacto.parentesco,
                 celular: acudientesContacto.celular,
@@ -321,7 +323,8 @@ export class PrivacidadService {
             .map((c) => ({
               nombre: c.nombre,
               parentesco: c.parentesco,
-              celular: c.celular,
+              // Nunca exponemos el teléfono de otro acudiente distinto al solicitante.
+              celular: c.usuarioId === usuarioId ? c.celular : null,
             })),
           autorizaciones: autorizacionesRows
             .filter((a) => a.personaId === h.personaId)
@@ -621,6 +624,27 @@ export class PrivacidadService {
               eq(autorizacionesAcudiente.academiaId, entrada.academiaId),
               eq(autorizacionesAcudiente.personaId, pid),
               isNull(autorizacionesAcudiente.revocadaEn),
+            ),
+          );
+
+        // Limpiar texto libre de respuestas/encuestas del menor sin borrar métricas agregadas
+        await tx
+          .update(respuestasFamilia)
+          .set({ textoLibre: null })
+          .where(
+            and(
+              eq(respuestasFamilia.academiaId, entrada.academiaId),
+              eq(respuestasFamilia.personaId, pid),
+            ),
+          );
+
+        await tx
+          .update(encuestasSalida)
+          .set({ motivoOtro: null })
+          .where(
+            and(
+              eq(encuestasSalida.academiaId, entrada.academiaId),
+              eq(encuestasSalida.personaId, pid),
             ),
           );
       }
