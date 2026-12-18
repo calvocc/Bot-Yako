@@ -415,10 +415,8 @@ export class TorneosService {
           organizadorId: dueno.organizadorId ?? null,
           fechaInicio: datos.fechaInicio ?? null,
           fechaFin: datos.fechaFin ?? null,
-          diasJuego:
-            datos.diasJuego !== undefined
-              ? normalizarDiasJuego(datos.diasJuego)
-              : (origen?.diasJuego ?? null),
+          // Vacío o sin enviar: se copian los del torneo de origen, como el reglamento.
+          diasJuego: normalizarDiasJuego(datos.diasJuego) ?? origen?.diasJuego ?? null,
           reglamento: datos.reglamento ?? origen?.reglamento ?? null,
           premiacion: datos.premiacion ?? origen?.premiacion ?? null,
           instruccionesPago: datos.instruccionesPago ?? origen?.instruccionesPago ?? null,

@@ -629,17 +629,32 @@ describe('Campeonatos: pasos 1 y 2 (e2e)', () => {
     });
 
     it('un torneo nuevo desde el anterior copia reglas, nunca equipos ni fechas', async () => {
+      await enviar('patch', `/torneos/${torneoId}`, tokenAdmin, {
+        diasJuego: ['sabado', 'domingo'],
+      }).expect(200);
+      // El panel envía null cuando no se marcó ningún día: se copian los del anterior.
       const r = await enviar('post', '/torneos', tokenAdmin, {
         academiaId,
         nombre: 'TOR Copa Norte 2028',
         desdeTorneoId: torneoId,
+        diasJuego: null,
       }).expect(201);
       expect(b(r)).toMatchObject({
         copiadoDeTorneoId: torneoId,
         fechaInicio: null,
+        diasJuego: ['domingo', 'sabado'],
         premiacion: 'Trofeo y medallas',
         inscripcionAbierta: false,
       });
+      // Si se marcan otros, mandan esos.
+      const otros = await enviar('post', '/torneos', tokenAdmin, {
+        academiaId,
+        nombre: 'TOR Copa Norte 2028 B',
+        desdeTorneoId: torneoId,
+        diasJuego: ['lunes'],
+      }).expect(201);
+      expect(b(otros).diasJuego).toEqual(['lunes']);
+      await enviar('patch', `/torneos/${torneoId}`, tokenAdmin, { diasJuego: null }).expect(200);
       const d = b(await get(`/torneos/${b(r).id}`, tokenAdmin));
       expect(d.categorias.map((c) => [c.nombre, c.valorInscripcion, c.confirmados])).toEqual([
         ['Sub-9', 150000, 0],

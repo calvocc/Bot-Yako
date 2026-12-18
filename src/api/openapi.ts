@@ -1655,12 +1655,7 @@ export function documentoOpenApi(): DocumentoOpenApi {
           parameters: [
             paramUuid('id'),
             paramUuid('cid'),
-            {
-              name: 'fechas',
-              in: 'query' as const,
-              required: false,
-              schema: { type: 'integer' },
-            },
+            { name: 'fechas', in: 'query' as const, required: false, schema: { type: 'integer' } },
             {
               name: 'partidosPorFecha',
               in: 'query' as const,
