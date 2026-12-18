@@ -10,10 +10,12 @@ import { Router } from '../conversacion/router.service';
 import { EntrenamientosModule } from '../entrenamientos.module';
 import { EstadisticasModule } from '../estadisticas.module';
 import { FacturacionModule } from '../facturacion.module';
+import { AgenteAcademiaService } from '../ia/agente-academia.service';
 import { IaModule } from '../ia/ia.module';
 import { IdentidadModule } from '../identidad/identidad.module';
 import { OrganizacionModule } from '../organizacion.module';
 import { RetencionModule } from '../retencion.module';
+import { AcademiaInvitadaService } from '../torneos/invitada.service';
 import { TorneosModule } from '../torneos/torneos.module';
 import { AcademiaController } from './academia.controller';
 import { AccesoService } from './acceso.service';
@@ -89,11 +91,26 @@ export class ApiModule implements OnModuleInit {
     private readonly router: Router,
     private readonly invitadoFlujo: InvitadoFlujo,
     private readonly autorizarIngresoFlujo: AutorizarIngresoFlujo,
+    private readonly acceso: AccesoService,
+    private readonly familia: FamiliaService,
+    private readonly agenteAcademia: AgenteAcademiaService,
+    private readonly invitada: AcademiaInvitadaService,
   ) {}
 
   onModuleInit(): void {
     this.registro.registrar(this.invitadoFlujo.construir());
     this.registro.registrar(this.autorizarIngresoFlujo.construir());
     this.router.registrarComando('invitado', { tipo: 'flujo', flujoId: FLUJO_INVITADO });
+
+    // Gancho de Fase 4C (academia invitada): bloqueos de escritura, tope semanal de IA y familias.
+    this.acceso.registrarValidadorInvitada((academiaId, ambito, equipoId) =>
+      this.invitada.evaluarBloqueoEscritura(academiaId, ambito, equipoId),
+    );
+    this.familia.registrarConsultaInvitadasSinCobros((academiaIds, hoy) =>
+      this.invitada.academiasSinCobrosNiEncuestasFamilia(academiaIds, hoy),
+    );
+    this.agenteAcademia.registrarCuotaInvitada((academiaId, ahora) =>
+      this.invitada.cuotaIaPara(academiaId, ahora),
+    );
   }
 }

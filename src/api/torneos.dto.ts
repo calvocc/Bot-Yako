@@ -304,6 +304,55 @@ export class CrearCodigoTorneoDto {
   usosMaximos?: number;
 }
 
+export class NuevaAcademiaInvitadaDto {
+  @Recortar()
+  @IsString()
+  @Length(1, 80)
+  nombreAcademia!: string;
+
+  @Recortar()
+  @IsString()
+  @Length(1, 80)
+  nombreEquipo!: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(6)
+  cantidadTiempos?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(60)
+  minutosPorTiempo?: number;
+}
+
+export class UnirseInvitadaPorInvitacionDto {
+  @Recortar()
+  @IsString()
+  @Length(1, 80)
+  nombreAcademia!: string;
+
+  @IsOptional()
+  @Recortar()
+  @IsString()
+  @Length(1, 80)
+  nombreEquipo?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(6)
+  cantidadTiempos?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(60)
+  minutosPorTiempo?: number;
+}
+
 export class CanjearCodigoTorneoDto {
   @IsString()
   @Length(4, 20)
@@ -312,6 +361,11 @@ export class CanjearCodigoTorneoDto {
   @IsOptional()
   @IsUUID()
   equipoId?: string;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => NuevaAcademiaInvitadaDto)
+  nuevaAcademia?: NuevaAcademiaInvitadaDto;
 
   @IsOptional()
   @IsArray()

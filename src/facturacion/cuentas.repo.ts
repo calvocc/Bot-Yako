@@ -56,3 +56,19 @@ export async function abrirCuentaEn(
     .values({ academiaId, estado: 'gracia', graciaHasta: sumarDias(hoy, diasGracia - 1) })
     .onConflictDoNothing();
 }
+
+/**
+ * Abre la cuenta de una academia nueva en estado `invitada` (Fase 4C): no se le
+ * cobra Yako mientras sea invitada; `invitadaDesde` marca el inicio de sus 30
+ * días de prueba completa.
+ */
+export async function abrirCuentaInvitadaEn(
+  ejecutor: EjecutorDb,
+  academiaId: string,
+  hoy: string,
+): Promise<void> {
+  await ejecutor
+    .insert(cuentasAcademia)
+    .values({ academiaId, estado: 'invitada', graciaHasta: null, invitadaDesde: hoy })
+    .onConflictDoNothing();
+}

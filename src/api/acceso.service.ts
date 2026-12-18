@@ -4,6 +4,13 @@ import { DbService } from '../db/db.service';
 import { academias, equipos, usuariosEquipos } from '../db/schema';
 import { MembresiasService } from '../identidad/membresias.service';
 import { cumpleRol, type Rol } from '../identidad/roles';
+import type { AmbitoEscrituraAcademia, MotivoBloqueoInvitada } from '../torneos/invitada';
+
+export type ValidadorInvitada = (
+  academiaId: string,
+  ambito: AmbitoEscrituraAcademia,
+  equipoId?: string,
+) => Promise<MotivoBloqueoInvitada | null>;
 
 export interface AccesoAcademia {
   academiaId: string;
@@ -21,10 +28,16 @@ export interface AccesoAcademia {
  */
 @Injectable()
 export class AccesoService {
+  private validadorInvitada?: ValidadorInvitada;
+
   constructor(
     private readonly db: DbService,
     private readonly membresias: MembresiasService,
   ) {}
+
+  registrarValidadorInvitada(fn: ValidadorInvitada): void {
+    this.validadorInvitada = fn;
+  }
 
   /** Las academias donde el usuario tiene algún rol directo. */
   async academiasDe(usuarioId: string): Promise<AccesoAcademia[]> {
@@ -81,11 +94,17 @@ export class AccesoService {
     return acceso;
   }
 
-  /** Como `exigirAcademia`, y además que no esté en solo lectura (factura sin pagar). */
+  /**
+   * Como `exigirAcademia`, y además que no esté en solo lectura (factura sin pagar)
+   * ni bloqueada por el ciclo de academia invitada (`plan_invitado`, `invitada_cierre`,
+   * `invitada_historial`).
+   */
   async exigirEscritura(
     usuarioId: string,
     academiaId: string,
     minimo: Rol,
+    ambito: AmbitoEscrituraAcademia = 'general',
+    equipoId?: string,
   ): Promise<AccesoAcademia> {
     const acceso = await this.exigirAcademia(usuarioId, academiaId, minimo);
 
@@ -93,6 +112,17 @@ export class AccesoService {
       throw new ForbiddenException(
         'La academia está en solo lectura hasta pagar la factura de Yako',
       );
+    }
+
+    if (this.validadorInvitada) {
+      const bloqueo = await this.validadorInvitada(academiaId, ambito, equipoId);
+      if (bloqueo) {
+        throw new ForbiddenException({
+          message: bloqueo.mensaje,
+          codigo: bloqueo.codigo,
+          etapa: bloqueo.etapa,
+        });
+      }
     }
 
     return acceso;
@@ -172,6 +202,17 @@ export class AccesoService {
       throw new ForbiddenException(
         'La academia está en solo lectura hasta pagar la factura de Yako',
       );
+    }
+
+    if (escritura && this.validadorInvitada) {
+      const bloqueo = await this.validadorInvitada(equipo.academiaId, 'equipo', equipoId);
+      if (bloqueo) {
+        throw new ForbiddenException({
+          message: bloqueo.mensaje,
+          codigo: bloqueo.codigo,
+          etapa: bloqueo.etapa,
+        });
+      }
     }
 
     return equipo;

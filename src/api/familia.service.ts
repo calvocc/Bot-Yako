@@ -105,8 +105,15 @@ export function validarFotoUrl(url: string): string | null {
  * solo ve a sus hijos vinculados (por `usuarios_jugadores` o por
  * `acudientes_contacto.usuario_id`), nunca la cartera de la academia ni otros niños.
  */
+export type ConsultaInvitadasSinCobros = (
+  academiaIds: readonly string[],
+  hoy: string,
+) => Promise<Set<string>>;
+
 @Injectable()
 export class FamiliaService {
+  private invitadasSinCobros?: ConsultaInvitadasSinCobros;
+
   constructor(
     private readonly db: DbService,
     private readonly cobros: CobrosService,
@@ -115,16 +122,28 @@ export class FamiliaService {
     @Optional() private readonly encuestas?: EncuestasService,
   ) {}
 
+  registrarConsultaInvitadasSinCobros(fn: ConsultaInvitadasSinCobros): void {
+    this.invitadasSinCobros = fn;
+  }
+
   async hijos(usuarioId: string, hoy: string = hoyLocal()): Promise<HijoFamiliaResumen[]> {
     const vinculos = await this.hijosVinculados(usuarioId);
 
     if (vinculos.length === 0) return [];
+
+    const sinCobros = this.invitadasSinCobros
+      ? await this.invitadasSinCobros(
+          vinculos.map((h) => h.academiaId),
+          hoy,
+        )
+      : new Set<string>();
 
     const resultado: HijoFamiliaResumen[] = [];
 
     for (const hijo of vinculos) {
       const equipoIds = hijo.equipos.map((e) => e.id);
       const nombreEquipo = new Map(hijo.equipos.map((e) => [e.id, e.nombre]));
+      const ocultarPagos = sinCobros.has(hijo.academiaId);
 
       const [proximoPartido, proximoEntreno, pendientes] = await Promise.all([
         equipoIds.length > 0
@@ -147,7 +166,9 @@ export class FamiliaService {
               .then((filas) => filas[0] ?? null)
           : Promise.resolve(null),
         this.proximoEntrenamientoDe(hijo.equipos, hoy),
-        this.cobros.pendientesDe(hijo.academiaId, hijo.personaId, hoy),
+        ocultarPagos
+          ? Promise.resolve([])
+          : this.cobros.pendientesDe(hijo.academiaId, hijo.personaId, hoy),
       ]);
 
       const abiertas = pendientes.flatMap((c) =>
@@ -281,9 +302,17 @@ export class FamiliaService {
 
     if (vinculos.length === 0) return [];
 
+    const sinCobros = this.invitadasSinCobros
+      ? await this.invitadasSinCobros(
+          vinculos.map((h) => h.academiaId),
+          hoy,
+        )
+      : new Set<string>();
+
     const resultado: PagosHijoFamilia[] = [];
 
     for (const hijo of vinculos) {
+      if (sinCobros.has(hijo.academiaId)) continue;
       const [pendientes, pagos] = await Promise.all([
         this.cobros.pendientesDe(hijo.academiaId, hijo.personaId, hoy),
         this.db.db

@@ -94,6 +94,9 @@ describe('documentoOpenApi', () => {
       '/torneos/{id}/valla',
       '/torneos/{id}/categorias/{cid}/cerrar-grupos',
       '/torneos/{id}/llaves',
+      '/academias/{academiaId}/estado-invitada',
+      '/academias/{academiaId}/activar-yako',
+      '/torneo-invitaciones/{token}/unirse-invitada',
       '/openapi.json',
     ];
 

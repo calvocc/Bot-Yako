@@ -100,7 +100,7 @@ export class RetencionApiController {
     @Body() cuerpo: RegistrarSeguimientoRetencionDto,
   ) {
     const usuarioId = adminStaff(sesion);
-    await this.acceso.exigirEscritura(usuarioId, academiaId, 'admin');
+    await this.acceso.exigirEscritura(usuarioId, academiaId, 'admin', 'retencion');
 
     return this.retencion.registrarSeguimiento(academiaId, semaforoId, usuarioId, cuerpo.nota);
   }
@@ -108,7 +108,7 @@ export class RetencionApiController {
   @Post('recalcular')
   async recalcular(@Sesion() sesion: SesionActiva, @Param('academiaId', uuid) academiaId: string) {
     const usuarioId = adminStaff(sesion);
-    await this.acceso.exigirEscritura(usuarioId, academiaId, 'admin');
+    await this.acceso.exigirEscritura(usuarioId, academiaId, 'admin', 'retencion');
 
     return this.retencion.recalcularAcademia(academiaId, undefined, { enviarAvisos: false });
   }
@@ -130,7 +130,7 @@ export class RetencionApiController {
     @Body() cuerpo: ConfigurarRetencionDto,
   ) {
     const usuarioId = adminStaff(sesion);
-    await this.acceso.exigirEscritura(usuarioId, academiaId, 'admin');
+    await this.acceso.exigirEscritura(usuarioId, academiaId, 'admin', 'retencion');
 
     const configuracion = await this.retencion.actualizarConfiguracion(
       academiaId,

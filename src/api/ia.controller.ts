@@ -65,10 +65,11 @@ export class IaAcademiaController {
     });
 
     if (resultado.tipo === 'cuota') {
-      throw new HttpException(
-        `La academia alcanzó el tope diario de ${resultado.limite} preguntas a la IA`,
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
+      const mensaje =
+        resultado.limite === 0
+          ? 'Tu torneo finalizó y la IA no está disponible en solo lectura. Activa Yako para seguir consultándola.'
+          : `La academia alcanzó el tope de ${resultado.limite} preguntas a la IA`;
+      throw new HttpException(mensaje, HttpStatus.TOO_MANY_REQUESTS);
     }
 
     if (resultado.tipo === 'error') {

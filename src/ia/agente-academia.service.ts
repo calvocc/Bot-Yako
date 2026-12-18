@@ -73,9 +73,15 @@ Formato:
  * cartera, facturación Yako, retención y actividad de entrenadores en un único
  * contexto anonimizado.
  */
+export type ConsultaCuotaIaInvitada = (
+  academiaId: string,
+  ahora: Date,
+) => Promise<{ etapa: string; limiteSemanal: number; usadasSemana: number } | null>;
+
 @Injectable()
 export class AgenteAcademiaService {
   private readonly logger = new Logger(AgenteAcademiaService.name);
+  private cuotaInvitada?: ConsultaCuotaIaInvitada;
 
   constructor(
     private readonly db: DbService,
@@ -88,6 +94,10 @@ export class AgenteAcademiaService {
     private readonly config: TypedConfigService,
     @Optional() private readonly retencion?: RetencionService,
   ) {}
+
+  registrarCuotaInvitada(fn: ConsultaCuotaIaInvitada): void {
+    this.cuotaInvitada = fn;
+  }
 
   get activo(): boolean {
     return this.proveedor.activo;
@@ -102,6 +112,13 @@ export class AgenteAcademiaService {
     ahora?: Date;
   }): Promise<ResultadoPregunta & { preguntaAnonima?: string; respuestaAnonima?: string }> {
     const ahora = entrada.ahora ?? new Date();
+    if (this.cuotaInvitada) {
+      const cuotaInv = await this.cuotaInvitada(entrada.academiaId, ahora);
+      if (cuotaInv && cuotaInv.usadasSemana >= cuotaInv.limiteSemanal) {
+        return { tipo: 'cuota', limite: cuotaInv.limiteSemanal };
+      }
+    }
+
     const inicioDelDia = inicioDelDiaLocal(ahora);
     const limite = this.config.get('IA_PREGUNTAS_ACADEMIA_POR_DIA');
     const hechas = await this.consultas.contarDeAcademiaDesde(entrada.academiaId, inicioDelDia);

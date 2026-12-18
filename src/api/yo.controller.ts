@@ -9,10 +9,10 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import type { Response } from 'express';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { TypedConfigService } from '../config/config.service';
 import { DbService } from '../db/db.service';
-import { invitadosAcceso, usuarios } from '../db/schema';
+import { cuentasAcademia, invitadosAcceso, usuarios } from '../db/schema';
 import { AuthService } from '../auth/auth.service';
 import { AccesoService } from './acceso.service';
 import { AutenticadoGuard, Sesion } from './autenticado.guard';
@@ -66,6 +66,18 @@ export class YoController {
       this.auth.carasDisponiblesDe(sesion.usuarioId),
     ]);
 
+    const academiaIds = academias.map((a) => a.academiaId);
+    const cuentas = academiaIds.length
+      ? await this.db.db
+          .select({
+            academiaId: cuentasAcademia.academiaId,
+            estado: cuentasAcademia.estado,
+          })
+          .from(cuentasAcademia)
+          .where(inArray(cuentasAcademia.academiaId, academiaIds))
+      : [];
+    const estadoPorAcademia = new Map(cuentas.map((c) => [c.academiaId, c.estado]));
+
     return {
       usuario,
       cara: sesion.cara,
@@ -75,6 +87,7 @@ export class YoController {
         id: academiaId,
         nombre: academiaNombre,
         rol,
+        estadoCuenta: estadoPorAcademia.get(academiaId) ?? 'exenta',
       })),
     };
   }

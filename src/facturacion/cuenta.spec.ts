@@ -73,4 +73,19 @@ describe('estadoCuenta', () => {
       'exenta',
     );
   });
+
+  it('una cuenta invitada nunca cambia ni se factura mientras siga invitada', () => {
+    expect(
+      estadoCuenta({
+        ...base,
+        exenta: false,
+        invitada: true,
+        pendientes: marzo,
+        hoy: '2027-12-31',
+      }),
+    ).toBe('invitada');
+    expect(
+      periodoFacturable({ anio: 2027, mes: 6 }, { estado: 'invitada', graciaHasta: null }),
+    ).toBe(false);
+  });
 });

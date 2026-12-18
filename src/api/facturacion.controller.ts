@@ -2,12 +2,16 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  HttpCode,
+  HttpStatus,
   NotFoundException,
   Param,
   ParseUUIDPipe,
+  Post,
   UseGuards,
 } from '@nestjs/common';
 import { FacturacionService } from '../facturacion/facturacion.service';
+import { AcademiaInvitadaService } from '../torneos/invitada.service';
 import { AccesoService } from './acceso.service';
 import { AutenticadoGuard, Sesion } from './autenticado.guard';
 import type { SesionActiva } from './sesiones.service';
@@ -23,27 +27,28 @@ function adminStaff(sesion: SesionActiva): string {
 }
 
 /**
- * Facturación de Yako a la academia (`/api/v1/academias/:academiaId/facturacion`).
- * Solo lectura: funciona incluso cuando la cuenta está en `solo_lectura` para
- * que el admin pueda ver cuánto debe y cómo ponerse al día.
+ * Facturación de Yako a la academia (`/api/v1/academias/:academiaId/facturacion`)
+ * y ciclo de academia invitada (Fase 4C: estado invitado y activar Yako).
  */
-@Controller('api/v1/academias/:academiaId/facturacion')
+@Controller('api/v1/academias/:academiaId')
 @UseGuards(AutenticadoGuard)
 export class FacturacionApiController {
   constructor(
     private readonly acceso: AccesoService,
     private readonly facturacion: FacturacionService,
+    private readonly invitada: AcademiaInvitadaService,
   ) {}
 
-  @Get()
+  @Get('facturacion')
   async resumen(@Sesion() sesion: SesionActiva, @Param('academiaId', uuid) academiaId: string) {
     await this.acceso.exigirAcademia(adminStaff(sesion), academiaId, 'admin');
 
-    const [cuenta, estimado, facturas, parametros] = await Promise.all([
+    const [cuenta, estimado, facturas, parametros, invitada] = await Promise.all([
       this.facturacion.estadoDe(academiaId),
       this.facturacion.estimado(academiaId),
       this.facturacion.facturasDe(academiaId, 12),
       this.facturacion.parametros(),
+      this.invitada.estadoDe(academiaId),
     ]);
 
     return {
@@ -51,10 +56,11 @@ export class FacturacionApiController {
       estimado,
       facturas,
       instruccionesPago: parametros.instruccionesPago,
+      invitada,
     };
   }
 
-  @Get('facturas/:facturaId')
+  @Get('facturacion/facturas/:facturaId')
   async detalle(
     @Sesion() sesion: SesionActiva,
     @Param('academiaId', uuid) academiaId: string,
@@ -66,5 +72,24 @@ export class FacturacionApiController {
     if (!resultado) throw new NotFoundException('Factura no encontrada');
 
     return resultado;
+  }
+
+  @Get('estado-invitada')
+  async estadoInvitada(
+    @Sesion() sesion: SesionActiva,
+    @Param('academiaId', uuid) academiaId: string,
+  ) {
+    await this.acceso.exigirAcademia(adminStaff(sesion), academiaId, 'viewer');
+    const estado = await this.invitada.estadoDe(academiaId);
+    if (!estado) return { esInvitada: false };
+    return estado;
+  }
+
+  @Post('activar-yako')
+  @HttpCode(HttpStatus.OK)
+  async activarYako(@Sesion() sesion: SesionActiva, @Param('academiaId', uuid) academiaId: string) {
+    const usuarioId = adminStaff(sesion);
+    await this.acceso.exigirAcademia(usuarioId, academiaId, 'admin');
+    return this.invitada.activarYako(usuarioId, academiaId);
   }
 }

@@ -457,6 +457,7 @@ export class FacturacionService {
     const pendientes = await this.pendientes(tx, academiaId);
     const nuevo = estadoCuenta({
       exenta: cuenta.estado === 'exenta',
+      invitada: cuenta.estado === 'invitada',
       graciaHasta: cuenta.graciaHasta,
       pendientes,
       hoy,

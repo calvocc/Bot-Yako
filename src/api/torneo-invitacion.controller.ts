@@ -11,10 +11,15 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { CalendarioService } from '../torneos/calendario.service';
+import { AcademiaInvitadaService } from '../torneos/invitada.service';
 import { TorneosService } from '../torneos/torneos.service';
 import { AutenticadoGuard, Sesion } from './autenticado.guard';
 import type { SesionActiva } from './sesiones.service';
-import { ResponderInvitacionDto, VincularEquiposDto } from './torneos.dto';
+import {
+  ResponderInvitacionDto,
+  UnirseInvitadaPorInvitacionDto,
+  VincularEquiposDto,
+} from './torneos.dto';
 
 /** El token del enlace personal: 24 bytes en base64url. */
 function token(crudo: string): string {
@@ -45,6 +50,7 @@ export class TorneoInvitacionController {
   constructor(
     private readonly torneos: TorneosService,
     private readonly calendarios: CalendarioService,
+    private readonly invitada: AcademiaInvitadaService,
   ) {}
 
   @Get(':token')
@@ -73,5 +79,16 @@ export class TorneoInvitacionController {
     @Body() cuerpo: VincularEquiposDto,
   ) {
     return this.calendarios.vincularEquipos(admin(sesion), token(crudo), cuerpo);
+  }
+
+  @Post(':token/unirse-invitada')
+  @HttpCode(HttpStatus.CREATED)
+  @UseGuards(AutenticadoGuard)
+  unirseInvitada(
+    @Sesion() sesion: SesionActiva,
+    @Param('token') crudo: string,
+    @Body() cuerpo: UnirseInvitadaPorInvitacionDto,
+  ) {
+    return this.invitada.unirsePorInvitacion(admin(sesion), token(crudo), cuerpo);
   }
 }
