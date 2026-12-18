@@ -898,6 +898,19 @@ export class PersonalService {
         }
 
         for (const f of fichas) {
+          let permisos = normalizarPermisos(Array.isArray(f.permisos) ? f.permisos : []);
+          let rolBase = f.rolBase;
+          // Si fue asignado como entrenador (`editor`) de este equipo y no tenía
+          // permiso `equipos_editar`, se lo habilitamos para mantener coherencia entre
+          // `academia_personal_equipos` y `usuarios_equipos`.
+          if (deseados.has(f.id) && !permisos.includes('equipos_editar')) {
+            permisos = normalizarPermisos([...permisos, 'equipos_editar']);
+            if (rolBase === 'viewer') rolBase = 'editor';
+            await tx
+              .update(academiaPersonal)
+              .set({ permisos, rolBase, actualizadoEn: new Date() })
+              .where(eq(academiaPersonal.id, f.id));
+          }
           if (f.estado !== 'activo' || !f.usuarioId) continue;
           const asigs = await tx
             .select({
@@ -906,12 +919,11 @@ export class PersonalService {
             })
             .from(academiaPersonalEquipos)
             .where(eq(academiaPersonalEquipos.personalId, f.id));
-          const permisos = normalizarPermisos(Array.isArray(f.permisos) ? f.permisos : []);
           await this.sincronizarMembresiasTx(
             tx,
             academiaId,
             f.usuarioId,
-            f.rolBase,
+            rolBase,
             permisos,
             f.todosLosEquipos,
             asigs,
