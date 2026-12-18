@@ -119,6 +119,26 @@ export function resolverLlave(
   const globalLocal = golesEnIdaDe(locVuelta) + (vuelta.golesLocal as number);
   const globalVisitante = golesEnIdaDe(visVuelta) + (vuelta.golesVisitante as number);
 
+  // Si alguna pierna del cruce se definió por walkover, avanza quien recibió el walkover
+  // sin mirar el marcador global (evita exigir penales cuando el walkover empata el global).
+  if (vuelta.estado === 'walkover' || ida.estado === 'walkover') {
+    const piernaWalkover = vuelta.estado === 'walkover' ? vuelta : ida;
+    const ganaLocalPierna =
+      (piernaWalkover.golesLocal as number) > (piernaWalkover.golesVisitante as number);
+    const ganadorId = ganaLocalPierna
+      ? (piernaWalkover.localId as string)
+      : (piernaWalkover.visitanteId as string);
+    const perdedorId = ganadorId === locVuelta ? visVuelta : locVuelta;
+    return {
+      estado: 'definida',
+      ganadorId,
+      perdedorId,
+      globalLocal,
+      globalVisitante,
+      por: 'walkover',
+    };
+  }
+
   if (globalLocal > globalVisitante) {
     return {
       estado: 'definida',

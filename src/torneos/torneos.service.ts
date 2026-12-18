@@ -4,7 +4,9 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { and, asc, count, desc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { TypedConfigService } from '../config/config.service';
@@ -18,6 +20,8 @@ import {
   torneoCodigos,
   torneoCodigosCanjes,
   torneoFases,
+  torneoGrupos,
+  torneoGruposEquipos,
   torneoInscripciones,
   torneoInscripcionesPagos,
   torneoInvitaciones,
@@ -28,19 +32,23 @@ import {
   usuariosOrganizadores,
   usuariosTorneos,
 } from '../db/schema';
+import { NotificadorService } from '../facturacion/notificador.service';
 import { generarCodigo, normalizarCodigo } from '../invitaciones/invitaciones.service';
 import { MembresiasService } from '../identidad/membresias.service';
 import { hoyLocal } from '../partidos/fechas';
+import { textos } from '../textos/torneos';
 import { type Compartir, compartirInvitacion } from './compartir';
 import {
   avisoDeInscritos,
   calcularEsquema,
+  COPAS,
   type EquipoReparto,
   erroresDeReparto,
   type Esquema,
   type Formato,
   formatoDesdePlantilla,
   formatoSchema,
+  nombreCopa,
   plantillaDesdeFormato,
   plantillaSchema,
   type ReglasPlantilla,
@@ -151,10 +159,13 @@ const sinCambios = (datos: object): boolean => Object.values(datos).every((v) =>
  */
 @Injectable()
 export class TorneosService {
+  private readonly logger = new Logger(TorneosService.name);
+
   constructor(
     private readonly db: DbService,
     private readonly membresias: MembresiasService,
     private readonly config: TypedConfigService,
+    @Optional() private readonly notificador?: NotificadorService,
   ) {}
 
   // ---------- Permisos ----------
@@ -1449,21 +1460,10 @@ export class TorneosService {
   ) {
     let esquema!: Esquema;
     let formato = entrada;
+    const avisosPendientes: { equipoId: string; texto: string }[] = [];
+
     await ejecutor.transaction(async (tx) => {
       await tx.execute(sql`select id from torneo_categorias where id = ${categoriaId} for update`);
-      const equipos = await this.confirmados(categoriaId, tx);
-      const ids = equipos.map((e) => e.id);
-      if (formato.inicio !== 'grupos') formato = { ...formato, reparto: undefined };
-      if (formato.reparto?.length) {
-        const errores = erroresDeReparto(formato.reparto, ids);
-        if (errores.length) throw new BadRequestException(errores);
-        // El reparto manual manda sobre la cantidad de grupos.
-        const grupos = formato.reparto.length;
-        formato = { ...formato, grupos, mejores: Math.min(formato.mejores, grupos) };
-      }
-      // Foto de los confirmados al guardar: `GET .../fases` avisa si cambian.
-      formato = { ...formato, inscritos: ids };
-      esquema = TorneosService.esquemaCon(formato, equipos).esquema;
       const fasesActuales = await tx
         .select()
         .from(torneoFases)
@@ -1525,16 +1525,24 @@ export class TorneosService {
         }
 
         const formatoPrevio = formatoSchema.parse(faseGrupos.config);
+        const gruposPrevios = formatoPrevio.reparto?.length ?? formatoPrevio.grupos;
+        // Si el cliente no envía `reparto` (como hace el panel), se interpreta como sin cambios
+        // respecto al reparto guardado; si sí lo envía, se valida que coincida con el guardado.
+        const repartoEnviado = formato.reparto;
+        const cambioReparto =
+          repartoEnviado !== undefined &&
+          JSON.stringify(repartoEnviado) !== JSON.stringify(formatoPrevio.reparto ?? null);
+        const gruposEfectivos = repartoEnviado?.length ?? formato.grupos;
         const cambioGrupos =
           formato.inicio !== formatoPrevio.inicio ||
-          formato.grupos !== formatoPrevio.grupos ||
+          gruposEfectivos !== gruposPrevios ||
           formato.vuelta !== formatoPrevio.vuelta ||
           JSON.stringify(formato.puntos) !== JSON.stringify(formatoPrevio.puntos) ||
           JSON.stringify(formato.desempates) !== JSON.stringify(formatoPrevio.desempates) ||
-          JSON.stringify(formato.reparto ?? null) !== JSON.stringify(formatoPrevio.reparto ?? null);
+          cambioReparto;
         if (cambioGrupos) {
           throw new ConflictException(
-            'La fase de grupos ya comenzó: no se pueden cambiar los grupos, puntos ni desempates; sí puedes editar las reglas de las llaves futuras',
+            'La fase de grupos ya comenzó: no se pueden cambiar los grupos, el reparto, los puntos ni los desempates; sí puedes editar las reglas de las llaves futuras',
           );
         }
 
@@ -1551,11 +1559,12 @@ export class TorneosService {
           }
         }
 
-        // Conserva la fase de grupos intacta y reescribe solo las llaves no empezadas en borrador.
+        // Conserva la fase de grupos intacta (incluyendo su reparto y grupos guardados).
         const formatoActualizado: Formato = {
           ...formatoPrevio,
+          grupos: gruposPrevios,
           pasan: formato.pasan,
-          mejores: formato.mejores,
+          mejores: Math.min(formato.mejores, gruposPrevios),
           resto: formato.resto,
           destinos: formato.destinos,
           cruce: formato.cruce,
@@ -1564,13 +1573,122 @@ export class TorneosService {
           nombresCopas: formato.nombresCopas,
           walkover: formato.walkover,
         };
-        esquema = TorneosService.esquemaCon(formatoActualizado, equipos).esquema;
+
+        // Calcula el esquema con los grupos reales guardados en BD (no con los confirmados de hoy).
+        const gruposDb = await tx
+          .select()
+          .from(torneoGrupos)
+          .where(eq(torneoGrupos.faseId, faseGrupos.id))
+          .orderBy(asc(torneoGrupos.orden));
+        if (gruposDb.length > 0) {
+          const grupoIds = gruposDb.map((g) => g.id);
+          const [miembros, inscs] = await Promise.all([
+            tx
+              .select()
+              .from(torneoGruposEquipos)
+              .where(inArray(torneoGruposEquipos.grupoId, grupoIds))
+              .orderBy(asc(torneoGruposEquipos.orden)),
+            tx
+              .select({ id: torneoInscripciones.id, nombre: torneoInscripciones.nombreEquipo })
+              .from(torneoInscripciones)
+              .where(eq(torneoInscripciones.categoriaId, categoriaId)),
+          ]);
+          const nombrePorId = new Map(inscs.map((i) => [i.id, i.nombre]));
+          const gruposNombres = gruposDb.map((g) =>
+            miembros
+              .filter((m) => m.grupoId === g.id)
+              .map((m) => nombrePorId.get(m.inscripcionId) ?? m.inscripcionId),
+          );
+          esquema = calcularEsquema(formatoActualizado, gruposNombres.flat(), gruposNombres);
+        } else {
+          const equiposCat = await this.confirmados(categoriaId, tx);
+          esquema = TorneosService.esquemaCon(formatoActualizado, equiposCat).esquema;
+        }
         formato = formatoActualizado;
 
         await tx
           .update(torneoFases)
           .set({ config: formatoActualizado })
           .where(eq(torneoFases.id, faseGrupos.id));
+
+        const cambioEstructuraLlaves =
+          formatoActualizado.pasan !== formatoPrevio.pasan ||
+          formatoActualizado.mejores !== formatoPrevio.mejores ||
+          formatoActualizado.resto !== formatoPrevio.resto ||
+          JSON.stringify(formatoActualizado.destinos) !== JSON.stringify(formatoPrevio.destinos) ||
+          formatoActualizado.cruce !== formatoPrevio.cruce ||
+          formatoActualizado.tercerPuesto !== formatoPrevio.tercerPuesto;
+
+        // Si el cambio no altera la estructura del cuadro (p. ej. nombres de copas, empateLlaves
+        // o walkover), actualiza config y nombres en sitio sin borrar las llaves ni sus horarios.
+        if (!cambioEstructuraLlaves && llavesActuales.length === esquema.copas.length) {
+          for (let i = 0; i < llavesActuales.length; i++) {
+            const faseLlave = llavesActuales[i];
+            const copaKey = COPAS[(faseLlave.copaOrden ?? i + 1) - 1] ?? COPAS[i] ?? 'C1';
+            const copaNombre = esquema.copas[i]?.nombre ?? nombreCopa(formatoActualizado, copaKey);
+            await tx
+              .update(torneoFases)
+              .set({ config: formatoActualizado, copaNombre })
+              .where(eq(torneoFases.id, faseLlave.id));
+          }
+          return;
+        }
+
+        // Cambio estructural: recopila avisos para los equipos que ya tenían partidos publicados.
+        const llavesPublicadasIds = llavesActuales
+          .filter((f) => f.estado !== 'borrador')
+          .map((f) => f.id);
+        if (llavesPublicadasIds.length > 0) {
+          const afectados = await tx
+            .select({
+              localId: torneoPartidos.localId,
+              visitanteId: torneoPartidos.visitanteId,
+            })
+            .from(torneoPartidos)
+            .where(inArray(torneoPartidos.faseId, llavesPublicadasIds));
+          const inscAfectadas = [
+            ...new Set(
+              afectados.flatMap((p) =>
+                [p.localId, p.visitanteId].filter((x): x is string => Boolean(x)),
+              ),
+            ),
+          ];
+          if (inscAfectadas.length > 0) {
+            const [[infoCat], equiposAfectados] = await Promise.all([
+              tx
+                .select({
+                  categoria: torneoCategorias.nombre,
+                  torneo: torneos.nombre,
+                })
+                .from(torneoCategorias)
+                .innerJoin(torneos, eq(torneos.id, torneoCategorias.torneoId))
+                .where(eq(torneoCategorias.id, categoriaId))
+                .limit(1),
+              tx
+                .select({
+                  equipoId: torneoInscripciones.equipoId,
+                  nombre: torneoInscripciones.nombreEquipo,
+                })
+                .from(torneoInscripciones)
+                .where(inArray(torneoInscripciones.id, inscAfectadas)),
+            ]);
+            if (infoCat) {
+              const vistos = new Set<string>();
+              for (const eqAfectado of equiposAfectados) {
+                if (!eqAfectado.equipoId || vistos.has(eqAfectado.equipoId)) continue;
+                vistos.add(eqAfectado.equipoId);
+                avisosPendientes.push({
+                  equipoId: eqAfectado.equipoId,
+                  texto: textos.avisos.llavesReprogramadas(
+                    infoCat.torneo,
+                    eqAfectado.nombre,
+                    infoCat.categoria,
+                  ),
+                });
+              }
+            }
+          }
+        }
 
         await borrarFasesPendientes(llavesActuales.map((f) => f.id));
 
@@ -1585,6 +1703,20 @@ export class TorneosService {
         if (nuevasLlaves.length) await tx.insert(torneoFases).values(nuevasLlaves);
         return;
       }
+
+      const equipos = await this.confirmados(categoriaId, tx);
+      const ids = equipos.map((e) => e.id);
+      if (formato.inicio !== 'grupos') formato = { ...formato, reparto: undefined };
+      if (formato.reparto?.length) {
+        const errores = erroresDeReparto(formato.reparto, ids);
+        if (errores.length) throw new BadRequestException(errores);
+        // El reparto manual manda sobre la cantidad de grupos.
+        const grupos = formato.reparto.length;
+        formato = { ...formato, grupos, mejores: Math.min(formato.mejores, grupos) };
+      }
+      // Foto de los confirmados al guardar: `GET .../fases` avisa si cambian.
+      formato = { ...formato, inscritos: ids };
+      esquema = TorneosService.esquemaCon(formato, equipos).esquema;
 
       await borrarFasesPendientes(fasesActuales.map((f) => f.id));
       const filas: (typeof torneoFases.$inferInsert)[] = [];
@@ -1610,6 +1742,23 @@ export class TorneosService {
         .set({ pasoActual: sql`greatest(${torneoCategorias.pasoActual}, 3)` })
         .where(eq(torneoCategorias.id, categoriaId));
     });
+
+    if (avisosPendientes.length > 0 && this.notificador) {
+      for (const aviso of avisosPendientes) {
+        try {
+          await this.notificador.avisarEquipo(aviso.equipoId, aviso.texto);
+          const personas = await this.notificador.personasDelEquipo(aviso.equipoId);
+          await this.notificador.avisarTutoresVarios(
+            personas.map((personaId) => ({ personaId, texto: aviso.texto })),
+          );
+        } catch (error) {
+          this.logger.warn(
+            `No salió el aviso de llaves reprogramadas al equipo ${aviso.equipoId}: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      }
+    }
+
     return { formato, esquema };
   }
 
@@ -1821,7 +1970,7 @@ export class TorneosService {
   async exigirAccesoConsulta(
     usuarioId: string,
     torneoId: string,
-  ): Promise<{ id: string; nombre: string }> {
+  ): Promise<{ id: string; nombre: string; rol: RolTorneo | null }> {
     const [torneo] = await this.db.db
       .select()
       .from(torneos)
@@ -1830,7 +1979,7 @@ export class TorneosService {
     if (!torneo) throw new NotFoundException('Torneo no encontrado');
 
     const rol = await this.rolEnTorneo(usuarioId, torneo);
-    if (rol) return { id: torneo.id, nombre: torneo.nombre };
+    if (rol) return { id: torneo.id, nombre: torneo.nombre, rol };
 
     const [equiposUsuario, academiasAdmin] = await Promise.all([
       this.membresias.equiposDe(usuarioId),
@@ -1861,7 +2010,7 @@ export class TorneosService {
           ),
         )
         .limit(1);
-      if (participa) return { id: torneo.id, nombre: torneo.nombre };
+      if (participa) return { id: torneo.id, nombre: torneo.nombre, rol: null };
     }
 
     throw new NotFoundException('Torneo no encontrado');

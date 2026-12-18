@@ -944,11 +944,12 @@ export class ResultadosService {
     }));
   }
 
-  private exigirAccesoConsulta(
+  private async exigirAccesoConsulta(
     usuarioId: string,
     torneoId: string,
   ): Promise<{ id: string; nombre: string }> {
-    return this.torneos.exigirAccesoConsulta(usuarioId, torneoId);
+    const { id, nombre } = await this.torneos.exigirAccesoConsulta(usuarioId, torneoId);
+    return { id, nombre };
   }
 
   private async categoriasDe(torneoId: string, categoriaId?: string) {

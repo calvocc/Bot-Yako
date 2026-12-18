@@ -28,6 +28,11 @@ export const textos = {
         `Antes: ${antes}`,
         `Ahora: ${ahora}`,
       ].join('\n'),
+    llavesReprogramadas: (torneo: string, equipo: string, categoria: string) =>
+      [
+        `📅 ${torneo} (${categoria}): el organizador ajustó el formato de las llaves de ${equipo}.`,
+        'Los cruces anteriores quedaron en pausa; te avisaremos cuando se publique el nuevo horario.',
+      ].join('\n'),
     cuando,
   },
 

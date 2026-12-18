@@ -21,6 +21,7 @@ import { etapaDeTorneo } from './calendario';
 import { formatoSchema } from './formato';
 import {
   asignarCrucesDeCopa,
+  type ClasificadoCopa,
   extraerLetraGrupo,
   resolverClasificadosGrupos,
   resolverLlave,
@@ -33,14 +34,20 @@ import { TorneosService } from './torneos.service';
 
 const hhmm = (h: string | null): string | null => (h ? h.slice(0, 5) : null);
 
-export interface ResultadoAvanceLlave {
-  estado: 'pendiente' | 'definida';
-  ganadorId?: string;
-  perdedorId?: string;
-  por?: 'marcador' | 'global' | 'gol_visitante' | 'penales' | 'walkover';
-  siguientePartidoId?: string | null;
-  tercerPuestoPartidoId?: string | null;
-}
+export type ResultadoAvanceLlave =
+  | {
+      estado: 'pendiente' | 'definida';
+      ganadorId?: string;
+      perdedorId?: string;
+      por?: 'marcador' | 'global' | 'gol_visitante' | 'penales' | 'walkover';
+      siguientePartidoId?: string | null;
+      tercerPuestoPartidoId?: string | null;
+    }
+  | {
+      estado: 'grupos_recalculados';
+      partidosActualizados: number;
+      clasificados: ClasificadoCopa[];
+    };
 
 /**
  * Entrega 4B (`docs/plan-torneos-saas.md` §5.2, §5.3 y §13):
@@ -87,21 +94,10 @@ export class LlavesService {
       const fasesLlaves = fases.filter((f) => f.tipo === 'llaves');
       if (faseGrupos.estado === 'cerrada') {
         const llavesIds = fasesLlaves.map((f) => f.id);
-        const [pendienteLlave] = llavesIds.length
-          ? await tx
-              .select({ id: torneoPartidos.id })
-              .from(torneoPartidos)
-              .where(
-                and(
-                  inArray(torneoPartidos.faseId, llavesIds),
-                  eq(torneoPartidos.estado, 'pendiente_equipos'),
-                ),
-              )
-              .limit(1)
-          : [];
-        const hayBorradorLlave = fasesLlaves.some((f) => f.estado === 'borrador');
-        if (!pendienteLlave && !hayBorradorLlave) {
-          throw new ConflictException('La fase de grupos de esta categoría ya está cerrada');
+        if (await this.llavesIniciadasEnTx(tx, llavesIds)) {
+          throw new ConflictException(
+            'Las llaves ya comenzaron: no se puede volver a cerrar la fase de grupos',
+          );
         }
       }
 
@@ -119,70 +115,15 @@ export class LlavesService {
         );
       }
 
-      const formato = formatoSchema.parse(faseGrupos.config);
-      const gruposDb = await tx
-        .select()
-        .from(torneoGrupos)
-        .where(eq(torneoGrupos.faseId, faseGrupos.id))
-        .orderBy(asc(torneoGrupos.orden));
-
-      const grupoIds = gruposDb.map((g) => g.id);
-      const [miembros, inscripciones] = await Promise.all([
-        grupoIds.length
-          ? tx
-              .select()
-              .from(torneoGruposEquipos)
-              .where(inArray(torneoGruposEquipos.grupoId, grupoIds))
-              .orderBy(asc(torneoGruposEquipos.orden))
-          : [],
-        tx
-          .select({ id: torneoInscripciones.id, nombre: torneoInscripciones.nombreEquipo })
-          .from(torneoInscripciones)
-          .where(eq(torneoInscripciones.categoriaId, categoriaId)),
-      ]);
-      const nombrePorId = new Map(inscripciones.map((i) => [i.id, i.nombre]));
-
-      const gruposConTablas: GrupoConTabla[] = gruposDb.map((g) => {
-        const equiposGrupo = miembros
-          .filter((m) => m.grupoId === g.id)
-          .map((m) => ({
-            inscripcionId: m.inscripcionId,
-            nombre: nombrePorId.get(m.inscripcionId) ?? 'Equipo',
-            orden: m.orden,
-          }));
-        const partidosGrupo = partidosGrupos
-          .filter(
-            (p) =>
-              p.grupoId === g.id &&
-              p.localId &&
-              p.visitanteId &&
-              p.golesLocal !== null &&
-              p.golesVisitante !== null,
-          )
-          .map((p) => ({
-            id: p.id,
-            localId: p.localId as string,
-            visitanteId: p.visitanteId as string,
-            golesLocal: p.golesLocal as number,
-            golesVisitante: p.golesVisitante as number,
-            estado: p.estado as 'confirmado' | 'walkover',
-            eventosOficiales: eventosPlanillaSchema.catch([]).parse(p.eventosOficiales),
-          }));
-        return {
-          grupoId: g.id,
-          letra: extraerLetraGrupo(g.nombre, g.orden, gruposDb.length),
-          nombre: g.nombre,
-          filas: calcularTabla(equiposGrupo, partidosGrupo, formato),
-        };
-      });
-
-      const resolucion = resolverClasificadosGrupos(gruposConTablas, formato);
-      const partidosActualizados = await this.poblarFasesLlavesConClasificados(
-        tx,
-        fasesLlaves,
-        resolucion,
-        usuarioId,
-      );
+      const { clasificados, partidosActualizados } =
+        await this.recalcularClasificadosDesdeGruposEnTx(
+          tx,
+          categoriaId,
+          faseGrupos,
+          fasesLlaves,
+          partidosGrupos,
+          usuarioId,
+        );
 
       await tx
         .update(torneoFases)
@@ -192,10 +133,107 @@ export class LlavesService {
       return {
         categoriaId,
         faseGruposId: faseGrupos.id,
-        clasificados: resolucion.clasificados,
+        clasificados,
         partidosActualizados,
       };
     });
+  }
+
+  private async llavesIniciadasEnTx(tx: EjecutorDb, llavesIds: string[]): Promise<boolean> {
+    if (!llavesIds.length) return false;
+    const [tpIniciado] = await tx
+      .select({ id: torneoPartidos.id })
+      .from(torneoPartidos)
+      .where(
+        and(
+          inArray(torneoPartidos.faseId, llavesIds),
+          sql`${torneoPartidos.estado} not in ('pendiente_equipos', 'programado')`,
+        ),
+      )
+      .limit(1);
+    if (tpIniciado) return true;
+    const [pEquipoIniciado] = await tx
+      .select({ id: partidos.id })
+      .from(partidos)
+      .innerJoin(torneoPartidos, eq(torneoPartidos.id, partidos.torneoPartidoId))
+      .where(and(inArray(torneoPartidos.faseId, llavesIds), ne(partidos.estado, 'pendiente')))
+      .limit(1);
+    return Boolean(pEquipoIniciado);
+  }
+
+  private async recalcularClasificadosDesdeGruposEnTx(
+    tx: EjecutorDb,
+    categoriaId: string,
+    faseGrupos: typeof torneoFases.$inferSelect,
+    fasesLlaves: readonly (typeof torneoFases.$inferSelect)[],
+    partidosGrupos: readonly (typeof torneoPartidos.$inferSelect)[],
+    usuarioId: string,
+  ): Promise<{ clasificados: ClasificadoCopa[]; partidosActualizados: number }> {
+    const formato = formatoSchema.parse(faseGrupos.config);
+    const gruposDb = await tx
+      .select()
+      .from(torneoGrupos)
+      .where(eq(torneoGrupos.faseId, faseGrupos.id))
+      .orderBy(asc(torneoGrupos.orden));
+
+    const grupoIds = gruposDb.map((g) => g.id);
+    const [miembros, inscripciones] = await Promise.all([
+      grupoIds.length
+        ? tx
+            .select()
+            .from(torneoGruposEquipos)
+            .where(inArray(torneoGruposEquipos.grupoId, grupoIds))
+            .orderBy(asc(torneoGruposEquipos.orden))
+        : [],
+      tx
+        .select({ id: torneoInscripciones.id, nombre: torneoInscripciones.nombreEquipo })
+        .from(torneoInscripciones)
+        .where(eq(torneoInscripciones.categoriaId, categoriaId)),
+    ]);
+    const nombrePorId = new Map(inscripciones.map((i) => [i.id, i.nombre]));
+
+    const gruposConTablas: GrupoConTabla[] = gruposDb.map((g) => {
+      const equiposGrupo = miembros
+        .filter((m) => m.grupoId === g.id)
+        .map((m) => ({
+          inscripcionId: m.inscripcionId,
+          nombre: nombrePorId.get(m.inscripcionId) ?? 'Equipo',
+          orden: m.orden,
+        }));
+      const partidosGrupo = partidosGrupos
+        .filter(
+          (p) =>
+            p.grupoId === g.id &&
+            p.localId &&
+            p.visitanteId &&
+            p.golesLocal !== null &&
+            p.golesVisitante !== null,
+        )
+        .map((p) => ({
+          id: p.id,
+          localId: p.localId as string,
+          visitanteId: p.visitanteId as string,
+          golesLocal: p.golesLocal as number,
+          golesVisitante: p.golesVisitante as number,
+          estado: p.estado as 'confirmado' | 'walkover',
+          eventosOficiales: eventosPlanillaSchema.catch([]).parse(p.eventosOficiales),
+        }));
+      return {
+        grupoId: g.id,
+        letra: extraerLetraGrupo(g.nombre, g.orden, gruposDb.length),
+        nombre: g.nombre,
+        filas: calcularTabla(equiposGrupo, partidosGrupo, formato),
+      };
+    });
+
+    const resolucion = resolverClasificadosGrupos(gruposConTablas, formato);
+    const partidosActualizados = await this.poblarFasesLlavesConClasificados(
+      tx,
+      fasesLlaves,
+      resolucion,
+      usuarioId,
+    );
+    return { clasificados: resolucion.clasificados, partidosActualizados };
   }
 
   /**
@@ -251,9 +289,11 @@ export class LlavesService {
         if (!cambio) continue;
 
         const nuevoEstado =
-          nuevoLocal && nuevoVisitante && ida.estado === 'pendiente_equipos'
+          nuevoLocal && nuevoVisitante
             ? 'programado'
-            : ida.estado;
+            : ida.estado === 'programado'
+              ? 'pendiente_equipos'
+              : ida.estado;
 
         await tx
           .update(torneoPartidos)
@@ -268,9 +308,11 @@ export class LlavesService {
           const vueltaLocal = nuevoVisitante;
           const vueltaVisitante = nuevoLocal;
           const estadoVuelta =
-            vueltaLocal && vueltaVisitante && vuelta.estado === 'pendiente_equipos'
+            vueltaLocal && vueltaVisitante
               ? 'programado'
-              : vuelta.estado;
+              : vuelta.estado === 'programado'
+                ? 'pendiente_equipos'
+                : vuelta.estado;
           await tx
             .update(torneoPartidos)
             .set({ localId: vueltaLocal, visitanteId: vueltaVisitante, estado: estadoVuelta })
@@ -301,34 +343,67 @@ export class LlavesService {
     if (!tienePenales) return;
 
     const [fase] = await tx
-      .select({ tipo: torneoFases.tipo })
+      .select({ tipo: torneoFases.tipo, config: torneoFases.config })
       .from(torneoFases)
       .where(eq(torneoFases.id, tp.faseId))
       .limit(1);
 
-    if (fase?.tipo === 'llaves' && tp.vuelta && tp.llave !== null) {
-      const [ida] = await tx
-        .select()
-        .from(torneoPartidos)
-        .where(
-          and(
-            eq(torneoPartidos.faseId, tp.faseId),
-            eq(torneoPartidos.llave, tp.llave),
-            eq(torneoPartidos.vuelta, false),
-          ),
-        )
-        .limit(1);
-      if (
-        ida &&
-        (ida.estado === 'confirmado' || ida.estado === 'walkover') &&
-        ida.golesLocal !== null &&
-        ida.golesVisitante !== null
-      ) {
+    if (fase?.tipo === 'llaves' && tp.llave !== null) {
+      if (!tp.vuelta) {
+        const [tieneVuelta] = await tx
+          .select({ id: torneoPartidos.id })
+          .from(torneoPartidos)
+          .where(
+            and(
+              eq(torneoPartidos.faseId, tp.faseId),
+              eq(torneoPartidos.llave, tp.llave),
+              eq(torneoPartidos.vuelta, true),
+            ),
+          )
+          .limit(1);
+        if (tieneVuelta) {
+          throw new BadRequestException(
+            'Los penales en un cruce de ida y vuelta solo se registran en el partido de vuelta',
+          );
+        }
+      } else {
+        const [ida] = await tx
+          .select()
+          .from(torneoPartidos)
+          .where(
+            and(
+              eq(torneoPartidos.faseId, tp.faseId),
+              eq(torneoPartidos.llave, tp.llave),
+              eq(torneoPartidos.vuelta, false),
+            ),
+          )
+          .limit(1);
+        if (
+          !ida ||
+          (ida.estado !== 'confirmado' && ida.estado !== 'walkover') ||
+          ida.golesLocal === null ||
+          ida.golesVisitante === null
+        ) {
+          throw new BadRequestException(
+            'Primero aprueba el partido de ida antes de registrar penales en la vuelta',
+          );
+        }
+        if (ida.estado === 'walkover') {
+          throw new BadRequestException(
+            'La ida se definió por walkover: este cruce no lleva penales',
+          );
+        }
         const globalLocal = ida.golesVisitante + golesLocal;
         const globalVisitante = ida.golesLocal + golesVisitante;
         if (globalLocal !== globalVisitante) {
           throw new BadRequestException(
             'Solo se pueden registrar penales cuando el marcador global termina empatado',
+          );
+        }
+        const formato = formatoSchema.parse(fase.config);
+        if (formato.empateLlaves === 'gol_visitante' && ida.golesVisitante !== golesVisitante) {
+          throw new BadRequestException(
+            'El gol de visitante ya definió este cruce: no corresponden penales',
           );
         }
         return;
@@ -360,18 +435,59 @@ export class LlavesService {
     const [fila] = await tx
       .select({
         tp: torneoPartidos,
-        faseTipo: torneoFases.tipo,
-        faseConfig: torneoFases.config,
+        fase: torneoFases,
       })
       .from(torneoPartidos)
       .innerJoin(torneoFases, eq(torneoFases.id, torneoPartidos.faseId))
       .where(eq(torneoPartidos.id, partidoId))
       .limit(1);
 
-    if (!fila || fila.faseTipo !== 'llaves') return null;
+    if (!fila) return null;
+
+    // Si se re-aprobó un partido de una fase de grupos ya cerrada (tras un reclamo) y las llaves
+    // aún no comenzaron, recalculamos la tabla y actualizamos los cruces automáticamente.
+    if (fila.fase.tipo === 'grupos' && fila.fase.estado === 'cerrada') {
+      const partidosGrupos = await tx
+        .select()
+        .from(torneoPartidos)
+        .where(eq(torneoPartidos.faseId, fila.fase.id));
+      const quedanPendientes = partidosGrupos.some(
+        (p) => p.estado !== 'confirmado' && p.estado !== 'walkover',
+      );
+      if (quedanPendientes) return null;
+
+      const fasesLlaves = await tx
+        .select()
+        .from(torneoFases)
+        .where(
+          and(eq(torneoFases.categoriaId, fila.fase.categoriaId), eq(torneoFases.tipo, 'llaves')),
+        )
+        .orderBy(asc(torneoFases.orden));
+      if (!fasesLlaves.length) return null;
+      if (
+        await this.llavesIniciadasEnTx(
+          tx,
+          fasesLlaves.map((f) => f.id),
+        )
+      )
+        return null;
+
+      const { clasificados, partidosActualizados } =
+        await this.recalcularClasificadosDesdeGruposEnTx(
+          tx,
+          fila.fase.categoriaId,
+          fila.fase,
+          fasesLlaves,
+          partidosGrupos,
+          usuarioId,
+        );
+      return { estado: 'grupos_recalculados', partidosActualizados, clasificados };
+    }
+
+    if (fila.fase.tipo !== 'llaves') return null;
 
     const { tp } = fila;
-    const formato = formatoSchema.parse(fila.faseConfig);
+    const formato = formatoSchema.parse(fila.fase.config);
 
     const cruceFilas =
       tp.llave !== null
@@ -562,23 +678,16 @@ export class LlavesService {
         .select({ id: torneoFases.id })
         .from(torneoFases)
         .where(and(eq(torneoFases.categoriaId, fase.categoriaId), eq(torneoFases.tipo, 'llaves')));
-      if (llaves.length > 0) {
-        const llaveIds = llaves.map((l) => l.id);
-        const [iniciado] = await tx
-          .select({ id: torneoPartidos.id })
-          .from(torneoPartidos)
-          .where(
-            and(
-              inArray(torneoPartidos.faseId, llaveIds),
-              sql`${torneoPartidos.estado} not in ('pendiente_equipos', 'programado')`,
-            ),
-          )
-          .limit(1);
-        if (iniciado) {
-          throw new ConflictException(
-            'Las llaves ya comenzaron: no se puede reclamar un partido de grupos',
-          );
-        }
+      if (
+        llaves.length > 0 &&
+        (await this.llavesIniciadasEnTx(
+          tx,
+          llaves.map((l) => l.id),
+        ))
+      ) {
+        throw new ConflictException(
+          'Las llaves ya comenzaron: no se puede reclamar un partido de grupos',
+        );
       }
       return;
     }
@@ -647,7 +756,9 @@ export class LlavesService {
   // ---------- Consulta en vivo del cuadro de llaves (`GET /torneos/:id/llaves`) ----------
 
   async consultarLlaves(usuarioId: string, torneoId: string, categoriaId?: string) {
-    const torneo = await this.torneos.exigirAccesoConsulta(usuarioId, torneoId);
+    const acceso = await this.torneos.exigirAccesoConsulta(usuarioId, torneoId);
+    const torneo = { id: acceso.id, nombre: acceso.nombre };
+    const esStaffTorneo = acceso.rol !== null;
     const cats = await this.db.db
       .select({ id: torneoCategorias.id, nombre: torneoCategorias.nombre })
       .from(torneoCategorias)
@@ -664,7 +775,7 @@ export class LlavesService {
     const catIds = cats.map((c) => c.id);
     if (catIds.length === 0) return { torneo, categorias: [] };
 
-    const [fases, inscripciones] = await Promise.all([
+    const [fasesTodas, inscripciones] = await Promise.all([
       this.db.db
         .select()
         .from(torneoFases)
@@ -675,6 +786,9 @@ export class LlavesService {
         .from(torneoInscripciones)
         .where(inArray(torneoInscripciones.categoriaId, catIds)),
     ]);
+
+    // Los participantes sin rol en el torneo solo ven fases ya publicadas/en curso/cerradas.
+    const fases = esStaffTorneo ? fasesTodas : fasesTodas.filter((f) => f.estado !== 'borrador');
 
     const faseIds = fases.map((f) => f.id);
     const filasPartidos = faseIds.length

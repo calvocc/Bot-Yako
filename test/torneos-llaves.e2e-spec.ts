@@ -277,6 +277,16 @@ describe('Campeonatos: llaves, copas y avance automático (e2e)', () => {
       },
     }).expect(200);
 
+    // Visibilidad: mientras las llaves estén en borrador, un participante sin rol en el torneo no las ve.
+    const llavesBorradorInv = (
+      await get(`/torneos/${torneoId}/llaves?categoriaId=${catGruposId}`, tokenInv).expect(200)
+    ).body as LlavesResp;
+    expect(llavesBorradorInv.categorias[0].copas).toHaveLength(0);
+    const llavesBorradorAdmin = (
+      await get(`/torneos/${torneoId}/llaves?categoriaId=${catGruposId}`, tokenAdmin).expect(200)
+    ).body as LlavesResp;
+    expect(llavesBorradorAdmin.categorias[0].copas).toHaveLength(1);
+
     // Regenerar agenda solo para las llaves en borrador y publicarlas (los grupos quedan intactos).
     await enviar('post', `/torneos/${torneoId}/calendario/generar`, tokenAdmin, {
       categoriaIds: [catGruposId],
@@ -316,7 +326,55 @@ describe('Campeonatos: llaves, copas y avance automático (e2e)', () => {
       await get(`/torneos/${torneoId}/llaves?categoriaId=${catGruposId}`, tokenAdmin).expect(200)
     ).body as LlavesResp;
     expect(llavesTrasCierre.categorias[0].gruposEstado).toBe('cerrados');
-    const copa = llavesTrasCierre.categorias[0].copas[0];
+    const semiIdsAntes = llavesTrasCierre.categorias[0].copas[0].rondas[0].cruces.map(
+      (c) => c.partidos[0].id,
+    );
+
+    // Cambio no estructural (solo renombrar copa / empateLlaves) NO borra llaves ya publicadas ni sus equipos.
+    await enviar('put', `/torneos/${torneoId}/categorias/${catGruposId}/fases`, tokenAdmin, {
+      formato: {
+        inicio: 'grupos',
+        grupos: 2,
+        pasan: 2,
+        tercerPuesto: true,
+        empateLlaves: 'gol_visitante',
+        nombresCopas: { C1: 'Copa Campeones' },
+      },
+    }).expect(200);
+    const llavesTrasRenombre = (
+      await get(`/torneos/${torneoId}/llaves?categoriaId=${catGruposId}`, tokenAdmin).expect(200)
+    ).body as LlavesResp;
+    expect(llavesTrasRenombre.categorias[0].copas[0].copaNombre).toBe('Copa Campeones');
+    expect(
+      llavesTrasRenombre.categorias[0].copas[0].rondas[0].cruces.map((c) => c.partidos[0].id),
+    ).toEqual(semiIdsAntes);
+
+    // Reclamo en grupos ya cerrados (antes de empezar llaves) -> al re-aprobar recalcula los clasificados.
+    const partidoSemillas = partidosGrupos.find(
+      (p) => p.local.nombre === 'Semillas' || p.visitante.nombre === 'Semillas',
+    )!;
+    await enviar('post', `/torneo-partidos/${partidoSemillas.id}/reclamos`, tokenAdmin, {
+      motivo: 'Corrección de marcador en grupos',
+    }).expect(200);
+    const reaprobado = (
+      await enviar(
+        'post',
+        `/torneo-partidos/${partidoSemillas.id}/aprobar`,
+        tokenAdmin,
+        marcadorParaSemillas(partidoSemillas),
+      ).expect(200)
+    ).body as { avance: { estado: string; clasificados: unknown[] } };
+    expect(reaprobado.avance.estado).toBe('grupos_recalculados');
+    expect(reaprobado.avance.clasificados).toHaveLength(4);
+
+    // Volver a llamar cerrar-grupos antes de empezar llaves sigue siendo idempotente (200).
+    await enviar(
+      'post',
+      `/torneos/${torneoId}/categorias/${catGruposId}/cerrar-grupos`,
+      tokenAdmin,
+    ).expect(200);
+
+    const copa = llavesTrasRenombre.categorias[0].copas[0];
     const semis = copa.rondas[0].cruces;
     expect(semis).toHaveLength(2);
     expect(semis[0].partidos[0].estado).toBe('programado');
@@ -455,8 +513,16 @@ describe('Campeonatos: llaves, copas y avance automático (e2e)', () => {
     expect(semis).toHaveLength(2);
     expect(semis[0].partidos).toHaveLength(2); // ida + vuelta
 
-    // Semi 1: ida 2-1 (visitante hace 1 gol de visita), vuelta 1-0 -> global 2-2, pasa visitante de ida por gol de visitante.
+    // Semi 1: ida no acepta penales aunque empate (400).
     const [s1Ida, s1Vuelta] = semis[0].partidos;
+    await enviar('post', `/torneo-partidos/${s1Ida.id}/aprobar`, tokenAdmin, {
+      golesLocal: 1,
+      golesVisitante: 1,
+      penalesLocal: 4,
+      penalesVisitante: 3,
+    }).expect(400);
+
+    // Semi 1: ida 2-1 (visitante hace 1 gol de visita), vuelta 1-0 -> global 2-2, pasa visitante de ida por gol de visitante.
     const rIda1 = (
       await enviar('post', `/torneo-partidos/${s1Ida.id}/aprobar`, tokenAdmin, {
         golesLocal: 2,
@@ -464,6 +530,14 @@ describe('Campeonatos: llaves, copas y avance automático (e2e)', () => {
       }).expect(200)
     ).body as { avance: { estado: string } };
     expect(rIda1.avance.estado).toBe('pendiente');
+
+    // Con gol de visitante ya decidiendo el cruce (1 vs 0), rechaza penales en la vuelta (400).
+    await enviar('post', `/torneo-partidos/${s1Vuelta.id}/aprobar`, tokenAdmin, {
+      golesLocal: 1,
+      golesVisitante: 0,
+      penalesLocal: 4,
+      penalesVisitante: 3,
+    }).expect(400);
 
     const rVuelta1 = (
       await enviar('post', `/torneo-partidos/${s1Vuelta.id}/aprobar`, tokenAdmin, {
@@ -512,5 +586,125 @@ describe('Campeonatos: llaves, copas y avance automático (e2e)', () => {
     expect(final.local.id).toBe(s1Vuelta.localId);
     expect(final.visitante.id).toBe(s2Vuelta.localId);
     expect(final.partidos[0].estado).toBe('programado');
+  });
+
+  it('reparto manual + edición sin enviar reparto + regeneración usando grupos guardados + walkover en vuelta empatando global', async () => {
+    const catManualId = (
+      (
+        await enviar('post', `/torneos/${torneoId}/categorias`, tokenAdmin, {
+          nombre: 'Sub-15 Manual',
+        }).expect(201)
+      ).body as { id: string }
+    ).id;
+
+    await enviar('post', `/torneos/${torneoId}/invitaciones`, tokenAdmin, {
+      equipos: [
+        { nombreEquipo: 'M1', categoriaIds: [catManualId] },
+        { nombreEquipo: 'M2', categoriaIds: [catManualId] },
+        { nombreEquipo: 'M3', categoriaIds: [catManualId] },
+        { nombreEquipo: 'M4', categoriaIds: [catManualId] },
+      ],
+    }).expect(201);
+
+    const inscs = (
+      await get(`/torneos/${torneoId}/inscripciones?categoriaId=${catManualId}`, tokenAdmin).expect(
+        200,
+      )
+    ).body as { id: string; nombreEquipo: string }[];
+    for (const i of inscs) {
+      await enviar('patch', `/torneos/${torneoId}/inscripciones/${i.id}`, tokenAdmin, {
+        estado: 'confirmada',
+      }).expect(200);
+    }
+
+    // Guardar formato con reparto manual de 2 grupos de 2 equipos.
+    await enviar('put', `/torneos/${torneoId}/categorias/${catManualId}/fases`, tokenAdmin, {
+      formato: {
+        inicio: 'grupos',
+        grupos: 2,
+        pasan: 2,
+        cruce: 'ida_vuelta',
+        tercerPuesto: false,
+        reparto: [
+          [inscs[0].id, inscs[1].id],
+          [inscs[2].id, inscs[3].id],
+        ],
+      },
+    }).expect(200);
+
+    await enviar('post', `/torneos/${torneoId}/calendario/generar`, tokenAdmin, {
+      categoriaIds: [catManualId],
+    }).expect(200);
+    await enviar('post', `/torneos/${torneoId}/calendario/publicar`, tokenAdmin, {
+      categoriaIds: [catManualId],
+    }).expect(200);
+
+    const cal = (
+      await get(`/torneos/${torneoId}/calendario?categoriaId=${catManualId}`, tokenAdmin).expect(
+        200,
+      )
+    ).body as { partidos: { id: string; etapa: string }[] };
+    const pGrupos = cal.partidos.filter((p) => p.etapa.startsWith('Grupo '));
+    expect(pGrupos).toHaveLength(2);
+
+    // Empezar los grupos y retirar un equipo después de publicar (cambia confirmados de hoy).
+    await enviar('post', `/torneo-partidos/${pGrupos[0].id}/aprobar`, tokenAdmin, {
+      golesLocal: 2,
+      golesVisitante: 0,
+    }).expect(200);
+    await enviar('patch', `/torneos/${torneoId}/inscripciones/${inscs[3].id}`, tokenAdmin, {
+      estado: 'retirada',
+    }).expect(200);
+
+    // Editar llaves SIN enviar `reparto` (como hace el panel) -> 200 (no 409!).
+    await enviar('put', `/torneos/${torneoId}/categorias/${catManualId}/fases`, tokenAdmin, {
+      formato: {
+        inicio: 'grupos',
+        grupos: 2,
+        pasan: 2,
+        cruce: 'ida_vuelta',
+        tercerPuesto: true,
+      },
+    }).expect(200);
+
+    // Regenerar solo llaves usando los grupos guardados en BD (ignora el retiro posterior).
+    await enviar('post', `/torneos/${torneoId}/calendario/generar`, tokenAdmin, {
+      categoriaIds: [catManualId],
+    }).expect(200);
+    await enviar('post', `/torneos/${torneoId}/calendario/publicar`, tokenAdmin, {
+      categoriaIds: [catManualId],
+    }).expect(200);
+
+    // Cerrar grupos tras aprobar el segundo partido de grupos.
+    await enviar('post', `/torneo-partidos/${pGrupos[1].id}/aprobar`, tokenAdmin, {
+      golesLocal: 1,
+      golesVisitante: 0,
+    }).expect(200);
+    await enviar(
+      'post',
+      `/torneos/${torneoId}/categorias/${catManualId}/cerrar-grupos`,
+      tokenAdmin,
+    ).expect(200);
+
+    const llaves = (
+      await get(`/torneos/${torneoId}/llaves?categoriaId=${catManualId}`, tokenAdmin).expect(200)
+    ).body as LlavesResp;
+    const [semiIda, semiVuelta] = llaves.categorias[0].copas[0].rondas[0].cruces[0].partidos;
+
+    // Walkover en la vuelta empatando el global: ida A 0-3 B (confirmado), vuelta B 0-3 A (walkover) -> 200 y avanza A!
+    await enviar('post', `/torneo-partidos/${semiIda.id}/aprobar`, tokenAdmin, {
+      golesLocal: 0,
+      golesVisitante: 3,
+    }).expect(200);
+    const woVuelta = (
+      await enviar('post', `/torneo-partidos/${semiVuelta.id}/walkover`, tokenAdmin, {
+        ganador: 'visitante',
+      }).expect(200)
+    ).body as { avance: { estado: string; ganadorId: string; por: string } };
+    expect(woVuelta.avance).toMatchObject({
+      estado: 'definida',
+      ganadorId: semiVuelta.visitanteId,
+      por: 'walkover',
+    });
   });
 });

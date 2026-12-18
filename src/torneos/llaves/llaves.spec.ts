@@ -214,4 +214,101 @@ describe('torneos/llaves — funciones puras (4B)', () => {
       por: 'penales',
     });
   });
+
+  it('resuelve walkover en ida y vuelta aunque empate el marcador global (sin pedir penales)', () => {
+    // Ida A 0-3 B (confirmado); vuelta B 0-3 A (walkover) -> global 3-3 -> gana A por walkover.
+    const ida: PartidoLlaveSnapshot = {
+      id: 'wo-ida',
+      llave: 2,
+      vuelta: false,
+      localId: 'A',
+      visitanteId: 'B',
+      estado: 'confirmado',
+      golesLocal: 0,
+      golesVisitante: 3,
+      penalesLocal: null,
+      penalesVisitante: null,
+    };
+    const vueltaWalkover: PartidoLlaveSnapshot = {
+      id: 'wo-vuelta',
+      llave: 2,
+      vuelta: true,
+      localId: 'B',
+      visitanteId: 'A',
+      estado: 'walkover',
+      golesLocal: 0,
+      golesVisitante: 3,
+      penalesLocal: null,
+      penalesVisitante: null,
+    };
+
+    expect(resolverLlave([ida, vueltaWalkover], 'penales')).toMatchObject({
+      estado: 'definida',
+      ganadorId: 'A',
+      perdedorId: 'B',
+      globalLocal: 3,
+      globalVisitante: 3,
+      por: 'walkover',
+    });
+
+    // También cuando el walkover ocurrió en la ida (A 3-0 B) y la vuelta terminó B 3-0 A.
+    const idaWalkover: PartidoLlaveSnapshot = {
+      ...ida,
+      estado: 'walkover',
+      golesLocal: 3,
+      golesVisitante: 0,
+    };
+    const vueltaConfirmada: PartidoLlaveSnapshot = {
+      ...vueltaWalkover,
+      estado: 'confirmado',
+      golesLocal: 3,
+      golesVisitante: 0,
+    };
+    expect(resolverLlave([idaWalkover, vueltaConfirmada], 'penales')).toMatchObject({
+      estado: 'definida',
+      ganadorId: 'A',
+      perdedorId: 'B',
+      globalLocal: 3,
+      globalVisitante: 3,
+      por: 'walkover',
+    });
+  });
+
+  it('desempata por sorteo determinístico según la semilla sin favorecer siempre al Grupo A', () => {
+    const gruposEmpatados: GrupoConTabla[] = [
+      {
+        grupoId: 'gA',
+        letra: 'A',
+        nombre: 'Grupo A',
+        filas: [fila('a1', 'A1', 1, 6, 4, 5, 2), fila('a2', 'A2', 2, 3, 0, 2, 2)],
+      },
+      {
+        grupoId: 'gB',
+        letra: 'B',
+        nombre: 'Grupo B',
+        filas: [fila('b1', 'B1', 1, 6, 4, 5, 2), fila('b2', 'B2', 2, 3, 0, 2, 2)],
+      },
+    ];
+
+    const ganadores = new Set<string | undefined>();
+    for (let semilla = 0; semilla < 20; semilla++) {
+      const formato = formatoSchema.parse({
+        inicio: 'grupos',
+        grupos: 2,
+        pasan: 1,
+        mejores: 1,
+        sorteo: semilla,
+        desempates: ['puntos', 'diferencia_gol', 'goles_favor', 'sorteo'],
+      });
+      const res = resolverClasificadosGrupos(gruposEmpatados, formato);
+      ganadores.add(res.porEtiqueta.get('Mejor 2.º 1'));
+      // Reproducible para la misma semilla.
+      expect(
+        resolverClasificadosGrupos(gruposEmpatados, formato).porEtiqueta.get('Mejor 2.º 1'),
+      ).toBe(res.porEtiqueta.get('Mejor 2.º 1'));
+    }
+    // Con distintas semillas ambos grupos tienen oportunidad de ganar el sorteo.
+    expect(ganadores.has('a2')).toBe(true);
+    expect(ganadores.has('b2')).toBe(true);
+  });
 });

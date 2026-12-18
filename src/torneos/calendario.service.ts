@@ -214,26 +214,41 @@ export class CalendarioService {
           duracion,
           categoria.cantidadTiempos * categoria.minutosPorTiempo,
         );
-        const equiposCat = await this.torneos.confirmados(categoria.id, tx);
-        const reparto = repartir(formato, equiposCat);
-        if (!faseGruposPublicada && reparto.estado === 'manual_desactualizado') {
-          throw new ConflictException(
-            `${categoria.nombre}: el reparto manual de los grupos quedó desactualizado; reajústalo en el paso 3`,
-          );
-        }
-        const plan = planDePartidos(
-          formato,
-          reparto.orden.map((e) => e.id),
-          reparto.grupos.map((g) => g.map((e) => e.id)),
-        );
-
-        const config = {
-          ...formato,
-          inscritos: equiposCat.map((e) => e.id),
-          duracionTurno: duracionCat,
-        };
 
         if (faseGruposPublicada) {
+          // Con la fase de grupos ya publicada, arma el plan de llaves con los grupos reales
+          // guardados en `torneo_grupos_equipos` (no con los confirmados de hoy).
+          const gruposDb = await tx
+            .select()
+            .from(torneoGrupos)
+            .where(eq(torneoGrupos.faseId, faseGruposPublicada.id))
+            .orderBy(asc(torneoGrupos.orden));
+          const grupoIds = gruposDb.map((g) => g.id);
+          const miembros = grupoIds.length
+            ? await tx
+                .select()
+                .from(torneoGruposEquipos)
+                .where(inArray(torneoGruposEquipos.grupoId, grupoIds))
+                .orderBy(asc(torneoGruposEquipos.orden))
+            : [];
+          const gruposGuardados = gruposDb.map((g) =>
+            miembros.filter((m) => m.grupoId === g.id).map((m) => m.inscripcionId),
+          );
+          const ordenGuardado = gruposGuardados.flat();
+          const plan =
+            gruposGuardados.length > 0
+              ? planDePartidos(formato, ordenGuardado, gruposGuardados)
+              : (() => {
+                  throw new ConflictException(
+                    `${categoria.nombre}: no se encontraron los grupos guardados para regenerar las llaves`,
+                  );
+                })();
+          const config = {
+            ...formato,
+            inscritos: ordenGuardado,
+            duracionTurno: duracionCat,
+          };
+
           // Solo se regeneran las fases de llaves en borrador; la fase de grupos permanece intacta.
           const llavesBorradorIds = fasesCat
             .filter((f) => f.tipo === 'llaves' && f.estado === 'borrador')
@@ -294,6 +309,25 @@ export class CalendarioService {
           }
           continue;
         }
+
+        const equiposCat = await this.torneos.confirmados(categoria.id, tx);
+        const reparto = repartir(formato, equiposCat);
+        if (reparto.estado === 'manual_desactualizado') {
+          throw new ConflictException(
+            `${categoria.nombre}: el reparto manual de los grupos quedó desactualizado; reajústalo en el paso 3`,
+          );
+        }
+        const plan = planDePartidos(
+          formato,
+          reparto.orden.map((e) => e.id),
+          reparto.grupos.map((g) => g.map((e) => e.id)),
+        );
+
+        const config = {
+          ...formato,
+          inscritos: equiposCat.map((e) => e.id),
+          duracionTurno: duracionCat,
+        };
 
         // Las fases se reescriben con el plan (los confirmados pueden haber
         // cambiado la cantidad de copas); en cascada se van grupos y partidos.

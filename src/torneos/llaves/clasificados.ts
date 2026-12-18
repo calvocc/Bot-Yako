@@ -58,6 +58,21 @@ function puntajeDisciplina(f: Pick<FilaTablaTorneo, 'amarillas' | 'rojas'>): num
 }
 
 /**
+ * Hash determinístico reproducible a partir de `formato.sorteo` y el id del equipo,
+ * para que el criterio `sorteo` sea imparcial entre grupos y no favorezca al Grupo A.
+ */
+function puntajeSorteo(inscripcionId: string, semilla: number): number {
+  let h = (2166136261 ^ (semilla >>> 0)) >>> 0;
+  for (let i = 0; i < inscripcionId.length; i++) {
+    h ^= inscripcionId.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  h = Math.imul(h ^ (h >>> 15), h | 1) >>> 0;
+  h ^= h + Math.imul(h ^ (h >>> 7), h | 61);
+  return (h ^ (h >>> 14)) >>> 0;
+}
+
+/**
  * Compara dos equipos de grupos distintos (para elegir los "mejores terceros").
  * Si jugaron distinta cantidad de partidos (grupos desparejos), compara por
  * promedio por partido para no perjudicar a los grupos más pequeños.
@@ -66,6 +81,7 @@ export function compararEntreGrupos(
   a: CandidatoMejor,
   b: CandidatoMejor,
   desempates: readonly Desempate[],
+  semillaSorteo = 0,
 ): number {
   const distintoPj = a.fila.pj !== b.fila.pj;
   const norm = (val: number, pj: number) => (distintoPj && pj > 0 ? val / pj : val);
@@ -95,15 +111,17 @@ export function compararEntreGrupos(
         break;
       case 'sorteo':
         diff =
-          a.grupoLetra.localeCompare(b.grupoLetra) ||
-          a.fila.inscripcionId.localeCompare(b.fila.inscripcionId);
+          puntajeSorteo(a.fila.inscripcionId, semillaSorteo) -
+          puntajeSorteo(b.fila.inscripcionId, semillaSorteo);
+        if (diff === 0) diff = a.fila.inscripcionId.localeCompare(b.fila.inscripcionId);
         break;
     }
     if (Math.abs(diff) > 1e-9) return diff > 0 ? 1 : -1;
   }
 
   return (
-    a.grupoLetra.localeCompare(b.grupoLetra) ||
+    puntajeSorteo(a.fila.inscripcionId, semillaSorteo) -
+      puntajeSorteo(b.fila.inscripcionId, semillaSorteo) ||
     a.fila.inscripcionId.localeCompare(b.fila.inscripcionId)
   );
 }
@@ -114,7 +132,9 @@ export function compararEntreGrupos(
  */
 export function resolverClasificadosGrupos(
   grupos: readonly GrupoConTabla[],
-  formato: Pick<Formato, 'pasan' | 'mejores' | 'resto' | 'destinos' | 'desempates'>,
+  formato: Pick<Formato, 'pasan' | 'mejores' | 'resto' | 'destinos' | 'desempates'> & {
+    sorteo?: number;
+  },
 ): ResolucionGrupos {
   const porEtiqueta = new Map<string, string>();
   const grupoPorEquipo = new Map<string, string>();
@@ -144,7 +164,7 @@ export function resolverClasificadosGrupos(
         const fila = grupo.filas[puesto - 1];
         if (fila) candidatos.push({ fila, grupoLetra: grupo.letra });
       }
-      candidatos.sort((a, b) => compararEntreGrupos(a, b, formato.desempates));
+      candidatos.sort((a, b) => compararEntreGrupos(a, b, formato.desempates, formato.sorteo ?? 0));
 
       const elegidos = candidatos.slice(0, mejores);
       elegidos.forEach((c, idx) => {
