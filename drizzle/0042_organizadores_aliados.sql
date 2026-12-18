@@ -32,9 +32,9 @@ CREATE TABLE "organizador_creditos_movimientos" (
 	CONSTRAINT "organizador_creditos_mov_delta_check" CHECK ("organizador_creditos_movimientos"."delta" <> 0)
 );
 --> statement-breakpoint
-ALTER TABLE "organizador_cobros_torneo" ADD CONSTRAINT "organizador_cobros_torneo_organizador_id_organizadores_id_fk" FOREIGN KEY ("organizador_id") REFERENCES "public"."organizadores"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "organizador_cobros_torneo" ADD CONSTRAINT "organizador_cobros_torneo_torneo_id_torneos_id_fk" FOREIGN KEY ("torneo_id") REFERENCES "public"."torneos"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "organizador_creditos_movimientos" ADD CONSTRAINT "organizador_creditos_movimientos_organizador_id_organizadores_id_fk" FOREIGN KEY ("organizador_id") REFERENCES "public"."organizadores"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "organizador_cobros_torneo" ADD CONSTRAINT "organizador_cobros_torneo_organizador_id_organizadores_id_fk" FOREIGN KEY ("organizador_id") REFERENCES "public"."organizadores"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "organizador_cobros_torneo" ADD CONSTRAINT "organizador_cobros_torneo_torneo_id_torneos_id_fk" FOREIGN KEY ("torneo_id") REFERENCES "public"."torneos"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "organizador_creditos_movimientos" ADD CONSTRAINT "organizador_creditos_movimientos_organizador_id_organizadores_id_fk" FOREIGN KEY ("organizador_id") REFERENCES "public"."organizadores"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "organizador_creditos_movimientos" ADD CONSTRAINT "organizador_creditos_movimientos_torneo_id_torneos_id_fk" FOREIGN KEY ("torneo_id") REFERENCES "public"."torneos"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "organizador_creditos_movimientos" ADD CONSTRAINT "organizador_creditos_movimientos_referido_id_torneo_referidos_id_fk" FOREIGN KEY ("referido_id") REFERENCES "public"."torneo_referidos"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "organizador_creditos_movimientos" ADD CONSTRAINT "organizador_creditos_movimientos_creado_por_usuarios_id_fk" FOREIGN KEY ("creado_por") REFERENCES "public"."usuarios"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint

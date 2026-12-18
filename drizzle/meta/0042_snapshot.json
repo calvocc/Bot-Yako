@@ -1,5 +1,5 @@
 {
-  "id": "2b5488b9-febb-4a9a-ad03-dcae922cf34e",
+  "id": "4d6de632-bad0-4ef8-9260-3fa64ec978d6",
   "prevId": "42a45b34-b579-49fb-9827-7d14a96d3f69",
   "version": "7",
   "dialect": "postgresql",
@@ -7354,7 +7354,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         },
         "organizador_cobros_torneo_torneo_id_torneos_id_fk": {
@@ -7367,7 +7367,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
@@ -7497,7 +7497,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         },
         "organizador_creditos_movimientos_torneo_id_torneos_id_fk": {

@@ -604,11 +604,11 @@ export const organizadorCobrosTorneo = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     organizadorId: uuid('organizador_id')
       .notNull()
-      .references(() => organizadores.id),
+      .references(() => organizadores.id, { onDelete: 'cascade' }),
     torneoId: uuid('torneo_id')
       .notNull()
       .unique()
-      .references(() => torneos.id),
+      .references(() => torneos.id, { onDelete: 'cascade' }),
     /** Monto en COP congelado al crear el torneo (según `TORNEO_PRECIO_ORGANIZADOR`). */
     monto: integer('monto').notNull(),
     estado: estadoCobroTorneoEnum('estado').notNull().default('pendiente'),
@@ -637,7 +637,7 @@ export const organizadorCreditosMovimientos = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     organizadorId: uuid('organizador_id')
       .notNull()
-      .references(() => organizadores.id),
+      .references(() => organizadores.id, { onDelete: 'cascade' }),
     delta: integer('delta').notNull(),
     motivo: motivoCreditoOrganizadorEnum('motivo').notNull(),
     torneoId: uuid('torneo_id').references(() => torneos.id, { onDelete: 'set null' }),
