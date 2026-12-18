@@ -233,7 +233,7 @@ describe('Campeonatos: academia invitada y activación de Yako (e2e 4C)', () => 
       'put',
       `/academias/${academiaInvId}/retencion/configuracion`,
       tokenInvCodigo,
-      { preguntasActivas: true },
+      { activo: true },
     ).expect(403);
     expect((errRetencion.body as { codigo?: string }).codigo).toBe('plan_invitado');
 
