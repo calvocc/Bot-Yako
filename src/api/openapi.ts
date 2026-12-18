@@ -1159,6 +1159,14 @@ export function documentoOpenApi(): DocumentoOpenApi {
               descripcion: { type: 'string' },
               fechaInicio: { type: 'string', format: 'date' },
               fechaFin: { type: 'string', format: 'date' },
+              diasJuego: {
+                type: 'array',
+                description: 'Días en que se juega; estiman las fechas disponibles del formato',
+                items: {
+                  type: 'string',
+                  enum: ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'],
+                },
+              },
               reglamento: { type: 'string' },
               premiacion: { type: 'string' },
               instruccionesPago: { type: 'string' },
@@ -1192,6 +1200,14 @@ export function documentoOpenApi(): DocumentoOpenApi {
               descripcion: { type: 'string' },
               fechaInicio: { type: 'string', format: 'date' },
               fechaFin: { type: 'string', format: 'date' },
+              diasJuego: {
+                type: 'array',
+                description: 'Días en que se juega; estiman las fechas disponibles del formato',
+                items: {
+                  type: 'string',
+                  enum: ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'],
+                },
+              },
               reglamento: { type: 'string' },
               premiacion: { type: 'string' },
               instruccionesPago: { type: 'string' },
@@ -1255,6 +1271,13 @@ export function documentoOpenApi(): DocumentoOpenApi {
               categoriaIds: { type: 'array', items: { type: 'string', format: 'uuid' } },
               duracionMinutos: { type: 'integer', minimum: 15, maximum: 240 },
               disponibilidad: FRANJAS,
+              fechasPorDia: {
+                type: 'integer',
+                minimum: 1,
+                maximum: 4,
+                description:
+                  'Fechas del torneo por día de juego (2 = dos partidos por equipo el mismo día)',
+              },
             },
           }),
           responses: {

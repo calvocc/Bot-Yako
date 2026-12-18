@@ -37,6 +37,11 @@ import { NotificadorService } from '../facturacion/notificador.service';
 import { generarCodigo, normalizarCodigo } from '../invitaciones/invitaciones.service';
 import { MembresiasService } from '../identidad/membresias.service';
 import { hoyLocal } from '../partidos/fechas';
+import {
+  fechasDisponibles,
+  normalizarDiasJuego,
+  type OrigenFechas,
+} from './calendario/disponibilidad';
 import { textos } from '../textos/torneos';
 import { type Compartir, compartirInvitacion } from './compartir';
 import {
@@ -75,6 +80,7 @@ export interface DatosTorneo {
   descripcion?: string | null;
   fechaInicio?: string | null;
   fechaFin?: string | null;
+  diasJuego?: string[] | null;
   reglamento?: string | null;
   premiacion?: string | null;
   instruccionesPago?: string | null;
@@ -369,6 +375,7 @@ export class TorneosService {
       organizadorId: t.organizadorId,
       fechaInicio: t.fechaInicio,
       fechaFin: t.fechaFin,
+      diasJuego: t.diasJuego,
       reglamento: t.reglamento,
       premiacion: t.premiacion,
       instruccionesPago: t.instruccionesPago,
@@ -409,6 +416,8 @@ export class TorneosService {
           organizadorId: dueno.organizadorId ?? null,
           fechaInicio: datos.fechaInicio ?? null,
           fechaFin: datos.fechaFin ?? null,
+          // Vacío o sin enviar: se copian los del torneo de origen, como el reglamento.
+          diasJuego: normalizarDiasJuego(datos.diasJuego) ?? origen?.diasJuego ?? null,
           reglamento: datos.reglamento ?? origen?.reglamento ?? null,
           premiacion: datos.premiacion ?? origen?.premiacion ?? null,
           instruccionesPago: datos.instruccionesPago ?? origen?.instruccionesPago ?? null,
@@ -580,6 +589,8 @@ export class TorneosService {
         .set({
           ...datos,
           nombre: datos.nombre?.trim(),
+          diasJuego:
+            datos.diasJuego === undefined ? undefined : normalizarDiasJuego(datos.diasJuego),
           actualizadoEn: new Date(),
         })
         .where(eq(torneos.id, torneoId))
@@ -599,7 +610,6 @@ export class TorneosService {
 
       return actualizado;
     });
-
     return this.vistaTorneo(fila);
   }
 
@@ -1426,13 +1436,6 @@ export class TorneosService {
     return { esquema: calcularEsquema(formato, nombres, grupos), reparto: r };
   }
 
-  /** Una fecha por semana entre el inicio y el fin del torneo. */
-  static fechasEntre(inicio: string | null, fin: string | null): number | null {
-    if (!inicio || !fin) return null;
-    const dias = (Date.parse(fin) - Date.parse(inicio)) / 86_400_000;
-    return Math.floor(dias / 7) + 1;
-  }
-
   async sugerencia(
     usuarioId: string,
     torneoId: string,
@@ -1441,14 +1444,18 @@ export class TorneosService {
   ): Promise<{
     equipos: number;
     fechasDisponibles: number | null;
+    /** De dónde sale `fechasDisponibles`: indicadas a mano, días de juego marcados o una por semana. */
+    origenFechas: OrigenFechas | null;
     aviso: string | null;
     opciones: OpcionConEsquema[];
   }> {
     const { torneo } = await this.exigir(usuarioId, torneoId, 'staff');
     await this.categoria(torneoId, categoriaId);
     const equipos = await this.confirmados(categoriaId);
-    const fechas =
-      opciones.fechas ?? TorneosService.fechasEntre(torneo.fechaInicio, torneo.fechaFin);
+    const calculadas = fechasDisponibles(torneo.fechaInicio, torneo.fechaFin, torneo.diasJuego);
+    const fechas = opciones.fechas ?? calculadas.fechas;
+    const origenFechas: OrigenFechas | null =
+      opciones.fechas !== undefined ? 'manual' : calculadas.origen;
     const s: Sugerencia = sugerirFormato(equipos.length, {
       fechas,
       partidosPorFecha: opciones.partidosPorFecha ?? null,
@@ -1456,6 +1463,7 @@ export class TorneosService {
     return {
       equipos: equipos.length,
       fechasDisponibles: fechas,
+      origenFechas,
       aviso: s.aviso,
       opciones: s.opciones.map((o) => ({
         ...o,

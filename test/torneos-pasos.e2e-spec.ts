@@ -54,6 +54,8 @@ interface Cuerpo {
   saldo: number;
   anuladoEn: string | null;
   torneo: { estado: string; inscripcionAbierta: boolean };
+  diasJuego: string[] | null;
+  origenFechas: string | null;
   categorias: CategoriaR[];
   sedesCanchas: unknown[];
   inscripciones: unknown[];
@@ -503,6 +505,44 @@ describe('Campeonatos: pasos 1 y 2 (e2e)', () => {
         s.opciones[0].esquema.grupos[0].equipos,
       );
       expect(otro.aviso).toContain('Necesita 6 fechas y tienes 5');
+      expect(s.origenFechas).toBe('semanal');
+      expect(otro).toMatchObject({ fechasDisponibles: 5, origenFechas: 'manual' });
+    });
+
+    it('con días de juego marcados, cuenta esos días y no una fecha por semana', async () => {
+      const ruta = `/torneos/${torneoId}/categorias/${categoria16}/sugerencia`;
+      await enviar('patch', `/torneos/${torneoId}`, tokenAdmin, {
+        diasJuego: ['jueves', 'sabado'],
+      }).expect(200);
+      await enviar('patch', `/torneos/${torneoId}`, tokenAdmin, { diasJuego: ['feriado'] }).expect(
+        400,
+      );
+
+      await enviar('patch', `/torneos/${torneoId}`, tokenAdmin, {
+        diasJuego: ['sabado', 'sabado'],
+      }).expect(400);
+
+      const conDias = await enviar('patch', `/torneos/${torneoId}`, tokenAdmin, {
+        diasJuego: ['sabado', 'domingo'],
+      }).expect(200);
+      // Se guardan en el orden de la semana.
+      expect(b(conDias).diasJuego).toEqual(['domingo', 'sabado']);
+
+      // Del 13 de febrero al 3 de abril de 2027 hay 15 sábados y domingos.
+      expect(b(await get(ruta, tokenStaff).expect(200))).toMatchObject({
+        fechasDisponibles: 15,
+        origenFechas: 'dias_juego',
+      });
+
+      // Vacío vuelve a "sin marcar": una por semana.
+      const sinDias = await enviar('patch', `/torneos/${torneoId}`, tokenAdmin, {
+        diasJuego: [],
+      }).expect(200);
+      expect(b(sinDias).diasJuego).toBeNull();
+      expect(b(await get(ruta, tokenStaff).expect(200))).toMatchObject({
+        fechasDisponibles: 8,
+        origenFechas: 'semanal',
+      });
     });
 
     it('guarda el formato como fases y lo deja en el paso 3', async () => {
@@ -589,17 +629,32 @@ describe('Campeonatos: pasos 1 y 2 (e2e)', () => {
     });
 
     it('un torneo nuevo desde el anterior copia reglas, nunca equipos ni fechas', async () => {
+      await enviar('patch', `/torneos/${torneoId}`, tokenAdmin, {
+        diasJuego: ['sabado', 'domingo'],
+      }).expect(200);
+      // El panel envía null cuando no se marcó ningún día: se copian los del anterior.
       const r = await enviar('post', '/torneos', tokenAdmin, {
         academiaId,
         nombre: 'TOR Copa Norte 2028',
         desdeTorneoId: torneoId,
+        diasJuego: null,
       }).expect(201);
       expect(b(r)).toMatchObject({
         copiadoDeTorneoId: torneoId,
         fechaInicio: null,
+        diasJuego: ['domingo', 'sabado'],
         premiacion: 'Trofeo y medallas',
         inscripcionAbierta: false,
       });
+      // Si se marcan otros, mandan esos.
+      const otros = await enviar('post', '/torneos', tokenAdmin, {
+        academiaId,
+        nombre: 'TOR Copa Norte 2028 B',
+        desdeTorneoId: torneoId,
+        diasJuego: ['lunes'],
+      }).expect(201);
+      expect(b(otros).diasJuego).toEqual(['lunes']);
+      await enviar('patch', `/torneos/${torneoId}`, tokenAdmin, { diasJuego: null }).expect(200);
       const d = b(await get(`/torneos/${b(r).id}`, tokenAdmin));
       expect(d.categorias.map((c) => [c.nombre, c.valorInscripcion, c.confirmados])).toEqual([
         ['Sub-9', 150000, 0],

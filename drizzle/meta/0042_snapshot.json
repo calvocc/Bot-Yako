@@ -1,5 +1,5 @@
 {
-  "id": "4d6de632-bad0-4ef8-9260-3fa64ec978d6",
+  "id": "1541df7d-9327-45cc-a55c-d531acf9f437",
   "prevId": "42a45b34-b579-49fb-9827-7d14a96d3f69",
   "version": "7",
   "dialect": "postgresql",
@@ -7243,322 +7243,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.organizador_cobros_torneo": {
-      "name": "organizador_cobros_torneo",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "organizador_id": {
-          "name": "organizador_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "torneo_id": {
-          "name": "torneo_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "monto": {
-          "name": "monto",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "estado": {
-          "name": "estado",
-          "type": "estado_cobro_torneo",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'pendiente'"
-        },
-        "motivo_gratis": {
-          "name": "motivo_gratis",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "creditos_usados": {
-          "name": "creditos_usados",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "referencia_pago": {
-          "name": "referencia_pago",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "pagado_en": {
-          "name": "pagado_en",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "creado_en": {
-          "name": "creado_en",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "actualizado_en": {
-          "name": "actualizado_en",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "idx_organizador_cobros_torneo_org": {
-          "name": "idx_organizador_cobros_torneo_org",
-          "columns": [
-            {
-              "expression": "organizador_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "estado",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "organizador_cobros_torneo_organizador_id_organizadores_id_fk": {
-          "name": "organizador_cobros_torneo_organizador_id_organizadores_id_fk",
-          "tableFrom": "organizador_cobros_torneo",
-          "tableTo": "organizadores",
-          "columnsFrom": [
-            "organizador_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "organizador_cobros_torneo_torneo_id_torneos_id_fk": {
-          "name": "organizador_cobros_torneo_torneo_id_torneos_id_fk",
-          "tableFrom": "organizador_cobros_torneo",
-          "tableTo": "torneos",
-          "columnsFrom": [
-            "torneo_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "organizador_cobros_torneo_torneo_id_unique": {
-          "name": "organizador_cobros_torneo_torneo_id_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "torneo_id"
-          ]
-        },
-        "organizador_cobros_torneo_referencia_pago_unique": {
-          "name": "organizador_cobros_torneo_referencia_pago_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "referencia_pago"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "organizador_cobros_torneo_monto_check": {
-          "name": "organizador_cobros_torneo_monto_check",
-          "value": "\"organizador_cobros_torneo\".\"monto\" >= 0"
-        },
-        "organizador_cobros_torneo_creditos_check": {
-          "name": "organizador_cobros_torneo_creditos_check",
-          "value": "\"organizador_cobros_torneo\".\"creditos_usados\" >= 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.organizador_creditos_movimientos": {
-      "name": "organizador_creditos_movimientos",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "organizador_id": {
-          "name": "organizador_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "delta": {
-          "name": "delta",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "motivo": {
-          "name": "motivo",
-          "type": "motivo_credito_organizador",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "torneo_id": {
-          "name": "torneo_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "referido_id": {
-          "name": "referido_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "nota": {
-          "name": "nota",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "creado_por": {
-          "name": "creado_por",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "creado_en": {
-          "name": "creado_en",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "idx_organizador_creditos_mov_org": {
-          "name": "idx_organizador_creditos_mov_org",
-          "columns": [
-            {
-              "expression": "organizador_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "creado_en",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "organizador_creditos_movimientos_organizador_id_organizadores_id_fk": {
-          "name": "organizador_creditos_movimientos_organizador_id_organizadores_id_fk",
-          "tableFrom": "organizador_creditos_movimientos",
-          "tableTo": "organizadores",
-          "columnsFrom": [
-            "organizador_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "organizador_creditos_movimientos_torneo_id_torneos_id_fk": {
-          "name": "organizador_creditos_movimientos_torneo_id_torneos_id_fk",
-          "tableFrom": "organizador_creditos_movimientos",
-          "tableTo": "torneos",
-          "columnsFrom": [
-            "torneo_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "organizador_creditos_movimientos_referido_id_torneo_referidos_id_fk": {
-          "name": "organizador_creditos_movimientos_referido_id_torneo_referidos_id_fk",
-          "tableFrom": "organizador_creditos_movimientos",
-          "tableTo": "torneo_referidos",
-          "columnsFrom": [
-            "referido_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "organizador_creditos_movimientos_creado_por_usuarios_id_fk": {
-          "name": "organizador_creditos_movimientos_creado_por_usuarios_id_fk",
-          "tableFrom": "organizador_creditos_movimientos",
-          "tableTo": "usuarios",
-          "columnsFrom": [
-            "creado_por"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "organizador_creditos_movimientos_referido_id_unique": {
-          "name": "organizador_creditos_movimientos_referido_id_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "referido_id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "organizador_creditos_mov_delta_check": {
-          "name": "organizador_creditos_mov_delta_check",
-          "value": "\"organizador_creditos_movimientos\".\"delta\" <> 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.organizadores": {
       "name": "organizadores",
       "schema": "",
@@ -9688,6 +9372,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "dias_juego": {
+          "name": "dias_juego",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
+        },
         "reglamento": {
           "name": "reglamento",
           "type": "text",
@@ -10367,17 +10057,6 @@
         "atraso_30"
       ]
     },
-    "public.estado_cobro_torneo": {
-      "name": "estado_cobro_torneo",
-      "schema": "public",
-      "values": [
-        "pendiente",
-        "gratis",
-        "pagado_creditos",
-        "pagado_manual",
-        "anulado"
-      ]
-    },
     "public.estado_fase_torneo": {
       "name": "estado_fase_torneo",
       "schema": "public",
@@ -10455,15 +10134,6 @@
         "local",
         "visitante",
         "planillero"
-      ]
-    },
-    "public.motivo_credito_organizador": {
-      "name": "motivo_credito_organizador",
-      "schema": "public",
-      "values": [
-        "referido_activado",
-        "canje_torneo",
-        "ajuste_manual"
       ]
     },
     "public.origen_inscripcion_torneo": {

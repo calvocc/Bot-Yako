@@ -1,0 +1,1 @@
+ALTER TABLE "torneos" ADD COLUMN "dias_juego" text[];

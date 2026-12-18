@@ -149,6 +149,11 @@ export const torneos = pgTable(
     organizadorId: uuid('organizador_id').references(() => organizadores.id),
     fechaInicio: date('fecha_inicio'),
     fechaFin: date('fecha_fin'),
+    /**
+     * Días de la semana en que se juega (`domingo`…`sabado`), para estimar las
+     * fechas disponibles del formato. Null = no se marcaron (una fecha por semana).
+     */
+    diasJuego: text('dias_juego').array(),
     reglamento: text('reglamento'),
     premiacion: text('premiacion'),
     instruccionesPago: text('instrucciones_pago'),

@@ -299,8 +299,15 @@
     {
       "idx": 42,
       "version": "7",
-      "when": 1797609814500,
-      "tag": "0042_organizadores_aliados",
+      "when": 1797608248576,
+      "tag": "0042_torneos_dias_juego",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1797610824267,
+      "tag": "0043_organizadores_aliados",
       "breakpoints": true
     }
   ]

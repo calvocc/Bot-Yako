@@ -1,7 +1,9 @@
 import { Transform, Type } from 'class-transformer';
+import { DIAS } from '../torneos/calendario/disponibilidad';
 import {
   ArrayMaxSize,
   ArrayMinSize,
+  ArrayUnique,
   IsArray,
   IsBoolean,
   IsEmail,
@@ -51,6 +53,14 @@ class DatosTorneoBase {
   @IsOptional()
   @Matches(FECHA, MENSAJE_FECHA)
   fechaFin?: string | null;
+
+  /** Días de la semana en que se juega (`domingo`…`sabado`); vacío o null = sin marcar. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(7)
+  @ArrayUnique()
+  @IsIn(DIAS, { each: true })
+  diasJuego?: string[] | null;
 
   @IsOptional()
   @IsString()
@@ -491,6 +501,16 @@ export class GenerarCalendarioDto {
   @IsArray()
   @ArrayMaxSize(50)
   disponibilidad?: unknown[];
+
+  /**
+   * Fechas del torneo que se juegan el mismo día (1 por defecto). Con 2, un
+   * equipo puede jugar dos partidos el mismo día, en turnos distintos.
+   */
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(4)
+  fechasPorDia?: number;
 }
 
 export class CalendarioQuery {
