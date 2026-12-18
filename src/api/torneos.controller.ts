@@ -7,14 +7,20 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  NotFoundException,
   Param,
   ParseUUIDPipe,
   Patch,
   Post,
   Put,
   Query,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import type { Response } from 'express';
+import { nombreDeArchivo } from '../pdf/documento';
+import { renderizarPdf } from '../pdf/render';
+import { AliadosService } from '../torneos/aliados.service';
 import { CalendarioService } from '../torneos/calendario.service';
 import { AcademiaInvitadaService } from '../torneos/invitada.service';
 import { LlavesService } from '../torneos/llaves.service';
@@ -77,6 +83,7 @@ export class TorneosController {
     private readonly resultados: ResultadosService,
     private readonly llaves: LlavesService,
     private readonly invitada: AcademiaInvitadaService,
+    private readonly aliados: AliadosService,
   ) {}
 
   @Get('torneos')
@@ -277,6 +284,23 @@ export class TorneosController {
     @Param('pagoId', uuid) pagoId: string,
   ) {
     return this.torneos.anularPago(usuario(sesion), id, iid, pagoId);
+  }
+
+  @Get('torneos/:id/inscripciones/:iid/pagos/:pagoId/comprobante')
+  async comprobantePago(
+    @Sesion() sesion: SesionActiva,
+    @Param('id', uuid) id: string,
+    @Param('iid', uuid) iid: string,
+    @Param('pagoId', uuid) pagoId: string,
+    @Res() respuesta: Response,
+  ): Promise<void> {
+    const doc = await this.aliados.comprobantePagoInscripcion(usuario(sesion), id, iid, pagoId);
+    if (!doc) throw new NotFoundException('Comprobante de inscripción no encontrado');
+
+    const pdf = await renderizarPdf(doc);
+    respuesta.setHeader('Content-Type', 'application/pdf');
+    respuesta.setHeader('Content-Disposition', `inline; filename="${nombreDeArchivo(doc)}"`);
+    respuesta.send(pdf);
   }
 
   @Post('torneos/:id/codigos')

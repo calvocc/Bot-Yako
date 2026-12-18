@@ -119,6 +119,23 @@ export const envSchema = z
     IA_PREGUNTAS_ACADEMIA_POR_DIA: z.coerce.number().int().positive().default(20),
     /** Preguntas de cada familia por día (sobre su hijo), aparte del tope del staff. */
     IA_PREGUNTAS_FAMILIA_POR_DIA: z.coerce.number().int().positive().default(5),
+
+    /**
+     * Campeonatos — programa de organizadores aliados y cobro por torneo (Fase 4D).
+     * Todos opcionales con valores por defecto; editables desde `.env` sin tocar código.
+     */
+    /** Precio base en COP por torneo para un organizador sin academia (0 = gratis). */
+    TORNEO_PRECIO_ORGANIZADOR: z.coerce.number().int().min(0).default(150_000),
+    /** Mínimo de academias cliente de Yako confirmadas para que el torneo salga gratis. */
+    TORNEO_GRATIS_MIN_CLIENTES: z.coerce.number().int().positive().default(5),
+    /** Mínimo de academias referidas activadas en ventana para que el torneo salga gratis. */
+    TORNEO_GRATIS_MIN_REFERIDAS: z.coerce.number().int().positive().default(2),
+    /** Créditos que gana el organizador por cada academia referida que activa Yako. */
+    TORNEO_CREDITOS_POR_REFERIDA: z.coerce.number().int().positive().default(1),
+    /** Créditos necesarios para canjear un torneo gratis. */
+    TORNEO_CREDITOS_COSTO: z.coerce.number().int().positive().default(2),
+    /** Ventana en días desde la creación del referido para que su activación cuente. */
+    TORNEO_VENTANA_REFERIDOS_DIAS: z.coerce.number().int().positive().default(90),
   })
   // Si alguien enciende WhatsApp, exigimos la config completa en el arranque
   // en vez de fallar en el primer mensaje entrante.

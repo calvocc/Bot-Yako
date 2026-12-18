@@ -14,6 +14,7 @@ import { DbService, type EjecutorDb } from '../db/db.service';
 import {
   academias,
   equipos,
+  organizadorCobrosTorneo,
   organizadores,
   partidos,
   torneoCategorias,
@@ -418,6 +419,20 @@ export class TorneosService {
         })
         .returning();
 
+      if (dueno.organizadorId) {
+        const monto = this.config.get('TORNEO_PRECIO_ORGANIZADOR');
+        await tx
+          .insert(organizadorCobrosTorneo)
+          .values({
+            organizadorId: dueno.organizadorId,
+            torneoId: torneo.id,
+            monto,
+            estado: monto === 0 ? 'gratis' : 'pendiente',
+            motivoGratis: monto === 0 ? 'precio_cero' : null,
+          })
+          .onConflictDoNothing();
+      }
+
       if (origen) await this.copiarDesde(tx, origen.id, torneo.id);
       return this.vistaTorneo(torneo);
     });
@@ -568,6 +583,19 @@ export class TorneosService {
       })
       .where(eq(torneos.id, torneoId))
       .returning();
+
+    if (fila.estado === 'cancelado' && fila.organizadorId) {
+      await this.db.db
+        .update(organizadorCobrosTorneo)
+        .set({ estado: 'anulado', actualizadoEn: new Date() })
+        .where(
+          and(
+            eq(organizadorCobrosTorneo.torneoId, torneoId),
+            eq(organizadorCobrosTorneo.estado, 'pendiente'),
+          ),
+        );
+    }
+
     return this.vistaTorneo(fila);
   }
 

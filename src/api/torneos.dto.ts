@@ -636,3 +636,22 @@ export class ReclamarTorneoPartidoDto {
   @Length(3, 500)
   motivo!: string;
 }
+
+export class CrearOrganizadorDto {
+  @Recortar()
+  @IsString()
+  @Length(1, 80)
+  nombre!: string;
+
+  @IsOptional()
+  @Recortar()
+  @IsString()
+  @MaxLength(30)
+  celular?: string | null;
+
+  @IsOptional()
+  @Recortar()
+  @IsString()
+  @MaxLength(120)
+  correo?: string | null;
+}
