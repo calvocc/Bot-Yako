@@ -1894,6 +1894,38 @@ export function documentoOpenApi(): DocumentoOpenApi {
           responses: { '200': { description: 'OK' } },
         },
       },
+      '/torneos/{id}/categorias/{cid}/cerrar-grupos': {
+        post: {
+          summary:
+            'Cierra la fase de grupos (todos los partidos aprobados) y llena los cruces reales de cada copa (staff)',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('id'), paramUuid('cid')],
+          responses: {
+            '200': { description: 'Grupos cerrados y clasificados asignados a las llaves' },
+            '400': { description: 'La categoría no tiene fase de grupos' },
+            '409': { description: 'Faltan partidos de grupos por aprobar o ya estaba cerrada' },
+          },
+        },
+      },
+      '/torneos/{id}/llaves': {
+        get: {
+          summary:
+            'Cuadro en vivo de llaves por categoría y copa (estado de grupos, rondas, cruces, penales y ganador)',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [
+            paramUuid('id'),
+            {
+              name: 'categoriaId',
+              in: 'query' as const,
+              required: false,
+              schema: { type: 'string', format: 'uuid' },
+            },
+          ],
+          responses: { '200': { description: 'OK' } },
+        },
+      },
       '/openapi.json': {
         get: {
           summary: 'Documento OpenAPI 3.1 de la API del panel',

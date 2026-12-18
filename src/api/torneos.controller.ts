@@ -15,6 +15,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { CalendarioService } from '../torneos/calendario.service';
+import { LlavesService } from '../torneos/llaves.service';
 import { ResultadosService } from '../torneos/resultados.service';
 import { TorneosService } from '../torneos/torneos.service';
 import { AutenticadoGuard, Sesion } from './autenticado.guard';
@@ -72,6 +73,7 @@ export class TorneosController {
     private readonly torneos: TorneosService,
     private readonly calendarios: CalendarioService,
     private readonly resultados: ResultadosService,
+    private readonly llaves: LlavesService,
   ) {}
 
   @Get('torneos')
@@ -437,5 +439,26 @@ export class TorneosController {
     @Query() query: InscripcionesQuery,
   ) {
     return this.resultados.valla(usuario(sesion), id, query.categoriaId);
+  }
+
+  // ---------- Entrega 4B: cierre de grupos, llaves y avance automático ----------
+
+  @Post('torneos/:id/categorias/:cid/cerrar-grupos')
+  @HttpCode(HttpStatus.OK)
+  cerrarGrupos(
+    @Sesion() sesion: SesionActiva,
+    @Param('id', uuid) id: string,
+    @Param('cid', uuid) cid: string,
+  ) {
+    return this.llaves.cerrarGrupos(usuario(sesion), id, cid);
+  }
+
+  @Get('torneos/:id/llaves')
+  consultarLlaves(
+    @Sesion() sesion: SesionActiva,
+    @Param('id', uuid) id: string,
+    @Query() query: InscripcionesQuery,
+  ) {
+    return this.llaves.consultarLlaves(usuario(sesion), id, query.categoriaId);
   }
 }

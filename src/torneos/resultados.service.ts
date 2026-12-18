@@ -41,6 +41,7 @@ import {
   type EventoPlanillaTorneo,
   type TipoEventoTorneo,
 } from './resultados';
+import { LlavesService } from './llaves.service';
 import { TorneosService } from './torneos.service';
 
 const HORAS_RECLAMO = 48;
@@ -82,6 +83,7 @@ export class ResultadosService {
     private readonly db: DbService,
     private readonly torneos: TorneosService,
     private readonly membresias: MembresiasService,
+    private readonly llaves: LlavesService,
   ) {}
 
   // ---------- Escucha de cierre de partido (EventosDominio) ----------
@@ -554,11 +556,7 @@ export class ResultadosService {
         eventosOficiales = eventosManual ?? [];
       }
 
-      if (tienePenalLocal && golesLocal !== golesVisitante) {
-        throw new BadRequestException(
-          'Solo se pueden registrar penales cuando el partido termina empatado',
-        );
-      }
+      await this.llaves.validarPenalesEnTx(tx, tp, golesLocal, golesVisitante, tienePenalLocal);
 
       const [actualizado] = await tx
         .update(torneoPartidos)
@@ -585,6 +583,8 @@ export class ResultadosService {
         .set({ estado: 'en_curso' })
         .where(and(eq(torneoFases.id, tp.faseId), eq(torneoFases.estado, 'publicada')));
 
+      const avance = await this.llaves.avanzarTrasResultadoEnTx(tx, partidoId, usuarioId);
+
       return {
         id: actualizado.id,
         estado: actualizado.estado,
@@ -595,6 +595,7 @@ export class ResultadosService {
         fuenteOficial: actualizado.fuenteOficial,
         aprobadoPor: actualizado.aprobadoPor,
         aprobadoEn: actualizado.aprobadoEn,
+        avance,
       };
     });
   }
@@ -657,6 +658,8 @@ export class ResultadosService {
         .set({ estado: 'en_curso' })
         .where(and(eq(torneoFases.id, tp.faseId), eq(torneoFases.estado, 'publicada')));
 
+      const avance = await this.llaves.avanzarTrasResultadoEnTx(tx, partidoId, usuarioId);
+
       return {
         id: actualizado.id,
         estado: actualizado.estado,
@@ -664,6 +667,7 @@ export class ResultadosService {
         golesVisitante: actualizado.golesVisitante,
         aprobadoPor: actualizado.aprobadoPor,
         aprobadoEn: actualizado.aprobadoEn,
+        avance,
       };
     });
   }
@@ -726,6 +730,8 @@ export class ResultadosService {
           `El plazo para reclamar un resultado es de ${HORAS_RECLAMO} horas desde su aprobación`,
         );
       }
+
+      await this.llaves.validarReclamoPermitidoEnTx(tx, tp);
 
       const [actualizado] = await tx
         .update(torneoPartidos)
@@ -938,54 +944,12 @@ export class ResultadosService {
     }));
   }
 
-  /** Organizador/staff/planillero del torneo o miembro de una academia/equipo inscrito. */
   private async exigirAccesoConsulta(
     usuarioId: string,
     torneoId: string,
   ): Promise<{ id: string; nombre: string }> {
-    const [torneo] = await this.db.db
-      .select()
-      .from(torneos)
-      .where(eq(torneos.id, torneoId))
-      .limit(1);
-    if (!torneo) throw new NotFoundException('Torneo no encontrado');
-
-    const rol = await this.torneos.rolEnTorneo(usuarioId, torneo);
-    if (rol) return { id: torneo.id, nombre: torneo.nombre };
-
-    const [equiposUsuario, academiasAdmin] = await Promise.all([
-      this.membresias.equiposDe(usuarioId),
-      this.membresias.academiasQueAdministra(usuarioId),
-    ]);
-    const equipoIds = equiposUsuario.map((e) => e.equipoId);
-    const academiaIds = [
-      ...new Set([
-        ...equiposUsuario.map((e) => e.academiaId),
-        ...academiasAdmin.map((a) => a.academiaId),
-      ]),
-    ];
-
-    if (equipoIds.length > 0 || academiaIds.length > 0) {
-      const [participa] = await this.db.db
-        .select({ id: torneoInscripciones.id })
-        .from(torneoInscripciones)
-        .innerJoin(torneoCategorias, eq(torneoCategorias.id, torneoInscripciones.categoriaId))
-        .where(
-          and(
-            eq(torneoCategorias.torneoId, torneoId),
-            inArray(torneoInscripciones.estado, ['confirmada', 'pendiente']),
-            equipoIds.length > 0 && academiaIds.length > 0
-              ? sql`(${inArray(torneoInscripciones.equipoId, equipoIds)} or ${inArray(torneoInscripciones.academiaId, academiaIds)})`
-              : equipoIds.length > 0
-                ? inArray(torneoInscripciones.equipoId, equipoIds)
-                : inArray(torneoInscripciones.academiaId, academiaIds),
-          ),
-        )
-        .limit(1);
-      if (participa) return { id: torneo.id, nombre: torneo.nombre };
-    }
-
-    throw new NotFoundException('Torneo no encontrado');
+    const { id, nombre } = await this.torneos.exigirAccesoConsulta(usuarioId, torneoId);
+    return { id, nombre };
   }
 
   private async categoriasDe(torneoId: string, categoriaId?: string) {
