@@ -299,6 +299,39 @@ export class PagoInscripcionDto {
   nota?: string | null;
 }
 
+export class PagoEnLoteDto {
+  @IsIn(['efectivo', 'transferencia', 'otro'])
+  medio!: 'efectivo' | 'transferencia' | 'otro';
+
+  @IsOptional()
+  @Matches(FECHA, MENSAJE_FECHA)
+  pagadoEn?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  nota?: string | null;
+}
+
+/** Una misma acción para varias inscripciones del paso 2 (selección masiva). */
+export class InscripcionesEnLoteDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(300)
+  @ArrayUnique()
+  @IsUUID(undefined, { each: true })
+  inscripcionIds!: string[];
+
+  @IsIn(['confirmar', 'quitar_confirmacion', 'no_participa', 'pagar'])
+  accion!: 'confirmar' | 'quitar_confirmacion' | 'no_participa' | 'pagar';
+
+  @ValidateIf((o: InscripcionesEnLoteDto) => o.accion === 'pagar')
+  @IsDefined({ message: 'Para pagar en lote envía el medio del pago' })
+  @ValidateNested()
+  @Type(() => PagoEnLoteDto)
+  pago?: PagoEnLoteDto;
+}
+
 export class CrearCodigoTorneoDto {
   @IsIn(['equipo', 'staff', 'planillero'])
   proposito!: 'equipo' | 'staff' | 'planillero';
@@ -486,7 +519,7 @@ export class GenerarCalendarioDto {
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(64)
-  @IsUUID('4', { each: true })
+  @IsUUID(undefined, { each: true })
   categoriaIds?: string[];
 
   /** Turno de cancha en minutos; 60 por defecto. */
@@ -541,7 +574,7 @@ export class PublicarCalendarioDto {
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(64)
-  @IsUUID('4', { each: true })
+  @IsUUID(undefined, { each: true })
   categoriaIds?: string[];
 }
 

@@ -864,4 +864,152 @@ describe('Campeonatos: pasos 1 y 2 (e2e)', () => {
       }
     });
   });
+
+  describe('paso 2: acciones en lote', () => {
+    let tid: string;
+    let cat: string;
+    let lista: InscripcionR[];
+    interface LoteR {
+      accion: string;
+      aplicadas: string[];
+      saltadas: { id: string; nombreEquipo: string; motivo: string }[];
+      totalPagado: number;
+    }
+    const lote = (token: string, cuerpo: object) =>
+      enviar('post', `/torneos/${tid}/inscripciones/lote`, token, cuerpo);
+    const ids = (...nombres: string[]) => nombres.map((n) => de(lista, n).id);
+    const estados = async () =>
+      Object.fromEntries(
+        filas<InscripcionR>(await get(`/torneos/${tid}/inscripciones`, tokenAdmin).expect(200)).map(
+          (i) => [i.nombreEquipo, [i.estado, i.saldo]],
+        ),
+      );
+
+    beforeAll(async () => {
+      tid = b(
+        await enviar('post', '/torneos', tokenAdmin, { academiaId, nombre: 'TOR Lote' }).expect(
+          201,
+        ),
+      ).id;
+      cat = b(
+        await enviar('post', `/torneos/${tid}/categorias`, tokenAdmin, {
+          nombre: 'Sub-10',
+          valorInscripcion: 100000,
+          cupo: 3,
+        }).expect(201),
+      ).id;
+      await enviar('post', `/torneos/${tid}/invitaciones`, tokenAdmin, {
+        equipos: ['Alfa', 'Beta', 'Gama', 'Delta', 'Épsilon'].map((nombreEquipo) => ({
+          nombreEquipo,
+          categoriaIds: [cat],
+        })),
+      }).expect(201);
+      lista = filas<InscripcionR>(
+        await get(`/torneos/${tid}/inscripciones`, tokenAdmin).expect(200),
+      );
+    });
+
+    it('valida el cuerpo, los permisos y que las inscripciones sean del torneo', async () => {
+      await lote(tokenAdmin, { inscripcionIds: [], accion: 'confirmar' }).expect(400);
+      await lote(tokenAdmin, { inscripcionIds: ids('Alfa'), accion: 'borrar' }).expect(400);
+      await lote(tokenAdmin, { inscripcionIds: ids('Alfa'), accion: 'pagar' }).expect(400);
+      await lote(tokenExtrano, { inscripcionIds: ids('Alfa'), accion: 'confirmar' }).expect(404);
+      const ajena = de(await inscritos(sub9), 'Pumas Sabaneta').id;
+      await lote(tokenAdmin, { inscripcionIds: [ajena], accion: 'confirmar' }).expect(404);
+      expect(await estados()).toMatchObject({ Alfa: ['pendiente', 100000] });
+    });
+
+    it('pagar registra el saldo de cada uno y salta los que ya están al día', async () => {
+      // Beta ya abonó una parte: se le registra solo lo que le falta.
+      await enviar('post', `/torneos/${tid}/inscripciones/${ids('Beta')[0]}/pagos`, tokenAdmin, {
+        valor: 30000,
+        medio: 'efectivo',
+      }).expect(201);
+      const r = await lote(tokenAdmin, {
+        inscripcionIds: ids('Alfa', 'Beta'),
+        accion: 'pagar',
+        pago: { medio: 'transferencia', pagadoEn: '2027-01-10', nota: ' Consignación ' },
+      }).expect(200);
+      expect(b(r) as unknown as LoteR).toMatchObject({
+        aplicadas: ids('Alfa', 'Beta'),
+        saltadas: [],
+        totalPagado: 170000,
+      });
+      const otra = await lote(tokenAdmin, {
+        inscripcionIds: ids('Alfa', 'Gama'),
+        accion: 'pagar',
+        pago: { medio: 'efectivo' },
+      }).expect(200);
+      expect((b(otra) as unknown as LoteR).saltadas).toEqual([
+        { id: ids('Alfa')[0], nombreEquipo: 'Alfa', motivo: 'al_dia' },
+      ]);
+      expect(await estados()).toMatchObject({
+        Alfa: ['pendiente', 0],
+        Beta: ['pendiente', 0],
+        Gama: ['pendiente', 0],
+        Delta: ['pendiente', 100000],
+      });
+      const [{ nota }] = await db.db.execute<{ nota: string }>(
+        sql`select nota from torneo_inscripciones_pagos where inscripcion_id = ${ids('Alfa')[0]}`,
+      );
+      expect(nota).toBe('Consignación');
+    });
+
+    it('confirmar respeta "solo al día" y el cupo, y dice por qué salta cada uno', async () => {
+      await enviar('patch', `/torneos/${tid}/categorias/${cat}`, tokenAdmin, {
+        soloAlDia: true,
+      }).expect(200);
+      const r = await lote(tokenAdmin, {
+        inscripcionIds: ids('Alfa', 'Delta', 'Beta', 'Gama', 'Épsilon'),
+        accion: 'confirmar',
+      }).expect(200);
+      const res = b(r) as unknown as LoteR;
+      expect(res.aplicadas).toHaveLength(3);
+      expect(res.saltadas.map((x) => [x.nombreEquipo, x.motivo]).sort()).toEqual([
+        ['Delta', 'falta_pago'],
+        ['Épsilon', 'falta_pago'],
+      ]);
+
+      await enviar('patch', `/torneos/${tid}/categorias/${cat}`, tokenAdmin, {
+        soloAlDia: false,
+      }).expect(200);
+      const lleno = await lote(tokenAdmin, {
+        inscripcionIds: ids('Alfa', 'Delta'),
+        accion: 'confirmar',
+      }).expect(200);
+      expect((b(lleno) as unknown as LoteR).saltadas.map((x) => x.motivo).sort()).toEqual([
+        'cupo_completo',
+        'sin_cambio',
+      ]);
+    });
+
+    it('quitar confirmación y "no participa" cambian solo lo que aplica', async () => {
+      const q = await lote(tokenAdmin, {
+        inscripcionIds: ids('Alfa', 'Delta'),
+        accion: 'quitar_confirmacion',
+      }).expect(200);
+      expect((b(q) as unknown as LoteR).aplicadas).toEqual(ids('Alfa'));
+
+      const n = await lote(tokenAdmin, {
+        inscripcionIds: ids('Beta', 'Épsilon'),
+        accion: 'no_participa',
+      }).expect(200);
+      expect((b(n) as unknown as LoteR).aplicadas).toHaveLength(2);
+      expect(await estados()).toMatchObject({
+        Alfa: ['pendiente', 0],
+        Beta: ['no_participa', 0],
+        Gama: ['confirmada', 0],
+        Delta: ['pendiente', 100000],
+        Épsilon: ['no_participa', 100000],
+      });
+
+      // A un equipo que no participa no se le cobra.
+      const p = await lote(tokenAdmin, {
+        inscripcionIds: ids('Épsilon'),
+        accion: 'pagar',
+        pago: { medio: 'efectivo' },
+      }).expect(200);
+      expect((b(p) as unknown as LoteR).saltadas[0].motivo).toBe('no_participa');
+    });
+  });
 });
