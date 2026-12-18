@@ -214,3 +214,18 @@ export const estadoPersonalAcademiaEnum = pgEnum('estado_personal_academia', [
   'activo',
   'suspendido',
 ]);
+
+/** Tipo de solicitud de derechos Habeas Data (Ley 1581 de 2012). */
+export const tipoSolicitudPrivacidadEnum = pgEnum('tipo_solicitud_privacidad', [
+  'supresion',
+  'rectificacion',
+  'revocatoria',
+]);
+
+/** Estado del trámite de una solicitud de privacidad (plazo legal 15 días hábiles). */
+export const estadoSolicitudPrivacidadEnum = pgEnum('estado_solicitud_privacidad', [
+  'pendiente',
+  'en_revision',
+  'atendida',
+  'rechazada',
+]);
