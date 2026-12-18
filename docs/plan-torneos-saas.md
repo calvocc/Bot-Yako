@@ -296,6 +296,10 @@ Garantías en la base:
 - **Torneo gratis o créditos (propuesta del producto, §7.3):**
   - el torneo sale gratis con X academias cliente participantes o con N academias nuevas que activan su suscripción;
   - cada academia referida que activa Yako le da créditos al organizador.
+  - el paso a gratis es automático: se revisa al confirmar o cambiar una inscripción, al activar Yako una academia y al canjear créditos. No depende de que alguien abra el panel. Cuentan solo las academias cliente con inscripción confirmada;
+  - el pago manual de soporte no se registra si el torneo ya califica gratis: avisa el motivo y lo deja gratis;
+  - si se cancela un torneo pagado con créditos, los créditos vuelven al organizador (movimiento `ajuste_manual`). Un pago por transferencia se devuelve por fuera;
+- **Comprobante de inscripción:** la nota del pago es del organizador; el comprobante que descarga la academia participante no la muestra.
 - **Referidos:** una academia que se crea con el código de un torneo queda en `torneo_referidos`. Cuenta para el organizador si activa Yako dentro de la ventana de N días.
 - **Panel del aliado:** academias participantes, cuántas usan Yako, referidas, créditos, y cuánto le falta para que su torneo salga gratis.
 

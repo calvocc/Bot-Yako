@@ -30,6 +30,7 @@ import { claveSoloLectura, MembresiasService } from '../identidad/membresias.ser
 import { normalizarCodigo } from '../invitaciones/invitaciones.service';
 import { hoyLocal, sumarDias } from '../partidos/fechas';
 import { AliadosService } from './aliados.service';
+import { reevaluarCobrosDeAcademiaEn } from './aliados/cobros';
 import { CalendarioService } from './calendario.service';
 import {
   DIAS_PRUEBA_INVITADA,
@@ -667,6 +668,10 @@ export class AcademiaInvitadaService {
           usuarioId,
         });
       }
+
+      // Ya es academia cliente: cuenta para la regla de gratis de los torneos de
+      // organizador donde tiene equipos confirmados.
+      await reevaluarCobrosDeAcademiaEn(tx, academiaId, this.aliados.parametros());
 
       return {
         academiaId,
