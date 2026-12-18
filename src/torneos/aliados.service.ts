@@ -24,6 +24,12 @@ import { leerParametros } from '../facturacion/cuentas.repo';
 import { MembresiasService } from '../identidad/membresias.service';
 import type { DocumentoPdf } from '../pdf/documento';
 import {
+  contarAcademiasClienteEn,
+  contarReferidasActivadasEn,
+  parametrosAliadosDe,
+  reevaluarCobroTorneoEn,
+} from './aliados/cobros';
+import {
   documentoComprobanteInscripcion,
   esAcademiaClienteYako,
   evaluarTorneoAliado,
@@ -112,6 +118,12 @@ export interface PanelAliadoVista {
   }[];
 }
 
+const MOTIVO_GRATIS: Record<string, string> = {
+  precio_cero: 'el precio del torneo es 0',
+  academias_cliente: 'tiene suficientes academias cliente de Yako confirmadas',
+  referidas_activadas: 'tiene suficientes academias referidas que activaron Yako',
+};
+
 /**
  * Entrega 4D (`docs/plan-torneos-saas.md` §4.1, §11 y §13):
  * organizadores independientes (aliados), cobro por torneo, regla de torneo gratis,
@@ -127,14 +139,7 @@ export class AliadosService {
   ) {}
 
   parametros(): ParametrosAliados {
-    return {
-      precioTorneo: this.config.get('TORNEO_PRECIO_ORGANIZADOR'),
-      minAcademiasClienteGratis: this.config.get('TORNEO_GRATIS_MIN_CLIENTES'),
-      minReferidasActivadasGratis: this.config.get('TORNEO_GRATIS_MIN_REFERIDAS'),
-      creditosPorReferida: this.config.get('TORNEO_CREDITOS_POR_REFERIDA'),
-      creditosCostoTorneo: this.config.get('TORNEO_CREDITOS_COSTO'),
-      ventanaReferidosDias: this.config.get('TORNEO_VENTANA_REFERIDOS_DIAS'),
-    };
+    return parametrosAliadosDe(this.config);
   }
 
   async crearOrganizador(
@@ -476,7 +481,7 @@ export class AliadosService {
     await this.exigirMiembro(usuarioId, organizadorId);
     const params = this.parametros();
 
-    return this.db.db.transaction(async (tx) => {
+    const resultado = await this.db.db.transaction(async (tx) => {
       const [org] = await tx
         .select()
         .from(organizadores)
@@ -504,8 +509,8 @@ export class AliadosService {
       }
 
       const [clientesConf, referidasAct] = await Promise.all([
-        this.contarAcademiasClienteEnTx(tx, torneoId),
-        this.contarReferidasActivadasEnVentanaEnTx(tx, torneoId, params.ventanaReferidosDias),
+        contarAcademiasClienteEn(tx, torneoId),
+        contarReferidasActivadasEn(tx, torneoId, params.ventanaReferidosDias),
       ]);
       const evaluacion = evaluarTorneoAliado({
         montoTorneo: cobro.monto,
@@ -525,9 +530,8 @@ export class AliadosService {
             actualizadoEn: new Date(),
           })
           .where(eq(organizadorCobrosTorneo.id, cobro.id));
-        throw new ConflictException(
-          'Este torneo ya califica gratis por la regla de aliados; no necesitas gastar créditos',
-        );
+        // Se responde 409 fuera de la transacción: lanzar aquí desharía el paso a `gratis`.
+        return { yaGratis: true as const };
       }
 
       if (org.creditos < params.creditosCostoTorneo) {
@@ -571,6 +575,13 @@ export class AliadosService {
         pagadoEn: ahora.toISOString(),
       };
     });
+
+    if ('yaGratis' in resultado) {
+      throw new ConflictException(
+        'Este torneo ya califica gratis por la regla de aliados; no necesitas gastar créditos',
+      );
+    }
+    return resultado;
   }
 
   /**
@@ -630,30 +641,8 @@ export class AliadosService {
       .set({ creditos: sql`${organizadores.creditos} + ${params.creditosPorReferida}` })
       .where(eq(organizadores.id, organizadorId));
 
-    // Si el torneo de origen estaba pendiente y ya cumple referidas activadas en ventana, pasa a gratis.
-    const [cobro] = await tx
-      .select({ id: organizadorCobrosTorneo.id, estado: organizadorCobrosTorneo.estado })
-      .from(organizadorCobrosTorneo)
-      .where(eq(organizadorCobrosTorneo.torneoId, torneo.id))
-      .for('update');
-
-    if (cobro?.estado === 'pendiente') {
-      const totalReferidas = await this.contarReferidasActivadasEnVentanaEnTx(
-        tx,
-        torneo.id,
-        params.ventanaReferidosDias,
-      );
-      if (totalReferidas >= params.minReferidasActivadasGratis) {
-        await tx
-          .update(organizadorCobrosTorneo)
-          .set({
-            estado: 'gratis',
-            motivoGratis: 'referidas_activadas',
-            actualizadoEn: new Date(),
-          })
-          .where(eq(organizadorCobrosTorneo.id, cobro.id));
-      }
-    }
+    // Si el torneo ya cumple la regla de gratis, pasa a gratis.
+    await reevaluarCobroTorneoEn(tx, torneo.id, params);
 
     return params.creditosPorReferida;
   }
@@ -669,7 +658,15 @@ export class AliadosService {
     const ref = referencia.trim();
     if (!ref) throw new BadRequestException('Escribe la referencia del pago');
 
-    return this.db.db.transaction(async (tx) => {
+    const resultado = await this.db.db.transaction(async (tx) => {
+      // Primero la regla de gratis: si ya califica, no se cobra (el paso a
+      // gratis se guarda y el aviso sale después de la transacción).
+      const reevaluado = await reevaluarCobroTorneoEn(tx, torneoId, this.parametros());
+      if (!reevaluado) throw new NotFoundException('Cobro de torneo no encontrado');
+      if (reevaluado.estado === 'gratis' && reevaluado.motivoGratis) {
+        return { gratisPor: reevaluado.motivoGratis };
+      }
+
       const [cobro] = await tx
         .select()
         .from(organizadorCobrosTorneo)
@@ -709,6 +706,13 @@ export class AliadosService {
 
       return { torneoId, estado: 'pagado_manual' as const, referenciaPago: ref };
     });
+
+    if ('gratisPor' in resultado) {
+      throw new ConflictException(
+        `No se cobra: este torneo ya califica gratis (${MOTIVO_GRATIS[resultado.gratisPor ?? ''] ?? resultado.gratisPor})`,
+      );
+    }
+    return resultado;
   }
 
   /**
@@ -819,7 +823,8 @@ export class AliadosService {
       monto: fila.valor,
       fecha: fila.pagadoEn,
       medio: fila.medio,
-      referencia: fila.nota,
+      // La nota del pago es del organizador: la academia participante no la ve.
+      referencia: esStaffTorneo ? fila.nota : null,
       valorInscripcion: fila.valorInscripcion,
       totalPagado: suma?.total ?? fila.valor,
     });
@@ -847,47 +852,5 @@ export class AliadosService {
 
     if (!fila) throw new NotFoundException('Cuenta de organizador no encontrada');
     return fila;
-  }
-
-  private async contarAcademiasClienteEnTx(tx: EjecutorDb, torneoId: string): Promise<number> {
-    const filas = await tx
-      .select({
-        academiaId: torneoInscripciones.academiaId,
-        estadoCuenta: cuentasAcademia.estado,
-      })
-      .from(torneoInscripciones)
-      .innerJoin(torneoCategorias, eq(torneoCategorias.id, torneoInscripciones.categoriaId))
-      .leftJoin(cuentasAcademia, eq(cuentasAcademia.academiaId, torneoInscripciones.academiaId))
-      .where(
-        and(eq(torneoCategorias.torneoId, torneoId), eq(torneoInscripciones.estado, 'confirmada')),
-      );
-
-    const unicas = new Set<string>();
-    for (const f of filas) {
-      if (f.academiaId && esAcademiaClienteYako(f.estadoCuenta)) unicas.add(f.academiaId);
-    }
-    return unicas.size;
-  }
-
-  private async contarReferidasActivadasEnVentanaEnTx(
-    tx: EjecutorDb,
-    torneoId: string,
-    ventanaDias: number,
-  ): Promise<number> {
-    const filas = await tx
-      .select({
-        creadoEn: torneoReferidos.creadoEn,
-        activadaEn: torneoReferidos.activadaEn,
-      })
-      .from(torneoReferidos)
-      .where(and(eq(torneoReferidos.torneoId, torneoId), eq(torneoReferidos.estado, 'activada')));
-
-    let total = 0;
-    for (const f of filas) {
-      if (f.activadaEn && referidoDentroDeVentana(f.creadoEn, f.activadaEn, ventanaDias)) {
-        total += 1;
-      }
-    }
-    return total;
   }
 }

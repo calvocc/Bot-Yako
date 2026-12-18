@@ -43,6 +43,7 @@ import {
   type OrigenFechas,
 } from './calendario/disponibilidad';
 import { textos } from '../textos/torneos';
+import { anularCobroTorneoEn, parametrosAliadosDe, reevaluarCobroTorneoEn } from './aliados/cobros';
 import { type Compartir, compartirInvitacion } from './compartir';
 import {
   avisoDeInscritos,
@@ -596,16 +597,9 @@ export class TorneosService {
         .where(eq(torneos.id, torneoId))
         .returning();
 
+      // Al cancelar se anula el cobro de Yako y, si se pagó con créditos, se devuelven.
       if (actualizado.estado === 'cancelado' && actualizado.organizadorId) {
-        await tx
-          .update(organizadorCobrosTorneo)
-          .set({ estado: 'anulado', actualizadoEn: new Date() })
-          .where(
-            and(
-              eq(organizadorCobrosTorneo.torneoId, torneoId),
-              eq(organizadorCobrosTorneo.estado, 'pendiente'),
-            ),
-          );
+        await anularCobroTorneoEn(tx, torneoId, usuarioId);
       }
 
       return actualizado;
@@ -1106,7 +1100,7 @@ export class TorneosService {
     inscripcionId: string,
     datos: { estado?: EstadoInscripcion; siembra?: number | null },
   ) {
-    await this.exigir(usuarioId, torneoId, 'staff', true);
+    const { torneo } = await this.exigir(usuarioId, torneoId, 'staff', true);
     return this.db.db.transaction(async (tx) => {
       const { c: cat } = await this.inscripcion(torneoId, inscripcionId, tx);
       // Bloquea la categoría (dos confirmaciones a la vez no pasan el cupo) y
@@ -1162,6 +1156,10 @@ export class TorneosService {
         })
         .where(eq(torneoInscripciones.id, i.id))
         .returning();
+      // Confirmar un equipo puede volver gratis el torneo de un organizador aliado.
+      if (torneo.organizadorId && fila.estado !== i.estado) {
+        await reevaluarCobroTorneoEn(tx, torneoId, parametrosAliadosDe(this.config));
+      }
       return {
         id: fila.id,
         estado: fila.estado,

@@ -7,7 +7,14 @@ import { SesionesService } from '../src/api/sesiones.service';
 import { AppModule } from '../src/app.module';
 import { AuthService } from '../src/auth/auth.service';
 import { DbService } from '../src/db/db.service';
-import { torneos, usuarios } from '../src/db/schema';
+import {
+  organizadorCobrosTorneo,
+  organizadores,
+  torneoInscripciones,
+  torneos,
+  usuarios,
+} from '../src/db/schema';
+import { TypedConfigService } from '../src/config/config.service';
 import { AliadosService } from '../src/torneos/aliados.service';
 
 /**
@@ -35,6 +42,8 @@ describe('Campeonatos: organizadores aliados, créditos, cobro por torneo y PDF 
   let tokenAjeno: string;
 
   const usuariosCreados: string[] = [];
+  /** Academia que activó Yako en la primera prueba (ya es cliente). */
+  let academiaCliente: string;
 
   const get = (ruta: string, token: string) =>
     request(app.getHttpServer() as Server)
@@ -231,6 +240,7 @@ describe('Campeonatos: organizadores aliados, créditos, cobro por torneo y PDF 
       await enviar('post', `/academias/${inv1.academia.id}/activar-yako`, tokenInv1).expect(200)
     ).body as { creditosAcreditados: number };
     expect(act1.creditosAcreditados).toBe(1);
+    academiaCliente = inv1.academia.id;
 
     await enviar(
       'post',
@@ -250,6 +260,26 @@ describe('Campeonatos: organizadores aliados, créditos, cobro por torneo y PDF 
       `/organizadores/${org.id}/torneos/${t1.id}/canjear-creditos`,
       tokenOrg,
     ).expect(409);
+
+    // Si el cobro de T1 sigue pendiente (aún no se promovió), el canje responde 409 sin
+    // gastar créditos y deja T1 como `gratis` (el cambio no se deshace con el error).
+    await db.db
+      .update(organizadorCobrosTorneo)
+      .set({ estado: 'pendiente', motivoGratis: null })
+      .where(eq(organizadorCobrosTorneo.torneoId, t1.id));
+    await enviar(
+      'post',
+      `/organizadores/${org.id}/torneos/${t1.id}/canjear-creditos`,
+      tokenOrg,
+    ).expect(409);
+    const [cobroT1] = await db.db
+      .select({
+        estado: organizadorCobrosTorneo.estado,
+        motivo: organizadorCobrosTorneo.motivoGratis,
+      })
+      .from(organizadorCobrosTorneo)
+      .where(eq(organizadorCobrosTorneo.torneoId, t1.id));
+    expect(cobroT1).toEqual({ estado: 'gratis', motivo: 'referidas_activadas' });
 
     // 7. Canjear los 2 créditos en T2 -> estado `pagado_creditos` y saldo 0 créditos.
     const canjeT2 = (
@@ -327,5 +357,113 @@ describe('Campeonatos: organizadores aliados, créditos, cobro por torneo y PDF 
     await expect(aliadosService.registrarPagoManualTorneo(t5.id, 'TRF-YAKO-4D-99')).rejects.toThrow(
       ConflictException,
     );
+
+    // 10. La nota del pago solo la ve el organizador: el comprobante de la academia no la trae.
+    const filasPago = async (usuarioId: string) => {
+      const doc = await aliadosService.comprobantePagoInscripcion(
+        usuarioId,
+        t1.id,
+        inscripcion1Id,
+        pago1.id,
+      );
+      const bloque = doc?.bloques[0] as { filas: string[][] } | undefined;
+      return bloque?.filas.map((f) => f[0]) ?? [];
+    };
+    expect(await filasPago(usuarioOrg)).toContain('Referencia');
+    expect(await filasPago(usuarioInv1)).not.toContain('Referencia');
+
+    // 11. Cancelar T2 (pagado con 2 créditos) devuelve los créditos y anula el cobro.
+    await enviar('patch', `/torneos/${t2.id}`, tokenOrg, { estado: 'cancelado' }).expect(200);
+    const tras = (await get(`/organizadores/${org.id}/aliado`, tokenOrg).expect(200)).body as {
+      organizador: { creditos: number };
+      torneos: { id: string; cobro: { estado: string } }[];
+      movimientos: { delta: number; motivo: string; torneoId: string | null }[];
+    };
+    expect(tras.organizador.creditos).toBe(2);
+    expect(tras.torneos.find((t) => t.id === t2.id)?.cobro.estado).toBe('anulado');
+    expect(tras.movimientos).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ delta: 2, motivo: 'ajuste_manual', torneoId: t2.id }),
+      ]),
+    );
+    // Un torneo cancelado no se vuelve a cancelar: los créditos no se devuelven dos veces.
+    await enviar('patch', `/torneos/${t2.id}`, tokenOrg, { estado: 'cancelado' }).expect(409);
+    const [{ creditos }] = await db.db
+      .select({ creditos: organizadores.creditos })
+      .from(organizadores)
+      .where(eq(organizadores.id, org.id));
+    expect(creditos).toBe(2);
+  });
+
+  it('el torneo pasa solo a gratis al confirmar equipos, y el pago manual no cobra si ya califica', async () => {
+    const config = app.get(TypedConfigService);
+    const original = config.get.bind(config);
+    const minClientes = (n: number) =>
+      jest
+        .spyOn(config, 'get')
+        .mockImplementation((clave: string) =>
+          clave === 'TORNEO_GRATIS_MIN_CLIENTES' ? n : original(clave as never),
+        );
+
+    const org = (
+      await enviar('post', '/organizadores', tokenOrg, { nombre: 'ALI4D Liga Sur' }).expect(201)
+    ).body as { id: string };
+    const nuevoTorneo = async (nombre: string) => {
+      const t = (
+        await enviar('post', '/torneos', tokenOrg, { organizadorId: org.id, nombre }).expect(201)
+      ).body as { id: string };
+      const cat = (
+        await enviar('post', `/torneos/${t.id}/categorias`, tokenOrg, { nombre: 'Sub-12' }).expect(
+          201,
+        )
+      ).body as { id: string };
+      const [ins] = await db.db
+        .insert(torneoInscripciones)
+        .values({
+          categoriaId: cat.id,
+          academiaId: academiaCliente,
+          nombreEquipo: 'Halcones',
+          origen: 'enlace_abierto',
+        })
+        .returning({ id: torneoInscripciones.id });
+      return { id: t.id, inscripcionId: ins.id };
+    };
+    const estadoCobro = async (torneoId: string) =>
+      (
+        await db.db
+          .select({
+            estado: organizadorCobrosTorneo.estado,
+            motivo: organizadorCobrosTorneo.motivoGratis,
+          })
+          .from(organizadorCobrosTorneo)
+          .where(eq(organizadorCobrosTorneo.torneoId, torneoId))
+      )[0];
+
+    try {
+      // Con mínimo 1 academia cliente, confirmar el equipo lo vuelve gratis al instante.
+      minClientes(1);
+      const t7 = await nuevoTorneo('ALI4D Copa Automática');
+      expect(await estadoCobro(t7.id)).toEqual({ estado: 'pendiente', motivo: null });
+      await enviar('patch', `/torneos/${t7.id}/inscripciones/${t7.inscripcionId}`, tokenOrg, {
+        estado: 'confirmada',
+      }).expect(200);
+      expect(await estadoCobro(t7.id)).toEqual({ estado: 'gratis', motivo: 'academias_cliente' });
+
+      // Confirmado con el mínimo en 5 sigue pendiente; si después califica, el pago manual
+      // no se registra: avisa y lo deja gratis.
+      minClientes(5);
+      const t8 = await nuevoTorneo('ALI4D Copa Sin Cobro');
+      await enviar('patch', `/torneos/${t8.id}/inscripciones/${t8.inscripcionId}`, tokenOrg, {
+        estado: 'confirmada',
+      }).expect(200);
+      expect((await estadoCobro(t8.id)).estado).toBe('pendiente');
+      minClientes(1);
+      await expect(
+        aliadosService.registrarPagoManualTorneo(t8.id, 'TRF-ALI4D-GRATIS'),
+      ).rejects.toThrow(/No se cobra: este torneo ya califica gratis/);
+      expect(await estadoCobro(t8.id)).toEqual({ estado: 'gratis', motivo: 'academias_cliente' });
+    } finally {
+      jest.restoreAllMocks();
+    }
   });
 });
