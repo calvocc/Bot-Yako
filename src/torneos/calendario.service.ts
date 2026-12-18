@@ -6,8 +6,10 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { and, asc, eq, inArray, isNotNull, ne, or, sql } from 'drizzle-orm';
+import { TypedConfigService } from '../config/config.service';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import {
   academias,
@@ -28,6 +30,7 @@ import { NotificadorService } from '../facturacion/notificador.service';
 import { MembresiasService } from '../identidad/membresias.service';
 import { describirFecha } from '../partidos/fechas';
 import { textos } from '../textos/torneos';
+import { enlacePublicoTorneo } from './publico';
 import {
   agendar,
   type Choque,
@@ -104,6 +107,7 @@ export class CalendarioService {
     private readonly torneos: TorneosService,
     private readonly membresias: MembresiasService,
     private readonly notificador: NotificadorService,
+    @Optional() private readonly config?: TypedConfigService,
   ) {}
 
   // ---------- Disponibilidad de canchas ----------
@@ -828,11 +832,14 @@ export class CalendarioService {
           porEquipo.set(l.equipoId, e);
         });
       }
+      const enlace = torneo.paginaPublica
+        ? enlacePublicoTorneo(this.config?.get('PANEL_ORIGEN'), torneo.slugPublico)
+        : null;
       for (const [equipoId, e] of porEquipo) {
         avisos.push({
           equipoId,
-          texto: textos.avisos.publicado(torneo.nombre, e.nombre, e.partidos, e.primero),
-          familias: false,
+          texto: textos.avisos.publicado(torneo.nombre, e.nombre, e.partidos, e.primero, enlace),
+          familias: true,
         });
       }
       return {

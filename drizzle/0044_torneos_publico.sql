@@ -1,0 +1,1 @@
+ALTER TABLE "torneos" ADD COLUMN "mostrar_jugadores_publico" boolean DEFAULT true NOT NULL;

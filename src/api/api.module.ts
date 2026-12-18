@@ -40,6 +40,7 @@ import { PanelService } from './panel.service';
 import { RetencionApiController } from './retencion.controller';
 import { SesionesService } from './sesiones.service';
 import { TorneoInvitacionController } from './torneo-invitacion.controller';
+import { TorneoPublicoController } from './torneo-publico.controller';
 import { TorneosController } from './torneos.controller';
 import { YoController } from './yo.controller';
 
@@ -74,6 +75,7 @@ import { YoController } from './yo.controller';
     InvitadosAuthController,
     TorneosController,
     TorneoInvitacionController,
+    TorneoPublicoController,
     OrganizadoresController,
     OpenApiController,
   ],

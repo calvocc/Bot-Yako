@@ -3,9 +3,12 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { TypedConfigService } from '../config/config.service';
 import type { EventoPartidoCerrado } from '../core/eventos-dominio/eventos-dominio.service';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import {
@@ -25,9 +28,12 @@ import {
   usuarios,
   usuariosTorneos,
 } from '../db/schema';
+import { NotificadorService } from '../facturacion/notificador.service';
 import { MembresiasService } from '../identidad/membresias.service';
+import { textos } from '../textos/torneos';
 import { etapaDeTorneo } from './calendario';
 import { formatoSchema } from './formato';
+import { enlacePublicoTorneo } from './publico';
 import {
   calcularFiguras,
   calcularGoleadores,
@@ -79,11 +85,15 @@ export interface PlanillaPlanilleroEntrada {
  */
 @Injectable()
 export class ResultadosService {
+  private readonly logger = new Logger(ResultadosService.name);
+
   constructor(
     private readonly db: DbService,
     private readonly torneos: TorneosService,
     private readonly membresias: MembresiasService,
     private readonly llaves: LlavesService,
+    @Optional() private readonly notificador?: NotificadorService,
+    @Optional() private readonly config?: TypedConfigService,
   ) {}
 
   // ---------- Escucha de cierre de partido (EventosDominio) ----------
@@ -511,7 +521,7 @@ export class ResultadosService {
         ? this.parsearEventos(entrada.eventos)
         : null;
 
-    return this.db.db.transaction(async (tx) => {
+    const resultado = await this.db.db.transaction(async (tx) => {
       const [tp] = await tx
         .select()
         .from(torneoPartidos)
@@ -586,18 +596,38 @@ export class ResultadosService {
       const avance = await this.llaves.avanzarTrasResultadoEnTx(tx, partidoId, usuarioId);
 
       return {
-        id: actualizado.id,
-        estado: actualizado.estado,
-        golesLocal: actualizado.golesLocal,
-        golesVisitante: actualizado.golesVisitante,
-        penalesLocal: actualizado.penalesLocal,
-        penalesVisitante: actualizado.penalesVisitante,
-        fuenteOficial: actualizado.fuenteOficial,
-        aprobadoPor: actualizado.aprobadoPor,
-        aprobadoEn: actualizado.aprobadoEn,
-        avance,
+        respuesta: {
+          id: actualizado.id,
+          estado: actualizado.estado,
+          golesLocal: actualizado.golesLocal,
+          golesVisitante: actualizado.golesVisitante,
+          penalesLocal: actualizado.penalesLocal,
+          penalesVisitante: actualizado.penalesVisitante,
+          fuenteOficial: actualizado.fuenteOficial,
+          aprobadoPor: actualizado.aprobadoPor,
+          aprobadoEn: actualizado.aprobadoEn,
+          avance,
+        },
+        localId: tp.localId,
+        visitanteId: tp.visitanteId,
       };
     });
+
+    const penalesTxt =
+      resultado.respuesta.penalesLocal !== null && resultado.respuesta.penalesVisitante !== null
+        ? `${resultado.respuesta.penalesLocal}–${resultado.respuesta.penalesVisitante}`
+        : null;
+    await this.avisarResultadoAprobado(
+      contexto.torneoId,
+      resultado.localId,
+      resultado.visitanteId,
+      resultado.respuesta.golesLocal as number,
+      resultado.respuesta.golesVisitante as number,
+      false,
+      penalesTxt,
+    );
+
+    return resultado.respuesta;
   }
 
   /**
@@ -619,7 +649,7 @@ export class ResultadosService {
     const golesLocal = entrada.ganador === 'local' ? golesGanador : golesPerdedor;
     const golesVisitante = entrada.ganador === 'visitante' ? golesGanador : golesPerdedor;
 
-    return this.db.db.transaction(async (tx) => {
+    const resultado = await this.db.db.transaction(async (tx) => {
       const [tp] = await tx
         .select()
         .from(torneoPartidos)
@@ -661,15 +691,31 @@ export class ResultadosService {
       const avance = await this.llaves.avanzarTrasResultadoEnTx(tx, partidoId, usuarioId);
 
       return {
-        id: actualizado.id,
-        estado: actualizado.estado,
-        golesLocal: actualizado.golesLocal,
-        golesVisitante: actualizado.golesVisitante,
-        aprobadoPor: actualizado.aprobadoPor,
-        aprobadoEn: actualizado.aprobadoEn,
-        avance,
+        respuesta: {
+          id: actualizado.id,
+          estado: actualizado.estado,
+          golesLocal: actualizado.golesLocal,
+          golesVisitante: actualizado.golesVisitante,
+          aprobadoPor: actualizado.aprobadoPor,
+          aprobadoEn: actualizado.aprobadoEn,
+          avance,
+        },
+        localId: tp.localId,
+        visitanteId: tp.visitanteId,
       };
     });
+
+    await this.avisarResultadoAprobado(
+      contexto.torneoId,
+      resultado.localId,
+      resultado.visitanteId,
+      resultado.respuesta.golesLocal as number,
+      resultado.respuesta.golesVisitante as number,
+      true,
+      null,
+    );
+
+    return resultado.respuesta;
   }
 
   // ---------- Reclamos ----------
@@ -758,6 +804,12 @@ export class ResultadosService {
 
   async tabla(usuarioId: string, torneoId: string, categoriaId?: string) {
     const torneo = await this.exigirAccesoConsulta(usuarioId, torneoId);
+    return this.tablaDeTorneo(torneo, categoriaId);
+  }
+
+  /** Cálculo de tabla reutilizado por `tabla()` y por la página pública. */
+  async tablaDeTorneo(torneo: { id: string; nombre: string }, categoriaId?: string) {
+    const torneoId = torneo.id;
     const cats = await this.categoriasDe(torneoId, categoriaId);
     const catIds = cats.map((c) => c.id);
     if (catIds.length === 0) return { torneo, categorias: [] };
@@ -868,8 +920,13 @@ export class ResultadosService {
 
   async goleadores(usuarioId: string, torneoId: string, categoriaId?: string) {
     const torneo = await this.exigirAccesoConsulta(usuarioId, torneoId);
+    return this.goleadoresDeTorneo(torneo, categoriaId);
+  }
+
+  /** Cálculo de goleadores reutilizado por `goleadores()` y por la página pública. */
+  async goleadoresDeTorneo(torneo: { id: string; nombre: string }, categoriaId?: string) {
     const { cats, partidosPorCat, nombresPorCat } = await this.datosEstadisticas(
-      torneoId,
+      torneo.id,
       categoriaId,
     );
 
@@ -888,8 +945,13 @@ export class ResultadosService {
 
   async valla(usuarioId: string, torneoId: string, categoriaId?: string) {
     const torneo = await this.exigirAccesoConsulta(usuarioId, torneoId);
+    return this.vallaDeTorneo(torneo, categoriaId);
+  }
+
+  /** Cálculo de valla menos vencida y figuras reutilizado por `valla()` y por la página pública. */
+  async vallaDeTorneo(torneo: { id: string; nombre: string }, categoriaId?: string) {
     const { cats, partidosPorCat, nombresPorCat, arquerosPorCat } = await this.datosEstadisticas(
-      torneoId,
+      torneo.id,
       categoriaId,
     );
 
@@ -909,6 +971,73 @@ export class ResultadosService {
         };
       }),
     };
+  }
+
+  private async avisarResultadoAprobado(
+    torneoId: string,
+    localId: string,
+    visitanteId: string,
+    golesLocal: number,
+    golesVisitante: number,
+    esWalkover: boolean,
+    penales: string | null,
+  ): Promise<void> {
+    if (!this.notificador) return;
+    try {
+      const [[torneo], lados] = await Promise.all([
+        this.db.db
+          .select({
+            nombre: torneos.nombre,
+            paginaPublica: torneos.paginaPublica,
+            slugPublico: torneos.slugPublico,
+          })
+          .from(torneos)
+          .where(eq(torneos.id, torneoId))
+          .limit(1),
+        this.db.db
+          .select({
+            id: torneoInscripciones.id,
+            nombreEquipo: torneoInscripciones.nombreEquipo,
+            equipoId: torneoInscripciones.equipoId,
+          })
+          .from(torneoInscripciones)
+          .where(inArray(torneoInscripciones.id, [localId, visitanteId])),
+      ]);
+      if (!torneo) return;
+
+      const local = lados.find((l) => l.id === localId);
+      const visitante = lados.find((l) => l.id === visitanteId);
+      const enlace = torneo.paginaPublica
+        ? enlacePublicoTorneo(this.config?.get('PANEL_ORIGEN'), torneo.slugPublico)
+        : null;
+      const texto = textos.avisos.resultadoAprobado(
+        torneo.nombre,
+        local?.nombreEquipo ?? 'Local',
+        visitante?.nombreEquipo ?? 'Visitante',
+        golesLocal,
+        golesVisitante,
+        esWalkover,
+        penales,
+        enlace,
+      );
+
+      const equipoIds = [
+        ...new Set(lados.map((l) => l.equipoId).filter((id): id is string => Boolean(id))),
+      ];
+      for (const equipoId of equipoIds) {
+        await this.notificador.avisarEquipo(equipoId, texto);
+        const personasIds = await this.notificador.personasDelEquipo(equipoId);
+        if (personasIds.length > 0) {
+          await this.notificador.avisarTutoresVarios(
+            personasIds.map((personaId) => ({ personaId, texto })),
+          );
+        }
+      }
+    } catch (error) {
+      this.logger.warn(
+        `No pude enviar el aviso de resultado aprobado del torneo ${torneoId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   // ---------- Helpers internos ----------

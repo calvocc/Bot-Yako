@@ -21,6 +21,7 @@ import { renderizarPdf } from '../pdf/render';
 import { AutorizacionesService } from '../retencion/autorizaciones.service';
 import { EncuestasService } from '../retencion/encuestas.service';
 import { AcademiaInvitadaService } from '../torneos/invitada.service';
+import { TorneoPublicoService } from '../torneos/publico.service';
 import { AutenticadoGuard, Sesion } from './autenticado.guard';
 import { ComunicadosService } from './comunicados.service';
 import {
@@ -55,7 +56,16 @@ export class FamiliaController {
     private readonly autorizaciones: AutorizacionesService,
     private readonly encuestas: EncuestasService,
     @Optional() private readonly invitada?: AcademiaInvitadaService,
+    @Optional() private readonly torneosPublico?: TorneoPublicoService,
   ) {}
+
+  @Get('torneos')
+  async torneos(@Sesion() sesion: SesionActiva) {
+    const lista = this.torneosPublico
+      ? await this.torneosPublico.torneosDeFamilia(padre(sesion))
+      : [];
+    return { torneos: lista };
+  }
 
   @Get('hijos')
   async hijos(@Sesion() sesion: SesionActiva) {

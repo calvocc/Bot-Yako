@@ -16,12 +16,48 @@ const cuando = (fecha: string | null, hora: string | null, lugar?: string | null
 
 export const textos = {
   avisos: {
-    publicado: (torneo: string, equipo: string, partidos: number, primero: string | null) =>
+    publicado: (
+      torneo: string,
+      equipo: string,
+      partidos: number,
+      primero: string | null,
+      enlacePublico?: string | null,
+    ) =>
       [
         `🏆 ${torneo}: se publicó el calendario de ${equipo}.`,
         `${partidos} partido(s) agendado(s).${primero ? ` El primero: ${primero}.` : ''}`,
-        'Míralo con /torneo.',
+        enlacePublico ? `Ver torneo: ${enlacePublico}` : 'Míralo con /torneo.',
       ].join('\n'),
+    resultadoAprobado: (
+      torneo: string,
+      local: string,
+      visitante: string,
+      gl: number,
+      gv: number,
+      esWalkover: boolean,
+      penales?: string | null,
+      enlacePublico?: string | null,
+    ) =>
+      [
+        esWalkover
+          ? `⚖️ ${torneo}: resultado oficial (walkover)`
+          : `✅ ${torneo}: resultado oficial aprobado`,
+        `${local} ${gl}–${gv} ${visitante}${penales ? ` (penales ${penales})` : ''}.`,
+        ...(enlacePublico
+          ? [`Tabla y llaves: ${enlacePublico}`]
+          : ['Consulta la tabla con /torneo.']),
+      ].join('\n'),
+    recordatorioPorAprobar: (torneo: string, porAprobar: number, enReclamo: number) => {
+      const partes = [
+        porAprobar > 0 ? `${porAprobar} por aprobar` : null,
+        enReclamo > 0 ? `${enReclamo} en reclamo` : null,
+      ].filter(Boolean);
+      return [
+        `⏱️ Recordatorio · ${torneo}`,
+        `Tienes ${partes.join(' y ')} hace más de 48 horas.`,
+        'Revísalos con /torneoaprobar o desde el panel web.',
+      ].join('\n');
+    },
     movido: (torneo: string, equipo: string, rival: string, antes: string, ahora: string) =>
       [
         `📅 ${torneo}: cambió el partido de ${equipo} contra ${rival}.`,
