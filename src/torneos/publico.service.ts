@@ -113,7 +113,7 @@ export class TorneoPublicoService {
 
   async obtenerPorSlug(slug: string, categoriaId?: string) {
     const limpio = slug.trim();
-    if (!limpio) throw new NotFoundException('Torneo no encontrado');
+    if (!limpio || limpio.length > 80) throw new NotFoundException('Torneo no encontrado');
 
     const [torneo] = await this.db.db
       .select()
@@ -264,9 +264,11 @@ export class TorneoPublicoService {
     }
 
     const maxRondaPorFase = new Map<string, number>();
+    const faseTieneVuelta = new Set<string>();
     for (const p of partidosFilas) {
       const prev = maxRondaPorFase.get(p.faseId) ?? 0;
       if (p.ronda > prev) maxRondaPorFase.set(p.faseId, p.ronda);
+      if (p.vuelta) faseTieneVuelta.add(p.faseId);
     }
 
     const partidos: PartidoPublicoVista[] = partidosFilas.map((p) => {
@@ -280,6 +282,14 @@ export class TorneoPublicoService {
           ? 'programado'
           : 'pendiente_equipos';
 
+      const maxRonda = maxRondaPorFase.get(p.faseId) ?? p.ronda;
+      const esTercerPuesto = p.etiquetaLocal?.toLowerCase().includes('perdedor') ?? false;
+      const idaVuelta =
+        fase.tipo === 'llaves' &&
+        !esTercerPuesto &&
+        p.ronda < maxRonda &&
+        faseTieneVuelta.has(p.faseId);
+
       return {
         id: p.id,
         categoriaId: fase.categoriaId,
@@ -289,10 +299,10 @@ export class TorneoPublicoService {
           copaNombre: fase.copaNombre,
           grupo: p.grupoId ? (grupoPorId.get(p.grupoId) ?? null) : null,
           ronda: p.ronda,
-          rondas: maxRondaPorFase.get(p.faseId) ?? p.ronda,
-          tercerPuesto: p.etiquetaLocal?.toLowerCase().includes('perdedor') ?? false,
+          rondas: maxRonda,
+          tercerPuesto: esTercerPuesto,
           vuelta: p.vuelta,
-          idaVuelta: p.vuelta,
+          idaVuelta,
         }),
         tipoFase: fase.tipo,
         copa: fase.copaNombre,
@@ -506,6 +516,14 @@ export class TorneoPublicoService {
       porTorneo.set(f.torneoId, actual);
     }
 
+    const maxRondaFam = new Map<string, number>();
+    const vueltaFam = new Set<string>();
+    for (const row of partidosFilas) {
+      const prev = maxRondaFam.get(row.p.faseId) ?? 0;
+      if (row.p.ronda > prev) maxRondaFam.set(row.p.faseId, row.p.ronda);
+      if (row.p.vuelta) vueltaFam.add(row.p.faseId);
+    }
+
     for (const row of partidosFilas) {
       const { p } = row;
       const esNuestro =
@@ -515,15 +533,23 @@ export class TorneoPublicoService {
       const vista = porTorneo.get(row.torneoId);
       if (!vista) continue;
 
+      const maxRonda = maxRondaFam.get(p.faseId) ?? p.ronda;
+      const esTercerPuesto = p.etiquetaLocal?.toLowerCase().includes('perdedor') ?? false;
+      const idaVuelta =
+        row.faseTipo === 'llaves' &&
+        !esTercerPuesto &&
+        p.ronda < maxRonda &&
+        vueltaFam.has(p.faseId);
+
       const etapa = etapaDeTorneo({
         tipo: row.faseTipo,
         copaNombre: row.copaNombre,
         grupo: row.grupoNombre,
         ronda: p.ronda,
-        rondas: p.ronda,
-        tercerPuesto: p.etiquetaLocal?.toLowerCase().includes('perdedor') ?? false,
+        rondas: maxRonda,
+        tercerPuesto: esTercerPuesto,
         vuelta: p.vuelta,
-        idaVuelta: p.vuelta,
+        idaVuelta,
       });
       const local =
         (p.localId ? nombrePorInsc.get(p.localId) : null) ?? p.etiquetaLocal ?? 'Por definir';
@@ -549,7 +575,7 @@ export class TorneoPublicoService {
           penalesVisitante: p.penalesVisitante,
           estado: p.estado as 'confirmado' | 'walkover',
         };
-      } else if (!vista.proximoPartido && p.fecha) {
+      } else if (!vista.proximoPartido && p.estado === 'programado' && p.fecha) {
         vista.proximoPartido = {
           fecha: p.fecha,
           hora: hhmm(p.hora),
