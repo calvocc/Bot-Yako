@@ -930,11 +930,10 @@ describe('Campeonatos: pasos 1 y 2 (e2e)', () => {
         accion: 'pagar',
         pago: { medio: 'transferencia', pagadoEn: '2027-01-10', nota: ' Consignación ' },
       }).expect(200);
-      expect(b(r) as unknown as LoteR).toMatchObject({
-        aplicadas: ids('Alfa', 'Beta'),
-        saltadas: [],
-        totalPagado: 170000,
-      });
+      // Las invitaciones se crean juntas: el orden de la respuesta no está garantizado.
+      const pagado = b(r) as unknown as LoteR;
+      expect([...pagado.aplicadas].sort()).toEqual(ids('Alfa', 'Beta').sort());
+      expect(pagado).toMatchObject({ saltadas: [], totalPagado: 170000 });
       const otra = await lote(tokenAdmin, {
         inscripcionIds: ids('Alfa', 'Gama'),
         accion: 'pagar',
