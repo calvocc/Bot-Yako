@@ -574,27 +574,31 @@ export class TorneosService {
     if (empezo && (datos.estado === 'borrador' || datos.estado === 'inscripcion')) {
       throw new ConflictException('El torneo ya empezó');
     }
-    const [fila] = await this.db.db
-      .update(torneos)
-      .set({
-        ...datos,
-        nombre: datos.nombre?.trim(),
-        actualizadoEn: new Date(),
-      })
-      .where(eq(torneos.id, torneoId))
-      .returning();
+    const fila = await this.db.db.transaction(async (tx) => {
+      const [actualizado] = await tx
+        .update(torneos)
+        .set({
+          ...datos,
+          nombre: datos.nombre?.trim(),
+          actualizadoEn: new Date(),
+        })
+        .where(eq(torneos.id, torneoId))
+        .returning();
 
-    if (fila.estado === 'cancelado' && fila.organizadorId) {
-      await this.db.db
-        .update(organizadorCobrosTorneo)
-        .set({ estado: 'anulado', actualizadoEn: new Date() })
-        .where(
-          and(
-            eq(organizadorCobrosTorneo.torneoId, torneoId),
-            eq(organizadorCobrosTorneo.estado, 'pendiente'),
-          ),
-        );
-    }
+      if (actualizado.estado === 'cancelado' && actualizado.organizadorId) {
+        await tx
+          .update(organizadorCobrosTorneo)
+          .set({ estado: 'anulado', actualizadoEn: new Date() })
+          .where(
+            and(
+              eq(organizadorCobrosTorneo.torneoId, torneoId),
+              eq(organizadorCobrosTorneo.estado, 'pendiente'),
+            ),
+          );
+      }
+
+      return actualizado;
+    });
 
     return this.vistaTorneo(fila);
   }

@@ -78,12 +78,14 @@ export function evaluarTorneoAliado(entrada: {
   } = entrada;
 
   let motivoGratis: MotivoGratisTorneo | null = null;
-  if (montoTorneo === 0) {
-    motivoGratis = 'precio_cero';
-  } else if (academiasClienteConfirmadas >= parametros.minAcademiasClienteGratis) {
-    motivoGratis = 'academias_cliente';
-  } else if (referidasActivadasEnVentana >= parametros.minReferidasActivadasGratis) {
-    motivoGratis = 'referidas_activadas';
+  if (estadoCobro !== 'anulado') {
+    if (montoTorneo === 0) {
+      motivoGratis = 'precio_cero';
+    } else if (academiasClienteConfirmadas >= parametros.minAcademiasClienteGratis) {
+      motivoGratis = 'academias_cliente';
+    } else if (referidasActivadasEnVentana >= parametros.minReferidasActivadasGratis) {
+      motivoGratis = 'referidas_activadas';
+    }
   }
 
   const cumpleReglaGratis = motivoGratis !== null;
@@ -108,7 +110,8 @@ export function evaluarTorneoAliado(entrada: {
       (referidasActivadasEnVentana / Math.max(1, parametros.minReferidasActivadasGratis)) * 100,
     ),
   );
-  const progresoPorcentaje = cumpleReglaGratis ? 100 : Math.max(pctClientes, pctReferidas);
+  const progresoPorcentaje =
+    cumpleReglaGratis || estadoCobro === 'gratis' ? 100 : Math.max(pctClientes, pctReferidas);
 
   const yaSaldado =
     estadoCobro === 'gratis' ||

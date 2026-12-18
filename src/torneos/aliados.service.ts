@@ -303,8 +303,19 @@ export class AliadosService {
         .limit(30),
     ]);
 
+    const referidoIds = referidosFilas.map((r) => r.id);
+    const creditosReferidosFilas = referidoIds.length
+      ? await this.db.db
+          .select({
+            referidoId: organizadorCreditosMovimientos.referidoId,
+            delta: organizadorCreditosMovimientos.delta,
+          })
+          .from(organizadorCreditosMovimientos)
+          .where(inArray(organizadorCreditosMovimientos.referidoId, referidoIds))
+      : [];
+
     const creditosPorReferido = new Map<string, number>();
-    for (const m of movimientosFilas) {
+    for (const m of creditosReferidosFilas) {
       if (m.referidoId && m.delta > 0) {
         creditosPorReferido.set(
           m.referidoId,
@@ -654,7 +665,6 @@ export class AliadosService {
   async registrarPagoManualTorneo(
     torneoId: string,
     referencia: string,
-    registradoPor?: string,
   ): Promise<{ torneoId: string; estado: 'pagado_manual'; referenciaPago: string }> {
     const ref = referencia.trim();
     if (!ref) throw new BadRequestException('Escribe la referencia del pago');
@@ -670,6 +680,15 @@ export class AliadosService {
         throw new ConflictException(`El cobro ya está en estado ${cobro.estado}`);
       }
 
+      const [duplicada] = await tx
+        .select({ id: organizadorCobrosTorneo.id })
+        .from(organizadorCobrosTorneo)
+        .where(eq(organizadorCobrosTorneo.referenciaPago, ref))
+        .limit(1);
+      if (duplicada) {
+        throw new ConflictException('Ya existe un pago registrado con esa referencia');
+      }
+
       const ahora = new Date();
       await tx
         .update(organizadorCobrosTorneo)
@@ -681,12 +700,12 @@ export class AliadosService {
         })
         .where(eq(organizadorCobrosTorneo.id, cobro.id));
 
-      if (registradoPor) {
-        await tx
-          .update(organizadores)
-          .set({ estado: 'activo' })
-          .where(eq(organizadores.id, cobro.organizadorId));
-      }
+      await tx
+        .update(organizadores)
+        .set({ estado: 'activo' })
+        .where(
+          and(eq(organizadores.id, cobro.organizadorId), eq(organizadores.estado, 'solo_lectura')),
+        );
 
       return { torneoId, estado: 'pagado_manual' as const, referenciaPago: ref };
     });

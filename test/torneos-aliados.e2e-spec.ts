@@ -1,10 +1,11 @@
 import type { Server } from 'node:http';
-import { type INestApplication, ValidationPipe } from '@nestjs/common';
+import { ConflictException, type INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { eq, sql } from 'drizzle-orm';
 import request from 'supertest';
 import { SesionesService } from '../src/api/sesiones.service';
 import { AppModule } from '../src/app.module';
+import { AuthService } from '../src/auth/auth.service';
 import { DbService } from '../src/db/db.service';
 import { torneos, usuarios } from '../src/db/schema';
 import { AliadosService } from '../src/torneos/aliados.service';
@@ -21,6 +22,7 @@ describe('Campeonatos: organizadores aliados, créditos, cobro por torneo y PDF 
   let app: INestApplication;
   let db: DbService;
   let sesiones: SesionesService;
+  let authService: AuthService;
   let aliadosService: AliadosService;
 
   let usuarioOrg: string;
@@ -76,6 +78,7 @@ describe('Campeonatos: organizadores aliados, créditos, cobro por torneo y PDF 
 
     db = mod.get(DbService);
     sesiones = mod.get(SesionesService);
+    authService = mod.get(AuthService);
     aliadosService = mod.get(AliadosService);
 
     await limpiar();
@@ -115,11 +118,16 @@ describe('Campeonatos: organizadores aliados, créditos, cobro por torneo y PDF 
       creditos: 0,
     });
 
-    // `/yo` expone la cuenta de organizador.
+    // `/yo` expone la cuenta de organizador y AuthService habilita ingreso sin academia.
     const yo = (await get('/yo', tokenOrg).expect(200)).body as {
       organizadores: { id: string; nombre: string; creditos: number }[];
     };
     expect(yo.organizadores.some((o) => o.id === org.id)).toBe(true);
+    expect(await authService.carasDisponiblesDe(usuarioOrg)).toEqual(['academia']);
+    expect(await authService.describirAccesoDe(usuarioOrg)).toEqual({
+      caras: ['academia'],
+      resumen: 'Organizador (ALI4D Liga del Norte)',
+    });
 
     // Usuario ajeno recibe 404 al consultar el panel de otro organizador.
     await get(`/organizadores/${org.id}/aliado`, tokenAjeno).expect(404);
@@ -297,11 +305,17 @@ describe('Campeonatos: organizadores aliados, créditos, cobro por torneo y PDF 
       expect.arrayContaining(['referido_activado', 'canje_torneo']),
     );
 
-    // 9. Registro de pago manual interno sobre un torneo pendiente.
+    // 9. Registro de pago manual interno sobre un torneo pendiente y rechazo de referencia duplicada.
     const t4 = (
       await enviar('post', '/torneos', tokenOrg, {
         organizadorId: org.id,
         nombre: 'ALI4D Copa Manual',
+      }).expect(201)
+    ).body as { id: string };
+    const t5 = (
+      await enviar('post', '/torneos', tokenOrg, {
+        organizadorId: org.id,
+        nombre: 'ALI4D Copa Manual 2',
       }).expect(201)
     ).body as { id: string };
     const manual = await aliadosService.registrarPagoManualTorneo(t4.id, 'TRF-YAKO-4D-99');
@@ -310,5 +324,8 @@ describe('Campeonatos: organizadores aliados, créditos, cobro por torneo y PDF 
       estado: 'pagado_manual',
       referenciaPago: 'TRF-YAKO-4D-99',
     });
+    await expect(aliadosService.registrarPagoManualTorneo(t5.id, 'TRF-YAKO-4D-99')).rejects.toThrow(
+      ConflictException,
+    );
   });
 });

@@ -6,13 +6,13 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { and, eq, gt } from 'drizzle-orm';
+import { and, asc, eq, gt } from 'drizzle-orm';
 import { AccesoService, type AccesoAcademia } from '../api/acceso.service';
 import { type Cara, generarToken, hashToken } from '../api/sesion';
 import { type SesionActiva, SesionesService } from '../api/sesiones.service';
 import { TypedConfigService } from '../config/config.service';
 import { DbService } from '../db/db.service';
-import { intentosIngreso, usuarios } from '../db/schema';
+import { intentosIngreso, organizadores, usuarios, usuariosOrganizadores } from '../db/schema';
 import { MembresiasService } from '../identidad/membresias.service';
 import {
   deepLinkIngresoTelegram,
@@ -87,16 +87,17 @@ export class AuthService {
     private readonly config: TypedConfigService,
   ) {}
 
-  /** Qué caras del panel puede usar este usuario (staff de academia, familia o ambas). */
+  /** Qué caras del panel puede usar este usuario (staff/organizador, familia o ambas). */
   async carasDisponiblesDe(usuarioId: string): Promise<Cara[]> {
-    const [academias, hijos] = await Promise.all([
+    const [academias, organizadoresUsuario, hijos] = await Promise.all([
       this.acceso.academiasDe(usuarioId),
+      this.organizadoresDe(usuarioId),
       this.membresias.hijosDe(usuarioId),
     ]);
 
     const caras: Cara[] = [];
 
-    if (academias.length > 0) caras.push('academia');
+    if (academias.length > 0 || organizadoresUsuario.length > 0) caras.push('academia');
     if (hijos.length > 0) caras.push('familia');
 
     return caras;
@@ -104,21 +105,31 @@ export class AuthService {
 
   /** Resumen legible de las caras del usuario para el mensaje de confirmación en Telegram. */
   async describirAccesoDe(usuarioId: string): Promise<{ caras: Cara[]; resumen: string } | null> {
-    const [academias, hijos] = await Promise.all([
+    const [academias, organizadoresUsuario, hijos] = await Promise.all([
       this.acceso.academiasDe(usuarioId),
+      this.organizadoresDe(usuarioId),
       this.membresias.hijosDe(usuarioId),
     ]);
 
     const caras: Cara[] = [];
     const partes: string[] = [];
 
-    if (academias.length > 0) {
+    if (academias.length > 0 || organizadoresUsuario.length > 0) {
       caras.push('academia');
-      partes.push(
-        academias.length === 1
-          ? `Academia (${academias[0].academiaNombre})`
-          : `Academia (${academias.length} academias)`,
-      );
+      if (academias.length > 0) {
+        partes.push(
+          academias.length === 1
+            ? `Academia (${academias[0].academiaNombre})`
+            : `Academia (${academias.length} academias)`,
+        );
+      }
+      if (organizadoresUsuario.length > 0) {
+        partes.push(
+          organizadoresUsuario.length === 1
+            ? `Organizador (${organizadoresUsuario[0].nombre})`
+            : `Organizador (${organizadoresUsuario.length} cuentas)`,
+        );
+      }
     }
 
     if (hijos.length > 0) {
@@ -133,6 +144,15 @@ export class AuthService {
     if (caras.length === 0) return null;
 
     return { caras, resumen: partes.join(' · ') };
+  }
+
+  private async organizadoresDe(usuarioId: string): Promise<{ id: string; nombre: string }[]> {
+    return this.db.db
+      .select({ id: organizadores.id, nombre: organizadores.nombre })
+      .from(usuariosOrganizadores)
+      .innerJoin(organizadores, eq(organizadores.id, usuariosOrganizadores.organizadorId))
+      .where(eq(usuariosOrganizadores.usuarioId, usuarioId))
+      .orderBy(asc(organizadores.nombre));
   }
 
   /** Crea un intento temporal (5 min) de ingreso sin contraseña. */
