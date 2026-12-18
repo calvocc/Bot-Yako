@@ -179,12 +179,14 @@ export class CalendarioService {
       if (!elegidas.length) {
         throw new BadRequestException('Ninguna categoría tiene formato: arma el paso 3 primero');
       }
-      if (
-        fases.some((f) => elegidas.some((c) => c.id === f.categoriaId) && f.estado !== 'borrador')
-      ) {
-        throw new ConflictException(
-          'El calendario ya se publicó: mueve los partidos uno por uno (regenerar llega con 4B)',
-        );
+      for (const categoria of elegidas) {
+        const fasesCat = fases.filter((f) => f.categoriaId === categoria.id);
+        const hayBorrador = fasesCat.some((f) => f.estado === 'borrador');
+        if (!hayBorrador) {
+          throw new ConflictException(
+            'El calendario ya se publicó: edita primero una fase no empezada o mueve los partidos uno por uno',
+          );
+        }
       }
 
       if (disponibilidad) {
@@ -202,7 +204,11 @@ export class CalendarioService {
       const porAgendar: PartidoPorAgendar[] = [];
       const partidosPorInsertar: (typeof torneoPartidos.$inferInsert)[] = [];
       for (const categoria of elegidas) {
-        const primera = fases.find((f) => f.categoriaId === categoria.id);
+        const fasesCat = fases.filter((f) => f.categoriaId === categoria.id);
+        const faseGruposPublicada = fasesCat.find(
+          (f) => f.tipo === 'grupos' && f.estado !== 'borrador',
+        );
+        const primera = faseGruposPublicada ?? fasesCat[0];
         const formato = formatoSchema.parse(primera?.config);
         const duracionCat = Math.max(
           duracion,
@@ -210,7 +216,7 @@ export class CalendarioService {
         );
         const equiposCat = await this.torneos.confirmados(categoria.id, tx);
         const reparto = repartir(formato, equiposCat);
-        if (reparto.estado === 'manual_desactualizado') {
+        if (!faseGruposPublicada && reparto.estado === 'manual_desactualizado') {
           throw new ConflictException(
             `${categoria.nombre}: el reparto manual de los grupos quedó desactualizado; reajústalo en el paso 3`,
           );
@@ -221,14 +227,77 @@ export class CalendarioService {
           reparto.grupos.map((g) => g.map((e) => e.id)),
         );
 
-        // Las fases se reescriben con el plan (los confirmados pueden haber
-        // cambiado la cantidad de copas); en cascada se van grupos y partidos.
-        await tx.delete(torneoFases).where(eq(torneoFases.categoriaId, categoria.id));
         const config = {
           ...formato,
           inscritos: equiposCat.map((e) => e.id),
           duracionTurno: duracionCat,
         };
+
+        if (faseGruposPublicada) {
+          // Solo se regeneran las fases de llaves en borrador; la fase de grupos permanece intacta.
+          const llavesBorradorIds = fasesCat
+            .filter((f) => f.tipo === 'llaves' && f.estado === 'borrador')
+            .map((f) => f.id);
+          if (llavesBorradorIds.length) {
+            await tx.delete(torneoFases).where(inArray(torneoFases.id, llavesBorradorIds));
+          }
+
+          const fasesLlavesPlan = plan.fases
+            .map((f, idx) => ({ f, idx }))
+            .filter(({ f }) => f.tipo === 'llaves');
+          const fasesInsertadas = fasesLlavesPlan.length
+            ? await tx
+                .insert(torneoFases)
+                .values(
+                  fasesLlavesPlan.map(({ f }, i) => ({
+                    categoriaId: categoria.id,
+                    orden: i + 2,
+                    tipo: f.tipo,
+                    copaOrden: f.copaOrden,
+                    copaNombre: f.copaNombre,
+                    config,
+                  })),
+                )
+                .returning({ id: torneoFases.id })
+            : [];
+          const faseIdPorIdx = new Map<number, string>();
+          fasesLlavesPlan.forEach(({ idx }, i) => {
+            faseIdPorIdx.set(idx, fasesInsertadas[i].id);
+          });
+
+          const partidosLlaves = plan.partidos.filter((p) => faseIdPorIdx.has(p.fase));
+          const ids = new Map(partidosLlaves.map((p) => [p.clave, randomUUID()]));
+          for (const p of partidosLlaves) {
+            const id = ids.get(p.clave) as string;
+            partidosPorInsertar.push({
+              id,
+              faseId: faseIdPorIdx.get(p.fase) as string,
+              grupoId: null,
+              ronda: p.ronda,
+              numero: p.numero,
+              llave: p.llave,
+              vuelta: p.vuelta,
+              localId: p.localId,
+              visitanteId: p.visitanteId,
+              etiquetaLocal: p.etiquetaLocal,
+              etiquetaVisitante: p.etiquetaVisitante,
+              siguientePartidoId: p.siguiente ? (ids.get(p.siguiente.clave) ?? null) : null,
+              siguienteLado: p.siguiente?.lado ?? null,
+            });
+            porAgendar.push({
+              id,
+              fechaTorneo: p.fechaTorneo,
+              localId: p.localId,
+              visitanteId: p.visitanteId,
+              duracion: duracionCat,
+            });
+          }
+          continue;
+        }
+
+        // Las fases se reescriben con el plan (los confirmados pueden haber
+        // cambiado la cantidad de copas); en cascada se van grupos y partidos.
+        await tx.delete(torneoFases).where(eq(torneoFases.categoriaId, categoria.id));
         const faseIds = await tx
           .insert(torneoFases)
           .values(
@@ -298,9 +367,8 @@ export class CalendarioService {
           .where(eq(torneoCategorias.id, categoria.id));
       }
 
-      // Lo que ya ocupa la grilla: los partidos de las otras categorías.
-      const otras = todas.filter((c) => !elegidas.includes(c)).map((c) => c.id);
-      const ocupados = otras.length ? await this.grilla(tx, torneoId, otras) : [];
+      // Lo que ya ocupa la grilla: los partidos que permanecen (otras categorías o fases ya publicadas).
+      const ocupados = await this.grilla(tx, torneoId);
       const lugares = agendar(porAgendar, {
         desde: torneo.fechaInicio as string,
         hasta: torneo.fechaFin as string,

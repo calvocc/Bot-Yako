@@ -6,13 +6,14 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { and, asc, count, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { TypedConfigService } from '../config/config.service';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import {
   academias,
   equipos,
   organizadores,
+  partidos,
   torneoCategorias,
   torneoCodigos,
   torneoCodigosCanjes,
@@ -20,6 +21,7 @@ import {
   torneoInscripciones,
   torneoInscripcionesPagos,
   torneoInvitaciones,
+  torneoPartidos,
   torneoPlantillas,
   torneos,
   torneoSedesCanchas,
@@ -1462,19 +1464,129 @@ export class TorneosService {
       // Foto de los confirmados al guardar: `GET .../fases` avisa si cambian.
       formato = { ...formato, inscritos: ids };
       esquema = TorneosService.esquemaCon(formato, equipos).esquema;
-      const empezadas = await tx
-        .select({ id: torneoFases.id })
+      const fasesActuales = await tx
+        .select()
         .from(torneoFases)
-        .where(
-          and(eq(torneoFases.categoriaId, categoriaId), sql`${torneoFases.estado} <> 'borrador'`),
-        )
-        .limit(1);
-      if (empezadas.length) {
-        throw new ConflictException(
-          'El formato ya se publicó: solo se editan las fases que no han empezado (llega en 4A-2)',
-        );
+        .where(eq(torneoFases.categoriaId, categoriaId))
+        .orderBy(asc(torneoFases.orden));
+
+      const faseEmpezada = async (faseId: string, estado: string): Promise<boolean> => {
+        if (estado === 'cerrada') return true;
+        const [tpIniciado] = await tx
+          .select({ id: torneoPartidos.id })
+          .from(torneoPartidos)
+          .where(
+            and(
+              eq(torneoPartidos.faseId, faseId),
+              sql`${torneoPartidos.estado} not in ('pendiente_equipos', 'programado')`,
+            ),
+          )
+          .limit(1);
+        if (tpIniciado) return true;
+        const [pEquipoIniciado] = await tx
+          .select({ id: partidos.id })
+          .from(partidos)
+          .innerJoin(torneoPartidos, eq(torneoPartidos.id, partidos.torneoPartidoId))
+          .where(and(eq(torneoPartidos.faseId, faseId), ne(partidos.estado, 'pendiente')))
+          .limit(1);
+        return Boolean(pEquipoIniciado);
+      };
+
+      const borrarFasesPendientes = async (faseIds: string[]) => {
+        if (!faseIds.length) return;
+        const tpIds = (
+          await tx
+            .select({ id: torneoPartidos.id })
+            .from(torneoPartidos)
+            .where(inArray(torneoPartidos.faseId, faseIds))
+        ).map((r) => r.id);
+        if (tpIds.length) {
+          await tx
+            .delete(partidos)
+            .where(and(inArray(partidos.torneoPartidoId, tpIds), eq(partidos.estado, 'pendiente')));
+        }
+        await tx.delete(torneoFases).where(inArray(torneoFases.id, faseIds));
+      };
+
+      const empezadasIds = new Set<string>();
+      for (const f of fasesActuales) {
+        if (await faseEmpezada(f.id, f.estado)) empezadasIds.add(f.id);
       }
-      await tx.delete(torneoFases).where(eq(torneoFases.categoriaId, categoriaId));
+
+      if (empezadasIds.size > 0) {
+        const faseGrupos = fasesActuales.find((f) => f.tipo === 'grupos');
+        const llavesActuales = fasesActuales.filter((f) => f.tipo === 'llaves');
+        const algunaLlaveEmpezada = llavesActuales.some((f) => empezadasIds.has(f.id));
+
+        if (!faseGrupos || algunaLlaveEmpezada) {
+          throw new ConflictException(
+            'Ya comenzaron los partidos de llaves: solo se pueden editar las fases que no han empezado',
+          );
+        }
+
+        const formatoPrevio = formatoSchema.parse(faseGrupos.config);
+        const cambioGrupos =
+          formato.inicio !== formatoPrevio.inicio ||
+          formato.grupos !== formatoPrevio.grupos ||
+          formato.vuelta !== formatoPrevio.vuelta ||
+          JSON.stringify(formato.puntos) !== JSON.stringify(formatoPrevio.puntos) ||
+          JSON.stringify(formato.desempates) !== JSON.stringify(formatoPrevio.desempates) ||
+          JSON.stringify(formato.reparto ?? null) !== JSON.stringify(formatoPrevio.reparto ?? null);
+        if (cambioGrupos) {
+          throw new ConflictException(
+            'La fase de grupos ya comenzó: no se pueden cambiar los grupos, puntos ni desempates; sí puedes editar las reglas de las llaves futuras',
+          );
+        }
+
+        if (faseGrupos.estado === 'cerrada') {
+          const cambioClasificacion =
+            formato.pasan !== formatoPrevio.pasan ||
+            formato.mejores !== formatoPrevio.mejores ||
+            formato.resto !== formatoPrevio.resto ||
+            JSON.stringify(formato.destinos) !== JSON.stringify(formatoPrevio.destinos);
+          if (cambioClasificacion) {
+            throw new ConflictException(
+              'Los grupos ya están cerrados: solo puedes ajustar las reglas de las llaves no empezadas (ida/vuelta, penales, tercer puesto y nombres de copas)',
+            );
+          }
+        }
+
+        // Conserva la fase de grupos intacta y reescribe solo las llaves no empezadas en borrador.
+        const formatoActualizado: Formato = {
+          ...formatoPrevio,
+          pasan: formato.pasan,
+          mejores: formato.mejores,
+          resto: formato.resto,
+          destinos: formato.destinos,
+          cruce: formato.cruce,
+          empateLlaves: formato.empateLlaves,
+          tercerPuesto: formato.tercerPuesto,
+          nombresCopas: formato.nombresCopas,
+          walkover: formato.walkover,
+        };
+        esquema = TorneosService.esquemaCon(formatoActualizado, equipos).esquema;
+        formato = formatoActualizado;
+
+        await tx
+          .update(torneoFases)
+          .set({ config: formatoActualizado })
+          .where(eq(torneoFases.id, faseGrupos.id));
+
+        await borrarFasesPendientes(llavesActuales.map((f) => f.id));
+
+        const nuevasLlaves: (typeof torneoFases.$inferInsert)[] = esquema.copas.map((copa, i) => ({
+          categoriaId,
+          orden: i + 2,
+          tipo: 'llaves',
+          copaOrden: i + 1,
+          copaNombre: copa.nombre,
+          config: formatoActualizado,
+        }));
+        if (nuevasLlaves.length) await tx.insert(torneoFases).values(nuevasLlaves);
+        return;
+      }
+
+      await borrarFasesPendientes(fasesActuales.map((f) => f.id));
       const filas: (typeof torneoFases.$inferInsert)[] = [];
       if (formato.inicio === 'grupos') {
         filas.push({ categoriaId, orden: 1, tipo: 'grupos', config: formato });
@@ -1703,5 +1815,55 @@ export class TorneosService {
       .set({ vecesUsada: sql`${torneoPlantillas.vecesUsada} + 1` })
       .where(eq(torneoPlantillas.id, p.id));
     return resultado;
+  }
+
+  /** Organizador/staff/planillero del torneo o miembro/admin de una academia/equipo inscrito. */
+  async exigirAccesoConsulta(
+    usuarioId: string,
+    torneoId: string,
+  ): Promise<{ id: string; nombre: string }> {
+    const [torneo] = await this.db.db
+      .select()
+      .from(torneos)
+      .where(eq(torneos.id, torneoId))
+      .limit(1);
+    if (!torneo) throw new NotFoundException('Torneo no encontrado');
+
+    const rol = await this.rolEnTorneo(usuarioId, torneo);
+    if (rol) return { id: torneo.id, nombre: torneo.nombre };
+
+    const [equiposUsuario, academiasAdmin] = await Promise.all([
+      this.membresias.equiposDe(usuarioId),
+      this.membresias.academiasQueAdministra(usuarioId),
+    ]);
+    const equipoIds = equiposUsuario.map((e) => e.equipoId);
+    const academiaIds = [
+      ...new Set([
+        ...equiposUsuario.map((e) => e.academiaId),
+        ...academiasAdmin.map((a) => a.academiaId),
+      ]),
+    ];
+
+    if (equipoIds.length > 0 || academiaIds.length > 0) {
+      const [participa] = await this.db.db
+        .select({ id: torneoInscripciones.id })
+        .from(torneoInscripciones)
+        .innerJoin(torneoCategorias, eq(torneoCategorias.id, torneoInscripciones.categoriaId))
+        .where(
+          and(
+            eq(torneoCategorias.torneoId, torneoId),
+            inArray(torneoInscripciones.estado, ['confirmada', 'pendiente']),
+            equipoIds.length > 0 && academiaIds.length > 0
+              ? sql`(${inArray(torneoInscripciones.equipoId, equipoIds)} or ${inArray(torneoInscripciones.academiaId, academiaIds)})`
+              : equipoIds.length > 0
+                ? inArray(torneoInscripciones.equipoId, equipoIds)
+                : inArray(torneoInscripciones.academiaId, academiaIds),
+          ),
+        )
+        .limit(1);
+      if (participa) return { id: torneo.id, nombre: torneo.nombre };
+    }
+
+    throw new NotFoundException('Torneo no encontrado');
   }
 }

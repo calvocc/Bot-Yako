@@ -44,6 +44,8 @@ const reglasBase = z.object({
     .default({}),
   /** Pregunta 6: cómo se juegan las llaves. */
   cruce: z.enum(['unico', 'ida_vuelta']).default('unico'),
+  /** Cómo se define un empate en llaves (en ida y vuelta puede aplicar gol de visitante antes de penales). */
+  empateLlaves: z.enum(['penales', 'gol_visitante']).default('penales'),
   tercerPuesto: z.boolean().default(true),
   /** Nombres propios de las copas; las que falten usan "Copa n". */
   nombresCopas: z.partialRecord(copaSchema, z.string().trim().min(1).max(60)).default({}),

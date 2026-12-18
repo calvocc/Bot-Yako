@@ -92,6 +92,8 @@ describe('documentoOpenApi', () => {
       '/torneos/{id}/tabla',
       '/torneos/{id}/goleadores',
       '/torneos/{id}/valla',
+      '/torneos/{id}/categorias/{cid}/cerrar-grupos',
+      '/torneos/{id}/llaves',
       '/openapi.json',
     ];
 
