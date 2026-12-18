@@ -38,6 +38,7 @@ import {
   AprobarTorneoPartidoDto,
   CalendarioQuery,
   CambiarInscripcionDto,
+  InscripcionesEnLoteDto,
   CanjearCodigoTorneoDto,
   CrearCategoriaTorneoDto,
   CrearCodigoTorneoDto,
@@ -244,6 +245,16 @@ export class TorneosController {
     @Query() query: InscripcionesQuery,
   ) {
     return this.torneos.inscripciones(usuario(sesion), id, query.categoriaId);
+  }
+
+  @Post('torneos/:id/inscripciones/lote')
+  @HttpCode(HttpStatus.OK)
+  inscripcionesEnLote(
+    @Sesion() sesion: SesionActiva,
+    @Param('id', uuid) id: string,
+    @Body() cuerpo: InscripcionesEnLoteDto,
+  ) {
+    return this.torneos.inscripcionesEnLote(usuario(sesion), id, cuerpo);
   }
 
   @Patch('torneos/:id/inscripciones/:iid')

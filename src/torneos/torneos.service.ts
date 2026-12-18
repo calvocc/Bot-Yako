@@ -70,6 +70,15 @@ const NIVEL: Record<RolTorneo, number> = { planillero: 0, staff: 1, organizador:
 
 export type Torneo = typeof torneos.$inferSelect;
 type EstadoInscripcion = (typeof torneoInscripciones.$inferSelect)['estado'];
+export type AccionEnLote = 'confirmar' | 'quitar_confirmacion' | 'no_participa' | 'pagar';
+export type MotivoSaltada =
+  'sin_cambio' | 'falta_pago' | 'cupo_completo' | 'al_dia' | 'no_participa';
+/** Lista de uuids para `in (...)` en SQL crudo. */
+const listaSql = (ids: string[]) =>
+  sql`(${sql.join(
+    ids.map((id) => sql`${id}`),
+    sql`, `,
+  )})`;
 
 export interface Dueno {
   academiaId?: string | null;
@@ -1167,6 +1176,182 @@ export class TorneosService {
         confirmadaEn: fila.confirmadaEn,
         cuentaParaCupo: !ESTADOS_SIN_CUPO.includes(fila.estado),
       };
+    });
+  }
+
+  /**
+   * Una acción para varias inscripciones a la vez (selección masiva del paso 2),
+   * en una sola transacción. No falla por un equipo: lo que no se puede hacer
+   * queda en `saltadas` con su motivo (falta el pago, cupo completo, ya estaba…).
+   * Pagar registra el saldo de cada equipo como un abono y solo lo hace el
+   * organizador, igual que el pago uno a uno.
+   */
+  async inscripcionesEnLote(
+    usuarioId: string,
+    torneoId: string,
+    datos: {
+      inscripcionIds: string[];
+      accion: AccionEnLote;
+      pago?: {
+        medio: 'efectivo' | 'transferencia' | 'otro';
+        pagadoEn?: string;
+        nota?: string | null;
+      };
+    },
+  ) {
+    const ids = [...new Set(datos.inscripcionIds)];
+    const { torneo } = await this.exigir(
+      usuarioId,
+      torneoId,
+      datos.accion === 'pagar' ? 'organizador' : 'staff',
+      true,
+    );
+    if (datos.accion === 'pagar' && !datos.pago) {
+      throw new BadRequestException('Para pagar en lote envía el medio del pago');
+    }
+
+    return this.db.db.transaction(async (tx) => {
+      const leer = () =>
+        tx
+          .select({ i: torneoInscripciones, c: torneoCategorias })
+          .from(torneoInscripciones)
+          .innerJoin(torneoCategorias, eq(torneoCategorias.id, torneoInscripciones.categoriaId))
+          .where(and(inArray(torneoInscripciones.id, ids), eq(torneoCategorias.torneoId, torneoId)))
+          .orderBy(asc(torneoInscripciones.creadoEn), asc(torneoInscripciones.id));
+
+      const previas = await leer();
+      if (previas.length !== ids.length) {
+        throw new NotFoundException('Alguna inscripción no es de este torneo');
+      }
+      // Mismo orden de bloqueo que el cambio uno a uno: categorías y luego
+      // inscripciones, siempre por id para no cruzarse con otro lote.
+      const categoriaIds = [...new Set(previas.map((f) => f.c.id))].sort();
+      await tx.execute(
+        sql`select id from torneo_categorias where id in ${listaSql(categoriaIds)} order by id for update`,
+      );
+      await tx.execute(
+        sql`select id from torneo_inscripciones where id in ${listaSql([...ids].sort())} order by id for update`,
+      );
+      const filas = await leer();
+
+      const pagadoPor = new Map<string, number>();
+      if (datos.accion === 'confirmar' || datos.accion === 'pagar') {
+        const pagos = await tx
+          .select({
+            id: torneoInscripcionesPagos.inscripcionId,
+            total: sql<number>`coalesce(sum(${torneoInscripcionesPagos.valor}), 0)::int`,
+          })
+          .from(torneoInscripcionesPagos)
+          .where(
+            and(
+              inArray(torneoInscripcionesPagos.inscripcionId, ids),
+              isNull(torneoInscripcionesPagos.anuladoEn),
+            ),
+          )
+          .groupBy(torneoInscripcionesPagos.inscripcionId);
+        for (const p of pagos) pagadoPor.set(p.id, Number(p.total));
+      }
+
+      const confirmadasPor = new Map<string, number>();
+      if (datos.accion === 'confirmar') {
+        const cuentas = await tx
+          .select({ id: torneoInscripciones.categoriaId, n: count() })
+          .from(torneoInscripciones)
+          .where(
+            and(
+              inArray(torneoInscripciones.categoriaId, categoriaIds),
+              eq(torneoInscripciones.estado, 'confirmada'),
+            ),
+          )
+          .groupBy(torneoInscripciones.categoriaId);
+        for (const c of cuentas) confirmadasPor.set(c.id, Number(c.n));
+      }
+
+      const aplicadas: string[] = [];
+      const saltadas: { id: string; nombreEquipo: string; motivo: MotivoSaltada }[] = [];
+      let totalPagado = 0;
+      let cambioEstado = false;
+      const ahora = new Date();
+      const saltar = (f: (typeof filas)[number], motivo: MotivoSaltada) =>
+        saltadas.push({ id: f.i.id, nombreEquipo: f.i.nombreEquipo, motivo });
+
+      for (const f of filas) {
+        const { i, c } = f;
+        const pagado = pagadoPor.get(i.id) ?? 0;
+        switch (datos.accion) {
+          case 'confirmar': {
+            if (i.estado === 'confirmada') {
+              saltar(f, 'sin_cambio');
+              break;
+            }
+            if (c.soloAlDia && pagado < i.valorInscripcion) {
+              saltar(f, 'falta_pago');
+              break;
+            }
+            const n = confirmadasPor.get(c.id) ?? 0;
+            if (c.cupo != null && n >= c.cupo) {
+              saltar(f, 'cupo_completo');
+              break;
+            }
+            await tx
+              .update(torneoInscripciones)
+              .set({ estado: 'confirmada', confirmadaPor: usuarioId, confirmadaEn: ahora })
+              .where(eq(torneoInscripciones.id, i.id));
+            confirmadasPor.set(c.id, n + 1);
+            aplicadas.push(i.id);
+            cambioEstado = true;
+            break;
+          }
+          case 'quitar_confirmacion':
+          case 'no_participa': {
+            const nuevo: EstadoInscripcion =
+              datos.accion === 'no_participa' ? 'no_participa' : 'pendiente';
+            if (
+              datos.accion === 'quitar_confirmacion'
+                ? i.estado !== 'confirmada'
+                : i.estado === nuevo
+            ) {
+              saltar(f, 'sin_cambio');
+              break;
+            }
+            await tx
+              .update(torneoInscripciones)
+              .set({ estado: nuevo, confirmadaPor: null, confirmadaEn: null })
+              .where(eq(torneoInscripciones.id, i.id));
+            aplicadas.push(i.id);
+            cambioEstado = true;
+            break;
+          }
+          case 'pagar': {
+            if (ESTADOS_SIN_CUPO.includes(i.estado)) {
+              saltar(f, 'no_participa');
+              break;
+            }
+            const saldo = i.valorInscripcion - pagado;
+            if (saldo <= 0) {
+              saltar(f, 'al_dia');
+              break;
+            }
+            await tx.insert(torneoInscripcionesPagos).values({
+              inscripcionId: i.id,
+              valor: saldo,
+              medio: datos.pago!.medio,
+              nota: datos.pago!.nota?.trim() || null,
+              pagadoEn: datos.pago!.pagadoEn ?? hoyLocal(),
+              registradoPor: usuarioId,
+            });
+            totalPagado += saldo;
+            aplicadas.push(i.id);
+            break;
+          }
+        }
+      }
+
+      // Confirmar o retirar equipos puede volver gratis el torneo de un organizador aliado.
+      if (torneo.organizadorId && cambioEstado) {
+        await reevaluarCobroTorneoEn(tx, torneoId, parametrosAliadosDe(this.config));
+      }
+      return { accion: datos.accion, aplicadas, saltadas, totalPagado };
     });
   }
 
