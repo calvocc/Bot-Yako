@@ -207,3 +207,10 @@ export const tipoActividadFamiliaEnum = pgEnum('tipo_actividad_familia', [
   'carta_mvp',
   'pagos_panel',
 ]);
+
+/** Estado de una ficha de entrenador o personal del staff en la academia. */
+export const estadoPersonalAcademiaEnum = pgEnum('estado_personal_academia', [
+  'pendiente',
+  'activo',
+  'suspendido',
+]);

@@ -103,6 +103,13 @@ describe('documentoOpenApi', () => {
       '/torneos/{id}/inscripciones/{iid}/pagos/{pagoId}/comprobante',
       '/torneos-publicos/{slug}',
       '/familia/torneos',
+      '/academias/{academiaId}/personal',
+      '/academias/{academiaId}/personal/{personalId}',
+      '/academias/{academiaId}/personal/{personalId}/estado',
+      '/academias/{academiaId}/personal/{personalId}/invitacion',
+      '/academias/{academiaId}/equipos/{equipoId}/personal',
+      '/personal-invitaciones/{token}',
+      '/personal-invitaciones/{token}/aceptar',
       '/openapi.json',
     ];
 

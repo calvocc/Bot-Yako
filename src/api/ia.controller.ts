@@ -50,7 +50,7 @@ export class IaAcademiaController {
     @Body() cuerpo: PreguntarIaAcademiaDto,
   ) {
     const usuarioId = adminStaff(sesion);
-    await this.acceso.exigirAcademia(usuarioId, academiaId, 'admin');
+    await this.acceso.exigirPermiso(usuarioId, academiaId, 'ia_academia');
 
     if (!this.agente.activo) {
       throw new ServiceUnavailableException('El asistente de IA no está habilitado');
@@ -100,7 +100,7 @@ export class IaAcademiaController {
     @Param('consultaId', uuid) consultaId: string,
     @Body() cuerpo: CalificarIaAcademiaDto,
   ): Promise<void> {
-    await this.acceso.exigirAcademia(adminStaff(sesion), academiaId, 'admin');
+    await this.acceso.exigirPermiso(adminStaff(sesion), academiaId, 'ia_academia');
 
     const ok = await this.agente.calificar(consultaId, academiaId, cuerpo.calificacion);
     if (!ok) throw new NotFoundException('Consulta no encontrada');

@@ -19,8 +19,7 @@ function sesionAdmin(parcial: Partial<SesionActiva> = {}): SesionActiva {
 }
 
 describe('RetencionApiController', () => {
-  const exigirAcademia = jest.fn().mockResolvedValue(undefined);
-  const exigirEscritura = jest.fn().mockResolvedValue(undefined);
+  const exigirPermiso = jest.fn().mockResolvedValue(undefined);
   const resumenAcademia = jest.fn().mockResolvedValue({
     conteo: { rojo: 1, amarillo: 2, verde: 5, salidaProgramada: 0, total: 8 },
   });
@@ -37,7 +36,7 @@ describe('RetencionApiController', () => {
   const obtenerConfiguracion = jest.fn().mockResolvedValue({ activo: true, maxPreguntasMes: 2 });
   const actualizarConfiguracion = jest.fn().mockResolvedValue({ activo: true, maxPreguntasMes: 3 });
 
-  const accesoMock = { exigirAcademia, exigirEscritura } as unknown as AccesoService;
+  const accesoMock = { exigirPermiso } as unknown as AccesoService;
   const retencionMock = {
     resumenAcademia,
     listarFamilias,
@@ -85,7 +84,10 @@ describe('RetencionApiController', () => {
     await controller.registrarSeguimiento(sesionAdmin(), ACADEMIA_ID, SEMAFORO_ID, {
       nota: 'Hablé con la mamá, regresa la otra semana',
     });
-    expect(exigirEscritura).toHaveBeenCalledWith('u-admin', ACADEMIA_ID, 'admin', 'retencion');
+    expect(exigirPermiso).toHaveBeenCalledWith('u-admin', ACADEMIA_ID, 'retencion', {
+      escritura: true,
+      ambito: 'retencion',
+    });
     expect(registrarSeguimiento).toHaveBeenCalledWith(
       ACADEMIA_ID,
       SEMAFORO_ID,

@@ -146,6 +146,24 @@ export const textos = {
     /** El id de ruteo (`cmd:mishijos`) lo arma `mensajes-canje.ts` con `botonComando`. */
     botonYaVinculadoJugador: () => 'Ver mis hijos',
 
+    okPersonal: (
+      academiaNombre: string,
+      cargo: string | null,
+      todosLosEquipos: boolean,
+      equiposCount: number,
+    ): string => {
+      const detalleCargo = cargo ? ` como *${cargo}*` : '';
+      const detalleEquipos = todosLosEquipos
+        ? 'Tienes acceso a todos los equipos de la academia.'
+        : equiposCount > 0
+          ? `Tienes ${equiposCount} ${equiposCount === 1 ? 'equipo asignado' : 'equipos asignados'}.`
+          : 'El director te asignará tus equipos desde el panel.';
+      return `¡Listo! Quedaste activo en *${academiaNombre}*${detalleCargo} ✅\n\n${detalleEquipos}`;
+    },
+
+    yaVinculadoPersonal: (academiaNombre: string) =>
+      `Ya haces parte del equipo de trabajo de "${academiaNombre}", así que no cambié nada.`,
+
     noExiste: () => '❌ Ese código no existe. Revísalo y vuelve a intentar — se ve así: YAKO-X7F2A',
     expirada: () => '❌ Ese código ya expiró. Pídele al admin que te genere uno nuevo.',
     agotada: () =>

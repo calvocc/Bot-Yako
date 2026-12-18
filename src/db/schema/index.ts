@@ -16,3 +16,4 @@ export * from './panel';
 export * from './auth';
 export * from './retencion';
 export * from './torneos';
+export * from './personal';

@@ -8,6 +8,8 @@ import { and, asc, desc, eq, inArray, lte, ne, notInArray, sql } from 'drizzle-o
 import { CobrosService } from '../cobros/cobros.service';
 import { DbService } from '../db/db.service';
 import {
+  academiaPersonal,
+  academiaPersonalEquipos,
   acudientesContacto,
   categorias,
   entrenamientoPresentes,
@@ -269,10 +271,15 @@ export class PanelService {
   /** Directorio de niños: pestañas, filtros, búsqueda y página de 25. */
   async directorio(
     academiaId: string,
-    filtros: FiltrosNinos,
+    filtros: FiltrosNinos & { equipoIdsPermitidos?: readonly string[] | null },
     hoy: string = hoyLocal(),
   ): Promise<DirectorioNinos> {
-    const todos = await this.ninosCompletos(academiaId, hoy);
+    const todosCrudos = await this.ninosCompletos(academiaId, hoy);
+    const permitidosSet =
+      filtros.equipoIdsPermitidos != null ? new Set(filtros.equipoIdsPermitidos) : null;
+    const todos = permitidosSet
+      ? todosCrudos.filter((n) => n.equipos.some((e) => permitidosSet.has(e.id)))
+      : todosCrudos;
     const pestana = filtros.pestana ?? 'activos';
     const conteos: Record<PestanaNinos, number> = { activos: 0, salida: 0, inactivos: 0 };
 
@@ -1009,19 +1016,57 @@ export class PanelService {
   private async entrenadoresPorEquipo(equipoIds: string[]): Promise<Map<string, string[]>> {
     if (equipoIds.length === 0) return new Map();
 
-    const filas = await this.db.db
-      .select({ equipoId: usuariosEquipos.equipoId, nombre: usuarios.nombre })
-      .from(usuariosEquipos)
-      .innerJoin(usuarios, eq(usuarios.id, usuariosEquipos.usuarioId))
-      .where(
-        // El entrenador es el editor del equipo; el admin suele ser el director
-        // y aparecería en todos.
-        and(inArray(usuariosEquipos.equipoId, equipoIds), eq(usuariosEquipos.rol, 'editor')),
-      )
-      .orderBy(asc(usuarios.nombre));
-    const mapa = new Map<string, string[]>();
+    const [filasLegacy, filasPersonal] = await Promise.all([
+      this.db.db
+        .select({
+          equipoId: usuariosEquipos.equipoId,
+          usuarioId: usuariosEquipos.usuarioId,
+          nombre: usuarios.nombre,
+        })
+        .from(usuariosEquipos)
+        .innerJoin(usuarios, eq(usuarios.id, usuariosEquipos.usuarioId))
+        .where(
+          // El entrenador es el editor del equipo; el admin suele ser el director
+          // y aparecería en todos.
+          and(inArray(usuariosEquipos.equipoId, equipoIds), eq(usuariosEquipos.rol, 'editor')),
+        )
+        .orderBy(asc(usuarios.nombre)),
+      this.db.db
+        .select({
+          equipoId: academiaPersonalEquipos.equipoId,
+          usuarioId: academiaPersonal.usuarioId,
+          nombre: academiaPersonal.nombre,
+          estado: academiaPersonal.estado,
+        })
+        .from(academiaPersonalEquipos)
+        .innerJoin(academiaPersonal, eq(academiaPersonal.id, academiaPersonalEquipos.personalId))
+        .where(
+          and(
+            inArray(academiaPersonalEquipos.equipoId, equipoIds),
+            eq(academiaPersonalEquipos.rolEquipo, 'editor'),
+            inArray(academiaPersonal.estado, ['activo', 'pendiente']),
+          ),
+        )
+        .orderBy(asc(academiaPersonal.nombre)),
+    ]);
 
-    for (const f of filas) mapa.set(f.equipoId, [...(mapa.get(f.equipoId) ?? []), f.nombre]);
+    const mapa = new Map<string, string[]>();
+    const usuariosPorEquipo = new Map<string, Set<string>>();
+
+    for (const f of filasPersonal) {
+      const etiqueta = f.estado === 'pendiente' ? `${f.nombre} (pendiente)` : f.nombre;
+      mapa.set(f.equipoId, [...(mapa.get(f.equipoId) ?? []), etiqueta]);
+      if (f.usuarioId) {
+        const vistos = usuariosPorEquipo.get(f.equipoId) ?? new Set<string>();
+        vistos.add(f.usuarioId);
+        usuariosPorEquipo.set(f.equipoId, vistos);
+      }
+    }
+
+    for (const f of filasLegacy) {
+      if (usuariosPorEquipo.get(f.equipoId)?.has(f.usuarioId)) continue;
+      mapa.set(f.equipoId, [...(mapa.get(f.equipoId) ?? []), f.nombre]);
+    }
 
     return mapa;
   }

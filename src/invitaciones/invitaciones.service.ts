@@ -49,17 +49,45 @@ export type ResultadoCanje =
   | { estado: 'ya_eras_miembro'; equipoNombre: string; rol: Rol }
   | { estado: 'ok_jugador'; jugadorId: string; jugadorNombre: string; equipoNombre: string }
   | { estado: 'ya_vinculado_jugador'; jugadorNombre: string; equipoNombre: string }
+  | {
+      estado: 'ok_personal';
+      academiaId: string;
+      academiaNombre: string;
+      cargo: string | null;
+      equiposCount: number;
+      todosLosEquipos: boolean;
+    }
+  | { estado: 'ya_vinculado_personal'; academiaNombre: string }
   | { estado: 'no_existe' }
   | { estado: 'expirada' }
   | { estado: 'agotada' }
   | { estado: 'revocada' };
 
+export type CanjePersonalHook = (
+  codigo: string,
+  usuarioId: string,
+) => Promise<
+  Extract<
+    ResultadoCanje,
+    {
+      estado:
+        'ok_personal' | 'ya_vinculado_personal' | 'no_existe' | 'expirada' | 'agotada' | 'revocada';
+    }
+  >
+>;
+
 @Injectable()
 export class InvitacionesService {
+  private canjePersonal?: CanjePersonalHook;
+
   constructor(
     private readonly db: DbService,
     private readonly membresias: MembresiasService,
   ) {}
+
+  registrarCanjePersonal(fn: CanjePersonalHook): void {
+    this.canjePersonal = fn;
+  }
 
   async crear(
     equipoId: string,
@@ -139,29 +167,36 @@ export class InvitacionesService {
   async canjear(codigoCrudo: string, usuarioId: string): Promise<ResultadoCanje> {
     const codigo = normalizarCodigo(codigoCrudo);
 
-    return this.db.db.transaction(async (tx): Promise<ResultadoCanje> => {
-      const [inv] = await tx
-        .select()
-        .from(invitaciones)
-        .where(eq(invitaciones.codigo, codigo))
-        // Bloquea la fila hasta el fin de la transacción, que es lo que impide
-        // que dos canjes simultáneos superen el límite de usos.
-        .for('update')
-        .limit(1);
+    return this.db.db
+      .transaction(async (tx): Promise<ResultadoCanje> => {
+        const [inv] = await tx
+          .select()
+          .from(invitaciones)
+          .where(eq(invitaciones.codigo, codigo))
+          // Bloquea la fila hasta el fin de la transacción, que es lo que impide
+          // que dos canjes simultáneos superen el límite de usos.
+          .for('update')
+          .limit(1);
 
-      if (inv) return this.canjearDeEquipo(tx, inv, usuarioId);
+        if (inv) return this.canjearDeEquipo(tx, inv, usuarioId);
 
-      const [invJugador] = await tx
-        .select()
-        .from(invitacionesJugador)
-        .where(eq(invitacionesJugador.codigo, codigo))
-        .for('update')
-        .limit(1);
+        const [invJugador] = await tx
+          .select()
+          .from(invitacionesJugador)
+          .where(eq(invitacionesJugador.codigo, codigo))
+          .for('update')
+          .limit(1);
 
-      if (invJugador) return this.canjearDeJugador(tx, invJugador, usuarioId);
+        if (invJugador) return this.canjearDeJugador(tx, invJugador, usuarioId);
 
-      return { estado: 'no_existe' };
-    });
+        return { estado: 'no_existe' };
+      })
+      .then(async (res) => {
+        if (res.estado === 'no_existe' && this.canjePersonal) {
+          return this.canjePersonal(codigo, usuarioId);
+        }
+        return res;
+      });
   }
 
   private async canjearDeEquipo(

@@ -316,6 +316,13 @@
       "when": 1797622262069,
       "tag": "0044_torneos_publico",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1797627491431,
+      "tag": "0045_academia_personal",
+      "breakpoints": true
     }
   ]
 }
