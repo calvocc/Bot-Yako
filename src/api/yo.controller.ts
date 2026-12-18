@@ -14,6 +14,7 @@ import { TypedConfigService } from '../config/config.service';
 import { DbService } from '../db/db.service';
 import { cuentasAcademia, invitadosAcceso, usuarios } from '../db/schema';
 import { AuthService } from '../auth/auth.service';
+import { AliadosService } from '../torneos/aliados.service';
 import { AccesoService } from './acceso.service';
 import { AutenticadoGuard, Sesion } from './autenticado.guard';
 import { cookieBorrada } from './sesion';
@@ -29,6 +30,7 @@ export class YoController {
     private readonly auth: AuthService,
     private readonly sesiones: SesionesService,
     private readonly config: TypedConfigService,
+    private readonly aliados: AliadosService,
   ) {}
 
   @Get('yo')
@@ -49,6 +51,7 @@ export class YoController {
         venceEn: sesion.venceEn.toISOString(),
         equipoInvitadoId: sesion.equipoInvitadoId,
         academias: [],
+        organizadores: [],
       };
     }
 
@@ -60,10 +63,13 @@ export class YoController {
 
     if (!usuario) throw new UnauthorizedException('El usuario de la sesión ya no existe');
 
-    // Una sesión de familia no lista las academias de staff.
-    const [academias, carasDisponibles] = await Promise.all([
+    // Una sesión de familia no lista las academias ni organizadores de staff.
+    const [academias, carasDisponibles, organizadoresLista] = await Promise.all([
       sesion.cara === 'academia' ? this.acceso.academiasDe(sesion.usuarioId) : Promise.resolve([]),
       this.auth.carasDisponiblesDe(sesion.usuarioId),
+      sesion.cara === 'academia'
+        ? this.aliados.listarOrganizadoresDe(sesion.usuarioId)
+        : Promise.resolve([]),
     ]);
 
     const academiaIds = academias.map((a) => a.academiaId);
@@ -89,6 +95,7 @@ export class YoController {
         rol,
         estadoCuenta: estadoPorAcademia.get(academiaId) ?? null,
       })),
+      organizadores: organizadoresLista,
     };
   }
 

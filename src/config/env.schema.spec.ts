@@ -65,4 +65,24 @@ describe('validarEnv', () => {
 
     expect(env.WHATSAPP_ENABLED).toBe(true);
   });
+
+  it('aplica defaults y permite sobreescribir parámetros de aliados de torneos desde .env', () => {
+    const porDefecto = validarEnv({ ...base });
+    expect(porDefecto.TORNEO_PRECIO_ORGANIZADOR).toBe(150_000);
+    expect(porDefecto.TORNEO_GRATIS_MIN_CLIENTES).toBe(5);
+    expect(porDefecto.TORNEO_GRATIS_MIN_REFERIDAS).toBe(2);
+    expect(porDefecto.TORNEO_CREDITOS_POR_REFERIDA).toBe(1);
+    expect(porDefecto.TORNEO_CREDITOS_COSTO).toBe(2);
+    expect(porDefecto.TORNEO_VENTANA_REFERIDOS_DIAS).toBe(90);
+
+    const personalizado = validarEnv({
+      ...base,
+      TORNEO_PRECIO_ORGANIZADOR: '200000',
+      TORNEO_GRATIS_MIN_CLIENTES: '8',
+      TORNEO_VENTANA_REFERIDOS_DIAS: '60',
+    });
+    expect(personalizado.TORNEO_PRECIO_ORGANIZADOR).toBe(200_000);
+    expect(personalizado.TORNEO_GRATIS_MIN_CLIENTES).toBe(8);
+    expect(personalizado.TORNEO_VENTANA_REFERIDOS_DIAS).toBe(60);
+  });
 });

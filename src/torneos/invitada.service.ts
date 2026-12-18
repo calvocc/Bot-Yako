@@ -29,6 +29,7 @@ import { abrirCuentaInvitadaEn, leerParametros } from '../facturacion/cuentas.re
 import { claveSoloLectura, MembresiasService } from '../identidad/membresias.service';
 import { normalizarCodigo } from '../invitaciones/invitaciones.service';
 import { hoyLocal, sumarDias } from '../partidos/fechas';
+import { AliadosService } from './aliados.service';
 import { CalendarioService } from './calendario.service';
 import {
   DIAS_PRUEBA_INVITADA,
@@ -87,6 +88,7 @@ export class AcademiaInvitadaService {
     private readonly db: DbService,
     private readonly membresias: MembresiasService,
     private readonly calendario: CalendarioService,
+    private readonly aliados: AliadosService,
     @Optional() private readonly cache?: CacheRapidaService,
   ) {}
 
@@ -642,19 +644,36 @@ export class AcademiaInvitadaService {
         })
         .where(eq(cuentasAcademia.academiaId, academiaId));
 
+      const ahora = new Date();
       const referidos = await tx
         .update(torneoReferidos)
-        .set({ estado: 'activada', activadaEn: new Date() })
+        .set({ estado: 'activada', activadaEn: ahora })
         .where(
           and(eq(torneoReferidos.academiaId, academiaId), eq(torneoReferidos.estado, 'invitada')),
         )
-        .returning({ id: torneoReferidos.id, torneoId: torneoReferidos.torneoId });
+        .returning({
+          id: torneoReferidos.id,
+          torneoId: torneoReferidos.torneoId,
+          creadoEn: torneoReferidos.creadoEn,
+        });
+
+      let creditosAcreditados = 0;
+      for (const ref of referidos) {
+        creditosAcreditados += await this.aliados.acreditarReferidoActivadoEn(tx, {
+          referidoId: ref.id,
+          torneoId: ref.torneoId,
+          creadoEn: ref.creadoEn,
+          activadaEn: ahora,
+          usuarioId,
+        });
+      }
 
       return {
         academiaId,
         estado: 'gracia' as const,
         graciaHasta,
         referidoActivado: referidos.length > 0,
+        creditosAcreditados,
       };
     });
 

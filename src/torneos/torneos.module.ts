@@ -6,6 +6,7 @@ import { EventosDominioModule } from '../core/eventos-dominio/eventos-dominio.mo
 import { EventosDominio } from '../core/eventos-dominio/eventos-dominio.service';
 import { FacturacionModule } from '../facturacion.module';
 import { IdentidadModule } from '../identidad/identidad.module';
+import { AliadosService } from './aliados.service';
 import { AprobarTorneoFlujo, FLUJO_TORNEO_APROBAR } from './aprobar.flujo';
 import { CalendarioService } from './calendario.service';
 import { AcademiaInvitadaService } from './invitada.service';
@@ -22,6 +23,7 @@ import { TorneosService } from './torneos.service';
   imports: [EventosDominioModule, ConversacionModule, IdentidadModule, FacturacionModule],
   providers: [
     TorneosService,
+    AliadosService,
     CalendarioService,
     LlavesService,
     ResultadosService,
@@ -30,6 +32,7 @@ import { TorneosService } from './torneos.service';
   ],
   exports: [
     TorneosService,
+    AliadosService,
     CalendarioService,
     LlavesService,
     ResultadosService,

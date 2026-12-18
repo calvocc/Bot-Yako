@@ -97,6 +97,10 @@ describe('documentoOpenApi', () => {
       '/academias/{academiaId}/estado-invitada',
       '/academias/{academiaId}/activar-yako',
       '/torneo-invitaciones/{token}/unirse-invitada',
+      '/organizadores',
+      '/organizadores/{id}/aliado',
+      '/organizadores/{id}/torneos/{torneoId}/canjear-creditos',
+      '/torneos/{id}/inscripciones/{iid}/pagos/{pagoId}/comprobante',
       '/openapi.json',
     ];
 

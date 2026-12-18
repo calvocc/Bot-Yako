@@ -96,6 +96,20 @@ export const rolTorneoEnum = pgEnum('rol_torneo', ['planillero', 'staff']);
 
 export const estadoReferidoTorneoEnum = pgEnum('estado_referido_torneo', ['invitada', 'activada']);
 
+export const estadoCobroTorneoEnum = pgEnum('estado_cobro_torneo', [
+  'pendiente',
+  'gratis',
+  'pagado_creditos',
+  'pagado_manual',
+  'anulado',
+]);
+
+export const motivoCreditoOrganizadorEnum = pgEnum('motivo_credito_organizador', [
+  'referido_activado',
+  'canje_torneo',
+  'ajuste_manual',
+]);
+
 /** Cuenta de organizador sin academia (una liga, una empresa de eventos). */
 export const organizadores = pgTable('organizadores', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -582,5 +596,65 @@ export const torneoPlantillas = pgTable(
       'torneo_plantillas_un_dueno_check',
       sql`num_nonnulls(${t.academiaId}, ${t.organizadorId}) = 1`,
     ),
+  ],
+);
+
+/**
+ * Cobro de Yako por torneo para organizadores sin academia (Fase 4D).
+ * Una academia cliente no genera filas aquí: sus torneos van incluidos en su plan.
+ */
+export const organizadorCobrosTorneo = pgTable(
+  'organizador_cobros_torneo',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizadorId: uuid('organizador_id')
+      .notNull()
+      .references(() => organizadores.id, { onDelete: 'cascade' }),
+    torneoId: uuid('torneo_id')
+      .notNull()
+      .unique()
+      .references(() => torneos.id, { onDelete: 'cascade' }),
+    /** Monto en COP congelado al crear el torneo (según `TORNEO_PRECIO_ORGANIZADOR`). */
+    monto: integer('monto').notNull(),
+    estado: estadoCobroTorneoEnum('estado').notNull().default('pendiente'),
+    motivoGratis: text('motivo_gratis'),
+    creditosUsados: integer('creditos_usados').notNull().default(0),
+    /** Comprobante único de transferencia cuando se registra un pago manual. */
+    referenciaPago: text('referencia_pago').unique(),
+    pagadoEn: timestamp('pagado_en', { withTimezone: true }),
+    creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
+    actualizadoEn: timestamp('actualizado_en', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_organizador_cobros_torneo_org').on(t.organizadorId, t.estado),
+    check('organizador_cobros_torneo_monto_check', sql`${t.monto} >= 0`),
+    check('organizador_cobros_torneo_creditos_check', sql`${t.creditosUsados} >= 0`),
+  ],
+);
+
+/**
+ * Libro inmutable de créditos de un organizador aliado (Fase 4D):
+ * cada referido activado en ventana acredita exactamente una vez (`referido_id` UNIQUE).
+ */
+export const organizadorCreditosMovimientos = pgTable(
+  'organizador_creditos_movimientos',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organizadorId: uuid('organizador_id')
+      .notNull()
+      .references(() => organizadores.id, { onDelete: 'cascade' }),
+    delta: integer('delta').notNull(),
+    motivo: motivoCreditoOrganizadorEnum('motivo').notNull(),
+    torneoId: uuid('torneo_id').references(() => torneos.id, { onDelete: 'set null' }),
+    referidoId: uuid('referido_id')
+      .unique()
+      .references(() => torneoReferidos.id, { onDelete: 'set null' }),
+    nota: text('nota'),
+    creadoPor: uuid('creado_por').references(() => usuarios.id, { onDelete: 'set null' }),
+    creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_organizador_creditos_mov_org').on(t.organizadorId, t.creadoEn),
+    check('organizador_creditos_mov_delta_check', sql`${t.delta} <> 0`),
   ],
 );

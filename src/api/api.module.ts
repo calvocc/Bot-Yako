@@ -35,6 +35,7 @@ import { FLUJO_INVITADO, InvitadoFlujo } from './invitado.flujo';
 import { InvitadosAuthController } from './invitados-auth.controller';
 import { InvitadosService } from './invitados.service';
 import { OpenApiController } from './openapi.controller';
+import { OrganizadoresController } from './organizadores.controller';
 import { PanelService } from './panel.service';
 import { RetencionApiController } from './retencion.controller';
 import { SesionesService } from './sesiones.service';
@@ -73,6 +74,7 @@ import { YoController } from './yo.controller';
     InvitadosAuthController,
     TorneosController,
     TorneoInvitacionController,
+    OrganizadoresController,
     OpenApiController,
   ],
   providers: [

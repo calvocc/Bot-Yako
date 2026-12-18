@@ -2004,6 +2004,57 @@ export function documentoOpenApi(): DocumentoOpenApi {
           responses: { '201': { description: 'Academia invitada creada e invitación vinculada' } },
         },
       },
+      '/organizadores': {
+        post: {
+          summary: 'Crea una cuenta de organizador aliado (sin academia) y vincula al usuario',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['nombre'],
+            properties: {
+              nombre: { type: 'string' },
+              celular: { type: 'string', nullable: true },
+              correo: { type: 'string', nullable: true },
+            },
+          }),
+          responses: { '201': { description: 'Cuenta de organizador creada' } },
+        },
+      },
+      '/organizadores/{id}/aliado': {
+        get: {
+          summary:
+            'Panel del organizador aliado: créditos, torneos con progreso hacia torneo gratis, referidas y movimientos',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('id')],
+          responses: { '200': { description: 'OK' } },
+        },
+      },
+      '/organizadores/{id}/torneos/{torneoId}/canjear-creditos': {
+        post: {
+          summary: 'Canjea créditos acumulados del organizador para pagar un torneo pendiente',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('id'), paramUuid('torneoId')],
+          responses: {
+            '200': { description: 'Torneo cubierto con créditos' },
+            '409': { description: 'Sin créditos suficientes o torneo ya cubierto/gratis' },
+          },
+        },
+      },
+      '/torneos/{id}/inscripciones/{iid}/pagos/{pagoId}/comprobante': {
+        get: {
+          summary: 'Comprobante PDF de un pago o abono de inscripción de torneo',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('id'), paramUuid('iid'), paramUuid('pagoId')],
+          responses: {
+            '200': { description: 'PDF del comprobante de inscripción' },
+            '404': { description: 'Comprobante no encontrado' },
+          },
+        },
+      },
       '/openapi.json': {
         get: {
           summary: 'Documento OpenAPI 3.1 de la API del panel',

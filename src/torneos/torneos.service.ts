@@ -14,6 +14,7 @@ import { DbService, type EjecutorDb } from '../db/db.service';
 import {
   academias,
   equipos,
+  organizadorCobrosTorneo,
   organizadores,
   partidos,
   torneoCategorias,
@@ -427,6 +428,20 @@ export class TorneosService {
         })
         .returning();
 
+      if (dueno.organizadorId) {
+        const monto = this.config.get('TORNEO_PRECIO_ORGANIZADOR');
+        await tx
+          .insert(organizadorCobrosTorneo)
+          .values({
+            organizadorId: dueno.organizadorId,
+            torneoId: torneo.id,
+            monto,
+            estado: monto === 0 ? 'gratis' : 'pendiente',
+            motivoGratis: monto === 0 ? 'precio_cero' : null,
+          })
+          .onConflictDoNothing();
+      }
+
       if (origen) await this.copiarDesde(tx, origen.id, torneo.id);
       return this.vistaTorneo(torneo);
     });
@@ -568,16 +583,33 @@ export class TorneosService {
     if (empezo && (datos.estado === 'borrador' || datos.estado === 'inscripcion')) {
       throw new ConflictException('El torneo ya empezó');
     }
-    const [fila] = await this.db.db
-      .update(torneos)
-      .set({
-        ...datos,
-        nombre: datos.nombre?.trim(),
-        diasJuego: datos.diasJuego === undefined ? undefined : normalizarDiasJuego(datos.diasJuego),
-        actualizadoEn: new Date(),
-      })
-      .where(eq(torneos.id, torneoId))
-      .returning();
+    const fila = await this.db.db.transaction(async (tx) => {
+      const [actualizado] = await tx
+        .update(torneos)
+        .set({
+          ...datos,
+          nombre: datos.nombre?.trim(),
+          diasJuego:
+            datos.diasJuego === undefined ? undefined : normalizarDiasJuego(datos.diasJuego),
+          actualizadoEn: new Date(),
+        })
+        .where(eq(torneos.id, torneoId))
+        .returning();
+
+      if (actualizado.estado === 'cancelado' && actualizado.organizadorId) {
+        await tx
+          .update(organizadorCobrosTorneo)
+          .set({ estado: 'anulado', actualizadoEn: new Date() })
+          .where(
+            and(
+              eq(organizadorCobrosTorneo.torneoId, torneoId),
+              eq(organizadorCobrosTorneo.estado, 'pendiente'),
+            ),
+          );
+      }
+
+      return actualizado;
+    });
     return this.vistaTorneo(fila);
   }
 
