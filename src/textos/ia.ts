@@ -12,6 +12,10 @@ export const textos = {
     '🧠 Pregúntame sobre tu academia: finanzas y cartera, retención de familias, cómo trabajan tus entrenadores, comparación de equipos o consejos administrativos.\n\nToca ✅ Listo para salir.',
   cuotaAcademia: (limite: number): string =>
     `⏳ La academia ya hizo las ${limite} preguntas de dirección de hoy. Mañana se renuevan.`,
+  cuotaInvitadaSemanal: (limite: number): string =>
+    `⏳ En el plan invitado tienes hasta ${limite} preguntas a la IA por semana. Activa Yako en el panel para habilitar más consultas.`,
+  cuotaInvitadaCerrada:
+    '🔒 Tu torneo terminó y la IA no está disponible en solo lectura. Activa Yako en el panel para seguir consultándola.',
   deQuienEsLaPregunta: '🧠 ¿Sobre quién es la pregunta?',
   ayudaFamilia:
     '🧠 Y sin comando: escríbeme una pregunta sobre tu hijo o hija, como "¿cómo le fue en el último torneo?".',

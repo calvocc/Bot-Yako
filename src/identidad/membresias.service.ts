@@ -37,6 +37,20 @@ export interface MiembroDelEquipo {
 /** Qué academias, de las dadas, están en solo lectura (lo provee facturación). */
 export type ConsultaSoloLectura = (academiaIds: string[]) => Promise<Set<string>>;
 
+export type AmbitoMembresia = 'general' | 'cobros' | 'retencion' | 'equipo';
+
+export interface BloqueoEscrituraInvitada {
+  codigo: string;
+  etapa: string;
+  mensaje: string;
+}
+
+export type ValidadorEscrituraInvitada = (
+  academiaId: string,
+  ambito: AmbitoMembresia,
+  equipoId?: string,
+) => Promise<BloqueoEscrituraInvitada | null>;
+
 const TTL_PERMISO_SEGUNDOS = 60;
 
 interface PermisoCacheado {
@@ -51,6 +65,8 @@ export function claveSoloLectura(academiaId: string): string {
 @Injectable()
 export class MembresiasService {
   private soloLectura?: ConsultaSoloLectura;
+  private invitadasSoloLectura?: ConsultaSoloLectura;
+  private validadorInvitada?: ValidadorEscrituraInvitada;
 
   constructor(
     private readonly db: DbService,
@@ -72,18 +88,54 @@ export class MembresiasService {
     this.soloLectura = consulta;
   }
 
+  /** Gancho de Fase 4C: academias invitadas en cierre o historial (solo lectura total). */
+  registrarConsultaInvitadasSoloLectura(consulta: ConsultaSoloLectura): void {
+    this.invitadasSoloLectura = consulta;
+  }
+
+  /** Gancho de Fase 4C: bloqueos por ámbito (`general`, `cobros`, `retencion`, `equipo`). */
+  registrarValidadorInvitada(fn: ValidadorEscrituraInvitada): void {
+    this.validadorInvitada = fn;
+  }
+
+  async bloqueoInvitada(
+    academiaId: string,
+    ambito: AmbitoMembresia = 'general',
+    equipoId?: string,
+  ): Promise<BloqueoEscrituraInvitada | null> {
+    if (!this.validadorInvitada) return null;
+    return this.validadorInvitada(academiaId, ambito, equipoId);
+  }
+
   /**
    * Como `equiposDe`, pero sin los equipos de academias en solo lectura (una
-   * factura sin pagar): ahí se puede consultar, no cargar.
+   * factura sin pagar) ni bloqueados por el ciclo de academia invitada.
    */
   async equiposParaEscribir(usuarioId: string, rolMinimo?: Rol): Promise<EquipoDelUsuario[]> {
     const todos = await this.equiposDe(usuarioId, rolMinimo);
+    if (todos.length === 0) return todos;
 
-    if (!this.soloLectura || todos.length === 0) return todos;
+    const academiaIds = [...new Set(todos.map((e) => e.academiaId))];
+    const bloqueadas = new Set<string>();
+    if (this.soloLectura) {
+      for (const id of await this.soloLectura(academiaIds)) bloqueadas.add(id);
+    }
+    if (this.invitadasSoloLectura) {
+      for (const id of await this.invitadasSoloLectura(academiaIds)) bloqueadas.add(id);
+    }
 
-    const bloqueadas = await this.soloLectura([...new Set(todos.map((e) => e.academiaId))]);
+    let filtrados = todos.filter((e) => !bloqueadas.has(e.academiaId));
+    if (this.validadorInvitada && filtrados.length > 0) {
+      const checks = await Promise.all(
+        filtrados.map(async (e) => ({
+          equipo: e,
+          bloqueo: await this.validadorInvitada!(e.academiaId, 'equipo', e.equipoId),
+        })),
+      );
+      filtrados = checks.filter((c) => !c.bloqueo).map((c) => c.equipo);
+    }
 
-    return todos.filter((e) => !bloqueadas.has(e.academiaId));
+    return filtrados;
   }
 
   /**
@@ -234,38 +286,69 @@ export class MembresiasService {
     }
 
     if (permiso.rol === null || !cumpleRol(permiso.rol, rolMinimo)) return false;
-    if (!this.soloLectura) return true;
-    if (!permiso.academiaId) return false;
+    if (!permiso.academiaId) return !this.soloLectura && !this.validadorInvitada;
 
-    return !(await this.academiaEnSoloLectura(permiso.academiaId));
+    if (await this.academiaEnSoloLectura(permiso.academiaId)) return false;
+    if (this.validadorInvitada) {
+      const bloqueo = await this.validadorInvitada(permiso.academiaId, 'equipo', equipoId);
+      if (bloqueo) return false;
+    }
+
+    return true;
   }
 
   async academiaEnSoloLectura(academiaId: string): Promise<boolean> {
-    if (!this.soloLectura) return false;
+    if (this.soloLectura) {
+      const clave = claveSoloLectura(academiaId);
+      const enCache = await this.cache?.obtener<boolean>(clave, TTL_PERMISO_SEGUNDOS);
 
-    const clave = claveSoloLectura(academiaId);
-    const enCache = await this.cache?.obtener<boolean>(clave, TTL_PERMISO_SEGUNDOS);
+      let bloqueadaFacturacion: boolean;
+      if (enCache !== null && enCache !== undefined) {
+        bloqueadaFacturacion = enCache;
+      } else {
+        bloqueadaFacturacion = (await this.soloLectura([academiaId])).has(academiaId);
+        await this.cache?.escribir(clave, bloqueadaFacturacion, TTL_PERMISO_SEGUNDOS);
+      }
 
-    if (enCache !== null && enCache !== undefined) return enCache;
+      if (bloqueadaFacturacion) return true;
+    }
 
-    const bloqueada = (await this.soloLectura([academiaId])).has(academiaId);
+    if (this.invitadasSoloLectura) {
+      return (await this.invitadasSoloLectura([academiaId])).has(academiaId);
+    }
 
-    await this.cache?.escribir(clave, bloqueada, TTL_PERMISO_SEGUNDOS);
-
-    return bloqueada;
+    return false;
   }
 
-  /** Academias que administra y donde hoy se puede escribir (no en solo lectura). */
+  /** Academias que administra y donde hoy se puede escribir (no en solo lectura ni bloqueadas). */
   async academiasParaEscribir(
     usuarioId: string,
+    ambito: AmbitoMembresia = 'general',
   ): Promise<{ academiaId: string; nombre: string }[]> {
     const todas = await this.academiasQueAdministra(usuarioId);
+    if (todas.length === 0) return todas;
 
-    if (!this.soloLectura || todas.length === 0) return todas;
+    const ids = todas.map((a) => a.academiaId);
+    const bloqueadas = new Set<string>();
+    if (this.soloLectura) {
+      for (const id of await this.soloLectura(ids)) bloqueadas.add(id);
+    }
+    if (this.invitadasSoloLectura) {
+      for (const id of await this.invitadasSoloLectura(ids)) bloqueadas.add(id);
+    }
 
-    const bloqueadas = await this.soloLectura(todas.map((a) => a.academiaId));
+    let libres = todas.filter((a) => !bloqueadas.has(a.academiaId));
+    if (this.validadorInvitada && libres.length > 0) {
+      const checks = await Promise.all(
+        libres.map(async (a) => ({
+          academia: a,
+          bloqueo: await this.validadorInvitada!(a.academiaId, ambito),
+        })),
+      );
+      libres = checks.filter((c) => !c.bloqueo).map((c) => c.academia);
+    }
 
-    return todas.filter((a) => !bloqueadas.has(a.academiaId));
+    return libres;
   }
 
   /** Academias donde el usuario puede administrar. */

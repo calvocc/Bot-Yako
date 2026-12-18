@@ -19,7 +19,7 @@ import { nombreDeArchivo, type DocumentoPdf } from '../pdf/documento';
 import { renderizarPdf } from '../pdf/render';
 import { textos } from '../textos/cobros';
 import { estadoDeCuenta } from './calculo';
-import { CobrosService } from './cobros.service';
+import { CobrosService, type ConsultaInvitadasSinCobros } from './cobros.service';
 import {
   documentoComprobante,
   documentoPazYSalvo,
@@ -60,12 +60,17 @@ export interface FiltroAccesoComprobante {
 @Injectable()
 export class ComprobantesService {
   private readonly logger = new Logger(ComprobantesService.name);
+  private invitadasSinCobros?: ConsultaInvitadasSinCobros;
 
   constructor(
     private readonly db: DbService,
     private readonly membresias: MembresiasService,
     private readonly cobros: CobrosService,
   ) {}
+
+  registrarConsultaInvitadasSinCobros(fn: ConsultaInvitadasSinCobros): void {
+    this.invitadasSinCobros = fn;
+  }
 
   /** `cmd:comprobante:<pagoId>`. */
   async comprobante(pagoId: string | undefined, usuarioId?: string): Promise<RespuestaBot> {
@@ -117,6 +122,11 @@ export class ComprobantesService {
       !(await this.puedeVer(usuarioId, pago.academiaId, pago.personaId, filtro))
     ) {
       return null;
+    }
+
+    if (filtro.soloTutor && this.invitadasSinCobros) {
+      const ocultas = await this.invitadasSinCobros([pago.academiaId], hoyLocal());
+      if (ocultas.has(pago.academiaId)) return null;
     }
 
     // Cómo quedó la cuenta con este pago: los registrados hasta él.
@@ -208,6 +218,11 @@ export class ComprobantesService {
       !(await this.puedeVer(usuarioId, nino.academiaId, personaId, filtro))
     ) {
       return { tipo: 'no_disponible' };
+    }
+
+    if (filtro.soloTutor && this.invitadasSinCobros) {
+      const ocultas = await this.invitadasSinCobros([nino.academiaId], hoy);
+      if (ocultas.has(nino.academiaId)) return { tipo: 'no_disponible' };
     }
 
     const pendientes = await this.cobros.pendientesDe(nino.academiaId, personaId, hoy);

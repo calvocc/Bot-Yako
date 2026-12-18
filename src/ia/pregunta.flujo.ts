@@ -321,7 +321,13 @@ export class PreguntaFlujo {
       });
 
       if (resultado.tipo === 'cuota') {
-        return { tipo: 'finalizar', respuesta: { texto: textos.cuotaAcademia(resultado.limite) } };
+        const texto =
+          resultado.limite === 0
+            ? textos.cuotaInvitadaCerrada
+            : resultado.motivoInvitada === 'plan_invitado'
+              ? textos.cuotaInvitadaSemanal(resultado.limite)
+              : textos.cuotaAcademia(resultado.limite);
+        return { tipo: 'finalizar', respuesta: { texto } };
       }
       if (resultado.tipo === 'error') {
         return { tipo: 'repetir', respuesta: { texto: textos.error, botones: [listo()] } };
@@ -362,7 +368,13 @@ export class PreguntaFlujo {
     });
 
     if (resultado.tipo === 'cuota') {
-      return { tipo: 'finalizar', respuesta: { texto: textos.cuota(resultado.limite) } };
+      const texto =
+        resultado.limite === 0
+          ? textos.cuotaInvitadaCerrada
+          : resultado.motivoInvitada === 'plan_invitado'
+            ? textos.cuotaInvitadaSemanal(resultado.limite)
+            : textos.cuota(resultado.limite);
+      return { tipo: 'finalizar', respuesta: { texto } };
     }
 
     if (resultado.tipo === 'error') {

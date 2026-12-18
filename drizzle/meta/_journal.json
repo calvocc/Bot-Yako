@@ -288,6 +288,13 @@
       "when": 1797546437747,
       "tag": "0040_torneos_resultados",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1797604370531,
+      "tag": "0041_academia_invitada",
+      "breakpoints": true
     }
   ]
 }

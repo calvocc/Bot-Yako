@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -15,6 +16,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { CalendarioService } from '../torneos/calendario.service';
+import { AcademiaInvitadaService } from '../torneos/invitada.service';
 import { LlavesService } from '../torneos/llaves.service';
 import { ResultadosService } from '../torneos/resultados.service';
 import { TorneosService } from '../torneos/torneos.service';
@@ -74,6 +76,7 @@ export class TorneosController {
     private readonly calendarios: CalendarioService,
     private readonly resultados: ResultadosService,
     private readonly llaves: LlavesService,
+    private readonly invitada: AcademiaInvitadaService,
   ) {}
 
   @Get('torneos')
@@ -288,8 +291,24 @@ export class TorneosController {
   @Post('torneos/canjear')
   @HttpCode(HttpStatus.OK)
   canjear(@Sesion() sesion: SesionActiva, @Body() cuerpo: CanjearCodigoTorneoDto) {
+    const uid = usuario(sesion);
+    if (cuerpo.equipoId && cuerpo.nuevaAcademia) {
+      throw new BadRequestException(
+        'Elige inscribir un equipo existente o crear una academia invitada, no ambos',
+      );
+    }
+    if (cuerpo.nuevaAcademia) {
+      return this.invitada.unirsePorCodigo(uid, {
+        codigo: cuerpo.codigo,
+        nombreAcademia: cuerpo.nuevaAcademia.nombreAcademia,
+        nombreEquipo: cuerpo.nuevaAcademia.nombreEquipo,
+        cantidadTiempos: cuerpo.nuevaAcademia.cantidadTiempos,
+        minutosPorTiempo: cuerpo.nuevaAcademia.minutosPorTiempo,
+        categoriaIds: cuerpo.categoriaIds,
+      });
+    }
     return this.torneos.canjear(
-      usuario(sesion),
+      uid,
       cuerpo.codigo,
       cuerpo.equipoId
         ? { equipoId: cuerpo.equipoId, categoriaIds: cuerpo.categoriaIds }

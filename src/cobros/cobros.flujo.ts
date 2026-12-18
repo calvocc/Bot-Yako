@@ -780,7 +780,7 @@ export class CobrosFlujo {
 
   private academias(ctx: ContextoFlujo) {
     return ctx.usuarioId
-      ? this.membresias.academiasParaEscribir(ctx.usuarioId)
+      ? this.membresias.academiasParaEscribir(ctx.usuarioId, 'cobros')
       : Promise.resolve([]);
   }
 
@@ -789,11 +789,13 @@ export class CobrosFlujo {
       ? await this.membresias.academiasQueAdministra(ctx.usuarioId)
       : [];
 
-    return finalizar(
-      administra.length > 0
-        ? textosFacturacion.bloqueado()
-        : textosComunes.soloAdmin(textos.accion),
-    );
+    if (administra.length > 0) {
+      const bloqueo = await this.membresias.bloqueoInvitada(administra[0].academiaId, 'cobros');
+      if (bloqueo) return finalizar(bloqueo.mensaje);
+      return finalizar(textosFacturacion.bloqueado());
+    }
+
+    return finalizar(textosComunes.soloAdmin(textos.accion));
   }
 
   /**

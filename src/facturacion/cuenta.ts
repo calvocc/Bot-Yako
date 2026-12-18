@@ -11,7 +11,7 @@
  */
 import { periodoDe, periodoSiguiente, type Periodo } from './periodos';
 
-export type EstadoCuenta = 'gracia' | 'al_dia' | 'vencida' | 'solo_lectura' | 'exenta';
+export type EstadoCuenta = 'gracia' | 'al_dia' | 'vencida' | 'solo_lectura' | 'exenta' | 'invitada';
 
 export interface ReglasFacturacion {
   diaVencimiento: number;
@@ -39,7 +39,7 @@ export function periodoFacturable(
   periodo: Periodo,
   cuenta: { estado: EstadoCuenta; graciaHasta: string | null },
 ): boolean {
-  if (cuenta.estado === 'exenta') return false;
+  if (cuenta.estado === 'exenta' || cuenta.estado === 'invitada') return false;
   if (!cuenta.graciaHasta) return true;
 
   return compararPeriodos(periodo, primerPeriodoFacturable(cuenta.graciaHasta)) >= 0;
@@ -61,15 +61,17 @@ export function fechaSoloLectura(venceEn: string, reglas: ReglasFacturacion): st
  */
 export function estadoCuenta(entrada: {
   exenta: boolean;
+  invitada?: boolean;
   graciaHasta: string | null;
   /** Vencimiento de cada factura pendiente. */
   pendientes: readonly { venceEn: string }[];
   hoy: string;
   reglas: ReglasFacturacion;
 }): EstadoCuenta {
-  const { exenta, graciaHasta, pendientes, hoy, reglas } = entrada;
+  const { exenta, invitada = false, graciaHasta, pendientes, hoy, reglas } = entrada;
 
   if (exenta) return 'exenta';
+  if (invitada) return 'invitada';
 
   if (pendientes.some((f) => fechaSoloLectura(f.venceEn, reglas) <= hoy)) return 'solo_lectura';
   if (pendientes.some((f) => f.venceEn < hoy)) return 'vencida';

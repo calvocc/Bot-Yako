@@ -231,15 +231,26 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * descuento por pronto pago que define cada academia. Los pagos se registran
  * a mano y admiten abonos.
  */
+export type ConsultaInvitadasSinCobros = (
+  academiaIds: readonly string[],
+  hoy: string,
+) => Promise<Set<string>>;
+
 @Injectable()
 export class CobrosService {
   private readonly logger = new Logger(CobrosService.name);
+  private invitadasSinCobros?: ConsultaInvitadasSinCobros;
 
   constructor(
     private readonly db: DbService,
     private readonly ninos: NinosService,
     private readonly notificador: NotificadorService,
   ) {}
+
+  /** Gancho de Fase 4C: academias invitadas fuera de prueba completa no generan cobros ni avisos. */
+  registrarConsultaInvitadasSinCobros(fn: ConsultaInvitadasSinCobros): void {
+    this.invitadasSinCobros = fn;
+  }
 
   async configuracion(academiaId: string): Promise<ConfiguracionCobros> {
     const [[fila], [cuenta], parametros] = await Promise.all([
@@ -571,10 +582,18 @@ export class CobrosService {
       );
 
     let creadas = 0;
+    const bloqueadasInvitadas =
+      this.invitadasSinCobros && configuradas.length > 0
+        ? await this.invitadasSinCobros(
+            configuradas.map((f) => f.academiaId),
+            hoy,
+          )
+        : new Set<string>();
+    const habilitadas = configuradas.filter((f) => !bloqueadasInvitadas.has(f.academiaId));
     const precioGeneral =
-      configuradas.length > 0 ? (await leerParametros(this.db.db)).precioPorNino : 0;
+      habilitadas.length > 0 ? (await leerParametros(this.db.db)).precioPorNino : 0;
 
-    for (const fila of configuradas) {
+    for (const fila of habilitadas) {
       const config = { ...fila, valorYako: valorYakoDe(fila, precioGeneral) };
 
       await this.ninos.aplicarCierres(hoy, config.academiaId);
@@ -1065,9 +1084,17 @@ export class CobrosService {
       ),
       hoy,
     );
+    const bloqueadasInvitadas =
+      this.invitadasSinCobros && cuentas.length > 0
+        ? await this.invitadasSinCobros(
+            cuentas.map((c) => c.academiaId),
+            hoy,
+          )
+        : new Set<string>();
     let enviados = 0;
 
     for (const c of cuentas) {
+      if (bloqueadasInvitadas.has(c.academiaId)) continue;
       const tipo = recordatorioDe(c, c.estado, hoy);
 
       if (!tipo || c.estado.pagada) continue;
@@ -1461,8 +1488,15 @@ export function valorYakoDe(
   fila: { sumarValorYako: boolean; estadoCuenta: string | null; precioPorNino: number | null },
   precioGeneral: number,
 ): number {
-  // Sin cuenta con Yako cuenta como exenta, igual que en `FacturacionService.estadoDe`.
-  if (!fila.sumarValorYako || !fila.estadoCuenta || fila.estadoCuenta === 'exenta') return 0;
+  // Sin cuenta, exenta o invitada no paga a Yako, así que no se traslada nada a las familias.
+  if (
+    !fila.sumarValorYako ||
+    !fila.estadoCuenta ||
+    fila.estadoCuenta === 'exenta' ||
+    fila.estadoCuenta === 'invitada'
+  ) {
+    return 0;
+  }
 
   return fila.precioPorNino ?? precioGeneral;
 }

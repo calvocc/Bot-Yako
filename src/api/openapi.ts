@@ -1608,6 +1608,16 @@ export function documentoOpenApi(): DocumentoOpenApi {
             properties: {
               codigo: { type: 'string' },
               equipoId: { type: 'string', format: 'uuid' },
+              nuevaAcademia: {
+                type: 'object',
+                required: ['nombreAcademia', 'nombreEquipo'],
+                properties: {
+                  nombreAcademia: { type: 'string' },
+                  nombreEquipo: { type: 'string' },
+                  cantidadTiempos: { type: 'integer' },
+                  minutosPorTiempo: { type: 'integer' },
+                },
+              },
               categoriaIds: { type: 'array', items: { type: 'string', format: 'uuid' } },
             },
           }),
@@ -1924,6 +1934,51 @@ export function documentoOpenApi(): DocumentoOpenApi {
             },
           ],
           responses: { '200': { description: 'OK' } },
+        },
+      },
+      '/academias/{academiaId}/estado-invitada': {
+        get: {
+          summary:
+            'Estado del ciclo de academia invitada (prueba completa 30d, plan invitado, cierre o historial)',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          responses: { '200': { description: 'OK' } },
+        },
+      },
+      '/academias/{academiaId}/activar-yako': {
+        post: {
+          summary:
+            'Activa Yako para una academia invitada: pasa a período de gracia normal y activa el referido del torneo',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          responses: {
+            '200': { description: 'Academia activada en período de gracia' },
+            '409': { description: 'La academia ya tenía Yako activado' },
+          },
+        },
+      },
+      '/torneo-invitaciones/{token}/unirse-invitada': {
+        post: {
+          summary:
+            'Crea una academia en estado invitada y su equipo inicial al aceptar una invitación personal de torneo',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [
+            { name: 'token', in: 'path' as const, required: true, schema: { type: 'string' } },
+          ],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['nombreAcademia'],
+            properties: {
+              nombreAcademia: { type: 'string' },
+              nombreEquipo: { type: 'string' },
+              cantidadTiempos: { type: 'integer' },
+              minutosPorTiempo: { type: 'integer' },
+            },
+          }),
+          responses: { '201': { description: 'Academia invitada creada e invitación vinculada' } },
         },
       },
       '/openapi.json': {

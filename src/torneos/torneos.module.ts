@@ -8,6 +8,7 @@ import { FacturacionModule } from '../facturacion.module';
 import { IdentidadModule } from '../identidad/identidad.module';
 import { AprobarTorneoFlujo, FLUJO_TORNEO_APROBAR } from './aprobar.flujo';
 import { CalendarioService } from './calendario.service';
+import { AcademiaInvitadaService } from './invitada.service';
 import { LlavesService } from './llaves.service';
 import { ResultadosService } from './resultados.service';
 import { TorneosService } from './torneos.service';
@@ -24,9 +25,16 @@ import { TorneosService } from './torneos.service';
     CalendarioService,
     LlavesService,
     ResultadosService,
+    AcademiaInvitadaService,
     AprobarTorneoFlujo,
   ],
-  exports: [TorneosService, CalendarioService, LlavesService, ResultadosService],
+  exports: [
+    TorneosService,
+    CalendarioService,
+    LlavesService,
+    ResultadosService,
+    AcademiaInvitadaService,
+  ],
 })
 export class TorneosModule implements OnModuleInit {
   constructor(

@@ -77,6 +77,9 @@ export class CarteraFlujo {
   }
 
   private async mostrar(academia: { academiaId: string; nombre: string }): Promise<Transicion> {
+    const bloqueo = await this.membresias.bloqueoInvitada(academia.academiaId, 'cobros');
+    if (bloqueo) return finalizar(bloqueo.mensaje);
+
     const cartera = await this.cobros.cartera(academia.academiaId);
 
     return {

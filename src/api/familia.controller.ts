@@ -5,6 +5,7 @@ import {
   ForbiddenException,
   Get,
   NotFoundException,
+  Optional,
   Param,
   ParseUUIDPipe,
   Post,
@@ -19,6 +20,7 @@ import { nombreDeArchivo } from '../pdf/documento';
 import { renderizarPdf } from '../pdf/render';
 import { AutorizacionesService } from '../retencion/autorizaciones.service';
 import { EncuestasService } from '../retencion/encuestas.service';
+import { AcademiaInvitadaService } from '../torneos/invitada.service';
 import { AutenticadoGuard, Sesion } from './autenticado.guard';
 import { ComunicadosService } from './comunicados.service';
 import {
@@ -52,6 +54,7 @@ export class FamiliaController {
     private readonly comprobantes: ComprobantesService,
     private readonly autorizaciones: AutorizacionesService,
     private readonly encuestas: EncuestasService,
+    @Optional() private readonly invitada?: AcademiaInvitadaService,
   ) {}
 
   @Get('hijos')
@@ -150,7 +153,19 @@ export class FamiliaController {
 
   @Get('preguntas')
   async preguntasPendientes(@Sesion() sesion: SesionActiva) {
-    return this.encuestas.pendientesParaUsuario(padre(sesion));
+    const res = await this.encuestas.pendientesParaUsuario(padre(sesion));
+    if (!this.invitada) return res;
+    const academiaIds = [
+      ...res.preguntas.map((p) => p.academiaId),
+      ...res.encuestasSalida.map((e) => e.academiaId),
+    ];
+    if (!academiaIds.length) return res;
+    const sinEncuestas = await this.invitada.academiasSinCobrosNiEncuestasFamilia(academiaIds);
+    if (!sinEncuestas.size) return res;
+    return {
+      preguntas: res.preguntas.filter((p) => !sinEncuestas.has(p.academiaId)),
+      encuestasSalida: res.encuestasSalida.filter((e) => !sinEncuestas.has(e.academiaId)),
+    };
   }
 
   @Post('preguntas/:preguntaId/responder')

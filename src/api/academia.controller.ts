@@ -108,7 +108,7 @@ export class AcademiaController {
     @Param('equipoId', uuid) equipoId: string,
     @Body() cuerpo: AsignarEquipoDto,
   ) {
-    await this.acceso.exigirEscritura(staff(sesion), academiaId, 'admin');
+    await this.acceso.exigirEscritura(staff(sesion), academiaId, 'admin', 'equipo', equipoId);
     await this.panel.asignarEquipo(academiaId, equipoId, cuerpo);
 
     const [equipo] = await this.panel.equipos(academiaId, [equipoId]);
@@ -255,7 +255,7 @@ export class AcademiaController {
     @Param('personaId', uuid) personaId: string,
   ) {
     const usuarioId = staff(sesion);
-    await this.acceso.exigirEscritura(usuarioId, academiaId, 'admin');
+    await this.acceso.exigirEscrituraNino(usuarioId, academiaId, personaId, 'admin');
 
     const resultado = resolverCambioNino(
       await this.ninosService.activar(academiaId, personaId, usuarioId),
@@ -270,7 +270,7 @@ export class AcademiaController {
     @Param('personaId', uuid) personaId: string,
   ) {
     const usuarioId = staff(sesion);
-    await this.acceso.exigirEscritura(usuarioId, academiaId, 'admin');
+    await this.acceso.exigirEscrituraNino(usuarioId, academiaId, personaId, 'admin');
 
     const resultado = resolverCambioNino(
       await this.ninosService.programarInactivacion(academiaId, personaId, usuarioId),
@@ -285,7 +285,7 @@ export class AcademiaController {
     @Param('personaId', uuid) personaId: string,
   ) {
     const usuarioId = staff(sesion);
-    await this.acceso.exigirEscritura(usuarioId, academiaId, 'admin');
+    await this.acceso.exigirEscrituraNino(usuarioId, academiaId, personaId, 'admin');
 
     const resultado = resolverCambioNino(
       await this.ninosService.cancelarInactivacion(academiaId, personaId, usuarioId),
@@ -311,7 +311,7 @@ export class AcademiaController {
     @Param('personaId', uuid) personaId: string,
     @Body() cuerpo: GuardarAcudientesDto,
   ) {
-    await this.acceso.exigirEscritura(staff(sesion), academiaId, 'admin');
+    await this.acceso.exigirEscrituraNino(staff(sesion), academiaId, personaId, 'admin');
 
     return {
       acudientes: await this.panel.guardarAcudientes(

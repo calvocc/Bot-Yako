@@ -1,9 +1,16 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { and, eq } from 'drizzle-orm';
 import { DbService } from '../db/db.service';
-import { academias, equipos, usuariosEquipos } from '../db/schema';
+import { academias, equipos, jugadores, usuariosEquipos } from '../db/schema';
 import { MembresiasService } from '../identidad/membresias.service';
 import { cumpleRol, type Rol } from '../identidad/roles';
+import type { AmbitoEscrituraAcademia, MotivoBloqueoInvitada } from '../torneos/invitada';
+
+export type ValidadorInvitada = (
+  academiaId: string,
+  ambito: AmbitoEscrituraAcademia,
+  equipoIds?: string | readonly string[],
+) => Promise<MotivoBloqueoInvitada | null>;
 
 export interface AccesoAcademia {
   academiaId: string;
@@ -21,10 +28,16 @@ export interface AccesoAcademia {
  */
 @Injectable()
 export class AccesoService {
+  private validadorInvitada?: ValidadorInvitada;
+
   constructor(
     private readonly db: DbService,
     private readonly membresias: MembresiasService,
   ) {}
+
+  registrarValidadorInvitada(fn: ValidadorInvitada): void {
+    this.validadorInvitada = fn;
+  }
 
   /** Las academias donde el usuario tiene algún rol directo. */
   async academiasDe(usuarioId: string): Promise<AccesoAcademia[]> {
@@ -81,13 +94,30 @@ export class AccesoService {
     return acceso;
   }
 
-  /** Como `exigirAcademia`, y además que no esté en solo lectura (factura sin pagar). */
+  /**
+   * Como `exigirAcademia`, y además que no esté en solo lectura (factura sin pagar)
+   * ni bloqueada por el ciclo de academia invitada (`plan_invitado`, `invitada_cierre`,
+   * `invitada_historial`).
+   */
   async exigirEscritura(
     usuarioId: string,
     academiaId: string,
     minimo: Rol,
+    ambito: AmbitoEscrituraAcademia = 'general',
+    equipoIds?: string | readonly string[],
   ): Promise<AccesoAcademia> {
     const acceso = await this.exigirAcademia(usuarioId, academiaId, minimo);
+
+    if (this.validadorInvitada) {
+      const bloqueo = await this.validadorInvitada(academiaId, ambito, equipoIds);
+      if (bloqueo) {
+        throw new ForbiddenException({
+          message: bloqueo.mensaje,
+          codigo: bloqueo.codigo,
+          etapa: bloqueo.etapa,
+        });
+      }
+    }
 
     if (await this.membresias.academiaEnSoloLectura(academiaId)) {
       throw new ForbiddenException(
@@ -96,6 +126,32 @@ export class AccesoService {
     }
 
     return acceso;
+  }
+
+  /**
+   * Igual que `exigirEscritura`, pero evalúa el ámbito `'equipo'` contra todos
+   * los equipos del niño en la academia: en `plan_invitado` permite gestionar
+   * niños que juegan en el equipo inscrito al torneo.
+   */
+  async exigirEscrituraNino(
+    usuarioId: string,
+    academiaId: string,
+    personaId: string,
+    minimo: Rol,
+  ): Promise<AccesoAcademia> {
+    const fichas = await this.db.db
+      .select({ equipoId: jugadores.equipoId })
+      .from(jugadores)
+      .innerJoin(equipos, eq(equipos.id, jugadores.equipoId))
+      .where(and(eq(jugadores.personaId, personaId), eq(equipos.academiaId, academiaId)));
+
+    return this.exigirEscritura(
+      usuarioId,
+      academiaId,
+      minimo,
+      'equipo',
+      fichas.map((f) => f.equipoId),
+    );
   }
 
   /**
@@ -167,6 +223,17 @@ export class AccesoService {
     }
 
     const equipo = await this.exigirEquipo(sesion.usuarioId, equipoId, minimo);
+
+    if (escritura && this.validadorInvitada) {
+      const bloqueo = await this.validadorInvitada(equipo.academiaId, 'equipo', equipoId);
+      if (bloqueo) {
+        throw new ForbiddenException({
+          message: bloqueo.mensaje,
+          codigo: bloqueo.codigo,
+          etapa: bloqueo.etapa,
+        });
+      }
+    }
 
     if (escritura && (await this.membresias.academiaEnSoloLectura(equipo.academiaId))) {
       throw new ForbiddenException(

@@ -123,9 +123,15 @@ export function expandirUuid(compacto: string): string | null {
  * límites semanales/mensuales y canal agnóstico (Telegram hoy, WhatsApp mañana,
  * y tarjeta sin costo en el panel web).
  */
+export type ConsultaInvitadasSinEncuestas = (
+  academiaIds: readonly string[],
+  hoy: string,
+) => Promise<Set<string>>;
+
 @Injectable()
 export class EncuestasService {
   private readonly logger = new Logger(EncuestasService.name);
+  private invitadasSinEncuestas?: ConsultaInvitadasSinEncuestas;
 
   constructor(
     private readonly db: DbService,
@@ -134,6 +140,17 @@ export class EncuestasService {
     private readonly autorizaciones: AutorizacionesService,
     private readonly ambitos: AmbitoService,
   ) {}
+
+  /** Gancho de Fase 4C: academias invitadas fuera de la prueba completa no envían encuestas. */
+  registrarConsultaInvitadasSinEncuestas(fn: ConsultaInvitadasSinEncuestas): void {
+    this.invitadasSinEncuestas = fn;
+  }
+
+  private async estaExcluidaInvitada(academiaId: string, hoy: string): Promise<boolean> {
+    if (!this.invitadasSinEncuestas) return false;
+    const excluidas = await this.invitadasSinEncuestas([academiaId], hoy);
+    return excluidas.has(academiaId);
+  }
 
   /**
    * Tarea diaria (`retencion_preguntas_diarias`):
@@ -151,9 +168,18 @@ export class EncuestasService {
       .select({ id: academias.id, nombre: academias.nombre })
       .from(academias);
 
+    const excluidas =
+      this.invitadasSinEncuestas && listaAcademias.length > 0
+        ? await this.invitadasSinEncuestas(
+            listaAcademias.map((a) => a.id),
+            hoy,
+          )
+        : new Set<string>();
+
     let programadas = 0;
 
     for (const ac of listaAcademias) {
+      if (excluidas.has(ac.id)) continue;
       try {
         programadas += await this.programarDiariasDeAcademia(ac.id, ac.nombre, hoy, ahora);
       } catch (error) {
@@ -190,6 +216,7 @@ export class EncuestasService {
       .limit(1);
 
     if (!entreno) return 0;
+    if (await this.estaExcluidaInvitada(entreno.academiaId, hoyLocal(ahora))) return 0;
 
     const config = await this.retencion.obtenerConfiguracion(entreno.academiaId);
     if (!config.activo || !config.vozNinoActiva) return 0;
@@ -263,6 +290,7 @@ export class EncuestasService {
       .limit(1);
 
     if (!info) return 0;
+    if (await this.estaExcluidaInvitada(info.academiaId, hoyLocal(ahora))) return 0;
 
     const config = await this.retencion.obtenerConfiguracion(info.academiaId);
     if (!config.activo) return 0;
@@ -316,6 +344,7 @@ export class EncuestasService {
    * autorización Ley 1581.
    */
   async procesarSalidaNino(ev: EventoSalidaNino, ahora: Date = new Date()): Promise<boolean> {
+    if (await this.estaExcluidaInvitada(ev.academiaId, hoyLocal(ahora))) return false;
     const config = await this.retencion.obtenerConfiguracion(ev.academiaId);
     if (!config.encuestaSalidaActiva) return false;
 
@@ -511,6 +540,9 @@ export class EncuestasService {
       .limit(1);
 
     if (!preg) throw new NotFoundException('Pregunta no encontrada');
+    if (await this.estaExcluidaInvitada(preg.academiaId, hoyLocal(ahora))) {
+      throw new NotFoundException('Pregunta no encontrada');
+    }
 
     const hijos = await this.autorizaciones.hijosDelUsuario(entrada.usuarioId);
     const hijo = hijos.find((h) => h.personaId === preg.personaId);
@@ -627,6 +659,9 @@ export class EncuestasService {
       .limit(1);
 
     if (!enc) throw new NotFoundException('Encuesta de salida no encontrada');
+    if (await this.estaExcluidaInvitada(enc.academiaId, hoyLocal(ahora))) {
+      throw new NotFoundException('Encuesta de salida no encontrada');
+    }
 
     const hijos = await this.autorizaciones.hijosDelUsuario(entrada.usuarioId);
     if (!hijos.some((h) => h.personaId === enc.personaId)) {

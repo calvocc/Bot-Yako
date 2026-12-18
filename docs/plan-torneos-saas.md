@@ -2,11 +2,7 @@
 
 > **Documento aprobado por el usuario el 17 de diciembre de 2026**, con un ajuste del mismo día: el torneo se arma por pasos (sección 5). Reemplaza el diseño anterior, que era solo para el bot. Es la Fase 4 de `yako-saas-plan.md`.
 >
-<<<<<<< HEAD
-> **Orden:** el documento y el **diseño de las pantallas están aprobados** (17 de diciembre de 2026, lienzo del panel, sección Campeonatos: pasos 1 a 4, esquema en vivo en el formato, plantillas propias y pestaña Esquema en la página pública). La entrega 4A va en partes (sección 13): **4A-1 está hecha** (PR #95, en producción) y **4A-2 está en revisión**.
-=======
-> **Orden:** el documento y el **diseño de las pantallas están aprobados** (17 de diciembre de 2026, lienzo del panel, sección Campeonatos: pasos 1 a 4, esquema en vivo en el formato, plantillas propias y pestaña Esquema en la página pública). La entrega 4A va en partes (sección 13); **4A-1 ya está fusionada en `main` (`Bot-Yako#95`)** y **4A-4 (parte 1, pantallas de pasos 1 a 3 e invitación pública) está en revisión (`yako-panel#10`)**.
->>>>>>> origin/main
+> **Orden:** el documento y el **diseño de las pantallas están aprobados** (17 de diciembre de 2026, lienzo del panel, sección Campeonatos: pasos 1 a 4, esquema en vivo en el formato, plantillas propias y pestaña Esquema en la página pública). **4A y 4B están fusionadas en `main`**; **4C está en revisión**.
 >
 > **Regla de datos (sección 0 del plan):** los datos que ya existen en producción no se pierden ni se modifican.
 >
@@ -76,7 +72,7 @@ Una academia que canjea el código de un torneo y no usa Yako se crea con la cue
   - queda registrada como **academia referida** del organizador del torneo (sección 11);
   - desde ahí paga como cualquier academia, por niño activo y mes vencido.
 - **Academia que ya es cliente** y canjea un código: no cambia nada en su cuenta, inscribe su equipo y cuenta como "academia cliente participante" para la regla de torneo gratis.
-- **Familias de una academia invitada:** pueden entrar al portal y ver el torneo y las estadísticas de su hijo en el torneo. Los cobros y las encuestas no les llegan hasta que la academia active Yako.
+- **Familias de una academia invitada:** pueden entrar al portal y ver el torneo y las estadísticas de su hijo en el torneo. Fuera de la prueba completa de 30 días, los cobros y las encuestas no se generan ni llegan a las familias hasta que la academia active Yako.
 
 ## 5. El torneo se arma por pasos
 
@@ -348,7 +344,9 @@ Todos se documentan en OpenAPI, como los demás endpoints del panel.
 | **4A-3**           | Migración `0040_torneos_resultados`; planillas automáticas al cerrar partido (`EventosDominio`), carga de planillero, cola de aprobación (`FOR UPDATE`), walkover, reclamos (48h), tabla con desempates, goleadores, valla, figura y bot `/torneoaprobar`                                                                   | Listo (`calvocc/Bot-Yako#98`)                     |
 | **4A-4 (parte 2a)** | Pantallas en `yako-panel`: Paso 4 (Calendario editable) y vincular equipos en la invitación                                                                                                                                                                                                                                | Listo (`calvocc/yako-panel#11`)                   |
 | **4A-4 (parte 2b)** | Pantallas en `yako-panel`: Resultados por aprobar (lado a lado) y Tabla/goleadores/valla/figura                                                                                                                                                                                                                            | Listo (`calvocc/yako-panel#13`)                   |
-| **4B (backend)**    | Cierre de grupos con mejores siguientes, fases editables después de publicar (solo fases no empezadas), penales/gol de visitante en llaves, avance automático a siguiente ronda y 3.º puesto, `GET /torneos/:id/llaves` y protección de reclamos                                                                          | En revisión                                       |
+| **4B (backend)**    | Cierre de grupos con mejores siguientes, fases editables después de publicar (solo fases no empezadas), penales/gol de visitante en llaves, avance automático a siguiente ronda y 3.º puesto, `GET /torneos/:id/llaves` y protección de reclamos                                                                          | Listo (`calvocc/Bot-Yako#99`)                     |
+| **4B (panel)**      | Pantallas en `yako-panel`: cuadro de llaves en vivo, cierre de grupos, penales en llaves (incluyendo empate global), `empateLlaves` y bloqueos progresivos en Paso 3                                                                                                                                                     | Listo (`calvocc/yako-panel#14`)                   |
+| **4C (backend)**    | Migración `0041_academia_invitada`; estado `invitada`, ciclo puro (`prueba_completa` 30d → `plan_invitado` → `cierre` 30d → `historial`), ingreso por código o invitación personal, bloqueos con código `plan_invitado`, tope semanal de IA (5/sem), filtro familias y `POST /academias/:id/activar-yako` (`torneo_referidos`) | En revisión                                       |
 
 **Notas de 4A-4 (estado de pantallas en `yako-panel`):**
 

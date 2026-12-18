@@ -55,8 +55,10 @@ export const cuentasAcademia = pgTable('cuentas_academia', {
     .primaryKey()
     .references(() => academias.id, { onDelete: 'cascade' }),
   estado: estadoCuentaAcademiaEnum('estado').notNull(),
-  /** Último día de la gracia. Null en las exentas. */
+  /** Último día de la gracia. Null en las exentas o invitadas. */
   graciaHasta: date('gracia_hasta'),
+  /** Primer día de ingreso como academia invitada por torneo (Fase 4C). Null en cuentas normales. */
+  invitadaDesde: date('invitada_desde'),
   /** Precio especial para esta academia; null = el de `parametros_facturacion`. */
   precioPorNino: integer('precio_por_nino'),
   creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),

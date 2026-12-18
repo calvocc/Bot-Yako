@@ -16,8 +16,18 @@ export interface IntercambioIa {
 
 export type ResultadoPregunta =
   | { tipo: 'respuesta'; texto: string; consultaId: string }
-  | { tipo: 'cuota'; limite: number }
+  | { tipo: 'cuota'; limite: number; motivoInvitada?: string; etapaInvitada?: string }
   | { tipo: 'error' };
+
+export type ConsultaCuotaIaEquipoInvitada = (
+  equipoId: string,
+  ahora: Date,
+) => Promise<{
+  etapa: string;
+  motivo: string;
+  limiteSemanal: number;
+  usadasSemana: number;
+} | null>;
 
 /** Vueltas de herramientas como mucho; en la última ya no se ofrecen y tiene que contestar. */
 const MAXIMO_VUELTAS = 4;
@@ -83,6 +93,7 @@ Ejemplo del formato (las cifras son de ejemplo: usa siempre las de las herramien
 @Injectable()
 export class AgenteService {
   private readonly logger = new Logger(AgenteService.name);
+  private cuotaInvitada?: ConsultaCuotaIaEquipoInvitada;
 
   constructor(
     private readonly proveedor: ProveedorIa,
@@ -90,6 +101,10 @@ export class AgenteService {
     private readonly consultas: ConsultasIaRepo,
     private readonly config: TypedConfigService,
   ) {}
+
+  registrarCuotaInvitada(fn: ConsultaCuotaIaEquipoInvitada): void {
+    this.cuotaInvitada = fn;
+  }
 
   get activo(): boolean {
     return this.proveedor.activo;
@@ -108,6 +123,18 @@ export class AgenteService {
   }): Promise<ResultadoPregunta & { preguntaAnonima?: string; respuestaAnonima?: string }> {
     const ahora = entrada.ahora ?? new Date();
     const { familia } = entrada;
+    if (!familia && this.cuotaInvitada) {
+      const cuotaInv = await this.cuotaInvitada(entrada.equipoId, ahora);
+      if (cuotaInv && cuotaInv.usadasSemana >= cuotaInv.limiteSemanal) {
+        return {
+          tipo: 'cuota',
+          limite: cuotaInv.limiteSemanal,
+          motivoInvitada: cuotaInv.motivo,
+          etapaInvitada: cuotaInv.etapa,
+        };
+      }
+    }
+
     const inicioDelDia = inicioDelDiaLocal(ahora);
 
     const limite = this.config.get(

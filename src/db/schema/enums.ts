@@ -81,6 +81,7 @@ export const estadoCuentaAcademiaEnum = pgEnum('estado_cuenta_academia', [
   'vencida',
   'solo_lectura',
   'exenta',
+  'invitada',
 ]);
 
 export const estadoFacturaEnum = pgEnum('estado_factura', ['pendiente', 'pagada', 'anulada']);

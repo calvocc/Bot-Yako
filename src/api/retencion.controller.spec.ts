@@ -85,7 +85,7 @@ describe('RetencionApiController', () => {
     await controller.registrarSeguimiento(sesionAdmin(), ACADEMIA_ID, SEMAFORO_ID, {
       nota: 'Hablé con la mamá, regresa la otra semana',
     });
-    expect(exigirEscritura).toHaveBeenCalledWith('u-admin', ACADEMIA_ID, 'admin');
+    expect(exigirEscritura).toHaveBeenCalledWith('u-admin', ACADEMIA_ID, 'admin', 'retencion');
     expect(registrarSeguimiento).toHaveBeenCalledWith(
       ACADEMIA_ID,
       SEMAFORO_ID,

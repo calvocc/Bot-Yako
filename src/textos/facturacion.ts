@@ -47,6 +47,7 @@ export const textos = {
     solo_lectura: () =>
       '🔒 Cuenta en solo lectura por una factura sin pagar: puedes consultar todo, pero no cargar nada nuevo.',
     exenta: () => '⭐ Cuenta exenta: no se factura.',
+    invitada: () => '🏆 Academia invitada por torneo: no se cobra Yako mientras sea invitada.',
   },
 
   resumen: (academia: string, estado: string, estimado: string, facturas: string) =>
