@@ -71,6 +71,8 @@ export interface GenerarCalendario {
   categoriaIds?: string[];
   duracionMinutos?: number;
   disponibilidad?: unknown;
+  /** Fechas del torneo por día de juego (1 por defecto). */
+  fechasPorDia?: number;
 }
 
 export interface MoverPartido {
@@ -411,6 +413,7 @@ export class CalendarioService {
           disponibilidad: disponibilidadSchema.catch([]).parse(c.disponibilidad),
         })),
         ocupados,
+        fechasPorDia: entrada.fechasPorDia,
       });
       if (partidosPorInsertar.length) {
         await tx.insert(torneoPartidos).values(

@@ -295,6 +295,13 @@
       "when": 1797604370531,
       "tag": "0041_academia_invitada",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1797608248576,
+      "tag": "0042_torneos_dias_juego",
+      "breakpoints": true
     }
   ]
 }

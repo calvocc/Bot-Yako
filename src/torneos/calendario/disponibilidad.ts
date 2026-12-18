@@ -43,3 +43,34 @@ export function fechasEntre(desde: string, hasta: string): string[] {
   }
   return r;
 }
+
+/** De dónde sale el número de fechas disponibles del paso 3. */
+export type OrigenFechas = 'manual' | 'dias_juego' | 'semanal';
+
+/**
+ * Fechas disponibles para el formato (paso 3): con días de juego marcados, una
+ * por cada día del rango que cae en esos días; sin marcar, una por semana.
+ * Es un estimado para avisar, no un límite: el paso 4 programa con los
+ * horarios reales de las canchas y puede poner dos fechas el mismo día.
+ */
+export function fechasDisponibles(
+  inicio: string | null,
+  fin: string | null,
+  diasJuego: readonly string[] | null | undefined,
+): { fechas: number | null; origen: OrigenFechas | null } {
+  if (!inicio || !fin || fin < inicio) return { fechas: null, origen: null };
+  const marcados = new Set((diasJuego ?? []).filter((d): d is Dia => DIAS.includes(d as Dia)));
+  if (marcados.size > 0) {
+    const fechas = fechasEntre(inicio, fin).filter((f) => marcados.has(diaDe(f))).length;
+    return { fechas, origen: 'dias_juego' };
+  }
+  const dias = (Date.parse(`${fin}T00:00:00Z`) - Date.parse(`${inicio}T00:00:00Z`)) / 86_400_000;
+  return { fechas: Math.floor(dias / 7) + 1, origen: 'semanal' };
+}
+
+/** Días de juego sin repetir, en el orden de la semana; null si no queda ninguno. */
+export function normalizarDiasJuego(dias: readonly string[] | null | undefined): Dia[] | null {
+  if (!dias) return null;
+  const limpios = DIAS.filter((d) => dias.includes(d));
+  return limpios.length ? limpios : null;
+}

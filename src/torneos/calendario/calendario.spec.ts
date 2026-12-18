@@ -4,6 +4,8 @@ import {
   choques,
   diasDeJuego,
   disponibilidadSchema,
+  fechasDisponibles,
+  normalizarDiasJuego,
   type PartidoPlan,
   planDePartidos,
 } from '.';
@@ -203,5 +205,86 @@ describe('choques', () => {
       { tipo: 'cancha', id: 'c1', fecha: '2026-03-07', partidos: ['a', 'b'] },
       { tipo: 'equipo', id: 'e1', fecha: '2026-03-07', partidos: ['a', 'b'] },
     ]);
+  });
+});
+
+describe('fechasDisponibles', () => {
+  it('con días marcados cuenta cada día del rango que cae en ellos', () => {
+    // 6 al 9 de marzo de 2027: sábado, domingo, lunes y martes.
+    expect(
+      fechasDisponibles('2027-03-06', '2027-03-09', ['sabado', 'domingo', 'lunes', 'martes']),
+    ).toEqual({ fechas: 4, origen: 'dias_juego' });
+    // Liga de sábados de marzo a mayo: 13 sábados.
+    expect(fechasDisponibles('2027-03-06', '2027-05-29', ['sabado'])).toEqual({
+      fechas: 13,
+      origen: 'dias_juego',
+    });
+    // Ningún día marcado cae en el rango.
+    expect(fechasDisponibles('2027-03-08', '2027-03-09', ['sabado'])).toEqual({
+      fechas: 0,
+      origen: 'dias_juego',
+    });
+  });
+
+  it('sin días marcados, una fecha por semana (como antes)', () => {
+    expect(fechasDisponibles('2027-03-06', '2027-03-09', null)).toEqual({
+      fechas: 1,
+      origen: 'semanal',
+    });
+    expect(fechasDisponibles('2027-03-06', '2027-03-20', [])).toEqual({
+      fechas: 3,
+      origen: 'semanal',
+    });
+  });
+
+  it('sin rango válido no hay fechas', () => {
+    expect(fechasDisponibles(null, '2027-03-09', ['sabado'])).toEqual({
+      fechas: null,
+      origen: null,
+    });
+    expect(fechasDisponibles('2027-03-09', '2027-03-06', null)).toEqual({
+      fechas: null,
+      origen: null,
+    });
+  });
+
+  it('normaliza los días: sin repetir, en orden de la semana, null si no queda ninguno', () => {
+    expect(normalizarDiasJuego(['sabado', 'lunes', 'sabado'])).toEqual(['lunes', 'sabado']);
+    expect(normalizarDiasJuego([])).toBeNull();
+    expect(normalizarDiasJuego(null)).toBeNull();
+  });
+});
+
+describe('agendar con varias fechas por día', () => {
+  const canchas = [
+    { id: 'c1', disponibilidad: [{ dia: 'sabado' as const, desde: '08:00', hasta: '12:00' }] },
+  ];
+  const p = (id: string, fechaTorneo: number, l: string, v: string) => ({
+    id,
+    fechaTorneo,
+    localId: l,
+    visitanteId: v,
+    duracion: 60,
+  });
+
+  it('con 2 fechas por día, el mismo equipo juega dos partidos el sábado sin pisarse', () => {
+    const r = agendar([p('a', 1, 'e1', 'e2'), p('b', 2, 'e1', 'e3'), p('c', 3, 'e2', 'e3')], {
+      desde: '2026-03-07',
+      hasta: '2026-03-14',
+      canchas,
+      fechasPorDia: 2,
+    });
+    expect(r.get('a')).toEqual({ fecha: '2026-03-07', hora: '08:00', canchaId: 'c1' });
+    expect(r.get('b')).toEqual({ fecha: '2026-03-07', hora: '09:00', canchaId: 'c1' });
+    expect(r.get('c')).toEqual({ fecha: '2026-03-14', hora: '08:00', canchaId: 'c1' });
+  });
+
+  it('por defecto, una fecha por día', () => {
+    const r = agendar([p('a', 1, 'e1', 'e2'), p('b', 2, 'e1', 'e3')], {
+      desde: '2026-03-07',
+      hasta: '2026-03-14',
+      canchas,
+    });
+    expect(r.get('b')?.fecha).toBe('2026-03-14');
   });
 });
