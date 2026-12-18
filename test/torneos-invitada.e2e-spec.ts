@@ -256,7 +256,11 @@ describe('Campeonatos: academia invitada y activación de Yako (e2e 4C)', () => 
     // 3. Fin del torneo -> 30 días de cierre en solo lectura -> luego historial.
     await db.db
       .update(torneos)
-      .set({ estado: 'finalizado', fechaFin: sumarDias(hoy, -5) })
+      .set({
+        estado: 'finalizado',
+        fechaInicio: sumarDias(hoy, -60),
+        fechaFin: sumarDias(hoy, -5),
+      })
       .where(eq(torneos.id, torneoId));
 
     const estadoCierre = (
@@ -315,7 +319,7 @@ describe('Campeonatos: academia invitada y activación de Yako (e2e 4C)', () => 
     // Restaurar torneo a `inscripcion` para el segundo test de invitación personal.
     await db.db
       .update(torneos)
-      .set({ estado: 'inscripcion', fechaFin: '2027-06-30' })
+      .set({ estado: 'inscripcion', fechaInicio: '2027-05-01', fechaFin: '2027-06-30' })
       .where(eq(torneos.id, torneoId));
   });
 
