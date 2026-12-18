@@ -323,6 +323,13 @@
       "when": 1797627491431,
       "tag": "0045_academia_personal",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1797632158984,
+      "tag": "0046_privacidad_ley_1581",
+      "breakpoints": true
     }
   ]
 }

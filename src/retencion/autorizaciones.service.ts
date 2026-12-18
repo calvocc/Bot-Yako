@@ -174,6 +174,12 @@ export class AutorizacionesService {
               isNull(autorizacionesAcudiente.revocadaEn),
             ),
           );
+        if (tipo === 'foto_menor') {
+          await this.db.db
+            .update(personas)
+            .set({ fotoUrl: null, fotoAutorizadaEn: null })
+            .where(and(eq(personas.id, h.personaId), eq(personas.academiaId, h.academiaId)));
+        }
       }
     }
 

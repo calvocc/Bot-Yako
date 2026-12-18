@@ -128,6 +128,11 @@ export const COMANDOS: readonly DefinicionComando[] = [
     descripcion: '📋 Ver la asistencia a entrenamientos',
     rolMinimo: 'viewer',
   },
+  {
+    nombre: 'privacidad',
+    descripcion: '🛡️ Privacidad, autorizaciones y tus datos (Ley 1581)',
+    rolMinimo: 'cualquiera',
+  },
   { nombre: 'cancelar', descripcion: '🚫 Salir de lo que estés haciendo', rolMinimo: 'cualquiera' },
 ];
 

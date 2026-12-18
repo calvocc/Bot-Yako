@@ -2232,6 +2232,68 @@ export function documentoOpenApi(): DocumentoOpenApi {
           responses: { '200': { description: 'Vinculado y activado' } },
         },
       },
+      '/familia/datos/exportar': {
+        get: {
+          summary:
+            'Exporta en JSON todos los datos personales del acudiente y sus hijos (Ley 1581)',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          responses: { '200': { description: 'Exportación completa de datos personales' } },
+        },
+      },
+      '/familia/privacidad/solicitudes': {
+        get: {
+          summary: 'Lista las solicitudes de Habeas Data radicadas por la familia',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          responses: { '200': { description: 'Solicitudes radicadas' } },
+        },
+        post: {
+          summary:
+            'Radica una solicitud de supresión, rectificación o revocatoria (plazo 15 días hábiles)',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['tipo', 'motivo'],
+            properties: {
+              personaId: { type: 'string', format: 'uuid' },
+              academiaId: { type: 'string', format: 'uuid' },
+              tipo: { type: 'string', enum: ['supresion', 'rectificacion', 'revocatoria'] },
+              motivo: { type: 'string', minLength: 10, maxLength: 1000 },
+            },
+          }),
+          responses: { '201': { description: 'Solicitud radicada con número YKP-XXXXXX' } },
+        },
+      },
+      '/academias/{academiaId}/privacidad/solicitudes': {
+        get: {
+          summary: 'Lista las solicitudes de privacidad Ley 1581 de la academia',
+          tags: ['Privacidad'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          responses: { '200': { description: 'Resumen y solicitudes de privacidad' } },
+        },
+      },
+      '/academias/{academiaId}/privacidad/solicitudes/{solicitudId}': {
+        patch: {
+          summary:
+            'Responde o resuelve una solicitud de privacidad (con opción de anonimizar menor)',
+          tags: ['Privacidad'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('solicitudId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['estado', 'respuesta'],
+            properties: {
+              estado: { type: 'string', enum: ['en_revision', 'atendida', 'rechazada'] },
+              respuesta: { type: 'string', minLength: 5, maxLength: 1500 },
+              anonimizarMenor: { type: 'boolean' },
+            },
+          }),
+          responses: { '200': { description: 'Solicitud actualizada' } },
+        },
+      },
       '/openapi.json': {
         get: {
           summary: 'Documento OpenAPI 3.1 de la API del panel',

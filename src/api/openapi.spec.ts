@@ -110,6 +110,10 @@ describe('documentoOpenApi', () => {
       '/academias/{academiaId}/equipos/{equipoId}/personal',
       '/personal-invitaciones/{token}',
       '/personal-invitaciones/{token}/aceptar',
+      '/familia/datos/exportar',
+      '/familia/privacidad/solicitudes',
+      '/academias/{academiaId}/privacidad/solicitudes',
+      '/academias/{academiaId}/privacidad/solicitudes/{solicitudId}',
       '/openapi.json',
     ];
 
