@@ -273,6 +273,10 @@ describe('Campeonatos: academia invitada y activación de Yako (e2e 4C)', () => 
     });
 
     await db.db
+      .update(cuentasAcademia)
+      .set({ invitadaDesde: sumarDias(hoy, -75) })
+      .where(eq(cuentasAcademia.academiaId, academiaInvId));
+    await db.db
       .update(torneos)
       .set({ fechaFin: sumarDias(hoy, -40) })
       .where(eq(torneos.id, torneoId));
@@ -324,6 +328,11 @@ describe('Campeonatos: academia invitada y activación de Yako (e2e 4C)', () => 
   });
 
   it('permite unirse como academia invitada desde una invitación personal', async () => {
+    await db.db
+      .update(torneos)
+      .set({ estado: 'inscripcion', fechaInicio: '2027-05-01', fechaFin: '2027-06-30' })
+      .where(eq(torneos.id, torneoId));
+
     const res = (
       await enviar(
         'post',
