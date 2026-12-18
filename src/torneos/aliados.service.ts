@@ -476,7 +476,7 @@ export class AliadosService {
     await this.exigirMiembro(usuarioId, organizadorId);
     const params = this.parametros();
 
-    return this.db.db.transaction(async (tx) => {
+    const resultado = await this.db.db.transaction(async (tx) => {
       const [org] = await tx
         .select()
         .from(organizadores)
@@ -525,9 +525,8 @@ export class AliadosService {
             actualizadoEn: new Date(),
           })
           .where(eq(organizadorCobrosTorneo.id, cobro.id));
-        throw new ConflictException(
-          'Este torneo ya califica gratis por la regla de aliados; no necesitas gastar créditos',
-        );
+        // Se responde 409 fuera de la transacción: lanzar aquí desharía el paso a `gratis`.
+        return { yaGratis: true as const };
       }
 
       if (org.creditos < params.creditosCostoTorneo) {
@@ -571,6 +570,13 @@ export class AliadosService {
         pagadoEn: ahora.toISOString(),
       };
     });
+
+    if ('yaGratis' in resultado) {
+      throw new ConflictException(
+        'Este torneo ya califica gratis por la regla de aliados; no necesitas gastar créditos',
+      );
+    }
+    return resultado;
   }
 
   /**

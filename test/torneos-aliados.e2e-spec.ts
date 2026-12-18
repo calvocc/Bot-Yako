@@ -7,7 +7,7 @@ import { SesionesService } from '../src/api/sesiones.service';
 import { AppModule } from '../src/app.module';
 import { AuthService } from '../src/auth/auth.service';
 import { DbService } from '../src/db/db.service';
-import { torneos, usuarios } from '../src/db/schema';
+import { organizadorCobrosTorneo, torneos, usuarios } from '../src/db/schema';
 import { AliadosService } from '../src/torneos/aliados.service';
 
 /**
@@ -250,6 +250,26 @@ describe('Campeonatos: organizadores aliados, créditos, cobro por torneo y PDF 
       `/organizadores/${org.id}/torneos/${t1.id}/canjear-creditos`,
       tokenOrg,
     ).expect(409);
+
+    // Si el cobro de T1 sigue pendiente (aún no se promovió), el canje responde 409 sin
+    // gastar créditos y deja T1 como `gratis` (el cambio no se deshace con el error).
+    await db.db
+      .update(organizadorCobrosTorneo)
+      .set({ estado: 'pendiente', motivoGratis: null })
+      .where(eq(organizadorCobrosTorneo.torneoId, t1.id));
+    await enviar(
+      'post',
+      `/organizadores/${org.id}/torneos/${t1.id}/canjear-creditos`,
+      tokenOrg,
+    ).expect(409);
+    const [cobroT1] = await db.db
+      .select({
+        estado: organizadorCobrosTorneo.estado,
+        motivo: organizadorCobrosTorneo.motivoGratis,
+      })
+      .from(organizadorCobrosTorneo)
+      .where(eq(organizadorCobrosTorneo.torneoId, t1.id));
+    expect(cobroT1).toEqual({ estado: 'gratis', motivo: 'referidas_activadas' });
 
     // 7. Canjear los 2 créditos en T2 -> estado `pagado_creditos` y saldo 0 créditos.
     const canjeT2 = (
