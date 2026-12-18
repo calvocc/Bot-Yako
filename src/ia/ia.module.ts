@@ -84,7 +84,7 @@ export function proveedorDesdeConfig(config: TypedConfigService): ProveedorIa {
     PreguntaAcademiaFlujo,
     ReporteIaService,
   ],
-  exports: [AgenteAcademiaService],
+  exports: [AgenteService, AgenteAcademiaService],
 })
 export class IaModule implements OnModuleInit {
   private readonly logger = new Logger(IaModule.name);
