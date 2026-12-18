@@ -1,6 +1,6 @@
 import { condicionJugadorVisible } from '../jugadores/visibilidad';
 import { Injectable, Optional } from '@nestjs/common';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import { CacheRapidaService } from '../core/cache/cache-rapida.service';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import {
@@ -436,5 +436,79 @@ export class MembresiasService {
   async hayOtroAdmin(equipoId: string, exceptoUsuarioId: string): Promise<boolean> {
     const miembros = await this.miembrosDe(equipoId);
     return miembros.some((m) => m.rol === 'admin' && m.usuarioId !== exceptoUsuarioId);
+  }
+
+  /** Quita el rol directo de un usuario en un equipo puntual e invalida su caché. */
+  async quitarRol(usuarioId: string, equipoId: string, tx?: EjecutorDb): Promise<void> {
+    await (tx ?? this.db.db)
+      .delete(usuariosEquipos)
+      .where(and(eq(usuariosEquipos.usuarioId, usuarioId), eq(usuariosEquipos.equipoId, equipoId)));
+    await this.cache?.invalidar(this.clavePermiso(usuarioId, equipoId));
+  }
+
+  /**
+   * Reemplaza los roles directos de `usuarioId` únicamente dentro de `academiaId`
+   * para reflejar exactamente los equipos asignados en su ficha de personal.
+   * No toca membresías de otras academias ni vínculos de padre (`usuarios_jugadores`).
+   */
+  async sincronizarEquiposEnAcademia(
+    usuarioId: string,
+    academiaId: string,
+    asignaciones: readonly { equipoId: string; rol: Rol }[],
+    tx?: EjecutorDb,
+  ): Promise<void> {
+    const ejecutor = tx ?? this.db.db;
+    const equiposAcademia = await ejecutor
+      .select({ id: equipos.id })
+      .from(equipos)
+      .where(eq(equipos.academiaId, academiaId));
+
+    const idsAcademia = new Set(equiposAcademia.map((e) => e.id));
+    const deseadas = new Map<string, Rol>();
+    for (const a of asignaciones) {
+      if (idsAcademia.has(a.equipoId)) deseadas.set(a.equipoId, a.rol);
+    }
+
+    const idsLista = [...idsAcademia];
+    const existentes = idsLista.length
+      ? await ejecutor
+          .select({ equipoId: usuariosEquipos.equipoId, rol: usuariosEquipos.rol })
+          .from(usuariosEquipos)
+          .where(
+            and(
+              eq(usuariosEquipos.usuarioId, usuarioId),
+              inArray(usuariosEquipos.equipoId, idsLista),
+            ),
+          )
+      : [];
+
+    const existentesMap = new Map(existentes.map((e) => [e.equipoId, e.rol]));
+
+    // Eliminar equipos de la academia que ya no están asignados
+    const aQuitar = existentes.filter((e) => !deseadas.has(e.equipoId)).map((e) => e.equipoId);
+    if (aQuitar.length > 0) {
+      await ejecutor
+        .delete(usuariosEquipos)
+        .where(
+          and(eq(usuariosEquipos.usuarioId, usuarioId), inArray(usuariosEquipos.equipoId, aQuitar)),
+        );
+    }
+
+    // Insertar o actualizar equipos asignados
+    for (const [equipoId, rol] of deseadas) {
+      if (existentesMap.get(equipoId) === rol) continue;
+      await ejecutor
+        .insert(usuariosEquipos)
+        .values({ usuarioId, equipoId, rol })
+        .onConflictDoUpdate({
+          target: [usuariosEquipos.usuarioId, usuariosEquipos.equipoId],
+          set: { rol },
+        });
+    }
+
+    this.cache?.invalidarPrefijoLocal(`permiso:${usuarioId}:`);
+    for (const equipoId of new Set([...aQuitar, ...deseadas.keys()])) {
+      await this.cache?.invalidar(this.clavePermiso(usuarioId, equipoId));
+    }
   }
 }

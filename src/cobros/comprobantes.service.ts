@@ -48,6 +48,8 @@ export interface FiltroAccesoComprobante {
   soloTutor?: boolean;
   /** Solo admite rol admin de la academia (cara `academia`), nunca tutor de otra cara. */
   soloAdmin?: boolean;
+  /** El controlador HTTP ya validó el permiso granular `cobros_cartera` en la academia. */
+  autorizadoPorPanel?: boolean;
 }
 
 /**
@@ -407,6 +409,7 @@ export class ComprobantesService {
     personaId: string,
     filtro: FiltroAccesoComprobante = {},
   ): Promise<boolean> {
+    if (filtro.autorizadoPorPanel) return true;
     if (filtro.soloAdmin) {
       return this.membresias.esAdminDeAcademia(usuarioId, academiaId);
     }

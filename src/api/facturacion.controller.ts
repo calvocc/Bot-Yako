@@ -41,7 +41,7 @@ export class FacturacionApiController {
 
   @Get('facturacion')
   async resumen(@Sesion() sesion: SesionActiva, @Param('academiaId', uuid) academiaId: string) {
-    await this.acceso.exigirAcademia(adminStaff(sesion), academiaId, 'admin');
+    await this.acceso.exigirPermiso(adminStaff(sesion), academiaId, 'facturacion_yako');
 
     const [cuenta, estimado, facturas, parametros, invitada] = await Promise.all([
       this.facturacion.estadoDe(academiaId),
@@ -66,7 +66,7 @@ export class FacturacionApiController {
     @Param('academiaId', uuid) academiaId: string,
     @Param('facturaId', uuid) facturaId: string,
   ) {
-    await this.acceso.exigirAcademia(adminStaff(sesion), academiaId, 'admin');
+    await this.acceso.exigirPermiso(adminStaff(sesion), academiaId, 'facturacion_yako');
 
     const resultado = await this.facturacion.factura(academiaId, facturaId);
     if (!resultado) throw new NotFoundException('Factura no encontrada');
@@ -89,7 +89,7 @@ export class FacturacionApiController {
   @HttpCode(HttpStatus.OK)
   async activarYako(@Sesion() sesion: SesionActiva, @Param('academiaId', uuid) academiaId: string) {
     const usuarioId = adminStaff(sesion);
-    await this.acceso.exigirAcademia(usuarioId, academiaId, 'admin');
+    await this.acceso.exigirPermiso(usuarioId, academiaId, 'facturacion_yako');
     return this.invitada.activarYako(usuarioId, academiaId);
   }
 }

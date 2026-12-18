@@ -89,12 +89,17 @@ export class YoController {
       cara: sesion.cara,
       carasDisponibles,
       venceEn: sesion.venceEn.toISOString(),
-      academias: academias.map(({ academiaId, academiaNombre, rol }) => ({
-        id: academiaId,
-        nombre: academiaNombre,
-        rol,
-        estadoCuenta: estadoPorAcademia.get(academiaId) ?? null,
-      })),
+      academias: academias.map(
+        ({ academiaId, academiaNombre, rol, permisos, todosLosEquipos, cargo }) => ({
+          id: academiaId,
+          nombre: academiaNombre,
+          rol,
+          permisos,
+          todosLosEquipos,
+          cargo,
+          estadoCuenta: estadoPorAcademia.get(academiaId) ?? null,
+        }),
+      ),
       organizadores: organizadoresLista,
     };
   }

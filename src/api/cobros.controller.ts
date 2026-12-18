@@ -59,7 +59,7 @@ export class CobrosApiController {
     @Sesion() sesion: SesionActiva,
     @Param('academiaId', uuid) academiaId: string,
   ) {
-    await this.acceso.exigirAcademia(adminStaff(sesion), academiaId, 'admin');
+    await this.acceso.exigirPermiso(adminStaff(sesion), academiaId, 'cobros_cartera');
 
     const [configuracion, valoresEquipo, ninos] = await Promise.all([
       this.cobros.configuracion(academiaId),
@@ -77,7 +77,10 @@ export class CobrosApiController {
     @Body() cuerpo: ConfigurarCobrosDto,
   ) {
     const usuarioId = adminStaff(sesion);
-    await this.acceso.exigirEscritura(usuarioId, academiaId, 'admin', 'cobros');
+    await this.acceso.exigirPermiso(usuarioId, academiaId, 'cobros_cartera', {
+      escritura: true,
+      ambito: 'cobros',
+    });
 
     const cambios: Parameters<CobrosService['configurar']>[1][] = [];
 
@@ -108,7 +111,10 @@ export class CobrosApiController {
   @Post('activar')
   async activar(@Sesion() sesion: SesionActiva, @Param('academiaId', uuid) academiaId: string) {
     const usuarioId = adminStaff(sesion);
-    await this.acceso.exigirEscritura(usuarioId, academiaId, 'admin', 'cobros');
+    await this.acceso.exigirPermiso(usuarioId, academiaId, 'cobros_cartera', {
+      escritura: true,
+      ambito: 'cobros',
+    });
 
     const res = await this.cobros.activar(academiaId, usuarioId);
     if (res.tipo === 'sin_valor') {
@@ -121,7 +127,10 @@ export class CobrosApiController {
   @Post('pausar')
   async pausar(@Sesion() sesion: SesionActiva, @Param('academiaId', uuid) academiaId: string) {
     const usuarioId = adminStaff(sesion);
-    await this.acceso.exigirEscritura(usuarioId, academiaId, 'admin', 'cobros');
+    await this.acceso.exigirPermiso(usuarioId, academiaId, 'cobros_cartera', {
+      escritura: true,
+      ambito: 'cobros',
+    });
 
     await this.cobros.pausar(academiaId, usuarioId);
     return { pausado: true };
@@ -134,7 +143,10 @@ export class CobrosApiController {
     @Param('equipoId', uuid) equipoId: string,
     @Body() cuerpo: ValorEquipoDto,
   ) {
-    await this.acceso.exigirEscritura(adminStaff(sesion), academiaId, 'admin', 'cobros');
+    await this.acceso.exigirPermiso(adminStaff(sesion), academiaId, 'cobros_cartera', {
+      escritura: true,
+      ambito: 'cobros',
+    });
 
     const ok = await this.cobros.guardarValorEquipo(academiaId, equipoId, cuerpo.valor);
     if (!ok) throw new NotFoundException('Equipo no encontrado');
@@ -150,7 +162,10 @@ export class CobrosApiController {
     @Body() cuerpo: DescuentoNinoDto,
   ) {
     const usuarioId = adminStaff(sesion);
-    await this.acceso.exigirEscritura(usuarioId, academiaId, 'admin', 'cobros');
+    await this.acceso.exigirPermiso(usuarioId, academiaId, 'cobros_cartera', {
+      escritura: true,
+      ambito: 'cobros',
+    });
 
     const descuento =
       cuerpo.tipo === null
@@ -174,7 +189,10 @@ export class CobrosApiController {
     @Body() cuerpo: CobroPuntualDto,
   ) {
     const usuarioId = adminStaff(sesion);
-    await this.acceso.exigirEscritura(usuarioId, academiaId, 'admin', 'cobros');
+    await this.acceso.exigirPermiso(usuarioId, academiaId, 'cobros_cartera', {
+      escritura: true,
+      ambito: 'cobros',
+    });
 
     const destino =
       cuerpo.alcance === 'academia'
@@ -216,7 +234,7 @@ export class CobrosApiController {
     @Param('academiaId', uuid) academiaId: string,
     @Param('personaId', uuid) personaId: string,
   ) {
-    await this.acceso.exigirAcademia(adminStaff(sesion), academiaId, 'admin');
+    await this.acceso.exigirPermiso(adminStaff(sesion), academiaId, 'cobros_cartera');
 
     const [pendientes, pagos] = await Promise.all([
       this.cobros.pendientesDe(academiaId, personaId),
@@ -234,7 +252,10 @@ export class CobrosApiController {
     @Body() cuerpo: RegistrarPagoCobroDto,
   ) {
     const usuarioId = adminStaff(sesion);
-    await this.acceso.exigirEscritura(usuarioId, academiaId, 'admin', 'cobros');
+    await this.acceso.exigirPermiso(usuarioId, academiaId, 'cobros_cartera', {
+      escritura: true,
+      ambito: 'cobros',
+    });
 
     const res = await this.cobros.registrarPago({
       academiaId,
@@ -266,7 +287,10 @@ export class CobrosApiController {
     @Body() cuerpo: AnularCuentaCobroDto,
   ) {
     const usuarioId = adminStaff(sesion);
-    await this.acceso.exigirEscritura(usuarioId, academiaId, 'admin', 'cobros');
+    await this.acceso.exigirPermiso(usuarioId, academiaId, 'cobros_cartera', {
+      escritura: true,
+      ambito: 'cobros',
+    });
 
     const res =
       cuerpo.motivo === 'reemitir'
@@ -289,11 +313,12 @@ export class CobrosApiController {
     @Res() respuesta: Response,
   ): Promise<void> {
     const usuarioId = adminStaff(sesion);
-    await this.acceso.exigirAcademia(usuarioId, academiaId, 'admin');
+    await this.acceso.exigirPermiso(usuarioId, academiaId, 'cobros_cartera');
 
     const doc = await this.comprobantes.documentoComprobante(pagoId, usuarioId, {
       academiaId,
       soloAdmin: true,
+      autorizadoPorPanel: true,
     });
     if (!doc) throw new NotFoundException('Comprobante no encontrado');
 
@@ -311,11 +336,12 @@ export class CobrosApiController {
     @Res() respuesta: Response,
   ): Promise<void> {
     const usuarioId = adminStaff(sesion);
-    await this.acceso.exigirAcademia(usuarioId, academiaId, 'admin');
+    await this.acceso.exigirPermiso(usuarioId, academiaId, 'cobros_cartera');
 
     const res = await this.comprobantes.documentoPazYSalvo(personaId, usuarioId, undefined, {
       academiaId,
       soloAdmin: true,
+      autorizadoPorPanel: true,
     });
     if (res.tipo === 'no_disponible') throw new NotFoundException('Niño no encontrado');
     if (res.tipo === 'con_vencido') {

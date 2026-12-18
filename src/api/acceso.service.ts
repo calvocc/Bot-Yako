@@ -1,9 +1,22 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { DbService } from '../db/db.service';
-import { academias, equipos, jugadores, usuariosEquipos } from '../db/schema';
+import {
+  academiaPersonal,
+  academiaPersonalEquipos,
+  academias,
+  equipos,
+  jugadores,
+  usuariosEquipos,
+} from '../db/schema';
 import { MembresiasService } from '../identidad/membresias.service';
 import { cumpleRol, type Rol } from '../identidad/roles';
+import {
+  type PermisoModulo,
+  normalizarPermisos,
+  permisosPorRolHeredado,
+  rolEfectivoDePersonal,
+} from '../personal/permisos';
 import type { AmbitoEscrituraAcademia, MotivoBloqueoInvitada } from '../torneos/invitada';
 
 export type ValidadorInvitada = (
@@ -15,16 +28,26 @@ export type ValidadorInvitada = (
 export interface AccesoAcademia {
   academiaId: string;
   academiaNombre: string;
-  /** El rol más alto que tiene en algún equipo de la academia. */
+  /** Rol de compatibilidad (`admin` | `editor` | `viewer`). */
   rol: Rol;
-  /** Equipos donde tiene rol directo (el admin ve todos igual). */
+  /** Permisos granulares habilitados por módulo en esta academia. */
+  permisos: PermisoModulo[];
+  /** Si es `true`, tiene acceso a todos los equipos actuales y futuros de la academia. */
+  todosLosEquipos: boolean;
+  /** Cargo descriptivo si proviene de `academia_personal`. */
+  cargo: string | null;
+  /** ID de ficha en `academia_personal` si existe. */
+  personalId: string | null;
+  /** Equipos donde tiene acceso asignado (si `todosLosEquipos` es `true`, puede ver todos). */
   equipoIds: string[];
+  /** Rol por equipo cuando está explícitamente asignado. */
+  rolPorEquipo: Record<string, Rol>;
 }
 
 /**
- * Quién puede qué en el panel de la academia. Cuenta solo el rol directo en
- * `usuarios_equipos`: ser papá de un jugador no abre el panel de la academia
- * (eso es la cara "familia", en `/familia/*`).
+ * Quién puede qué en el panel de la academia. Combina las fichas explícitas de
+ * `academia_personal` (con matriz de permisos personalizable) con los roles
+ * directos heredados en `usuarios_equipos` (retrocompatibilidad regla §0).
  */
 @Injectable()
 export class AccesoService {
@@ -39,23 +62,91 @@ export class AccesoService {
     this.validadorInvitada = fn;
   }
 
-  /** Las academias donde el usuario tiene algún rol directo. */
+  /** Las academias donde el usuario tiene acceso activo (por personal o rol directo). */
   async academiasDe(usuarioId: string): Promise<AccesoAcademia[]> {
-    const filas = await this.db.db
-      .select({
-        academiaId: academias.id,
-        academiaNombre: academias.nombre,
-        equipoId: equipos.id,
-        rol: usuariosEquipos.rol,
-      })
-      .from(usuariosEquipos)
-      .innerJoin(equipos, eq(equipos.id, usuariosEquipos.equipoId))
-      .innerJoin(academias, eq(academias.id, equipos.academiaId))
-      .where(eq(usuariosEquipos.usuarioId, usuarioId));
+    const [filasPersonal, filasLegacy] = await Promise.all([
+      this.db.db
+        .select({
+          personalId: academiaPersonal.id,
+          academiaId: academias.id,
+          academiaNombre: academias.nombre,
+          estado: academiaPersonal.estado,
+          rolBase: academiaPersonal.rolBase,
+          todosLosEquipos: academiaPersonal.todosLosEquipos,
+          permisos: academiaPersonal.permisos,
+          cargo: academiaPersonal.cargo,
+        })
+        .from(academiaPersonal)
+        .innerJoin(academias, eq(academias.id, academiaPersonal.academiaId))
+        .where(eq(academiaPersonal.usuarioId, usuarioId)),
+      this.db.db
+        .select({
+          academiaId: academias.id,
+          academiaNombre: academias.nombre,
+          equipoId: equipos.id,
+          rol: usuariosEquipos.rol,
+        })
+        .from(usuariosEquipos)
+        .innerJoin(equipos, eq(equipos.id, usuariosEquipos.equipoId))
+        .innerJoin(academias, eq(academias.id, equipos.academiaId))
+        .where(eq(usuariosEquipos.usuarioId, usuarioId)),
+    ]);
+
+    const personalIdsActivos = filasPersonal
+      .filter((p) => p.estado === 'activo')
+      .map((p) => p.personalId);
+
+    const asignaciones = personalIdsActivos.length
+      ? await this.db.db
+          .select({
+            personalId: academiaPersonalEquipos.personalId,
+            equipoId: academiaPersonalEquipos.equipoId,
+            rolEquipo: academiaPersonalEquipos.rolEquipo,
+          })
+          .from(academiaPersonalEquipos)
+          .where(inArray(academiaPersonalEquipos.personalId, personalIdsActivos))
+      : [];
+
+    const asigPorPersonal = new Map<string, { equipoId: string; rolEquipo: Rol }[]>();
+    for (const a of asignaciones) {
+      const lista = asigPorPersonal.get(a.personalId) ?? [];
+      lista.push({ equipoId: a.equipoId, rolEquipo: a.rolEquipo });
+      asigPorPersonal.set(a.personalId, lista);
+    }
 
     const porAcademia = new Map<string, AccesoAcademia>();
+    const academiasConFicha = new Set<string>();
 
-    for (const f of filas) {
+    for (const p of filasPersonal) {
+      academiasConFicha.add(p.academiaId);
+      // Si su ficha en esta academia está suspendida o pendiente, no tiene acceso
+      if (p.estado !== 'activo') continue;
+
+      const permisos = normalizarPermisos(Array.isArray(p.permisos) ? p.permisos : []);
+      const asigs = asigPorPersonal.get(p.personalId) ?? [];
+      const rolPorEquipo: Record<string, Rol> = {};
+      const equipoIds: string[] = [];
+      for (const a of asigs) {
+        equipoIds.push(a.equipoId);
+        rolPorEquipo[a.equipoId] = a.rolEquipo;
+      }
+
+      porAcademia.set(p.academiaId, {
+        academiaId: p.academiaId,
+        academiaNombre: p.academiaNombre,
+        rol: rolEfectivoDePersonal(p.rolBase, permisos, p.todosLosEquipos),
+        permisos,
+        todosLosEquipos: p.todosLosEquipos,
+        cargo: p.cargo,
+        personalId: p.personalId,
+        equipoIds,
+        rolPorEquipo,
+      });
+    }
+
+    // Retrocompatibilidad: usuarios existentes en `usuarios_equipos` sin ficha explícita
+    for (const f of filasLegacy) {
+      if (academiasConFicha.has(f.academiaId)) continue;
       const actual = porAcademia.get(f.academiaId);
 
       if (!actual) {
@@ -63,13 +154,23 @@ export class AccesoService {
           academiaId: f.academiaId,
           academiaNombre: f.academiaNombre,
           rol: f.rol,
+          permisos: permisosPorRolHeredado(f.rol),
+          todosLosEquipos: f.rol === 'admin',
+          cargo: null,
+          personalId: null,
           equipoIds: [f.equipoId],
+          rolPorEquipo: { [f.equipoId]: f.rol },
         });
         continue;
       }
 
       actual.equipoIds.push(f.equipoId);
-      if (cumpleRol(f.rol, actual.rol)) actual.rol = f.rol;
+      actual.rolPorEquipo[f.equipoId] = f.rol;
+      if (cumpleRol(f.rol, actual.rol)) {
+        actual.rol = f.rol;
+        actual.permisos = permisosPorRolHeredado(f.rol);
+        actual.todosLosEquipos = f.rol === 'admin';
+      }
     }
 
     return [...porAcademia.values()].sort((a, b) =>
@@ -78,7 +179,7 @@ export class AccesoService {
   }
 
   /**
-   * Exige un rol mínimo en la academia. Sin ningún rol responde 404 (no
+   * Exige un rol mínimo en la academia. Sin ningún acceso responde 404 (no
    * revela que la academia existe); con rol menor, 403.
    */
   async exigirAcademia(
@@ -95,9 +196,40 @@ export class AccesoService {
   }
 
   /**
+   * Exige un permiso granular de módulo en la academia.
+   * Si `escritura` es `true`, valida además reglas de academia invitada y solo lectura.
+   */
+  async exigirPermiso(
+    usuarioId: string,
+    academiaId: string,
+    permiso: PermisoModulo,
+    opciones: {
+      escritura?: boolean;
+      ambito?: AmbitoEscrituraAcademia;
+      equipoIds?: string | readonly string[];
+    } = {},
+  ): Promise<AccesoAcademia> {
+    const acceso = (await this.academiasDe(usuarioId)).find((a) => a.academiaId === academiaId);
+
+    if (!acceso) throw new NotFoundException('Academia no encontrada');
+    if (!acceso.permisos.includes(permiso)) {
+      throw new ForbiddenException('No tienes permiso para este módulo');
+    }
+
+    if (opciones.escritura) {
+      await this.validarEscrituraAcademia(
+        academiaId,
+        opciones.ambito ?? 'general',
+        opciones.equipoIds,
+      );
+    }
+
+    return acceso;
+  }
+
+  /**
    * Como `exigirAcademia`, y además que no esté en solo lectura (factura sin pagar)
-   * ni bloqueada por el ciclo de academia invitada (`plan_invitado`, `invitada_cierre`,
-   * `invitada_historial`).
+   * ni bloqueada por el ciclo de academia invitada.
    */
   async exigirEscritura(
     usuarioId: string,
@@ -107,7 +239,15 @@ export class AccesoService {
     equipoIds?: string | readonly string[],
   ): Promise<AccesoAcademia> {
     const acceso = await this.exigirAcademia(usuarioId, academiaId, minimo);
+    await this.validarEscrituraAcademia(academiaId, ambito, equipoIds);
+    return acceso;
+  }
 
+  private async validarEscrituraAcademia(
+    academiaId: string,
+    ambito: AmbitoEscrituraAcademia,
+    equipoIds?: string | readonly string[],
+  ): Promise<void> {
     if (this.validadorInvitada) {
       const bloqueo = await this.validadorInvitada(academiaId, ambito, equipoIds);
       if (bloqueo) {
@@ -124,20 +264,19 @@ export class AccesoService {
         'La academia está en solo lectura hasta pagar la factura de Yako',
       );
     }
-
-    return acceso;
   }
 
   /**
-   * Igual que `exigirEscritura`, pero evalúa el ámbito `'equipo'` contra todos
-   * los equipos del niño en la academia: en `plan_invitado` permite gestionar
-   * niños que juegan en el equipo inscrito al torneo.
+   * Valida permiso sobre un niño específico (`ninos_ver` o `ninos_editar`).
+   * Si el miembro no tiene `todosLosEquipos`, exige que el niño juegue en alguno
+   * de sus equipos asignados.
    */
-  async exigirEscrituraNino(
+  async exigirAccesoNino(
     usuarioId: string,
     academiaId: string,
     personaId: string,
-    minimo: Rol,
+    permiso: 'ninos_ver' | 'ninos_editar',
+    escritura = false,
   ): Promise<AccesoAcademia> {
     const fichas = await this.db.db
       .select({ equipoId: jugadores.equipoId })
@@ -145,18 +284,34 @@ export class AccesoService {
       .innerJoin(equipos, eq(equipos.id, jugadores.equipoId))
       .where(and(eq(jugadores.personaId, personaId), eq(equipos.academiaId, academiaId)));
 
-    return this.exigirEscritura(
-      usuarioId,
-      academiaId,
-      minimo,
-      'equipo',
-      fichas.map((f) => f.equipoId),
-    );
+    const equipoIdsNino = fichas.map((f) => f.equipoId);
+    const acceso = await this.exigirPermiso(usuarioId, academiaId, permiso, {
+      escritura,
+      ambito: 'equipo',
+      equipoIds: equipoIdsNino,
+    });
+
+    if (!acceso.todosLosEquipos) {
+      const permitidos = new Set(acceso.equipoIds);
+      const coincide = equipoIdsNino.some((id) => permitidos.has(id));
+      if (!coincide) throw new NotFoundException('Niño no encontrado');
+    }
+
+    return acceso;
+  }
+
+  /** Alias retrocompatible para escritura de niños (respaldado por `ninos_editar`). */
+  async exigirEscrituraNino(
+    usuarioId: string,
+    academiaId: string,
+    personaId: string,
+  ): Promise<AccesoAcademia> {
+    return this.exigirAccesoNino(usuarioId, academiaId, personaId, 'ninos_editar', true);
   }
 
   /**
-   * Exige poder ver un equipo: rol directo en él con el mínimo pedido, o ser
-   * admin de su academia. Devuelve la academia del equipo.
+   * Exige poder ver o editar un equipo: acceso en la academia (`todosLosEquipos`
+   * o asignado al equipo) + permiso `equipos_ver` (o `equipos_editar` si `minimo !== 'viewer'`).
    */
   async exigirEquipo(
     usuarioId: string,
@@ -174,17 +329,25 @@ export class AccesoService {
       : undefined;
 
     if (!equipo || !acceso) throw new NotFoundException('Equipo no encontrado');
-    if (acceso.rol === 'admin') return equipo;
 
-    const [directo] = await this.db.db
-      .select({ rol: usuariosEquipos.rol })
-      .from(usuariosEquipos)
-      .where(and(eq(usuariosEquipos.usuarioId, usuarioId), eq(usuariosEquipos.equipoId, equipoId)))
-      .limit(1);
-
-    if (!directo) throw new NotFoundException('Equipo no encontrado');
-    if (!cumpleRol(directo.rol, minimo))
+    const requiereEditar = minimo !== 'viewer';
+    const permisoNecesario: PermisoModulo = requiereEditar ? 'equipos_editar' : 'equipos_ver';
+    if (!acceso.permisos.includes(permisoNecesario) && acceso.rol !== 'admin') {
       throw new ForbiddenException('No tienes permiso para esto');
+    }
+
+    if (acceso.todosLosEquipos) {
+      if (minimo === 'admin' && acceso.rol !== 'admin') {
+        throw new ForbiddenException('No tienes permiso para esto');
+      }
+      return equipo;
+    }
+
+    const rolDirecto = acceso.rolPorEquipo[equipoId];
+    if (!rolDirecto) throw new NotFoundException('Equipo no encontrado');
+    if (!cumpleRol(rolDirecto, minimo)) {
+      throw new ForbiddenException('No tienes permiso para esto');
+    }
 
     return equipo;
   }
@@ -223,22 +386,8 @@ export class AccesoService {
     }
 
     const equipo = await this.exigirEquipo(sesion.usuarioId, equipoId, minimo);
-
-    if (escritura && this.validadorInvitada) {
-      const bloqueo = await this.validadorInvitada(equipo.academiaId, 'equipo', equipoId);
-      if (bloqueo) {
-        throw new ForbiddenException({
-          message: bloqueo.mensaje,
-          codigo: bloqueo.codigo,
-          etapa: bloqueo.etapa,
-        });
-      }
-    }
-
-    if (escritura && (await this.membresias.academiaEnSoloLectura(equipo.academiaId))) {
-      throw new ForbiddenException(
-        'La academia está en solo lectura hasta pagar la factura de Yako',
-      );
+    if (escritura) {
+      await this.validarEscrituraAcademia(equipo.academiaId, 'equipo', equipoId);
     }
 
     return equipo;

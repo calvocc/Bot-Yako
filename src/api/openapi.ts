@@ -2084,6 +2084,145 @@ export function documentoOpenApi(): DocumentoOpenApi {
           responses: { '200': { description: 'OK' } },
         },
       },
+      '/academias/{academiaId}/personal': {
+        get: {
+          summary:
+            'Lista todo el personal y entrenadores de la academia (explícitos y heredados) con sus permisos y equipos',
+          tags: ['Personal'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          responses: { '200': { description: 'Resumen y lista de personal' } },
+        },
+        post: {
+          summary:
+            'Da de alta un entrenador o miembro del staff con permisos personalizables por módulo, equipos preasignados e invitación',
+          tags: ['Personal'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['nombre', 'rolBase', 'todosLosEquipos', 'permisos'],
+            properties: {
+              nombre: { type: 'string' },
+              cargo: { type: ['string', 'null'] },
+              celular: { type: ['string', 'null'] },
+              correo: { type: ['string', 'null'], format: 'email' },
+              notas: { type: ['string', 'null'] },
+              rolBase: { type: 'string', enum: ['admin', 'editor', 'viewer'] },
+              todosLosEquipos: { type: 'boolean' },
+              permisos: { type: 'array', items: { type: 'string' } },
+              equipos: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  required: ['equipoId'],
+                  properties: {
+                    equipoId: { type: 'string', format: 'uuid' },
+                    rolEquipo: { type: 'string', enum: ['admin', 'editor', 'viewer'] },
+                  },
+                },
+              },
+            },
+          }),
+          responses: { '201': { description: 'Miembro creado con enlace y código de activación' } },
+        },
+      },
+      '/academias/{academiaId}/personal/{personalId}': {
+        patch: {
+          summary: 'Actualiza datos, matriz de permisos y equipos asignados de un miembro',
+          tags: ['Personal'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('personalId')],
+          requestBody: jsonBody({
+            type: 'object',
+            properties: {
+              nombre: { type: 'string' },
+              cargo: { type: ['string', 'null'] },
+              celular: { type: ['string', 'null'] },
+              correo: { type: ['string', 'null'], format: 'email' },
+              notas: { type: ['string', 'null'] },
+              rolBase: { type: 'string', enum: ['admin', 'editor', 'viewer'] },
+              todosLosEquipos: { type: 'boolean' },
+              permisos: { type: 'array', items: { type: 'string' } },
+              equipos: { type: 'array', items: { type: 'object' } },
+            },
+          }),
+          responses: {
+            '200': { description: 'Miembro actualizado' },
+            '409': { description: 'No se puede quitar personal_gestionar al último administrador' },
+          },
+        },
+        delete: {
+          summary: 'Elimina al miembro de la academia y revoca sus accesos en equipos',
+          tags: ['Personal'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('personalId')],
+          responses: {
+            '204': { description: 'Eliminado' },
+            '409': { description: 'Último administrador activo' },
+          },
+        },
+      },
+      '/academias/{academiaId}/personal/{personalId}/estado': {
+        patch: {
+          summary: 'Suspende o reactiva el acceso de un miembro del personal',
+          tags: ['Personal'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('personalId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['estado'],
+            properties: { estado: { type: 'string', enum: ['activo', 'suspendido'] } },
+          }),
+          responses: { '200': { description: 'Estado actualizado' } },
+        },
+      },
+      '/academias/{academiaId}/personal/{personalId}/invitacion': {
+        post: {
+          summary: 'Regenera el enlace web y código de activación de un miembro pendiente',
+          tags: ['Personal'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('personalId')],
+          responses: { '201': { description: 'Invitación regenerada' } },
+        },
+      },
+      '/academias/{academiaId}/equipos/{equipoId}/personal': {
+        put: {
+          summary: 'Asignación rápida de entrenadores responsables de un equipo puntual',
+          tags: ['Personal'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('equipoId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['personalIds'],
+            properties: {
+              personalIds: { type: 'array', items: { type: 'string', format: 'uuid' } },
+            },
+          }),
+          responses: { '200': { description: 'Entrenadores actualizados' } },
+        },
+      },
+      '/personal-invitaciones/{token}': {
+        get: {
+          summary: 'Vista pública sin login de una invitación de personal a una academia',
+          tags: ['Personal'],
+          parameters: [
+            { name: 'token', in: 'path' as const, required: true, schema: { type: 'string' } },
+          ],
+          responses: { '200': { description: 'Resumen de la invitación' } },
+        },
+      },
+      '/personal-invitaciones/{token}/aceptar': {
+        post: {
+          summary: 'Acepta una invitación de personal vinculando la cuenta autenticada',
+          tags: ['Personal'],
+          security: SEGURIDAD_SESION,
+          parameters: [
+            { name: 'token', in: 'path' as const, required: true, schema: { type: 'string' } },
+          ],
+          responses: { '200': { description: 'Vinculado y activado' } },
+        },
+      },
       '/openapi.json': {
         get: {
           summary: 'Documento OpenAPI 3.1 de la API del panel',

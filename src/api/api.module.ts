@@ -17,7 +17,10 @@ import { AgenteService } from '../ia/agente.service';
 import { IaModule } from '../ia/ia.module';
 import { IdentidadModule } from '../identidad/identidad.module';
 import { MembresiasService } from '../identidad/membresias.service';
+import { InvitacionesService } from '../invitaciones/invitaciones.service';
 import { OrganizacionModule } from '../organizacion.module';
+import { PersonalModule } from '../personal/personal.module';
+import { PersonalService } from '../personal/personal.service';
 import { RetencionModule } from '../retencion.module';
 import { EncuestasService } from '../retencion/encuestas.service';
 import { AcademiaInvitadaService } from '../torneos/invitada.service';
@@ -37,6 +40,8 @@ import { InvitadosService } from './invitados.service';
 import { OpenApiController } from './openapi.controller';
 import { OrganizadoresController } from './organizadores.controller';
 import { PanelService } from './panel.service';
+import { PersonalController } from './personal.controller';
+import { PersonalPublicoController } from './personal-publico.controller';
 import { RetencionApiController } from './retencion.controller';
 import { SesionesService } from './sesiones.service';
 import { TorneoInvitacionController } from './torneo-invitacion.controller';
@@ -62,6 +67,7 @@ import { YoController } from './yo.controller';
     IaModule,
     RetencionModule,
     TorneosModule,
+    PersonalModule,
   ],
   controllers: [
     YoController,
@@ -77,6 +83,8 @@ import { YoController } from './yo.controller';
     TorneoInvitacionController,
     TorneoPublicoController,
     OrganizadoresController,
+    PersonalController,
+    PersonalPublicoController,
     OpenApiController,
   ],
   providers: [
@@ -109,12 +117,19 @@ export class ApiModule implements OnModuleInit {
     private readonly agente: AgenteService,
     private readonly agenteAcademia: AgenteAcademiaService,
     private readonly invitada: AcademiaInvitadaService,
+    private readonly invitaciones: InvitacionesService,
+    private readonly personal: PersonalService,
   ) {}
 
   onModuleInit(): void {
     this.registro.registrar(this.invitadoFlujo.construir());
     this.registro.registrar(this.autorizarIngresoFlujo.construir());
     this.router.registrarComando('invitado', { tipo: 'flujo', flujoId: FLUJO_INVITADO });
+
+    // Gancho de incorporación de personal vía código `/unirme YAKO-XXXXXX`
+    this.invitaciones.registrarCanjePersonal((codigo, usuarioId) =>
+      this.personal.canjearPorCodigo(codigo, usuarioId),
+    );
 
     // Ganchos de Fase 4C (academia invitada): API, bot, crons de cobros/encuestas y cuota IA.
     this.acceso.registrarValidadorInvitada((academiaId, ambito, equipoIds) =>

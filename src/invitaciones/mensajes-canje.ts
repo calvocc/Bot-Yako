@@ -45,6 +45,24 @@ export function mensajeDeCanje(resultado: ResultadoCanje | CanjeConRol): Respues
         botones: [botonComando('mishijos', textos.canje.botonYaVinculadoJugador())],
       };
 
+    case 'ok_personal':
+      return {
+        texto: textos.canje.okPersonal(
+          resultado.academiaNombre,
+          resultado.cargo,
+          resultado.todosLosEquipos,
+          resultado.equiposCount,
+        ),
+        botones: [botonComando('ayuda', textosComunes.botonAyuda())],
+        actualizarMenu: true,
+      };
+
+    case 'ya_vinculado_personal':
+      return {
+        texto: textos.canje.yaVinculadoPersonal(resultado.academiaNombre),
+        botones: [botonComando('equipos', textos.canje.botonYaEraMiembro())],
+      };
+
     case 'no_existe':
       return { texto: textos.canje.noExiste() };
 

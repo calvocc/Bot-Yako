@@ -95,7 +95,7 @@ export class AcademiaController {
     return {
       equipos: await this.panel.equipos(
         academiaId,
-        acceso.rol === 'admin' ? null : acceso.equipoIds,
+        acceso.todosLosEquipos ? null : acceso.equipoIds,
         query.q,
       ),
     };
@@ -108,7 +108,11 @@ export class AcademiaController {
     @Param('equipoId', uuid) equipoId: string,
     @Body() cuerpo: AsignarEquipoDto,
   ) {
-    await this.acceso.exigirEscritura(staff(sesion), academiaId, 'admin', 'equipo', equipoId);
+    await this.acceso.exigirPermiso(staff(sesion), academiaId, 'sedes_gestionar', {
+      escritura: true,
+      ambito: 'equipo',
+      equipoIds: equipoId,
+    });
     await this.panel.asignarEquipo(academiaId, equipoId, cuerpo);
 
     const [equipo] = await this.panel.equipos(academiaId, [equipoId]);
@@ -185,7 +189,7 @@ export class AcademiaController {
     @Param('academiaId', uuid) academiaId: string,
     @Query() query: ListarNinosQuery,
   ) {
-    await this.acceso.exigirAcademia(staff(sesion), academiaId, 'admin');
+    const acceso = await this.acceso.exigirPermiso(staff(sesion), academiaId, 'ninos_ver');
 
     return this.panel.directorio(academiaId, {
       q: query.q,
@@ -194,6 +198,7 @@ export class AcademiaController {
       categoriaId: query.categoria,
       pagos: query.pagos,
       pagina: query.pagina,
+      equipoIdsPermitidos: acceso.todosLosEquipos ? null : acceso.equipoIds,
     });
   }
 
@@ -203,7 +208,7 @@ export class AcademiaController {
     @Sesion() sesion: SesionActiva,
     @Param('academiaId', uuid) academiaId: string,
   ) {
-    await this.acceso.exigirAcademia(staff(sesion), academiaId, 'admin');
+    await this.acceso.exigirPermiso(staff(sesion), academiaId, 'ninos_editar');
 
     return { duplicados: await this.ninosService.listarDuplicados(academiaId) };
   }
@@ -215,7 +220,7 @@ export class AcademiaController {
     @Body() cuerpo: FusionarNinosDto,
   ) {
     const usuarioId = staff(sesion);
-    await this.acceso.exigirEscritura(usuarioId, academiaId, 'admin');
+    await this.acceso.exigirPermiso(usuarioId, academiaId, 'ninos_editar', { escritura: true });
 
     const resultado = await this.ninosService.fusionar(
       academiaId,
@@ -243,7 +248,7 @@ export class AcademiaController {
     @Param('academiaId', uuid) academiaId: string,
     @Param('personaId', uuid) personaId: string,
   ) {
-    await this.acceso.exigirAcademia(staff(sesion), academiaId, 'admin');
+    await this.acceso.exigirAccesoNino(staff(sesion), academiaId, personaId, 'ninos_ver', false);
 
     return { nino: await this.panel.ficha(academiaId, personaId) };
   }
@@ -255,7 +260,7 @@ export class AcademiaController {
     @Param('personaId', uuid) personaId: string,
   ) {
     const usuarioId = staff(sesion);
-    await this.acceso.exigirEscrituraNino(usuarioId, academiaId, personaId, 'admin');
+    await this.acceso.exigirEscrituraNino(usuarioId, academiaId, personaId);
 
     const resultado = resolverCambioNino(
       await this.ninosService.activar(academiaId, personaId, usuarioId),
@@ -270,7 +275,7 @@ export class AcademiaController {
     @Param('personaId', uuid) personaId: string,
   ) {
     const usuarioId = staff(sesion);
-    await this.acceso.exigirEscrituraNino(usuarioId, academiaId, personaId, 'admin');
+    await this.acceso.exigirEscrituraNino(usuarioId, academiaId, personaId);
 
     const resultado = resolverCambioNino(
       await this.ninosService.programarInactivacion(academiaId, personaId, usuarioId),
@@ -285,7 +290,7 @@ export class AcademiaController {
     @Param('personaId', uuid) personaId: string,
   ) {
     const usuarioId = staff(sesion);
-    await this.acceso.exigirEscrituraNino(usuarioId, academiaId, personaId, 'admin');
+    await this.acceso.exigirEscrituraNino(usuarioId, academiaId, personaId);
 
     const resultado = resolverCambioNino(
       await this.ninosService.cancelarInactivacion(academiaId, personaId, usuarioId),
@@ -299,7 +304,7 @@ export class AcademiaController {
     @Param('academiaId', uuid) academiaId: string,
     @Param('personaId', uuid) personaId: string,
   ) {
-    await this.acceso.exigirAcademia(staff(sesion), academiaId, 'admin');
+    await this.acceso.exigirAccesoNino(staff(sesion), academiaId, personaId, 'ninos_ver', false);
 
     return { historial: await this.panel.historialNino(academiaId, personaId) };
   }
@@ -311,7 +316,7 @@ export class AcademiaController {
     @Param('personaId', uuid) personaId: string,
     @Body() cuerpo: GuardarAcudientesDto,
   ) {
-    await this.acceso.exigirEscrituraNino(staff(sesion), academiaId, personaId, 'admin');
+    await this.acceso.exigirEscrituraNino(staff(sesion), academiaId, personaId);
 
     return {
       acudientes: await this.panel.guardarAcudientes(
@@ -325,7 +330,7 @@ export class AcademiaController {
 
   @Get('academias/:academiaId/cartera')
   async cartera(@Sesion() sesion: SesionActiva, @Param('academiaId', uuid) academiaId: string) {
-    await this.acceso.exigirAcademia(staff(sesion), academiaId, 'admin');
+    await this.acceso.exigirPermiso(staff(sesion), academiaId, 'cobros_cartera');
 
     return this.cobros.cartera(academiaId);
   }
@@ -343,7 +348,9 @@ export class AcademiaController {
     @Param('academiaId', uuid) academiaId: string,
     @Body() cuerpo: CrearSedeDto,
   ) {
-    await this.acceso.exigirEscritura(staff(sesion), academiaId, 'admin');
+    await this.acceso.exigirPermiso(staff(sesion), academiaId, 'sedes_gestionar', {
+      escritura: true,
+    });
 
     return { sede: await this.panel.crearSede(academiaId, cuerpo.nombre, cuerpo.direccion) };
   }
@@ -361,7 +368,9 @@ export class AcademiaController {
     @Param('academiaId', uuid) academiaId: string,
     @Body() cuerpo: CrearCategoriaDto,
   ) {
-    await this.acceso.exigirEscritura(staff(sesion), academiaId, 'admin');
+    await this.acceso.exigirPermiso(staff(sesion), academiaId, 'sedes_gestionar', {
+      escritura: true,
+    });
 
     return {
       categoria: await this.panel.crearCategoria(academiaId, cuerpo.nombre, cuerpo.orden),
@@ -385,7 +394,7 @@ export class AcademiaController {
     return {
       comunicados: await this.comunicadosService.listar(
         academiaId,
-        acceso.rol === 'admin' ? null : acceso.equipoIds,
+        acceso.todosLosEquipos ? null : acceso.equipoIds,
       ),
     };
   }
@@ -397,14 +406,26 @@ export class AcademiaController {
     @Body() cuerpo: CrearComunicadoDto,
   ) {
     const usuarioId = staff(sesion);
-    await this.acceso.exigirEscritura(usuarioId, academiaId, 'admin');
+    const acceso = await this.acceso.exigirPermiso(usuarioId, academiaId, 'comunicados_enviar', {
+      escritura: true,
+    });
+
+    if (!acceso.todosLosEquipos) {
+      if (
+        cuerpo.alcance !== 'equipo' ||
+        !cuerpo.equipoId ||
+        !acceso.equipoIds.includes(cuerpo.equipoId)
+      ) {
+        throw new ForbiddenException('Solo puedes enviar comunicados a tus equipos asignados');
+      }
+    }
 
     return this.comunicadosService.crear(academiaId, cuerpo, usuarioId);
   }
 
   @Get('academias/:academiaId/invitados')
   async invitados(@Sesion() sesion: SesionActiva, @Param('academiaId', uuid) academiaId: string) {
-    await this.acceso.exigirAcademia(staff(sesion), academiaId, 'admin');
+    await this.acceso.exigirPermiso(staff(sesion), academiaId, 'equipos_editar');
 
     return { invitados: await this.invitadosService.listar(academiaId) };
   }
@@ -416,7 +437,16 @@ export class AcademiaController {
     @Body() cuerpo: CrearInvitadoDto,
   ) {
     const usuarioId = staff(sesion);
-    await this.acceso.exigirEscritura(usuarioId, academiaId, 'admin');
+    const acceso = await this.acceso.exigirPermiso(usuarioId, academiaId, 'equipos_editar', {
+      escritura: true,
+      ambito: 'equipo',
+      equipoIds: cuerpo.equipoId,
+    });
+    if (!acceso.todosLosEquipos && !acceso.equipoIds.includes(cuerpo.equipoId)) {
+      throw new ForbiddenException(
+        'Solo puedes crear enlaces temporales para tus equipos asignados',
+      );
+    }
 
     return this.invitadosService.crear(academiaId, cuerpo, usuarioId);
   }
@@ -428,7 +458,9 @@ export class AcademiaController {
     @Param('academiaId', uuid) academiaId: string,
     @Param('invitadoId', uuid) invitadoId: string,
   ): Promise<void> {
-    await this.acceso.exigirEscritura(staff(sesion), academiaId, 'admin');
+    await this.acceso.exigirPermiso(staff(sesion), academiaId, 'equipos_editar', {
+      escritura: true,
+    });
     await this.invitadosService.revocar(academiaId, invitadoId);
   }
 }
