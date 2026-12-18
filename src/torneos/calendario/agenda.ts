@@ -5,7 +5,10 @@ import type { PartidoEnGrilla } from './choques';
  * Agenda los partidos en las canchas (`docs/plan-torneos-saas.md` §5.4):
  *
  * - Los días de juego son los días entre el inicio y el fin del torneo en que
- *   alguna cancha tiene disponibilidad. La fecha k del torneo va al k-ésimo.
+ *   alguna cancha tiene disponibilidad. La fecha k del torneo va al k-ésimo
+ *   (con `fechasPorDia` = 2, las fechas 1 y 2 van al primer día, la 3 y 4 al
+ *   segundo, y así: un equipo puede jugar dos partidos el mismo día, nunca a
+ *   la vez).
  * - Cada franja de cada cancha se parte en turnos de `duracion` minutos.
  * - Los partidos de todas las categorías se reparten en los turnos libres, en
  *   el orden en que llegan, sin pisar lo ya ocupado y sin que un equipo juegue
@@ -57,9 +60,12 @@ export function agendar(
     canchas: readonly CanchaAgenda[];
     /** Partidos que ya ocupan la grilla (de otras categorías ya publicadas). */
     ocupados?: readonly PartidoEnGrilla[];
+    /** Fechas del torneo por día de juego (1 por defecto). */
+    fechasPorDia?: number;
   },
 ): Map<string, Lugar | null> {
   const dias = diasDeJuego(opciones.desde, opciones.hasta, opciones.canchas);
+  const porDia = Math.max(1, Math.floor(opciones.fechasPorDia ?? 1));
   const orden = new Map(opciones.canchas.map((c, i) => [c.id, i]));
   // Lo ocupado por fecha: canchas y equipos con su intervalo.
   const ocupado = new Map<string, PartidoEnGrilla[]>();
@@ -89,7 +95,7 @@ export function agendar(
     });
 
   for (const p of [...partidos].sort((a, b) => a.fechaTorneo - b.fechaTorneo)) {
-    const fecha = dias[p.fechaTorneo - 1];
+    const fecha = dias[Math.floor((p.fechaTorneo - 1) / porDia)];
     if (!fecha) {
       resultado.set(p.id, null);
       continue;
