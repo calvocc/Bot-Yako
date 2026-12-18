@@ -166,6 +166,8 @@ export const torneos = pgTable(
     /** Parte de la dirección de la página pública. */
     slugPublico: text('slug_publico').notNull().unique(),
     paginaPublica: boolean('pagina_publica').notNull().default(true),
+    /** Si está en false, la página pública muestra solo equipos (oculta goleadores y figuras). */
+    mostrarJugadoresPublico: boolean('mostrar_jugadores_publico').notNull().default(true),
     creadoPor: uuid('creado_por')
       .notNull()
       .references(() => usuarios.id),

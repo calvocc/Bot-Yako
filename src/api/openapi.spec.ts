@@ -101,6 +101,8 @@ describe('documentoOpenApi', () => {
       '/organizadores/{id}/aliado',
       '/organizadores/{id}/torneos/{torneoId}/canjear-creditos',
       '/torneos/{id}/inscripciones/{iid}/pagos/{pagoId}/comprobante',
+      '/torneos-publicos/{slug}',
+      '/familia/torneos',
       '/openapi.json',
     ];
 

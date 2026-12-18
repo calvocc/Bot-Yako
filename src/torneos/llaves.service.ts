@@ -757,8 +757,20 @@ export class LlavesService {
 
   async consultarLlaves(usuarioId: string, torneoId: string, categoriaId?: string) {
     const acceso = await this.torneos.exigirAccesoConsulta(usuarioId, torneoId);
-    const torneo = { id: acceso.id, nombre: acceso.nombre };
-    const esStaffTorneo = acceso.rol !== null;
+    return this.llavesDeTorneo(
+      { id: acceso.id, nombre: acceso.nombre },
+      acceso.rol !== null,
+      categoriaId,
+    );
+  }
+
+  /** Consulta en vivo del cuadro de llaves reutilizada por la página pública (`esStaffTorneo = false`). */
+  async llavesDeTorneo(
+    torneo: { id: string; nombre: string },
+    esStaffTorneo: boolean,
+    categoriaId?: string,
+  ) {
+    const torneoId = torneo.id;
     const cats = await this.db.db
       .select({ id: torneoCategorias.id, nombre: torneoCategorias.nombre })
       .from(torneoCategorias)

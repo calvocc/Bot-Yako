@@ -78,6 +78,21 @@ export class NotificadorService {
     return this.enviar(registro, destinos, `admins de ${academiaId}`, texto);
   }
 
+  /** A un conjunto específico de usuarios por su chat privado (ej. organizador y staff de un torneo). */
+  async avisarUsuarios(usuarioIds: readonly string[], texto: string): Promise<number> {
+    const registro = this.registro();
+    const unicos = [...new Set(usuarioIds)];
+
+    if (!registro || unicos.length === 0) return 0;
+
+    const destinos = await this.db.db
+      .selectDistinct({ canal: identidadesUsuario.canal, chatId: identidadesUsuario.canalUserId })
+      .from(identidadesUsuario)
+      .where(inArray(identidadesUsuario.usuarioId, unicos));
+
+    return this.enviar(registro, destinos, `${unicos.length} usuario(s)`, texto);
+  }
+
   /**
    * A la gente del equipo (admin, editores y viewers), por su chat privado:
    * el aviso de un partido de torneo que cambió de fecha u hora.

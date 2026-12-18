@@ -2055,6 +2055,35 @@ export function documentoOpenApi(): DocumentoOpenApi {
           },
         },
       },
+      '/torneos-publicos/{slug}': {
+        get: {
+          summary:
+            'Página pública del campeonato sin ingreso: tabla, goleadores (Ley 1581), valla, esquema y calendario oficial',
+          tags: ['Campeonatos'],
+          parameters: [
+            { name: 'slug', in: 'path' as const, required: true, schema: { type: 'string' } },
+            {
+              name: 'categoriaId',
+              in: 'query' as const,
+              required: false,
+              schema: { type: 'string', format: 'uuid' },
+            },
+          ],
+          responses: {
+            '200': { description: 'Vista pública del torneo' },
+            '404': { description: 'Torneo no encontrado o página pública apagada' },
+          },
+        },
+      },
+      '/familia/torneos': {
+        get: {
+          summary:
+            'Campeonatos donde participan los equipos de los hijos vinculados de la familia, con próximo partido y último resultado',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          responses: { '200': { description: 'OK' } },
+        },
+      },
       '/openapi.json': {
         get: {
           summary: 'Documento OpenAPI 3.1 de la API del panel',

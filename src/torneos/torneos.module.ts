@@ -6,18 +6,20 @@ import { EventosDominioModule } from '../core/eventos-dominio/eventos-dominio.mo
 import { EventosDominio } from '../core/eventos-dominio/eventos-dominio.service';
 import { FacturacionModule } from '../facturacion.module';
 import { IdentidadModule } from '../identidad/identidad.module';
+import { TareasDiarias } from '../tareas/tareas-diarias';
 import { AliadosService } from './aliados.service';
 import { AprobarTorneoFlujo, FLUJO_TORNEO_APROBAR } from './aprobar.flujo';
 import { CalendarioService } from './calendario.service';
 import { AcademiaInvitadaService } from './invitada.service';
 import { LlavesService } from './llaves.service';
+import { TorneoPublicoService } from './publico.service';
 import { ResultadosService } from './resultados.service';
 import { TorneosService } from './torneos.service';
 
 /**
  * Campeonatos (Fase 4). La API los expone desde `ApiModule`, escucha el cierre
- * de partidos vía `EventosDominio` para llenar `torneo_planillas` y registra
- * `/torneoaprobar` en el bot.
+ * de partidos vía `EventosDominio` para llenar `torneo_planillas`, registra
+ * `/torneoaprobar` en el bot y el recordatorio diario en `TareasDiarias`.
  */
 @Module({
   imports: [EventosDominioModule, ConversacionModule, IdentidadModule, FacturacionModule],
@@ -27,6 +29,7 @@ import { TorneosService } from './torneos.service';
     CalendarioService,
     LlavesService,
     ResultadosService,
+    TorneoPublicoService,
     AcademiaInvitadaService,
     AprobarTorneoFlujo,
   ],
@@ -36,16 +39,19 @@ import { TorneosService } from './torneos.service';
     CalendarioService,
     LlavesService,
     ResultadosService,
+    TorneoPublicoService,
     AcademiaInvitadaService,
   ],
 })
 export class TorneosModule implements OnModuleInit {
   constructor(
     private readonly resultados: ResultadosService,
+    private readonly publico: TorneoPublicoService,
     private readonly aprobarFlujo: AprobarTorneoFlujo,
     @Optional() private readonly eventosDominio?: EventosDominio,
     @Optional() private readonly registro?: FlowRegistry,
     @Optional() private readonly router?: Router,
+    @Optional() private readonly tareas?: TareasDiarias,
   ) {}
 
   onModuleInit(): void {
@@ -57,5 +63,6 @@ export class TorneosModule implements OnModuleInit {
       tipo: 'flujo',
       flujoId: FLUJO_TORNEO_APROBAR,
     });
+    this.tareas?.registrar('torneos_por_aprobar', () => this.publico.recordarPartidosPorAprobar());
   }
 }

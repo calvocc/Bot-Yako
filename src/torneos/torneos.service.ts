@@ -96,6 +96,7 @@ export interface DatosTorneo {
   instruccionesPago?: string | null;
   inscripcionAbierta?: boolean;
   paginaPublica?: boolean;
+  mostrarJugadoresPublico?: boolean;
   estado?: 'borrador' | 'inscripcion' | 'cancelado';
 }
 
@@ -391,6 +392,7 @@ export class TorneosService {
       instruccionesPago: t.instruccionesPago,
       inscripcionAbierta: t.inscripcionAbierta,
       paginaPublica: t.paginaPublica,
+      mostrarJugadoresPublico: t.mostrarJugadoresPublico,
       slugPublico: t.slugPublico,
       estado: t.estado,
       copiadoDeTorneoId: t.copiadoDeTorneoId,

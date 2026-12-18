@@ -114,6 +114,10 @@ export class ActualizarTorneoDto extends DatosTorneoBase {
   paginaPublica?: boolean;
 
   @IsOptional()
+  @IsBoolean()
+  mostrarJugadoresPublico?: boolean;
+
+  @IsOptional()
   @IsIn(['borrador', 'inscripcion', 'cancelado'])
   estado?: 'borrador' | 'inscripcion' | 'cancelado';
 }
