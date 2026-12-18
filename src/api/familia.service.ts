@@ -44,6 +44,7 @@ export interface FichaHijoFamilia {
   fechaNacimiento: string | null;
   fotoUrl: string | null;
   fotoAutorizadaEn: string | null;
+  temporadasDisponibles: number[];
   equipos: {
     equipoId: string;
     equipoNombre: string;
@@ -230,6 +231,9 @@ export class FamiliaService {
       tipo: 'ficha_panel',
     });
 
+    const temporadasDisponibles = await this.ambitos.temporadasConEquipos(
+      hijo.fichas.map((f) => f.equipoId),
+    );
     const equiposFicha: FichaHijoFamilia['equipos'] = [];
     const ultimosPartidos: FichaHijoFamilia['ultimosPartidos'] = [];
 
@@ -290,6 +294,7 @@ export class FamiliaService {
       fechaNacimiento: hijo.fechaNacimiento,
       fotoUrl: hijo.fotoUrl,
       fotoAutorizadaEn: hijo.fotoAutorizadaEn ? hijo.fotoAutorizadaEn.toISOString() : null,
+      temporadasDisponibles,
       equipos: equiposFicha,
       ultimosPartidos: ultimosPartidos.slice(0, 8),
     };

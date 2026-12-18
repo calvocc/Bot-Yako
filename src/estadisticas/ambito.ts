@@ -52,6 +52,16 @@ export class AmbitoService {
     return this.partidos.temporadasConPartidos(equipoId);
   }
 
+  /** Años con partidos cerrados en varios equipos, del más nuevo al más viejo. */
+  temporadasConEquipos(equipoIds: readonly string[]): Promise<number[]> {
+    return this.partidos.temporadasConPartidosEquipos(equipoIds);
+  }
+
+  /** Años con partidos cerrados en la academia, del más nuevo al más viejo. */
+  temporadasDeAcademia(academiaId: string): Promise<number[]> {
+    return this.partidos.temporadasConPartidosAcademia(academiaId);
+  }
+
   /** Cerrados de la temporada que caen en el ámbito, del más reciente al más viejo. */
   async partidosDe(equipoId: string, temporada: number, ambito: Ambito): Promise<Partido[]> {
     const cerrados = await this.partidos.cerradosDeTemporada(equipoId, temporada);

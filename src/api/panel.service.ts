@@ -107,6 +107,7 @@ export interface JugadorCarrusel {
 
 export interface EstadisticasEquipoPanel {
   temporada: number;
+  temporadasDisponibles: number[];
   resumen: {
     partidos: number;
     ganados: number;
@@ -590,12 +591,31 @@ export class PanelService {
     });
   }
 
+  /** Años con partidos cerrados del equipo, del más nuevo al más viejo. */
+  temporadasDeEquipo(equipoId: string): Promise<number[]> {
+    return this.ambitos.temporadasCon(equipoId);
+  }
+
+  /** Años con partidos cerrados en los equipos visibles de la academia. */
+  temporadasDeAcademia(
+    academiaId: string,
+    equiposVisibles?: readonly string[] | null,
+  ): Promise<number[]> {
+    if (equiposVisibles) {
+      return this.ambitos.temporadasConEquipos(equiposVisibles);
+    }
+    return this.ambitos.temporadasDeAcademia(academiaId);
+  }
+
   /** Estadísticas completas de un equipo para la temporada (mismo motor que `/stats`). */
   async estadisticasEquipo(
     equipoId: string,
     temporada: number = temporadaActual(),
   ): Promise<EstadisticasEquipoPanel> {
-    const datos = await this.ambitos.datosDe(equipoId, temporada, { tipo: 'temporada' });
+    const [datos, temporadasDisponibles] = await Promise.all([
+      this.ambitos.datosDe(equipoId, temporada, { tipo: 'temporada' }),
+      this.ambitos.temporadasCon(equipoId),
+    ]);
     let ganados = 0;
     let empatados = 0;
     let perdidos = 0;
@@ -614,6 +634,7 @@ export class PanelService {
 
     return {
       temporada,
+      temporadasDisponibles,
       resumen: {
         partidos: datos.partidos.length,
         ganados,
@@ -638,10 +659,13 @@ export class PanelService {
   async alertasEquipo(
     equipoId: string,
     temporada: number = temporadaActual(),
-  ): Promise<{ temporada: number; alertas: Alerta[] }> {
-    const datos = await this.ambitos.datosDe(equipoId, temporada, { tipo: 'temporada' });
+  ): Promise<{ temporada: number; temporadasDisponibles: number[]; alertas: Alerta[] }> {
+    const [datos, temporadasDisponibles] = await Promise.all([
+      this.ambitos.datosDe(equipoId, temporada, { tipo: 'temporada' }),
+      this.ambitos.temporadasCon(equipoId),
+    ]);
 
-    return { temporada, alertas: alertasDe(datos) };
+    return { temporada, temporadasDisponibles, alertas: alertasDe(datos) };
   }
 
   /** Entrenamientos de un equipo con objetivo, ejercicios y presentes. */

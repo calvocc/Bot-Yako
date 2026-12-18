@@ -1,11 +1,23 @@
 import { Injectable, Optional } from '@nestjs/common';
-import { and, desc, eq, getTableColumns, gte, isNull, lte, ne, or, sql } from 'drizzle-orm';
+import {
+  and,
+  desc,
+  eq,
+  getTableColumns,
+  gte,
+  inArray,
+  isNull,
+  lte,
+  ne,
+  or,
+  sql,
+} from 'drizzle-orm';
 import { CacheRapidaService } from '../core/cache/cache-rapida.service';
 import { claveEnCancha, claveEstadoPartido } from '../core/cache/claves-cache';
 import { EventosDominio } from '../core/eventos-dominio/eventos-dominio.service';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import type { FormatoPartido } from '../equipos/equipos.service';
-import { competencias, partidos, usuarios } from '../db/schema';
+import { competencias, equipos, partidos, usuarios } from '../db/schema';
 import { mapearPartido, type Partido } from './partido.mapper';
 
 export interface PartidoDeTorneo {
@@ -284,6 +296,32 @@ export class PartidosService {
       .selectDistinct({ anio })
       .from(partidos)
       .where(and(eq(partidos.equipoId, equipoId), eq(partidos.estado, 'cerrado')))
+      .orderBy(desc(anio));
+
+    return filas.map((f) => Number(f.anio));
+  }
+
+  /** Años con partidos cerrados en cualquiera de los equipos indicados, del más nuevo al más viejo. */
+  async temporadasConPartidosEquipos(equipoIds: readonly string[]): Promise<number[]> {
+    if (equipoIds.length === 0) return [];
+    const anio = sql<number>`extract(year from ${partidos.fecha})::int`;
+    const filas = await this.db.db
+      .selectDistinct({ anio })
+      .from(partidos)
+      .where(and(inArray(partidos.equipoId, [...equipoIds]), eq(partidos.estado, 'cerrado')))
+      .orderBy(desc(anio));
+
+    return filas.map((f) => Number(f.anio));
+  }
+
+  /** Años con partidos cerrados en cualquier equipo de la academia, del más nuevo al más viejo. */
+  async temporadasConPartidosAcademia(academiaId: string): Promise<number[]> {
+    const anio = sql<number>`extract(year from ${partidos.fecha})::int`;
+    const filas = await this.db.db
+      .selectDistinct({ anio })
+      .from(partidos)
+      .innerJoin(equipos, eq(equipos.id, partidos.equipoId))
+      .where(and(eq(equipos.academiaId, academiaId), eq(partidos.estado, 'cerrado')))
       .orderBy(desc(anio));
 
     return filas.map((f) => Number(f.anio));
