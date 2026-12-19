@@ -1091,6 +1091,99 @@ export class CalendarioService {
   }
 
   /**
+   * La academia organizadora vincula uno de sus equipos de Yako a una
+   * inscripción suya que quedó sin equipo (se agregó como texto). Sirve aunque
+   * la inscripción ya esté confirmada y el calendario publicado: deja la
+   * invitación aceptada y lleva cada partido publicado a ese equipo. Nunca
+   * toma una inscripción de otra academia.
+   */
+  async vincularEquipoPropio(
+    usuarioId: string,
+    torneoId: string,
+    inscripcionId: string,
+    equipoId: string,
+  ) {
+    const { torneo } = await this.torneos.exigir(usuarioId, torneoId, 'staff', true);
+    const equipo = await this.torneos.equipoPropio(usuarioId, torneo, equipoId);
+    if (await this.membresias.academiaEnSoloLectura(equipo.academiaId)) {
+      throw new ForbiddenException(
+        'La academia está en solo lectura hasta pagar la factura de Yako',
+      );
+    }
+    return this.db.db.transaction(async (tx) => {
+      const [fila] = await tx
+        .select({ i: torneoInscripciones })
+        .from(torneoInscripciones)
+        .innerJoin(torneoCategorias, eq(torneoCategorias.id, torneoInscripciones.categoriaId))
+        .where(
+          and(eq(torneoInscripciones.id, inscripcionId), eq(torneoCategorias.torneoId, torneoId)),
+        )
+        .for('update', { of: torneoInscripciones });
+      if (!fila) throw new NotFoundException('Inscripción no encontrada');
+      const { i } = fila;
+      if (i.academiaId && i.academiaId !== equipo.academiaId) {
+        throw new NotFoundException('Inscripción no encontrada');
+      }
+      if (i.equipoId && i.equipoId !== equipo.id) {
+        throw new ConflictException('Esa inscripción ya tiene un equipo vinculado');
+      }
+      const [otra] = await tx
+        .select({ id: torneoInscripciones.id })
+        .from(torneoInscripciones)
+        .where(
+          and(
+            eq(torneoInscripciones.categoriaId, i.categoriaId),
+            eq(torneoInscripciones.equipoId, equipo.id),
+            ne(torneoInscripciones.id, i.id),
+          ),
+        );
+      if (otra) throw new ConflictException('Ese equipo ya está inscrito en la categoría');
+
+      await tx
+        .update(torneoInscripciones)
+        .set({ academiaId: equipo.academiaId, equipoId: equipo.id })
+        .where(eq(torneoInscripciones.id, i.id));
+      if (i.invitacionId) {
+        await tx
+          .update(torneoInvitaciones)
+          .set({
+            academiaId: equipo.academiaId,
+            estado: 'aceptada',
+            vistaEn: sql`coalesce(${torneoInvitaciones.vistaEn}, now())`,
+            respondidaEn: new Date(),
+          })
+          .where(
+            and(
+              eq(torneoInvitaciones.id, i.invitacionId),
+              ne(torneoInvitaciones.estado, 'aceptada'),
+            ),
+          );
+      }
+
+      const afectados = await tx
+        .select({ id: torneoPartidos.id })
+        .from(torneoPartidos)
+        .innerJoin(torneoFases, eq(torneoFases.id, torneoPartidos.faseId))
+        .where(
+          and(
+            ne(torneoFases.estado, 'borrador'),
+            or(eq(torneoPartidos.localId, i.id), eq(torneoPartidos.visitanteId, i.id)),
+          ),
+        );
+      let partidosCreados = 0;
+      for (const p of afectados) {
+        partidosCreados += await this.sincronizarPartido(p.id, usuarioId, tx);
+      }
+      return {
+        id: i.id,
+        equipoId: equipo.id,
+        equipo: equipo.nombre,
+        partidosCreados,
+      };
+    });
+  }
+
+  /**
    * El admin de la academia invitada elige con qué equipos de Yako juega
    * cada categoría. El primero completa la inscripción que ya existe; cada
    * uno más es otra inscripción, pendiente de confirmar, con su nombre.

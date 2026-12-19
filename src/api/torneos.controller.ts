@@ -50,6 +50,7 @@ import {
   GuardarFormatoDto,
   InscripcionesQuery,
   InvitarEquiposDto,
+  VincularEquipoPropioDto,
   MoverPartidoDto,
   PagoInscripcionDto,
   PlanillaTorneoPartidoDto,
@@ -265,6 +266,17 @@ export class TorneosController {
     @Body() cuerpo: CambiarInscripcionDto,
   ) {
     return this.torneos.cambiarInscripcion(usuario(sesion), id, iid, cuerpo);
+  }
+
+  /** La academia organizadora vincula uno de sus equipos a una inscripción suya sin equipo. */
+  @Put('torneos/:id/inscripciones/:iid/equipo')
+  vincularEquipoPropio(
+    @Sesion() sesion: SesionActiva,
+    @Param('id', uuid) id: string,
+    @Param('iid', uuid) iid: string,
+    @Body() cuerpo: VincularEquipoPropioDto,
+  ) {
+    return this.calendarios.vincularEquipoPropio(usuario(sesion), id, iid, cuerpo.equipoId);
   }
 
   @Get('torneos/:id/inscripciones/:iid/pagos')

@@ -80,6 +80,7 @@ describe('documentoOpenApi', () => {
       '/torneos/{id}/invitaciones',
       '/torneo-invitaciones/{token}',
       '/torneos/{id}/inscripciones/{iid}',
+      '/torneos/{id}/inscripciones/{iid}/equipo',
       '/torneos/{id}/inscripciones/{iid}/pagos',
       '/torneos/canjear',
       '/torneos/{id}/categorias/{cid}/sugerencia',

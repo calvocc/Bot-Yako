@@ -116,6 +116,11 @@ export interface DatosCategoria {
 export interface EquipoInvitado {
   nombreEquipo: string;
   academiaId?: string | null;
+  /**
+   * Un equipo de Yako de la academia organizadora: entra vinculado y sin
+   * invitación que responder (la organizadora no se invita a sí misma).
+   */
+  equipoId?: string | null;
   categoriaIds: string[];
   contactoNombre?: string | null;
   contactoCelular?: string | null;
@@ -780,34 +785,71 @@ export class TorneosService {
       }
     }
 
+    const propios = new Map<string, { id: string; academiaId: string }>();
+    for (const e of lista) {
+      if (e.equipoId && !propios.has(e.equipoId)) {
+        propios.set(e.equipoId, await this.equipoPropio(usuarioId, torneo, e.equipoId));
+      }
+    }
+
     const sedes = await this.sedesDe(torneoId);
     const creadas = await this.db.db.transaction(async (tx) => {
       const salida: InvitacionCreada[] = [];
       for (const e of lista) {
+        const propio = e.equipoId ? propios.get(e.equipoId)! : null;
+        const ahora = new Date();
         const [inv] = await tx
           .insert(torneoInvitaciones)
           .values({
             torneoId,
             nombreEquipo: e.nombreEquipo.trim(),
-            academiaId: e.academiaId ?? null,
+            academiaId: propio?.academiaId ?? e.academiaId ?? null,
             contactoNombre: e.contactoNombre ?? null,
             contactoCelular: e.contactoCelular ?? null,
             contactoCorreo: e.contactoCorreo ?? null,
             token: randomBytes(24).toString('base64url'),
             creadoPor: usuarioId,
+            ...(propio ? { estado: 'aceptada' as const, vistaEn: ahora, respondidaEn: ahora } : {}),
           })
           .returning();
         const cats = [...new Set(e.categoriaIds)].map((cid) => porId.get(cid)!);
-        await tx.insert(torneoInscripciones).values(
-          cats.map((c) => ({
-            categoriaId: c.id,
-            invitacionId: inv.id,
-            nombreEquipo: inv.nombreEquipo,
-            academiaId: inv.academiaId,
-            origen: 'invitacion' as const,
-            valorInscripcion: c.valorInscripcion,
-          })),
-        );
+        for (const c of cats) {
+          // Un equipo propio queda confirmado si la categoría lo admite (cupo y
+          // pago al día); si no, queda pendiente como cualquier inscripción.
+          let confirmar = false;
+          if (propio) {
+            await tx.execute(sql`select id from torneo_categorias where id = ${c.id} for update`);
+            const [{ n }] = await tx
+              .select({ n: count() })
+              .from(torneoInscripciones)
+              .where(
+                and(
+                  eq(torneoInscripciones.categoriaId, c.id),
+                  eq(torneoInscripciones.estado, 'confirmada'),
+                ),
+              );
+            confirmar = (c.cupo == null || n < c.cupo) && !(c.soloAlDia && c.valorInscripcion > 0);
+          }
+          const filas = await tx
+            .insert(torneoInscripciones)
+            .values({
+              categoriaId: c.id,
+              invitacionId: inv.id,
+              nombreEquipo: inv.nombreEquipo,
+              academiaId: inv.academiaId,
+              equipoId: propio?.id ?? null,
+              origen: 'invitacion' as const,
+              valorInscripcion: c.valorInscripcion,
+              ...(confirmar
+                ? { estado: 'confirmada' as const, confirmadaPor: usuarioId, confirmadaEn: ahora }
+                : {}),
+            })
+            .onConflictDoNothing()
+            .returning({ id: torneoInscripciones.id });
+          if (!filas.length) {
+            throw new ConflictException(`Ese equipo ya está inscrito en ${c.nombre}`);
+          }
+        }
         salida.push(this.invitacionCreada(torneo, inv, cats, sedes));
       }
       return salida;
@@ -821,6 +863,31 @@ export class TorneosService {
         .where(eq(torneos.id, torneoId));
     }
     return creadas;
+  }
+
+  /**
+   * Un equipo de Yako de la academia que organiza el torneo, que el usuario
+   * administra. Es la única forma de inscribir un equipo vinculado sin que
+   * nadie responda una invitación.
+   */
+  async equipoPropio(
+    usuarioId: string,
+    torneo: { academiaOrganizadoraId: string | null },
+    equipoId: string,
+    tx: EjecutorDb = this.db.db,
+  ): Promise<{ id: string; nombre: string; academiaId: string }> {
+    const academiaId = torneo.academiaOrganizadoraId;
+    if (!academiaId) {
+      throw new BadRequestException('Solo una academia organizadora inscribe sus propios equipos');
+    }
+    const [equipo] = await tx
+      .select({ id: equipos.id, nombre: equipos.nombre, academiaId: equipos.academiaId })
+      .from(equipos)
+      .where(and(eq(equipos.id, equipoId), eq(equipos.academiaId, academiaId)));
+    if (!equipo || !(await this.membresias.esAdminDeAcademia(usuarioId, academiaId))) {
+      throw new NotFoundException('Equipo no encontrado');
+    }
+    return equipo;
   }
 
   private async sedesDe(torneoId: string): Promise<string[]> {

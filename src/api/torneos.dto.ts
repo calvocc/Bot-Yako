@@ -236,6 +236,11 @@ export class EquipoInvitadoDto extends ContactoInvitacion {
   @IsUUID()
   academiaId?: string | null;
 
+  /** Un equipo de la academia organizadora: entra vinculado, sin invitación. */
+  @IsOptional()
+  @IsUUID()
+  equipoId?: string | null;
+
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(20)
@@ -251,6 +256,11 @@ export class InvitarEquiposDto {
   @ValidateNested({ each: true })
   @Type(() => EquipoInvitadoDto)
   equipos!: EquipoInvitadoDto[];
+}
+
+export class VincularEquipoPropioDto {
+  @IsUUID()
+  equipoId!: string;
 }
 
 export class ActualizarInvitacionDto extends ContactoInvitacion {
