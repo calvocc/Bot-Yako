@@ -8,7 +8,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { and, asc, count, desc, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
 import { TypedConfigService } from '../config/config.service';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import {
@@ -45,6 +45,7 @@ import {
 import { textos } from '../textos/torneos';
 import { anularCobroTorneoEn, parametrosAliadosDe, reevaluarCobroTorneoEn } from './aliados/cobros';
 import { type Compartir, compartirInvitacion } from './compartir';
+import { clasificarInvitacion, inscripcionActiva } from './invitaciones-academia';
 import {
   avisoDeInscritos,
   calcularEsquema,
@@ -940,6 +941,94 @@ export class TorneosService {
       .innerJoin(torneoCategorias, eq(torneoCategorias.id, torneoInscripciones.categoriaId))
       .where(eq(torneoInscripciones.invitacionId, invitacionId))
       .orderBy(asc(torneoCategorias.orden), asc(torneoCategorias.nombre));
+  }
+
+  /**
+   * Invitaciones a torneos de otros organizadores que todavía le piden algo a
+   * la academia: responder, o elegir el equipo de Yako en una categoría. Solo
+   * para administradores, porque lleva el enlace personal. Solo lee.
+   */
+  async invitacionesDeAcademia(usuarioId: string, academiaId: string) {
+    if (!(await this.membresias.esAdminDeAcademia(usuarioId, academiaId))) {
+      throw new ForbiddenException('Solo un administrador de la academia ve sus invitaciones');
+    }
+    const filas = await this.db.db
+      .select({
+        id: torneoInvitaciones.id,
+        estado: torneoInvitaciones.estado,
+        nombreEquipo: torneoInvitaciones.nombreEquipo,
+        token: torneoInvitaciones.token,
+        torneoId: torneos.id,
+        torneoNombre: torneos.nombre,
+        torneoEstado: torneos.estado,
+        fechaInicio: torneos.fechaInicio,
+        fechaFin: torneos.fechaFin,
+        academiaOrganizadora: academias.nombre,
+        organizador: organizadores.nombre,
+      })
+      .from(torneoInvitaciones)
+      .innerJoin(torneos, eq(torneos.id, torneoInvitaciones.torneoId))
+      .leftJoin(academias, eq(academias.id, torneos.academiaOrganizadoraId))
+      .leftJoin(organizadores, eq(organizadores.id, torneos.organizadorId))
+      .where(
+        and(
+          eq(torneoInvitaciones.academiaId, academiaId),
+          ne(torneoInvitaciones.estado, 'rechazada'),
+          notInArray(torneos.estado, ['cancelado', 'finalizado']),
+          or(
+            isNull(torneos.academiaOrganizadoraId),
+            ne(torneos.academiaOrganizadoraId, academiaId),
+          ),
+        ),
+      )
+      .orderBy(sql`${torneos.fechaInicio} asc nulls last`, asc(torneos.nombre));
+    if (filas.length === 0) return { invitaciones: [] };
+
+    const inscripciones = await this.db.db
+      .select({
+        invitacionId: torneoInscripciones.invitacionId,
+        estado: torneoInscripciones.estado,
+        equipoId: torneoInscripciones.equipoId,
+        categoria: torneoCategorias.nombre,
+        equipo: equipos.nombre,
+      })
+      .from(torneoInscripciones)
+      .innerJoin(torneoCategorias, eq(torneoCategorias.id, torneoInscripciones.categoriaId))
+      .leftJoin(equipos, eq(equipos.id, torneoInscripciones.equipoId))
+      .where(
+        inArray(
+          torneoInscripciones.invitacionId,
+          filas.map((f) => f.id),
+        ),
+      )
+      .orderBy(asc(torneoCategorias.orden), asc(torneoCategorias.nombre));
+
+    const invitaciones = filas.flatMap((f) => {
+      const propias = inscripciones.filter((i) => i.invitacionId === f.id);
+      const motivo = clasificarInvitacion(f.estado, propias);
+      if (!motivo) return [];
+      return [
+        {
+          id: f.id,
+          estado: f.estado,
+          motivo,
+          nombreEquipo: f.nombreEquipo,
+          enlace: this.enlaceInvitacion(f.token),
+          torneo: {
+            id: f.torneoId,
+            nombre: f.torneoNombre,
+            organizador: f.academiaOrganizadora ?? f.organizador ?? null,
+            fechaInicio: f.fechaInicio,
+            fechaFin: f.fechaFin,
+            estado: f.torneoEstado,
+          },
+          categorias: propias
+            .filter((i) => inscripcionActiva(i.estado))
+            .map((i) => ({ nombre: i.categoria, equipo: i.equipo ?? null })),
+        },
+      ];
+    });
+    return { invitaciones };
   }
 
   async actualizarInvitacion(

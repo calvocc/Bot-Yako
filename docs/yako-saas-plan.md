@@ -82,6 +82,7 @@ El diseño está publicado en un artifact (lienzo de diseño): https://claude.ai
    - **Sugerencia de ejercicios con IA** para sesiones de entrenamiento.
 6. **Revisión legal final y valores definitivos de negocio:** todo el producto Ley 1581 ya quedó implementado (`Bot-Yako#109` y `yako-panel#27`); solo falta la validación formal con abogado de los textos `v1` de `/privacidad` y `/terminos`, y fijar los valores definitivos de la sección 4 (`parametros_facturacion` y `.env` de organizadores aliados).
 7. **Detalle menor de torneos:** `desde_plantilla_id` al crear un torneo completo desde Paso 1 (hoy la plantilla se aplica por categoría en Paso 3).
+8. **Aviso de invitaciones a torneos en el panel (en curso):** la academia invitada ve en Inicio, en Campeonatos y en el menú las invitaciones de otros organizadores que aún debe responder o en las que falta elegir el equipo de Yako (diseño aprobado el 19 de diciembre de 2026). La API `GET /academias/:academiaId/torneos/invitaciones` ya está; falta la parte del panel.
 
 ## 0. Regla obligatoria: los datos existentes no se pierden ni se modifican
 
