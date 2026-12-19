@@ -852,9 +852,6 @@ export class TorneosService {
         }
         salida.push(this.invitacionCreada(torneo, inv, cats, sedes));
       }
-      if (torneo.organizadorId && propios.size) {
-        await reevaluarCobroTorneoEn(tx, torneoId, parametrosAliadosDe(this.config));
-      }
       return salida;
     });
 
