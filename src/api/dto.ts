@@ -130,6 +130,33 @@ export class TemporadaQuery {
   temporada?: number;
 }
 
+/** Filtros de `GET /equipos/:equipoId/partidos`. */
+export class PartidosEquipoQuery extends TemporadaQuery {
+  /** Una competencia o `amistosos` (los partidos sin competencia). */
+  @IsOptional()
+  @ValidateIf((o: PartidosEquipoQuery) => o.competenciaId !== 'amistosos')
+  @IsUUID()
+  competenciaId?: string;
+}
+
+export class ProximosPartidosQuery {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(60)
+  dias?: number;
+}
+
+export class RecientesPartidosQuery {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(20)
+  limite?: number;
+}
+
 export class FusionarNinosDto {
   @IsUUID()
   principalId!: string;

@@ -357,6 +357,80 @@ export function documentoOpenApi(): DocumentoOpenApi {
           responses: { '200': { description: 'Estadísticas del equipo' } },
         },
       },
+      '/equipos/{equipoId}/partidos': {
+        get: {
+          summary:
+            'Partidos del equipo: próximo, pendientes (con datos del torneo) y jugados; competenciaId = uuid o amistosos',
+          tags: ['Equipos'],
+          security: SEGURIDAD_SESION,
+          parameters: [
+            paramUuid('equipoId'),
+            { name: 'temporada', in: 'query', required: false, schema: { type: 'integer' } },
+            {
+              name: 'competenciaId',
+              in: 'query',
+              required: false,
+              schema: { type: 'string' },
+            },
+          ],
+          responses: { '200': { description: 'Lista de partidos del equipo' } },
+        },
+      },
+      '/equipos/{equipoId}/partidos/{partidoId}': {
+        get: {
+          summary: 'Ficha completa de un partido jugado (mismos números que el PDF del bot)',
+          tags: ['Equipos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('equipoId'), paramUuid('partidoId')],
+          responses: {
+            '200': { description: 'Ficha del partido' },
+            '404': { description: 'No es del equipo o todavía no se juega' },
+          },
+        },
+      },
+      '/equipos/{equipoId}/partidos/{partidoId}/pdf': {
+        get: {
+          summary: 'Descarga el PDF del partido (el mismo que manda el bot)',
+          tags: ['Equipos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('equipoId'), paramUuid('partidoId')],
+          responses: { '200': { description: 'PDF del partido' } },
+        },
+      },
+      '/academias/{academiaId}/partidos/proximos': {
+        get: {
+          summary: 'Próximos partidos de los equipos visibles (Inicio)',
+          tags: ['Equipos'],
+          security: SEGURIDAD_SESION,
+          parameters: [
+            paramUuid('academiaId'),
+            {
+              name: 'dias',
+              in: 'query',
+              required: false,
+              schema: { type: 'integer', minimum: 1, maximum: 60 },
+            },
+          ],
+          responses: { '200': { description: 'Partidos pendientes del período' } },
+        },
+      },
+      '/academias/{academiaId}/partidos/recientes': {
+        get: {
+          summary: 'Últimos resultados de los equipos visibles (Inicio)',
+          tags: ['Equipos'],
+          security: SEGURIDAD_SESION,
+          parameters: [
+            paramUuid('academiaId'),
+            {
+              name: 'limite',
+              in: 'query',
+              required: false,
+              schema: { type: 'integer', minimum: 1, maximum: 20 },
+            },
+          ],
+          responses: { '200': { description: 'Partidos jugados más recientes' } },
+        },
+      },
       '/equipos/{equipoId}/alertas': {
         get: {
           summary: 'Alertas de rendimiento, minutos y racha del equipo',
@@ -917,6 +991,27 @@ export function documentoOpenApi(): DocumentoOpenApi {
             { name: 'temporada', in: 'query', required: false, schema: { type: 'integer' } },
           ],
           responses: { '200': { description: 'Ficha del hijo' } },
+        },
+      },
+      '/familia/hijos/{personaId}/partidos': {
+        get: {
+          summary: 'Partidos del equipo del hijo: próximo, pendientes y jugados',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          parameters: [
+            paramUuid('personaId'),
+            { name: 'temporada', in: 'query', required: false, schema: { type: 'integer' } },
+          ],
+          responses: { '200': { description: 'Partidos del equipo del hijo' } },
+        },
+      },
+      '/familia/hijos/{personaId}/partidos/{partidoId}': {
+        get: {
+          summary: 'Ficha del partido para padres: el equipo y su hijo, sin otros niños (Ley 1581)',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('personaId'), paramUuid('partidoId')],
+          responses: { '200': { description: 'Ficha recortada del partido' } },
         },
       },
       '/familia/hijos/{personaId}/foto': {

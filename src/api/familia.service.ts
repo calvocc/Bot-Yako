@@ -424,6 +424,24 @@ export class FamiliaService {
     return mejor;
   }
 
+  /**
+   * Los equipos activos y las fichas de jugador de un hijo vinculado, para
+   * los partidos del portal; 404 si no es hijo de este usuario.
+   */
+  async equiposDeHijo(
+    usuarioId: string,
+    personaId: string,
+  ): Promise<{ equipoIds: string[]; jugadorIds: Set<string> }> {
+    const hijo = (await this.hijosVinculados(usuarioId, personaId))[0];
+
+    if (!hijo) throw new NotFoundException('Hijo no encontrado');
+
+    return {
+      equipoIds: hijo.equipos.map((e) => e.id),
+      jugadorIds: new Set(hijo.fichas.map((f) => f.jugadorId)),
+    };
+  }
+
   private async hijosVinculados(
     usuarioId: string,
     personaFiltro?: string,

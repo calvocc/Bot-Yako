@@ -19,6 +19,7 @@ import { IdentidadModule } from '../identidad/identidad.module';
 import { MembresiasService } from '../identidad/membresias.service';
 import { InvitacionesService } from '../invitaciones/invitaciones.service';
 import { OrganizacionModule } from '../organizacion.module';
+import { PartidosModule } from '../partidos.module';
 import { PersonalModule } from '../personal/personal.module';
 import { PersonalService } from '../personal/personal.service';
 import { RetencionModule } from '../retencion.module';
@@ -40,6 +41,7 @@ import { InvitadosService } from './invitados.service';
 import { OpenApiController } from './openapi.controller';
 import { OrganizadoresController } from './organizadores.controller';
 import { PanelService } from './panel.service';
+import { PartidosPanelService } from './partidos-panel.service';
 import { PersonalController } from './personal.controller';
 import { PersonalPublicoController } from './personal-publico.controller';
 import { RetencionApiController } from './retencion.controller';
@@ -68,6 +70,7 @@ import { YoController } from './yo.controller';
     RetencionModule,
     TorneosModule,
     PersonalModule,
+    PartidosModule,
   ],
   controllers: [
     YoController,
@@ -94,6 +97,7 @@ import { YoController } from './yo.controller';
     PasskeysService,
     AutorizarIngresoFlujo,
     PanelService,
+    PartidosPanelService,
     ComunicadosService,
     InvitadosService,
     InvitadoFlujo,

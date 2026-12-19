@@ -28,7 +28,7 @@ export interface DatosCartaMvp {
   competenciaNombre?: string | null;
 }
 
-const SIGLA_POSICION: Record<Posicion, string> = {
+export const SIGLA_POSICION: Record<Posicion, string> = {
   arquero: 'ARQ',
   defensa: 'DEF',
   mediocampista: 'MED',

@@ -5,6 +5,7 @@ import type { EncuestasService } from '../retencion/encuestas.service';
 import type { ComunicadosService } from './comunicados.service';
 import { FamiliaController } from './familia.controller';
 import type { FamiliaService } from './familia.service';
+import type { PartidosPanelService } from './partidos-panel.service';
 import type { SesionActiva } from './sesiones.service';
 
 const PERSONA_ID = '11111111-1111-4111-8111-111111111111';
@@ -42,6 +43,7 @@ describe('FamiliaController (retención y autorizaciones 3B)', () => {
       responderPregunta,
       responderEncuestaSalida,
     } as unknown as EncuestasService,
+    {} as unknown as PartidosPanelService,
   );
 
   beforeEach(() => {

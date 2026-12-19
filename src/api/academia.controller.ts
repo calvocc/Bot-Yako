@@ -15,10 +15,14 @@ import {
   Post,
   Put,
   Query,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { CobrosService } from '../cobros/cobros.service';
 import { NinosService, type ResultadoCambio } from '../ninos/ninos.service';
+import { nombreDeArchivo } from '../pdf/documento';
+import { renderizarPdf } from '../pdf/render';
 import { AccesoService } from './acceso.service';
 import { AutenticadoGuard, Sesion } from './autenticado.guard';
 import { ComunicadosService } from './comunicados.service';
@@ -33,10 +37,14 @@ import {
   FusionarNinosDto,
   GuardarAcudientesDto,
   ListarNinosQuery,
+  PartidosEquipoQuery,
+  ProximosPartidosQuery,
+  RecientesPartidosQuery,
   TemporadaQuery,
 } from './dto';
 import { InvitadosService } from './invitados.service';
 import { PanelService } from './panel.service';
+import { PartidosPanelService } from './partidos-panel.service';
 import type { SesionActiva } from './sesiones.service';
 
 // Sin versión, igual que `@IsUUID()` en los DTO.
@@ -66,7 +74,7 @@ function resolverCambioNino(
 
 /**
  * Panel de la academia (`/api/v1`). Reglas de acceso:
- * - Equipos, asistencia, jugadores, estadísticas, alertas y entrenamientos:
+ * - Equipos, asistencia, jugadores, estadísticas, partidos, alertas y entrenamientos:
  *   cualquier rol; el admin ve todos los equipos, los demás solo los suyos y
  *   los invitados temporales solo su equipo en lectura.
  * - Niños, acudientes, duplicados, cartera e invitados: solo admin.
@@ -82,6 +90,7 @@ export class AcademiaController {
     private readonly ninosService: NinosService,
     private readonly comunicadosService: ComunicadosService,
     private readonly invitadosService: InvitadosService,
+    private readonly partidosPanel: PartidosPanelService,
   ) {}
 
   @Get('academias/:academiaId/temporadas')
@@ -165,6 +174,79 @@ export class AcademiaController {
     await this.acceso.exigirEquipoSesion(sesion, equipoId, 'viewer');
 
     return this.panel.estadisticasEquipo(equipoId, query.temporada);
+  }
+
+  @Get('academias/:academiaId/partidos/proximos')
+  async proximosPartidos(
+    @Sesion() sesion: SesionActiva,
+    @Param('academiaId', uuid) academiaId: string,
+    @Query() query: ProximosPartidosQuery,
+  ) {
+    const acceso = await this.acceso.exigirAcademia(staff(sesion), academiaId, 'viewer');
+
+    return {
+      partidos: await this.partidosPanel.proximosDeAcademia(
+        academiaId,
+        acceso.todosLosEquipos ? null : acceso.equipoIds,
+        query.dias,
+      ),
+    };
+  }
+
+  @Get('academias/:academiaId/partidos/recientes')
+  async recientesPartidos(
+    @Sesion() sesion: SesionActiva,
+    @Param('academiaId', uuid) academiaId: string,
+    @Query() query: RecientesPartidosQuery,
+  ) {
+    const acceso = await this.acceso.exigirAcademia(staff(sesion), academiaId, 'viewer');
+
+    return {
+      partidos: await this.partidosPanel.recientesDeAcademia(
+        academiaId,
+        acceso.todosLosEquipos ? null : acceso.equipoIds,
+        query.limite,
+      ),
+    };
+  }
+
+  @Get('equipos/:equipoId/partidos')
+  async partidosEquipo(
+    @Sesion() sesion: SesionActiva,
+    @Param('equipoId', uuid) equipoId: string,
+    @Query() query: PartidosEquipoQuery,
+  ) {
+    await this.acceso.exigirEquipoSesion(sesion, equipoId, 'viewer');
+
+    return this.partidosPanel.deEquipo(equipoId, query);
+  }
+
+  @Get('equipos/:equipoId/partidos/:partidoId')
+  async fichaPartido(
+    @Sesion() sesion: SesionActiva,
+    @Param('equipoId', uuid) equipoId: string,
+    @Param('partidoId', uuid) partidoId: string,
+  ) {
+    await this.acceso.exigirEquipoSesion(sesion, equipoId, 'viewer');
+
+    return { ficha: await this.partidosPanel.fichaDeEquipo(equipoId, partidoId) };
+  }
+
+  /** El mismo PDF del partido que manda el bot desde `/stats`. */
+  @Get('equipos/:equipoId/partidos/:partidoId/pdf')
+  async pdfPartido(
+    @Sesion() sesion: SesionActiva,
+    @Param('equipoId', uuid) equipoId: string,
+    @Param('partidoId', uuid) partidoId: string,
+    @Res() respuesta: Response,
+  ): Promise<void> {
+    await this.acceso.exigirEquipoSesion(sesion, equipoId, 'viewer');
+    const doc = await this.partidosPanel.pdfDeEquipo(equipoId, partidoId);
+    const pdf = await renderizarPdf(doc);
+
+    respuesta.setHeader('Content-Type', 'application/pdf');
+    respuesta.setHeader('Content-Disposition', `inline; filename="${nombreDeArchivo(doc)}"`);
+    respuesta.send(pdf);
   }
 
   @Get('equipos/:equipoId/alertas')
