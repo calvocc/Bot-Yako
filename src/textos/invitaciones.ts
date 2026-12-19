@@ -138,7 +138,7 @@ export const textos = {
     botonYaEraMiembro: () => 'Ver mis equipos',
 
     okJugador: (jugadorNombre: string, equipoNombre: string): string =>
-      `¡Listo! Quedaste vinculado a *${jugadorNombre}* — vas a poder ver todo lo de "${equipoNombre}" ✅\n\nSi tienes otro hijo en la academia, usa /unirme con su código.`,
+      `¡Listo! Quedaste vinculado a *${jugadorNombre}* — vas a poder ver todo lo de "${equipoNombre}" ✅\n\n🛡️ *Privacidad (Ley 1581):* ¿Autorizas que la academia y Yako te envíen preguntas cortas de seguimiento y bienestar sobre *${jugadorNombre}*? Puedes cambiarlo o consultar tus derechos en cualquier momento con /privacidad.\n\nSi tienes otro hijo en la academia, usa /unirme con su código.`,
     // Sin botón propio: es el mismo "Ver qué puedo hacer" de comunes.botonAyuda().
 
     yaVinculadoJugador: (jugadorNombre: string, equipoNombre: string) =>

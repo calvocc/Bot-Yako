@@ -1,6 +1,7 @@
-import type { RespuestaBot } from '../channels/channel.types';
+import type { Boton, RespuestaBot } from '../channels/channel.types';
 import { botonComando } from '../conversacion/comandos';
 import { ETIQUETA_ROL_CORTA, type Rol } from '../identidad/roles';
+import { COMANDO_AUTORIZAR_1581, compactarUuid } from '../retencion/encuestas.service';
 import { textos as textosComunes } from '../textos/comunes';
 import { textos } from '../textos/invitaciones';
 import type { ResultadoCanje } from './invitaciones.service';
@@ -30,14 +31,24 @@ export function mensajeDeCanje(resultado: ResultadoCanje | CanjeConRol): Respues
         botones: [botonComando('equipos', textos.canje.botonYaEraMiembro())],
       };
 
-    case 'ok_jugador':
+    case 'ok_jugador': {
+      const botones: Boton[] = [];
+      if (resultado.personaId) {
+        const compacto = compactarUuid(resultado.personaId);
+        botones.push(
+          botonComando(COMANDO_AUTORIZAR_1581, '✅ Autorizar datos', `${compacto}:1`),
+          botonComando(COMANDO_AUTORIZAR_1581, 'Solo ver info', `${compacto}:0`),
+        );
+      }
+      botones.push(botonComando('ayuda', textosComunes.botonAyuda()));
       return {
         texto: textos.canje.okJugador(resultado.jugadorNombre, resultado.equipoNombre),
-        botones: [botonComando('ayuda', textosComunes.botonAyuda())],
+        botones,
         // Igual que 'ok': recién quedó vinculado a un jugador (Frente B), y
         // eso también le suma equipos a `equiposDe`.
         actualizarMenu: true,
       };
+    }
 
     case 'ya_vinculado_jugador':
       return {

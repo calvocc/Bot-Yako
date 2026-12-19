@@ -47,7 +47,13 @@ export interface InvitacionJugador {
 export type ResultadoCanje =
   | { estado: 'ok'; equipoId: string; equipoNombre: string; rol: Rol }
   | { estado: 'ya_eras_miembro'; equipoNombre: string; rol: Rol }
-  | { estado: 'ok_jugador'; jugadorId: string; jugadorNombre: string; equipoNombre: string }
+  | {
+      estado: 'ok_jugador';
+      jugadorId: string;
+      personaId?: string | null;
+      jugadorNombre: string;
+      equipoNombre: string;
+    }
   | { estado: 'ya_vinculado_jugador'; jugadorNombre: string; equipoNombre: string }
   | {
       estado: 'ok_personal';
@@ -249,10 +255,11 @@ export class InvitacionesService {
     if (inv.revocadaEn) return { estado: 'revocada' };
     if (inv.expiraEn.getTime() <= Date.now()) return { estado: 'expirada' };
 
-    const { nombre: jugadorNombre, equipoNombre } = await this.nombreJugadorYEquipo(
-      inv.jugadorId,
-      tx,
-    );
+    const {
+      nombre: jugadorNombre,
+      equipoNombre,
+      personaId,
+    } = await this.nombreJugadorYEquipo(inv.jugadorId, tx);
 
     const [yaCanjeo] = await tx
       .select({ usuarioId: invitacionesJugadorCanjes.usuarioId })
@@ -283,7 +290,13 @@ export class InvitacionesService {
     // quemado sin que exista el vínculo.
     await this.membresias.vincularAJugador(usuarioId, inv.jugadorId, tx);
 
-    return { estado: 'ok_jugador', jugadorId: inv.jugadorId, jugadorNombre, equipoNombre };
+    return {
+      estado: 'ok_jugador',
+      jugadorId: inv.jugadorId,
+      personaId,
+      jugadorNombre,
+      equipoNombre,
+    };
   }
 
   /**
@@ -362,16 +375,20 @@ export class InvitacionesService {
   private async nombreJugadorYEquipo(
     jugadorId: string,
     tx?: { select: DbService['db']['select'] },
-  ): Promise<{ nombre: string; equipoNombre: string }> {
+  ): Promise<{ nombre: string; equipoNombre: string; personaId: string | null }> {
     const consulta = tx ?? this.db.db;
     const [fila] = await consulta
-      .select({ nombre: jugadores.nombre, equipoNombre: equipos.nombre })
+      .select({
+        nombre: jugadores.nombre,
+        equipoNombre: equipos.nombre,
+        personaId: jugadores.personaId,
+      })
       .from(jugadores)
       .innerJoin(equipos, eq(equipos.id, jugadores.equipoId))
       .where(eq(jugadores.id, jugadorId))
       .limit(1);
 
-    return fila ?? { nombre: 'el jugador', equipoNombre: 'el equipo' };
+    return fila ?? { nombre: 'el jugador', equipoNombre: 'el equipo', personaId: null };
   }
 }
 
