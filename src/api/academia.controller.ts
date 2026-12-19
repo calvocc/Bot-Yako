@@ -245,7 +245,22 @@ export class AcademiaController {
     const pdf = await renderizarPdf(doc);
 
     respuesta.setHeader('Content-Type', 'application/pdf');
-    respuesta.setHeader('Content-Disposition', `inline; filename="${nombreDeArchivo(doc)}"`);
+    const nombre = nombreDeArchivo(doc);
+    // El rival es texto libre: una letra fuera de latin1 ("Łódź") rompe
+    // `setHeader`, así que va un respaldo ASCII y el nombre real en `filename*`.
+    const ascii = nombre
+      .normalize('NFD')
+      .replace(/[^\x20-\x7e]/g, '')
+      .replace(/["\\]/g, '');
+    const utf8 = encodeURIComponent(nombre).replace(
+      /['()*]/g,
+      (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+    );
+
+    respuesta.setHeader(
+      'Content-Disposition',
+      `inline; filename="${ascii}"; filename*=UTF-8''${utf8}`,
+    );
     respuesta.send(pdf);
   }
 
