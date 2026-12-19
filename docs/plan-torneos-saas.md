@@ -318,6 +318,7 @@ Endpoints `/api/v1` que comparten el panel y el bot. El rol mínimo va entre par
 - `PATCH /torneos/:id/sedes-canchas/:canchaId` (staff): la disponibilidad de la cancha, `[{ dia, desde, hasta }]`
 - `POST /torneos/:id/calendario/generar`, `POST /torneos/:id/calendario/publicar`, `PATCH /torneos/:id/partidos/:pid` (staff); `GET /torneos/:id/calendario` (planillero)
 - `GET/POST /torneo-invitaciones/:token/equipos` (admin de la academia invitada, con sesión): elegir con qué equipos de Yako juega cada categoría
+- `GET /academias/:academiaId/torneos/invitaciones` (admin de la academia invitada): el aviso del panel. Lista las invitaciones de otros organizadores que la academia aún debe responder (`motivo: responder`, estado `enviada` o `vista`) o que aceptó sin elegir el equipo de Yako en alguna categoría activa (`motivo: elegir_equipos`). No incluye rechazadas, torneos cancelados o finalizados, ni torneos que organiza la propia academia (esos se vinculan en el paso 2). Trae el enlace personal, el organizador, las fechas y cada categoría con su equipo o `null`, ordenadas por fecha de inicio. Solo lee: no marca la invitación como vista
 - `POST /torneos/:id/codigos` (organizador)
 - `POST /torneos/canjear` (admin de la academia que inscribe): el enlace abierto
 - `GET /torneos/:id/inscripciones`, `PATCH /torneos/:id/inscripciones/:iid` (staff): confirmar, no participa o retirar

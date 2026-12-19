@@ -99,6 +99,15 @@ export class TorneosController {
     return this.torneos.crear(usuario(sesion), { academiaId, organizadorId }, datos, desdeTorneoId);
   }
 
+  /** Invitaciones de otros organizadores que la academia aún debe responder o completar. */
+  @Get('academias/:academiaId/torneos/invitaciones')
+  invitacionesDeAcademia(
+    @Sesion() sesion: SesionActiva,
+    @Param('academiaId', uuid) academiaId: string,
+  ) {
+    return this.torneos.invitacionesDeAcademia(usuario(sesion), academiaId);
+  }
+
   @Get('torneos/:id')
   detalle(@Sesion() sesion: SesionActiva, @Param('id', uuid) id: string) {
     return this.torneos.detalle(usuario(sesion), id);

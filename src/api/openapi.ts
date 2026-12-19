@@ -1676,6 +1676,19 @@ export function documentoOpenApi(): DocumentoOpenApi {
           },
         },
       },
+      '/academias/{academiaId}/torneos/invitaciones': {
+        get: {
+          summary:
+            'Invitaciones de otros organizadores que la academia aún debe responder (motivo responder) o en las que falta elegir el equipo de Yako (motivo elegir_equipos). Solo administradores; lleva el enlace personal',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          responses: {
+            '200': { description: 'Invitaciones pendientes, por fecha de inicio del torneo' },
+            '403': { description: 'No es administrador de la academia' },
+          },
+        },
+      },
       '/torneos/{id}/inscripciones/{iid}/equipo': {
         put: {
           summary:
