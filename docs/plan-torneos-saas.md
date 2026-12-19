@@ -311,7 +311,7 @@ Endpoints `/api/v1` que comparten el panel y el bot. El rol mínimo va entre par
 - `GET/POST /torneo-plantillas`, `PATCH/DELETE /torneo-plantillas/:tid` (organizador): tus plantillas
 - `POST /torneos/:id/categorias/:cid/aplicar-plantilla` (staff): aplica una plantilla a una categoría y la deja en el paso 3
 - `POST /torneos/:id/categorias`, `PATCH /torneos/:id/categorias/:cid` (staff)
-- `POST /torneos/:id/invitaciones`, `PATCH /torneos/:id/invitaciones/:inv` (staff): agregar equipos o pegar una lista; devuelve el enlace y el texto listo para compartir
+- `POST /torneos/:id/invitaciones`, `PATCH /torneos/:id/invitaciones/:inv` (staff): agregar equipos o pegar una lista; devuelve el enlace y el texto listo para compartir. Con `equipoId` (un equipo de la academia organizadora) el equipo entra vinculado y confirmado, sin invitación que responder
 - `GET /invitaciones/:token`, `POST /invitaciones/:token/responder` (la academia invitada): ver la invitación y aceptarla o rechazarla
 - `GET /torneos/:id/categorias/:cid/sugerencia` (staff): la sugerencia de formato con sus alternativas
 - `PUT /torneos/:id/categorias/:cid/fases` (staff): plantilla elegida y ajustes
@@ -322,6 +322,7 @@ Endpoints `/api/v1` que comparten el panel y el bot. El rol mínimo va entre par
 - `POST /torneos/canjear` (admin de la academia que inscribe): el enlace abierto
 - `GET /torneos/:id/inscripciones`, `PATCH /torneos/:id/inscripciones/:iid` (staff): confirmar, no participa o retirar
 - `POST /torneos/:id/inscripciones/:iid/pagos` (organizador)
+- `PUT /torneos/:id/inscripciones/:iid/equipo` (staff y admin de la academia organizadora): vincula uno de sus equipos a una inscripción suya que quedó sin equipo; si el calendario ya está publicado, el equipo recibe sus partidos
 - `POST /torneos/:id/inscripciones/lote` (staff; `pagar`, solo el organizador): la selección masiva del paso 2. Una acción (`confirmar`, `quitar_confirmacion`, `no_participa` o `pagar`) para varias inscripciones en una transacción. No falla por un equipo: devuelve `aplicadas` y `saltadas` con su motivo (`falta_pago`, `cupo_completo`, `al_dia`, `no_participa`, `sin_cambio`). `pagar` registra el saldo de cada equipo como un abono, con el mismo medio, fecha y nota
 - `GET /torneos/:id/por-aprobar`, `POST /torneo-partidos/:pid/aprobar`, `POST /torneo-partidos/:pid/walkover` (staff)
 - `POST /torneo-partidos/:pid/reclamos` (academia participante)

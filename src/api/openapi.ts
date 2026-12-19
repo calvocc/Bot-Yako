@@ -1513,6 +1513,12 @@ export function documentoOpenApi(): DocumentoOpenApi {
                   properties: {
                     nombreEquipo: { type: 'string' },
                     academiaId: { type: 'string', format: 'uuid' },
+                    equipoId: {
+                      type: 'string',
+                      format: 'uuid',
+                      description:
+                        'Equipo de la academia organizadora: entra vinculado y confirmado (si hay cupo y no exige pago), sin invitación que responder',
+                    },
                     categoriaIds: { type: 'array', items: { type: 'string', format: 'uuid' } },
                     contactoNombre: { type: 'string' },
                     contactoCelular: { type: 'string' },
@@ -1667,6 +1673,25 @@ export function documentoOpenApi(): DocumentoOpenApi {
           responses: {
             '200': { description: 'Actualizada' },
             '409': { description: 'Cupo completo o falta el pago' },
+          },
+        },
+      },
+      '/torneos/{id}/inscripciones/{iid}/equipo': {
+        put: {
+          summary:
+            'La academia organizadora vincula uno de sus equipos a una inscripción suya sin equipo; lleva al equipo los partidos ya publicados',
+          tags: ['Campeonatos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('id'), paramUuid('iid')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['equipoId'],
+            properties: { equipoId: { type: 'string', format: 'uuid' } },
+          }),
+          responses: {
+            '200': { description: 'Vinculada; devuelve cuántos partidos se crearon en el equipo' },
+            '404': { description: 'Inscripción de otra academia o equipo ajeno' },
+            '409': { description: 'Ya tiene otro equipo o el equipo ya juega en la categoría' },
           },
         },
       },
