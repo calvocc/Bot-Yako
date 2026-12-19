@@ -397,6 +397,12 @@ Migración `0033_panel_api_base`, solo aditiva: tablas nuevas `sedes`, `categori
   - `PUT /academias/:id/ninos/:personaId/acudientes` (admin): hasta 4, celular normalizado a E.164 (un número de 10 dígitos que empieza por 3 se toma como celular colombiano), sin repetidos. Quien sigue en la lista conserva su vínculo.
   - `GET|POST /academias/:id/sedes` y `/categorias` (leer cualquier rol, crear admin).
   - `GET /equipos/:equipoId/asistencia`: plantilla, promedio y las últimas 12 sesiones.
+  - **Partidos** (`PartidosPanelService`, solo lectura, sin migración):
+    - `GET /equipos/:equipoId/partidos?temporada=&competenciaId=` (cualquier rol con acceso al equipo): próximo, pendientes y jugados de la temporada, con el balance y las competencias. `competenciaId` acepta un uuid o `amistosos`. Un partido de campeonato trae además torneo, etapa ("Grupo A · Fecha 2"), hora, sede y cancha.
+    - `GET /equipos/:equipoId/partidos/:partidoId`: la ficha completa con los mismos cálculos que `documentoPartido`: goles por tiempo, línea de goles, figura con las 4 estadísticas de la Carta MVP, tiros y atajadas, juego, defensa, tarjetas, minuto a minuto y plantel por nota. Si el partido es de otro equipo o está pendiente, responde 404.
+    - `GET /equipos/:equipoId/partidos/:partidoId/pdf`: el mismo PDF que manda el bot.
+    - `GET /academias/:id/partidos/proximos?dias=14` y `/partidos/recientes?limite=6`: los bloques del Inicio, con los equipos que el usuario puede ver.
+    - `GET /familia/hijos/:personaId/partidos` y `/partidos/:partidoId`: los partidos del equipo del hijo. La ficha va recortada por la Ley 1581: los goles de otros niños salen como "Gol del equipo" y solo se muestra la línea del hijo (minutos, goles, asistencias, tarjetas, nota y si fue la figura).
   - `GET /academias/:id/cartera` (admin): la misma cartera de `/cartera`.
 - Pendiente para las entregas siguientes: el canal WhatsApp en el ingreso (`POST /webhook/whatsapp`, auto-vínculo por celular y código pago de respaldo). El OpenAPI (`GET /api/v1/openapi.json`) y la asistencia por niño en el directorio los trajo #79; el ingreso por Telegram, passkeys WebAuthn y las tablas `intentos_ingreso`, `passkeys` y `retos_passkey` los trajo #85 (sección 3h).
 

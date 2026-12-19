@@ -375,15 +375,15 @@ export function documentoEquipo(datos: {
 }
 
 /** Un gol a favor: uno propio o un autogol del rival (mismo criterio del trigger). */
-const esGolAFavor = (e: EventoCargado) =>
+export const esGolAFavor = (e: EventoCargado) =>
   (e.equipoOrigen === 'propio' && esGol(e.tipo)) ||
   (e.equipoOrigen === 'rival' && e.tipo === 'autogol');
-const esGolEnContra = (e: EventoCargado) =>
+export const esGolEnContra = (e: EventoCargado) =>
   (e.equipoOrigen === 'rival' && esGol(e.tipo)) ||
   (e.equipoOrigen === 'propio' && e.tipo === 'autogol');
 
 /** "#10 Jacob", el rival o "Autogol Tomás". */
-function quien(e: EventoCargado, rival: string): string {
+export function quien(e: EventoCargado, rival: string): string {
   if (e.tipo === 'autogol') {
     return e.jugadorNombre ? `Autogol ${primerNombre(e.jugadorNombre)}` : 'Autogol';
   }

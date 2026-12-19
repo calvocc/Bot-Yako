@@ -32,6 +32,7 @@ import {
   TemporadaQuery,
 } from './dto';
 import { FamiliaService } from './familia.service';
+import { PartidosPanelService } from './partidos-panel.service';
 import type { SesionActiva } from './sesiones.service';
 
 const uuid = new ParseUUIDPipe();
@@ -55,6 +56,7 @@ export class FamiliaController {
     private readonly comprobantes: ComprobantesService,
     private readonly autorizaciones: AutorizacionesService,
     private readonly encuestas: EncuestasService,
+    private readonly partidosPanel: PartidosPanelService,
     @Optional() private readonly invitada?: AcademiaInvitadaService,
     @Optional() private readonly torneosPublico?: TorneoPublicoService,
   ) {}
@@ -79,6 +81,29 @@ export class FamiliaController {
     @Query() query: TemporadaQuery,
   ) {
     return { hijo: await this.familia.fichaHijo(padre(sesion), personaId, query.temporada) };
+  }
+
+  @Get('hijos/:personaId/partidos')
+  async partidosHijo(
+    @Sesion() sesion: SesionActiva,
+    @Param('personaId', uuid) personaId: string,
+    @Query() query: TemporadaQuery,
+  ) {
+    const { equipoIds } = await this.familia.equiposDeHijo(padre(sesion), personaId);
+
+    return this.partidosPanel.deHijo(equipoIds, query.temporada);
+  }
+
+  /** La ficha del partido para padres: el equipo y su hijo, sin otros niños. */
+  @Get('hijos/:personaId/partidos/:partidoId')
+  async fichaPartidoHijo(
+    @Sesion() sesion: SesionActiva,
+    @Param('personaId', uuid) personaId: string,
+    @Param('partidoId', uuid) partidoId: string,
+  ) {
+    const { equipoIds, jugadorIds } = await this.familia.equiposDeHijo(padre(sesion), personaId);
+
+    return { ficha: await this.partidosPanel.fichaDeHijo(equipoIds, jugadorIds, partidoId) };
   }
 
   @Put('hijos/:personaId/foto')
