@@ -100,6 +100,11 @@ export class CrearTorneoDto extends DatosTorneoBase {
   @IsOptional()
   @IsUUID()
   desdeTorneoId?: string;
+
+  /** Plantilla propia con la que arrancan en el paso 3 las categorías sin formato. */
+  @IsOptional()
+  @IsUUID()
+  desdePlantillaId?: string;
 }
 
 export class ActualizarTorneoDto extends DatosTorneoBase {
@@ -120,6 +125,11 @@ export class ActualizarTorneoDto extends DatosTorneoBase {
   @IsOptional()
   @IsIn(['borrador', 'inscripcion', 'cancelado'])
   estado?: 'borrador' | 'inscripcion' | 'cancelado';
+
+  /** Cambia la plantilla del torneo; null la quita. */
+  @IsOptional()
+  @IsUUID()
+  plantillaId?: string | null;
 }
 
 export class AgregarCanchasDto {

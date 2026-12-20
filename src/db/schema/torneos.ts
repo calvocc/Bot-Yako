@@ -162,6 +162,13 @@ export const torneos = pgTable(
     copiadoDeTorneoId: uuid('copiado_de_torneo_id').references((): AnyPgColumn => torneos.id, {
       onDelete: 'set null',
     }),
+    /**
+     * Plantilla elegida en el paso 1: cada categoría sin formato arranca el
+     * paso 3 con ella. No escribe fases por sí sola.
+     */
+    plantillaId: uuid('plantilla_id').references((): AnyPgColumn => torneoPlantillas.id, {
+      onDelete: 'set null',
+    }),
     estado: estadoTorneoEnum('estado').notNull().default('borrador'),
     /** Parte de la dirección de la página pública. */
     slugPublico: text('slug_publico').notNull().unique(),

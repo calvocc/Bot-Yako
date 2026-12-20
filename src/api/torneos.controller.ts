@@ -95,8 +95,14 @@ export class TorneosController {
 
   @Post('torneos')
   crear(@Sesion() sesion: SesionActiva, @Body() cuerpo: CrearTorneoDto) {
-    const { academiaId, organizadorId, desdeTorneoId, ...datos } = cuerpo;
-    return this.torneos.crear(usuario(sesion), { academiaId, organizadorId }, datos, desdeTorneoId);
+    const { academiaId, organizadorId, desdeTorneoId, desdePlantillaId, ...datos } = cuerpo;
+    return this.torneos.crear(
+      usuario(sesion),
+      { academiaId, organizadorId },
+      datos,
+      desdeTorneoId,
+      desdePlantillaId,
+    );
   }
 
   /** Invitaciones de otros organizadores que la academia aún debe responder o completar. */
