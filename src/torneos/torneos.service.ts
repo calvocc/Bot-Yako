@@ -99,6 +99,8 @@ export interface DatosTorneo {
   paginaPublica?: boolean;
   mostrarJugadoresPublico?: boolean;
   estado?: 'borrador' | 'inscripcion' | 'cancelado';
+  /** Plantilla con la que arrancan en el paso 3 las categorías sin formato. */
+  plantillaId?: string | null;
 }
 
 export interface DatosCategoria {
@@ -402,6 +404,7 @@ export class TorneosService {
       slugPublico: t.slugPublico,
       estado: t.estado,
       copiadoDeTorneoId: t.copiadoDeTorneoId,
+      plantillaId: t.plantillaId,
       creadoEn: t.creadoEn,
     };
   }
@@ -417,12 +420,22 @@ export class TorneosService {
     dueno: Dueno,
     datos: DatosTorneo & { nombre: string },
     desdeTorneoId?: string,
+    desdePlantillaId?: string,
   ) {
+    if (desdeTorneoId && desdePlantillaId) {
+      throw new BadRequestException('Elige un torneo anterior o una plantilla, no los dos');
+    }
     await this.exigirDueno(usuarioId, dueno, true);
     this.validarFechas(datos.fechaInicio, datos.fechaFin);
     const origen = desdeTorneoId
       ? (await this.exigir(usuarioId, desdeTorneoId, 'organizador')).torneo
       : null;
+    // La plantilla elegida, o la del torneo copiado si sigue siendo del mismo dueño.
+    const plantillaId = desdePlantillaId
+      ? await this.plantillaDelDueno(usuarioId, desdePlantillaId, dueno)
+      : origen?.plantillaId
+        ? await this.plantillaDelDueno(usuarioId, origen.plantillaId, dueno).catch(() => null)
+        : null;
 
     return this.db.db.transaction(async (tx) => {
       const [torneo] = await tx
@@ -441,6 +454,7 @@ export class TorneosService {
           instruccionesPago: datos.instruccionesPago ?? origen?.instruccionesPago ?? null,
           inscripcionAbierta: datos.inscripcionAbierta ?? false,
           copiadoDeTorneoId: origen?.id ?? null,
+          plantillaId,
           slugPublico: randomBytes(9).toString('base64url'),
           creadoPor: usuarioId,
         })
@@ -593,6 +607,12 @@ export class TorneosService {
 
   async actualizar(usuarioId: string, torneoId: string, datos: DatosTorneo) {
     const { torneo } = await this.exigir(usuarioId, torneoId, 'organizador', true);
+    if (datos.plantillaId) {
+      await this.plantillaDelDueno(usuarioId, datos.plantillaId, {
+        academiaId: torneo.academiaOrganizadoraId,
+        organizadorId: torneo.organizadorId,
+      });
+    }
     this.validarFechas(
       datos.fechaInicio === undefined ? torneo.fechaInicio : datos.fechaInicio,
       datos.fechaFin === undefined ? torneo.fechaFin : datos.fechaFin,
@@ -2211,6 +2231,20 @@ export class TorneosService {
       throw e;
     }
     return p;
+  }
+
+  /** La plantilla, solo si es del mismo dueño que el torneo; si no, 404 como `aplicarPlantilla`. */
+  private async plantillaDelDueno(
+    usuarioId: string,
+    plantillaId: string,
+    dueno: Dueno,
+  ): Promise<string> {
+    const p = await this.plantilla(usuarioId, plantillaId, false);
+    const delDueno = dueno.academiaId
+      ? p.academiaId === dueno.academiaId
+      : !!dueno.organizadorId && p.organizadorId === dueno.organizadorId;
+    if (!delDueno) throw new NotFoundException('Plantilla no encontrada');
+    return p.id;
   }
 
   private vistaPlantilla(p: typeof torneoPlantillas.$inferSelect) {

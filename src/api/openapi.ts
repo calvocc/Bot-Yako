@@ -1249,7 +1249,7 @@ export function documentoOpenApi(): DocumentoOpenApi {
         },
         post: {
           summary:
-            'Crea un torneo (paso 1); con desdeTorneoId copia sedes, categorías y formatos, nunca fechas ni equipos',
+            'Crea un torneo (paso 1); con desdeTorneoId copia sedes, categorías y formatos, nunca fechas ni equipos; con desdePlantillaId las categorías sin formato arrancan el paso 3 con esa plantilla',
           tags: ['Campeonatos'],
           security: SEGURIDAD_SESION,
           requestBody: jsonBody({
@@ -1259,6 +1259,12 @@ export function documentoOpenApi(): DocumentoOpenApi {
               academiaId: { type: 'string', format: 'uuid' },
               organizadorId: { type: 'string', format: 'uuid' },
               desdeTorneoId: { type: 'string', format: 'uuid' },
+              desdePlantillaId: {
+                type: 'string',
+                format: 'uuid',
+                description:
+                  'Plantilla propia del mismo dueño; no se envía junto con desdeTorneoId',
+              },
               nombre: { type: 'string' },
               descripcion: { type: 'string' },
               fechaInicio: { type: 'string', format: 'date' },
@@ -1318,6 +1324,12 @@ export function documentoOpenApi(): DocumentoOpenApi {
               inscripcionAbierta: { type: 'boolean' },
               paginaPublica: { type: 'boolean' },
               estado: { type: 'string', enum: ['borrador', 'inscripcion', 'cancelado'] },
+              plantillaId: {
+                type: 'string',
+                format: 'uuid',
+                nullable: true,
+                description: 'Plantilla del torneo para el paso 3; null la quita',
+              },
             },
           }),
           responses: { '200': { description: 'OK' } },
