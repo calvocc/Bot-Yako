@@ -59,6 +59,7 @@ export const textos = {
     botonFechaNacimiento: 'Fecha de nacimiento',
     botonPeso: 'Peso',
     botonEstatura: 'Estatura',
+    botonFoto: 'Foto',
     botonListo: 'Listo',
     listo: () => 'Listo 👍',
 
@@ -93,6 +94,20 @@ export const textos = {
     estatura: {
       pregunta: () => 'Estatura en centímetros (por ejemplo: 135):',
       invalida: () => 'Esa estatura no me cuadra. Escribe un número entero entre 80 y 210 (cm).',
+    },
+
+    foto: {
+      pregunta: () =>
+        '📸 Envía la foto del jugador aquí mismo (JPG, PNG o WebP, máx. 5 MB).\n\nAl subirla confirmas que cuentas con autorización del acudiente para usarla en su ficha deportiva de Yako (Ley 1581).',
+      sinImagen: () =>
+        'No recibí una imagen. Envía una foto desde tu galería o cámara, o elige una opción:',
+      invalida: (motivo: string) =>
+        `No pude guardar esa imagen: ${motivo}. Intenta con otra foto o vuelve al menú.`,
+      noConfigurado: () =>
+        '⚠️ El almacenamiento de fotos todavía no está configurado en el servidor.',
+      eliminada: () => 'Foto eliminada ✅',
+      botonQuitar: 'Quitar foto',
+      botonVolver: 'Volver',
     },
 
     guardado: () => 'Guardado ✅',

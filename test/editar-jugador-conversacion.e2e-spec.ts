@@ -1,10 +1,12 @@
 import { sql } from 'drizzle-orm';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { AcademiasService } from '../src/academias/academias.service';
+import { AlmacenamientoModule, type ObjetoR2, R2Service } from '../src/almacenamiento';
 import { ChannelRegistry } from '../src/channels/channel.registry';
 import { ProcesadorMensajes } from '../src/channels/procesador-mensajes.service';
 import {
   FakeChannelAdapter,
+  fotoDePrueba,
   seleccionDePrueba,
   textoDePrueba,
 } from '../src/channels/testing/fake.adapter';
@@ -18,6 +20,40 @@ import { IdentidadModule } from '../src/identidad/identidad.module';
 import { IdentidadService } from '../src/identidad/identidad.service';
 import { JugadoresService } from '../src/jugadores/jugadores.service';
 import { OrganizacionModule } from '../src/organizacion.module';
+
+class R2MemoriaMock {
+  readonly objetos = new Map<string, ObjetoR2>();
+
+  get activo(): boolean {
+    return true;
+  }
+
+  subir(clave: string, contenido: Buffer, contentType: string): Promise<void> {
+    this.objetos.set(clave, { buffer: Buffer.from(contenido), contentType });
+    return Promise.resolve();
+  }
+
+  obtener(clave: string): Promise<ObjetoR2 | null> {
+    return Promise.resolve(this.objetos.get(clave) ?? null);
+  }
+
+  eliminar(clave: string): Promise<void> {
+    this.objetos.delete(clave);
+    return Promise.resolve();
+  }
+}
+
+const PNG_VALIDO = Buffer.concat([
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  Buffer.alloc(64, 0x11),
+]);
+
+const WEBP_VALIDO = Buffer.concat([
+  Buffer.from('RIFF', 'ascii'),
+  Buffer.from([0x24, 0x00, 0x00, 0x00]),
+  Buffer.from('WEBP', 'ascii'),
+  Buffer.alloc(48, 0x22),
+]);
 
 /**
  * `/editarjugador`: nombre, dorsal, posición y datos básicos, conversación
@@ -33,6 +69,7 @@ describe('Editar jugador: nombre, dorsal y datos básicos (e2e)', () => {
   let equipos: EquiposService;
   let jugadores: JugadoresService;
   let identidad: IdentidadService;
+  const r2Mock = new R2MemoriaMock();
 
   let siguiente = 1;
   const nuevoCanalId = () => String(980000 + siguiente++);
@@ -41,6 +78,7 @@ describe('Editar jugador: nombre, dorsal y datos básicos (e2e)', () => {
     app = await Test.createTestingModule({
       imports: [
         ConfigModule,
+        AlmacenamientoModule,
         DbModule,
         RedisModule,
         ConversacionModule,
@@ -48,7 +86,10 @@ describe('Editar jugador: nombre, dorsal y datos básicos (e2e)', () => {
         OrganizacionModule,
       ],
       providers: [ChannelRegistry, ProcesadorMensajes],
-    }).compile();
+    })
+      .overrideProvider(R2Service)
+      .useValue(r2Mock)
+      .compile();
 
     await app.init();
 
@@ -111,6 +152,7 @@ describe('Editar jugador: nombre, dorsal y datos básicos (e2e)', () => {
       'ej:m:fecha',
       'ej:m:peso',
       'ej:m:estatura',
+      'ej:m:foto',
       'ej:m:listo',
     ]);
 
@@ -277,5 +319,61 @@ describe('Editar jugador: nombre, dorsal y datos básicos (e2e)', () => {
       sql`select posicion from jugadores where id = ${jacob.id}`,
     );
     expect(fila.posicion).toBeNull();
+  });
+
+  it('permite subir, reemplazar y quitar la foto del jugador directo desde el chat', async () => {
+    r2Mock.objetos.clear();
+    const { admin, academia, equipo } = await escenario('Foto');
+    const jacob = await jugadores.crear(equipo.id, 'Jacob Foto', 11);
+
+    adaptador.registrarArchivo('file-svg', Buffer.from('<svg><script>alert(1)</script></svg>'));
+    adaptador.registrarArchivo('file-png', PNG_VALIDO);
+    adaptador.registrarArchivo('file-webp', WEBP_VALIDO);
+
+    const decir = (texto: string) => procesador.procesar(textoDePrueba(texto, admin));
+    const tocar = (id: string) => procesador.procesar(seleccionDePrueba(id, admin));
+    const enviarFoto = (archivoId: string) => procesador.procesar(fotoDePrueba(archivoId, admin));
+
+    await decir('/editarjugador');
+    await tocar(`ej:j:${jacob.id}`);
+    await tocar('ej:m:foto');
+    expect(adaptador.ultimoTexto).toContain('Envía la foto del jugador');
+    expect(adaptador.ultimosBotones.map((b) => b.id)).toEqual(['ej:f:quitar', 'ej:f:volver']);
+
+    // Un texto cualquiera repite el paso
+    await decir('hola');
+    expect(adaptador.ultimoTexto).toContain('No recibí una imagen');
+
+    // Un SVG disfrazado se rechaza por magic bytes
+    await enviarFoto('file-svg');
+    expect(adaptador.ultimoTexto).toContain('No pude guardar esa imagen');
+    expect(r2Mock.objetos.size).toBe(0);
+
+    // PNG válido se sube a R2 privado y actualiza personas.foto_url
+    await enviarFoto('file-png');
+    expect(adaptador.ultimoTexto).toContain('Guardado ✅');
+    expect(r2Mock.objetos.size).toBe(1);
+    const clave1 = [...r2Mock.objetos.keys()][0];
+    expect(clave1).toMatch(
+      new RegExp(`^fotos-menores/${academia.id}/${jacob.personaId}/.+\\.png$`),
+    );
+
+    // Reemplazar con WebP borra el objeto previo del bucket
+    await tocar('ej:m:foto');
+    await enviarFoto('file-webp');
+    expect(adaptador.ultimoTexto).toContain('Guardado ✅');
+    expect(r2Mock.objetos.size).toBe(1);
+    expect(r2Mock.objetos.has(clave1)).toBe(false);
+
+    // Quitar foto borra del bucket y limpia personas.foto_url
+    await tocar('ej:m:foto');
+    await tocar('ej:f:quitar');
+    expect(adaptador.ultimoTexto).toContain('Foto eliminada ✅');
+    expect(r2Mock.objetos.size).toBe(0);
+
+    const [persona] = await db.db.execute<{ foto_url: string | null }>(
+      sql`select foto_url from personas where id = ${jacob.personaId}`,
+    );
+    expect(persona.foto_url).toBeNull();
   });
 });

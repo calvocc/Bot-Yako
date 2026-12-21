@@ -1,4 +1,7 @@
 import { Injectable } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
+import { MAX_BYTES_FOTO } from '../almacenamiento';
+import { ChannelRegistry } from '../channels/channel.registry';
 import type { Boton, RespuestaBot } from '../channels/channel.types';
 import { botonesDeOpciones } from '../conversacion/pasos-comunes/opciones';
 import { CLAVE_EQUIPO_ID, pasoSelectorEquipo } from '../conversacion/pasos-comunes/selector-equipo';
@@ -18,6 +21,7 @@ import {
   candidatosDeEquipo,
   describirJugador,
   DorsalOcupadoError,
+  FotoJugadorError,
   JugadoresService,
   parsearNombreJugador,
   type Jugador,
@@ -36,6 +40,7 @@ const PASOS = {
   fechaNacimiento: 'fecha-nacimiento',
   peso: 'peso',
   estatura: 'estatura',
+  foto: 'foto',
 } as const;
 
 const PREFIJO_JUGADOR = 'ej:j:';
@@ -46,7 +51,10 @@ const OPCION_POSICION = 'ej:m:posicion';
 const OPCION_FECHA = 'ej:m:fecha';
 const OPCION_PESO = 'ej:m:peso';
 const OPCION_ESTATURA = 'ej:m:estatura';
+const OPCION_FOTO = 'ej:m:foto';
 const OPCION_LISTO = 'ej:m:listo';
+const ACCION_FOTO_QUITAR = 'ej:f:quitar';
+const ACCION_FOTO_VOLVER = 'ej:f:volver';
 
 /**
  * "ninguno"/"ninguna", explícito: deja al jugador sin dorsal.
@@ -85,6 +93,7 @@ export class EditarJugadorFlujo {
     private readonly jugadores: JugadoresService,
     private readonly equipos: EquiposService,
     private readonly membresias: MembresiasService,
+    private readonly moduleRef: ModuleRef,
   ) {}
 
   construir(): Flujo {
@@ -105,6 +114,7 @@ export class EditarJugadorFlujo {
         this.pasoFechaNacimiento(),
         this.pasoPeso(),
         this.pasoEstatura(),
+        this.pasoFoto(),
       ],
     };
   }
@@ -154,6 +164,7 @@ export class EditarJugadorFlujo {
       { id: OPCION_FECHA, texto: textos.editar.botonFechaNacimiento },
       { id: OPCION_PESO, texto: textos.editar.botonPeso },
       { id: OPCION_ESTATURA, texto: textos.editar.botonEstatura },
+      { id: OPCION_FOTO, texto: textos.editar.botonFoto },
       { id: OPCION_LISTO, texto: textos.editar.botonListo },
     ];
 
@@ -192,6 +203,7 @@ export class EditarJugadorFlujo {
         if (seleccion === OPCION_FECHA) return { tipo: 'ir', pasoId: PASOS.fechaNacimiento };
         if (seleccion === OPCION_PESO) return { tipo: 'ir', pasoId: PASOS.peso };
         if (seleccion === OPCION_ESTATURA) return { tipo: 'ir', pasoId: PASOS.estatura };
+        if (seleccion === OPCION_FOTO) return { tipo: 'ir', pasoId: PASOS.foto };
 
         if (seleccion === OPCION_LISTO) {
           return { tipo: 'finalizar', respuesta: { texto: textos.editar.listo() } };
@@ -416,6 +428,106 @@ export class EditarJugadorFlujo {
         return this.alMenuConAviso();
       },
     };
+  }
+
+  // --- Foto del jugador: imagen adjunta al bucket privado R2 ---------------
+
+  private pasoFoto(): Paso {
+    const botonesFoto: Boton[] = [
+      { id: ACCION_FOTO_QUITAR, texto: textos.editar.foto.botonQuitar },
+      { id: ACCION_FOTO_VOLVER, texto: textos.editar.foto.botonVolver },
+    ];
+
+    const preguntar = (texto: string = textos.editar.foto.pregunta()): RespuestaBot => ({
+      texto,
+      botones: botonesFoto,
+    });
+
+    return {
+      id: PASOS.foto,
+
+      entrar: (): Promise<Entrada> => {
+        if (!this.jugadores.almacenamientoFotosActivo) {
+          return Promise.resolve({
+            transicion: {
+              tipo: 'ir',
+              pasoId: PASOS.menu,
+              datos: { [CLAVE_AVISO]: textos.editar.foto.noConfigurado() },
+            },
+          });
+        }
+        return Promise.resolve({ respuesta: preguntar() });
+      },
+
+      recibir: async (ctx: ContextoFlujo): Promise<Transicion> => {
+        const seleccion = ctx.mensaje.seleccionId ?? '';
+        const textoLimpio = (ctx.mensaje.texto ?? '').trim().toLowerCase();
+
+        if (seleccion === ACCION_FOTO_VOLVER || textoLimpio === 'volver') {
+          return { tipo: 'ir', pasoId: PASOS.menu };
+        }
+
+        if (
+          seleccion === ACCION_FOTO_QUITAR ||
+          textoLimpio === 'quitar' ||
+          textoLimpio === 'ninguna'
+        ) {
+          if (!(await this.puedeEditar(ctx))) return this.sinPermiso();
+          await this.jugadores.quitarFoto(
+            leerTexto(ctx.datos, CLAVE_EQUIPO_ID),
+            leerTexto(ctx.datos, CLAVE_JUGADOR_ID),
+          );
+          return {
+            tipo: 'ir',
+            pasoId: PASOS.menu,
+            datos: { [CLAVE_AVISO]: textos.editar.foto.eliminada() },
+          };
+        }
+
+        const adjunto = ctx.mensaje.imagenAdjunta;
+        if (!adjunto) {
+          return { tipo: 'repetir', respuesta: preguntar(textos.editar.foto.sinImagen()) };
+        }
+
+        if (!(await this.puedeEditar(ctx))) return this.sinPermiso();
+
+        const canales = this.obtenerCanales();
+        const adaptador = canales?.obtener(ctx.mensaje.canal);
+        if (!adaptador?.descargarArchivo) {
+          return {
+            tipo: 'repetir',
+            respuesta: preguntar(
+              textos.editar.foto.invalida('este canal aún no permite descargar fotos'),
+            ),
+          };
+        }
+
+        try {
+          const bytes = await adaptador.descargarArchivo(adjunto.archivoId, MAX_BYTES_FOTO);
+          await this.jugadores.actualizarFoto(
+            leerTexto(ctx.datos, CLAVE_EQUIPO_ID),
+            leerTexto(ctx.datos, CLAVE_JUGADOR_ID),
+            bytes,
+          );
+        } catch (error) {
+          const motivo =
+            error instanceof FotoJugadorError || error instanceof Error
+              ? error.message
+              : 'error al procesar la imagen';
+          return { tipo: 'repetir', respuesta: preguntar(textos.editar.foto.invalida(motivo)) };
+        }
+
+        return this.alMenuConAviso();
+      },
+    };
+  }
+
+  private obtenerCanales(): ChannelRegistry | null {
+    try {
+      return this.moduleRef.get(ChannelRegistry, { strict: false });
+    } catch {
+      return null;
+    }
   }
 
   // --- Comunes --------------------------------------------------------------

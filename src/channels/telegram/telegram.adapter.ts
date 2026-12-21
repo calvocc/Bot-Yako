@@ -206,6 +206,51 @@ export class TelegramAdapter implements ChannelAdapter {
     }
   }
 
+  /**
+   * Descarga un archivo enviado por el usuario en Telegram (foto o documento de
+   * imagen), respetando `maxBytes` tanto en metadatos como durante la lectura
+   * del stream.
+   */
+  async descargarArchivo(archivoId: string, maxBytes: number): Promise<Buffer> {
+    const info = await this.bot.telegram.getFile(archivoId);
+    if (info.file_size !== undefined && info.file_size > maxBytes) {
+      throw new Error('La foto supera el límite permitido de 5 MB');
+    }
+
+    const enlace = await this.bot.telegram.getFileLink(archivoId);
+    const respuesta = await fetch(enlace.toString());
+    if (!respuesta.ok || !respuesta.body) {
+      throw new Error('No se pudo descargar la foto desde Telegram');
+    }
+
+    const contentLength = Number(respuesta.headers.get('content-length'));
+    if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+      throw new Error('La foto supera el límite permitido de 5 MB');
+    }
+
+    const lector = respuesta.body.getReader();
+    const partes: Buffer[] = [];
+    let total = 0;
+
+    try {
+      for (;;) {
+        const { done, value } = await lector.read();
+        if (done) break;
+        if (!value) continue;
+        total += value.byteLength;
+        if (total > maxBytes) {
+          await lector.cancel();
+          throw new Error('La foto supera el límite permitido de 5 MB');
+        }
+        partes.push(Buffer.from(value));
+      }
+    } finally {
+      lector.releaseLock();
+    }
+
+    return Buffer.concat(partes, total);
+  }
+
   private construirTeclado(botones?: Boton[], columnas?: 1 | 2) {
     // Un teclado vacío también sirve para quitar los botones de un mensaje que
     // se está editando, así que no hace falta un caso aparte.

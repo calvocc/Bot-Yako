@@ -1,5 +1,20 @@
-import type { Update } from 'telegraf/types';
-import type { MensajeEntrante } from '../channel.types';
+import type { PhotoSize, Update } from 'telegraf/types';
+import { MAX_BYTES_FOTO } from '../../almacenamiento';
+import type { ImagenEntrante, MensajeEntrante } from '../channel.types';
+
+function elegirFotoTelegram(fotos: readonly PhotoSize[]): ImagenEntrante | null {
+  if (fotos.length === 0) return null;
+  const dentroDelLimite = fotos.filter(
+    (f) => f.file_size === undefined || f.file_size <= MAX_BYTES_FOTO,
+  );
+  const elegida = dentroDelLimite.at(-1) ?? fotos.at(-1);
+  if (!elegida) return null;
+
+  return {
+    archivoId: elegida.file_id,
+    tamanoBytes: elegida.file_size,
+  };
+}
 
 /**
  * Traduce un update de Telegram al modelo neutral.
@@ -30,21 +45,60 @@ export function mapearUpdate(update: Update): MensajeEntrante | null {
   if ('message' in update) {
     const mensaje = update.message;
 
-    if (!('text' in mensaje) || !mensaje.from) return null;
+    if (!mensaje.from) return null;
 
-    return {
-      canal: 'telegram',
-      canalUserId: String(mensaje.from.id),
-      chatId: String(mensaje.chat.id),
-      nombre: nombreDe(mensaje.from),
-      texto: mensaje.text,
-      // Sin `mensajeOrigenId` a proposito: el campo significa "el mensaje que
-      // traia el boton", y un mensaje escrito por el usuario no trae ninguno.
-      // Poniendo su propio id, quien quisiera editar el panel intentaria editar
-      // el mensaje del usuario —que Telegram rechaza— y terminaria publicando
-      // un panel duplicado.
-      recibidoEn: new Date(mensaje.date * 1000),
-    };
+    if ('text' in mensaje) {
+      return {
+        canal: 'telegram',
+        canalUserId: String(mensaje.from.id),
+        chatId: String(mensaje.chat.id),
+        nombre: nombreDe(mensaje.from),
+        texto: mensaje.text,
+        // Sin `mensajeOrigenId` a proposito: el campo significa "el mensaje que
+        // traia el boton", y un mensaje escrito por el usuario no trae ninguno.
+        // Poniendo su propio id, quien quisiera editar el panel intentaria editar
+        // el mensaje del usuario —que Telegram rechaza— y terminaria publicando
+        // un panel duplicado.
+        recibidoEn: new Date(mensaje.date * 1000),
+      };
+    }
+
+    if ('photo' in mensaje && Array.isArray(mensaje.photo)) {
+      const imagenAdjunta = elegirFotoTelegram(mensaje.photo);
+      if (!imagenAdjunta) return null;
+
+      return {
+        canal: 'telegram',
+        canalUserId: String(mensaje.from.id),
+        chatId: String(mensaje.chat.id),
+        nombre: nombreDe(mensaje.from),
+        texto: mensaje.caption,
+        imagenAdjunta,
+        recibidoEn: new Date(mensaje.date * 1000),
+      };
+    }
+
+    if (
+      'document' in mensaje &&
+      mensaje.document &&
+      mensaje.document.mime_type?.toLowerCase().startsWith('image/')
+    ) {
+      return {
+        canal: 'telegram',
+        canalUserId: String(mensaje.from.id),
+        chatId: String(mensaje.chat.id),
+        nombre: nombreDe(mensaje.from),
+        texto: mensaje.caption,
+        imagenAdjunta: {
+          archivoId: mensaje.document.file_id,
+          tamanoBytes: mensaje.document.file_size,
+          mimeType: mensaje.document.mime_type,
+        },
+        recibidoEn: new Date(mensaje.date * 1000),
+      };
+    }
+
+    return null;
   }
 
   return null;
