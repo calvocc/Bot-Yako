@@ -17,4 +17,5 @@ export * from './auth';
 export * from './retencion';
 export * from './torneos';
 export * from './personal';
+export * from './pagos-personal';
 export * from './privacidad';
