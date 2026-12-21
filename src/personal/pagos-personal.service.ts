@@ -197,6 +197,13 @@ function limpiarTextoOpcional(valor: string | null | undefined, max: number): st
   return limpio.length > 0 ? limpio.slice(0, max) : null;
 }
 
+function esFechaIsoValida(iso: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return false;
+  const [anio, mes, dia] = iso.split('-').map(Number);
+  const d = new Date(Date.UTC(anio, mes - 1, dia));
+  return d.getUTCFullYear() === anio && d.getUTCMonth() === mes - 1 && d.getUTCDate() === dia;
+}
+
 @Injectable()
 export class PagosPersonalService {
   private readonly logger = new Logger(PagosPersonalService.name);
@@ -553,7 +560,13 @@ export class PagosPersonalService {
           estado: 'borrador',
           creadoPor: actorId,
         })
+        .onConflictDoNothing()
         .returning();
+
+      if (!fila) {
+        omitidas += 1;
+        continue;
+      }
 
       creadas.push(this.mapearLiquidacionResumen(fila));
     }
@@ -637,59 +650,61 @@ export class PagosPersonalService {
       observaciones?: string | null;
     },
   ): Promise<DetalleLiquidacionPersonal> {
-    const [liq] = await this.db.db
-      .select()
-      .from(personalLiquidaciones)
-      .where(
-        and(
-          eq(personalLiquidaciones.id, liquidacionId),
-          eq(personalLiquidaciones.academiaId, academiaId),
-        ),
-      )
-      .limit(1);
+    await this.db.db.transaction(async (tx) => {
+      const [liq] = await tx
+        .select()
+        .from(personalLiquidaciones)
+        .where(
+          and(
+            eq(personalLiquidaciones.id, liquidacionId),
+            eq(personalLiquidaciones.academiaId, academiaId),
+          ),
+        )
+        .for('update');
 
-    if (!liq) throw new NotFoundException('Liquidación no encontrada');
-    if (liq.estado !== 'borrador') {
-      throw new ConflictException('Solo se pueden editar liquidaciones en borrador');
-    }
+      if (!liq) throw new NotFoundException('Liquidación no encontrada');
+      if (liq.estado !== 'borrador') {
+        throw new ConflictException('Solo se pueden editar liquidaciones en borrador');
+      }
 
-    const ajustesRows = await this.db.db
-      .select({ tipo: personalLiquidacionAjustes.tipo, valor: personalLiquidacionAjustes.valor })
-      .from(personalLiquidacionAjustes)
-      .where(eq(personalLiquidacionAjustes.liquidacionId, liquidacionId));
+      const ajustesRows = await tx
+        .select({ tipo: personalLiquidacionAjustes.tipo, valor: personalLiquidacionAjustes.valor })
+        .from(personalLiquidacionAjustes)
+        .where(eq(personalLiquidacionAjustes.liquidacionId, liquidacionId));
 
-    const entrenamientosLiquidados =
-      cambios.entrenamientosLiquidados ?? liq.entrenamientosLiquidados;
-    const partidosLiquidados = cambios.partidosLiquidados ?? liq.partidosLiquidados;
-    const observaciones =
-      cambios.observaciones !== undefined
-        ? limpiarTextoOpcional(cambios.observaciones, 500)
-        : liq.observaciones;
+      const entrenamientosLiquidados =
+        cambios.entrenamientosLiquidados ?? liq.entrenamientosLiquidados;
+      const partidosLiquidados = cambios.partidosLiquidados ?? liq.partidosLiquidados;
+      const observaciones =
+        cambios.observaciones !== undefined
+          ? limpiarTextoOpcional(cambios.observaciones, 500)
+          : liq.observaciones;
 
-    const totales = calcularTotalesLiquidacion({
-      modalidad: liq.modalidad,
-      valorFijo: liq.valorFijo,
-      valorEntrenamiento: liq.valorEntrenamiento,
-      valorPartido: liq.valorPartido,
-      entrenamientos: entrenamientosLiquidados,
-      partidos: partidosLiquidados,
-      ajustes: ajustesRows,
+      const totales = calcularTotalesLiquidacion({
+        modalidad: liq.modalidad,
+        valorFijo: liq.valorFijo,
+        valorEntrenamiento: liq.valorEntrenamiento,
+        valorPartido: liq.valorPartido,
+        entrenamientos: entrenamientosLiquidados,
+        partidos: partidosLiquidados,
+        ajustes: ajustesRows,
+      });
+
+      await tx
+        .update(personalLiquidaciones)
+        .set({
+          entrenamientosLiquidados,
+          partidosLiquidados,
+          observaciones,
+          subtotalFijo: totales.subtotalFijo,
+          subtotalActividad: totales.subtotalActividad,
+          totalBonos: totales.totalBonos,
+          totalDescuentos: totales.totalDescuentos,
+          totalNeto: totales.totalNeto,
+          actualizadoEn: new Date(),
+        })
+        .where(eq(personalLiquidaciones.id, liquidacionId));
     });
-
-    await this.db.db
-      .update(personalLiquidaciones)
-      .set({
-        entrenamientosLiquidados,
-        partidosLiquidados,
-        observaciones,
-        subtotalFijo: totales.subtotalFijo,
-        subtotalActividad: totales.subtotalActividad,
-        totalBonos: totales.totalBonos,
-        totalDescuentos: totales.totalDescuentos,
-        totalNeto: totales.totalNeto,
-        actualizadoEn: new Date(),
-      })
-      .where(eq(personalLiquidaciones.id, liquidacionId));
 
     return this.detalleLiquidacion(academiaId, liquidacionId);
   }
@@ -923,6 +938,9 @@ export class PagosPersonalService {
     }
 
     const fecha = entrada.fecha ?? hoyLocal();
+    if (!esFechaIsoValida(fecha)) {
+      throw new BadRequestException('La fecha del pago no es una fecha válida (AAAA-MM-DD)');
+    }
     const referencia = limpiarTextoOpcional(entrada.referencia, 120);
     const nota = limpiarTextoOpcional(entrada.nota, 300);
 

@@ -108,4 +108,8 @@ CREATE INDEX "idx_personal_liq_personal_estado" ON "personal_liquidaciones" USIN
 CREATE UNIQUE INDEX "personal_liq_activa_periodo_key" ON "personal_liquidaciones" USING btree ("academia_id","personal_id","anio","mes","periodo") WHERE "personal_liquidaciones"."estado" <> 'anulada' and "personal_liquidaciones"."personal_id" is not null;--> statement-breakpoint
 CREATE INDEX "idx_personal_pagos_liquidacion" ON "personal_pagos" USING btree ("liquidacion_id","anulado");--> statement-breakpoint
 CREATE INDEX "idx_personal_pagos_academia_fecha" ON "personal_pagos" USING btree ("academia_id","fecha");--> statement-breakpoint
-CREATE UNIQUE INDEX "personal_pagos_academia_numero_key" ON "personal_pagos" USING btree ("academia_id","numero");
+CREATE UNIQUE INDEX "personal_pagos_academia_numero_key" ON "personal_pagos" USING btree ("academia_id","numero");--> statement-breakpoint
+ALTER TABLE "personal_esquemas_pago" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "personal_liquidaciones" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "personal_liquidacion_ajustes" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "personal_pagos" ENABLE ROW LEVEL SECURITY;
