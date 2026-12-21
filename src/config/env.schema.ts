@@ -136,6 +136,18 @@ export const envSchema = z
     TORNEO_CREDITOS_COSTO: z.coerce.number().int().positive().default(2),
     /** Ventana en días desde la creación del referido para que su activación cuente. */
     TORNEO_VENTANA_REFERIDOS_DIAS: z.coerce.number().int().positive().default(90),
+
+    /**
+     * Almacenamiento de objetos privado (Cloudflare R2, compatible con S3) para
+     * fotos autorizadas de menores (Ley 1581). Todas opcionales: si no se definen,
+     * el servicio arranca normal y la subida directa de archivos queda apagada.
+     */
+    R2_ACCOUNT_ID: z.string().min(1).optional(),
+    /** Override opcional del endpoint S3 (útil para pruebas locales o MinIO). */
+    R2_ENDPOINT: z.string().url().optional(),
+    R2_ACCESS_KEY_ID: z.string().min(1).optional(),
+    R2_SECRET_ACCESS_KEY: z.string().min(1).optional(),
+    R2_BUCKET: z.string().min(1).optional(),
   })
   // Si alguien enciende WhatsApp, exigimos la config completa en el arranque
   // en vez de fallar en el primer mensaje entrante.
@@ -152,6 +164,30 @@ export const envSchema = z
       message:
         'WHATSAPP_ENABLED=true requiere WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_ACCESS_TOKEN, WHATSAPP_VERIFY_TOKEN y WHATSAPP_APP_SECRET',
       path: ['WHATSAPP_ENABLED'],
+    },
+  )
+  // Si se configura alguna variable de R2, exigir el conjunto completo al arrancar.
+  .refine(
+    (env) => {
+      const alguna = Boolean(
+        env.R2_ACCOUNT_ID ||
+        env.R2_ENDPOINT ||
+        env.R2_ACCESS_KEY_ID ||
+        env.R2_SECRET_ACCESS_KEY ||
+        env.R2_BUCKET,
+      );
+      if (!alguna) return true;
+      return Boolean(
+        (env.R2_ACCOUNT_ID || env.R2_ENDPOINT) &&
+        env.R2_ACCESS_KEY_ID &&
+        env.R2_SECRET_ACCESS_KEY &&
+        env.R2_BUCKET,
+      );
+    },
+    {
+      message:
+        'Configurar R2 requiere R2_ACCOUNT_ID (o R2_ENDPOINT), R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY y R2_BUCKET',
+      path: ['R2_BUCKET'],
     },
   );
 

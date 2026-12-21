@@ -1,5 +1,6 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { extraerClaveR2, R2Service } from '../almacenamiento';
 import { DbService } from '../db/db.service';
 import {
   academias,
@@ -34,7 +35,10 @@ export interface EstadoAutorizacionHijo {
  */
 @Injectable()
 export class AutorizacionesService {
-  constructor(private readonly db: DbService) {}
+  constructor(
+    private readonly db: DbService,
+    @Optional() private readonly r2?: R2Service,
+  ) {}
 
   /** Devuelve el conjunto de `personaId` que tienen autorización vigente. */
   async personasAutorizadas(
@@ -175,10 +179,19 @@ export class AutorizacionesService {
             ),
           );
         if (tipo === 'foto_menor') {
+          const [previa] = await this.db.db
+            .select({ fotoUrl: personas.fotoUrl })
+            .from(personas)
+            .where(and(eq(personas.id, h.personaId), eq(personas.academiaId, h.academiaId)))
+            .limit(1);
+
           await this.db.db
             .update(personas)
             .set({ fotoUrl: null, fotoAutorizadaEn: null })
             .where(and(eq(personas.id, h.personaId), eq(personas.academiaId, h.academiaId)));
+
+          const claveR2 = extraerClaveR2(previa?.fotoUrl);
+          if (claveR2) await this.r2?.eliminar(claveR2);
         }
       }
     }

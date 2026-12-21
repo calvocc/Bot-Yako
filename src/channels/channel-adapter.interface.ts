@@ -35,6 +35,12 @@ export interface ChannelAdapter {
    * implementa.
    */
   actualizarMenu?(destino: DestinoMensaje, comandos: readonly ComandoDeMenu[]): Promise<void>;
+
+  /**
+   * Descarga los bytes de un adjunto entrante del canal (por ejemplo una foto
+   * enviada en `/editarjugador`), respetando un límite máximo de bytes.
+   */
+  descargarArchivo?(archivoId: string, maxBytes: number): Promise<Buffer>;
 }
 
 /** Token de inyeccion para la lista de adaptadores registrados. */

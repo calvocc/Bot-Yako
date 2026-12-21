@@ -1,12 +1,13 @@
 import type { ChannelAdapter } from '../channel-adapter.interface';
-import type {
-  Boton,
-  Canal,
-  ComandoDeMenu,
-  DestinoMensaje,
-  MensajeEntrante,
-  MensajeEnviado,
-  RespuestaBot,
+import {
+  ArchivoDemasiadoGrandeError,
+  type Boton,
+  type Canal,
+  type ComandoDeMenu,
+  type DestinoMensaje,
+  type MensajeEntrante,
+  type MensajeEnviado,
+  type RespuestaBot,
 } from '../channel.types';
 
 export interface EnvioCapturado {
@@ -32,10 +33,26 @@ export class FakeChannelAdapter implements ChannelAdapter {
   readonly enviados: EnvioCapturado[] = [];
   readonly acuses: string[] = [];
   readonly menusActualizados: MenuActualizado[] = [];
+  private readonly archivos = new Map<string, Buffer>();
 
   private contador = 0;
 
   constructor(readonly canal: Canal = 'telegram') {}
+
+  registrarArchivo(archivoId: string, contenido: Buffer): void {
+    this.archivos.set(archivoId, Buffer.from(contenido));
+  }
+
+  descargarArchivo(archivoId: string, maxBytes: number): Promise<Buffer> {
+    const contenido = this.archivos.get(archivoId);
+    if (!contenido) {
+      return Promise.reject(new Error(`Archivo de prueba no encontrado: ${archivoId}`));
+    }
+    if (contenido.length > maxBytes) {
+      return Promise.reject(new ArchivoDemasiadoGrandeError());
+    }
+    return Promise.resolve(Buffer.from(contenido));
+  }
 
   enviar(destino: DestinoMensaje, respuesta: RespuestaBot): Promise<MensajeEnviado> {
     const mensajeId = respuesta.editarMensajeId ?? String(++this.contador);
@@ -118,6 +135,17 @@ export function seleccionDePrueba(seleccionId: string, parcial: Partial<MensajeE
     seleccionId,
     acuseId: `cb-${seleccionId}`,
     mensajeOrigenId: String(++secuenciaMensajes),
+    ...parcial,
+  });
+}
+
+/** Una imagen enviada por el usuario (foto o documento de imagen). */
+export function fotoDePrueba(
+  archivoId: string,
+  parcial: Partial<MensajeEntrante> = {},
+): MensajeEntrante {
+  return mensajeDePrueba({
+    imagenAdjunta: { archivoId },
     ...parcial,
   });
 }

@@ -6,6 +6,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { extraerClaveR2, R2Service, urlFotoParaPanel } from '../almacenamiento';
 import type { Boton, RespuestaBot } from '../channels/channel.types';
 import { TypedConfigService } from '../config/config.service';
 import { botonComando } from '../conversacion/comandos';
@@ -141,6 +142,7 @@ export class PrivacidadService {
     private readonly autorizaciones: AutorizacionesService,
     @Optional() private readonly notificador?: NotificadorService,
     @Optional() private readonly config?: TypedConfigService,
+    @Optional() private readonly r2?: R2Service,
   ) {}
 
   /**
@@ -306,7 +308,7 @@ export class PrivacidadService {
           academiaNombre: h.academiaNombre,
           fechaNacimiento: persona?.fechaNacimiento ?? null,
           estado: persona?.estado ?? 'activo',
-          fotoUrl: persona?.fotoUrl ?? null,
+          fotoUrl: urlFotoParaPanel(h.personaId, persona?.fotoUrl),
           fotoAutorizadaEn: persona?.fotoAutorizadaEn
             ? persona.fotoAutorizadaEn.toISOString()
             : null,
@@ -579,9 +581,17 @@ export class PrivacidadService {
     }
 
     const ahora = new Date();
+    let claveFotoR2AEliminar: string | null = null;
     const [actualizada] = await this.db.db.transaction(async (tx) => {
       if (debeAnonimizar && actual.personaId) {
         const pid = actual.personaId;
+
+        const [personaActual] = await tx
+          .select({ fotoUrl: personas.fotoUrl })
+          .from(personas)
+          .where(and(eq(personas.id, pid), eq(personas.academiaId, entrada.academiaId)))
+          .limit(1);
+        claveFotoR2AEliminar = extraerClaveR2(personaActual?.fotoUrl);
 
         await tx
           .update(personas)
@@ -662,6 +672,10 @@ export class PrivacidadService {
         .where(eq(solicitudesPrivacidad.id, actual.id))
         .returning();
     });
+
+    if (claveFotoR2AEliminar) {
+      await this.r2?.eliminar(claveFotoR2AEliminar);
+    }
 
     const [vista] = await this.enriquecerSolicitudes([actualizada]);
 

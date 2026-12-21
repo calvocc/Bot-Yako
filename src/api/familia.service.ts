@@ -1,5 +1,21 @@
-import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  Optional,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { and, asc, desc, eq, gte, inArray, ne } from 'drizzle-orm';
+import {
+  construirClaveFotoMenor,
+  extraerClaveR2,
+  type ObjetoR2,
+  PREFIJO_FOTO_R2,
+  R2Service,
+  urlFotoParaPanel,
+  validarImagenFoto,
+} from '../almacenamiento';
 import { CobrosService, type CuentaConEstado } from '../cobros/cobros.service';
 import { DbService } from '../db/db.service';
 import {
@@ -17,7 +33,10 @@ import { EntrenamientosService } from '../entrenamientos/entrenamientos.service'
 import { AmbitoService } from '../estadisticas/ambito';
 import { temporadaActual } from '../estadisticas/estadisticas.service';
 import { hoyLocal } from '../partidos/fechas';
+import { AutorizacionesService } from '../retencion/autorizaciones.service';
 import { EncuestasService } from '../retencion/encuestas.service';
+import { AccesoService } from './acceso.service';
+import type { SesionActiva } from './sesiones.service';
 
 export interface HijoFamiliaResumen {
   personaId: string;
@@ -44,6 +63,7 @@ export interface FichaHijoFamilia {
   fechaNacimiento: string | null;
   fotoUrl: string | null;
   fotoAutorizadaEn: string | null;
+  subidaDirectaFoto: boolean;
   temporadasDisponibles: number[];
   equipos: {
     equipoId: string;
@@ -121,6 +141,9 @@ export class FamiliaService {
     private readonly ambitos: AmbitoService,
     private readonly entrenamientos: EntrenamientosService,
     @Optional() private readonly encuestas?: EncuestasService,
+    @Optional() private readonly r2?: R2Service,
+    @Optional() private readonly autorizaciones?: AutorizacionesService,
+    @Optional() private readonly acceso?: AccesoService,
   ) {}
 
   registrarConsultaInvitadasSinCobros(fn: ConsultaInvitadasSinCobros): void {
@@ -193,7 +216,7 @@ export class FamiliaService {
         academiaId: hijo.academiaId,
         academiaNombre: hijo.academiaNombre,
         fechaNacimiento: hijo.fechaNacimiento,
-        fotoUrl: hijo.fotoUrl,
+        fotoUrl: urlFotoParaPanel(hijo.personaId, hijo.fotoUrl),
         equipos: hijo.equipos,
         proximoPartido: proximoPartido
           ? {
@@ -292,8 +315,9 @@ export class FamiliaService {
       nombre: hijo.nombre,
       academiaNombre: hijo.academiaNombre,
       fechaNacimiento: hijo.fechaNacimiento,
-      fotoUrl: hijo.fotoUrl,
+      fotoUrl: urlFotoParaPanel(hijo.personaId, hijo.fotoUrl),
       fotoAutorizadaEn: hijo.fotoAutorizadaEn ? hijo.fotoAutorizadaEn.toISOString() : null,
+      subidaDirectaFoto: this.r2?.activo ?? false,
       temporadasDisponibles,
       equipos: equiposFicha,
       ultimosPartidos: ultimosPartidos.slice(0, 8),
@@ -380,11 +404,22 @@ export class FamiliaService {
       tipo: 'ficha_panel',
     });
 
+    const claveAnterior = extraerClaveR2(hijo.fotoUrl);
+
     if (fotoUrl === null) {
       await this.db.db
         .update(personas)
         .set({ fotoUrl: null, fotoAutorizadaEn: null })
         .where(eq(personas.id, personaId));
+
+      if (claveAnterior) await this.r2?.eliminar(claveAnterior);
+      await this.autorizaciones?.actualizarParaUsuario({
+        usuarioId,
+        personaId,
+        autorizado: false,
+        canal: 'panel',
+        tipo: 'foto_menor',
+      });
 
       return { personaId, fotoUrl: null, fotoAutorizadaEn: null };
     }
@@ -405,7 +440,181 @@ export class FamiliaService {
       .set({ fotoUrl: valida, fotoAutorizadaEn: ahora })
       .where(eq(personas.id, personaId));
 
+    await this.autorizaciones?.actualizarParaUsuario({
+      usuarioId,
+      personaId,
+      autorizado: true,
+      canal: 'panel',
+      tipo: 'foto_menor',
+    });
+
+    if (claveAnterior) await this.r2?.eliminar(claveAnterior);
+
     return { personaId, fotoUrl: valida, fotoAutorizadaEn: ahora.toISOString() };
+  }
+
+  /**
+   * Sube una imagen binaria (JPG, PNG o WebP) a Cloudflare R2 en un bucket
+   * privado, registra autorización Ley 1581 (`foto_menor`) y elimina el objeto
+   * anterior en R2 si existía.
+   */
+  async subirFotoArchivo(
+    usuarioId: string,
+    personaId: string,
+    contenido: Buffer,
+    autorizado: boolean,
+  ): Promise<{ personaId: string; fotoUrl: string; fotoAutorizadaEn: string }> {
+    if (!this.r2?.activo) {
+      throw new ServiceUnavailableException(
+        'El almacenamiento de fotos no está configurado en este servidor',
+      );
+    }
+
+    if (!autorizado) {
+      throw new BadRequestException(
+        'Se requiere autorización expresa del acudiente para guardar la foto del menor',
+      );
+    }
+
+    const hijo = (await this.hijosVinculados(usuarioId, personaId))[0];
+    if (!hijo) throw new NotFoundException('Hijo no encontrado');
+
+    const validacion = validarImagenFoto(contenido);
+    if (!validacion.ok) {
+      throw new BadRequestException(validacion.motivo);
+    }
+
+    const claveNueva = construirClaveFotoMenor(
+      hijo.academiaId,
+      personaId,
+      validacion.formato.extension,
+    );
+    const valorGuardado = `${PREFIJO_FOTO_R2}${claveNueva}`;
+    const claveAnterior = extraerClaveR2(hijo.fotoUrl);
+
+    await this.r2.subir(claveNueva, contenido, validacion.formato.mime);
+
+    const ahora = new Date();
+    try {
+      await this.db.db
+        .update(personas)
+        .set({ fotoUrl: valorGuardado, fotoAutorizadaEn: ahora })
+        .where(eq(personas.id, personaId));
+
+      await this.autorizaciones?.actualizarParaUsuario({
+        usuarioId,
+        personaId,
+        autorizado: true,
+        canal: 'panel',
+        tipo: 'foto_menor',
+      });
+    } catch (error) {
+      await this.r2.eliminar(claveNueva);
+      throw error;
+    }
+
+    if (claveAnterior && claveAnterior !== claveNueva) {
+      await this.r2.eliminar(claveAnterior);
+    }
+
+    void this.encuestas?.registrarActividadFamilia({
+      academiaId: hijo.academiaId,
+      usuarioId,
+      personaId: hijo.personaId,
+      tipo: 'ficha_panel',
+    });
+
+    const fotoUrlPublica = urlFotoParaPanel(personaId, valorGuardado);
+    if (!fotoUrlPublica) {
+      throw new ServiceUnavailableException('No se pudo generar la ruta de la foto');
+    }
+
+    return {
+      personaId,
+      fotoUrl: fotoUrlPublica,
+      fotoAutorizadaEn: ahora.toISOString(),
+    };
+  }
+
+  /**
+   * Devuelve los bytes de una foto almacenada en R2 únicamente si la sesión
+   * tiene permiso sobre el menor (acudiente vinculado, invitado de su equipo o
+   * miembro autorizado de la academia con visibilidad sobre alguno de sus equipos).
+   */
+  async obtenerFotoAutorizada(sesion: SesionActiva, personaId: string): Promise<ObjetoR2> {
+    const [persona] = await this.db.db
+      .select({
+        id: personas.id,
+        academiaId: personas.academiaId,
+        estado: personas.estado,
+        fotoUrl: personas.fotoUrl,
+      })
+      .from(personas)
+      .where(eq(personas.id, personaId))
+      .limit(1);
+
+    if (!persona || persona.estado === 'archivado')
+      throw new NotFoundException('Foto no encontrada');
+
+    let permitido = false;
+
+    if (sesion.equipoInvitadoId) {
+      const [ficha] = await this.db.db
+        .select({ id: jugadores.id })
+        .from(jugadores)
+        .where(
+          and(
+            eq(jugadores.personaId, personaId),
+            eq(jugadores.equipoId, sesion.equipoInvitadoId),
+            eq(jugadores.activo, true),
+          ),
+        )
+        .limit(1);
+      permitido = Boolean(ficha);
+    } else if (sesion.cara === 'familia') {
+      const hijos = await this.hijosVinculados(sesion.usuarioId, personaId, true);
+      permitido = hijos.length > 0;
+    } else if (sesion.cara === 'academia' && persona.academiaId && this.acceso) {
+      try {
+        const acc = await this.acceso.exigirAcademia(
+          sesion.usuarioId,
+          persona.academiaId,
+          'viewer',
+        );
+        if (acc.todosLosEquipos) {
+          permitido = true;
+        } else if (acc.equipoIds.length > 0) {
+          const [ficha] = await this.db.db
+            .select({ id: jugadores.id })
+            .from(jugadores)
+            .where(
+              and(
+                eq(jugadores.personaId, personaId),
+                inArray(jugadores.equipoId, acc.equipoIds),
+                eq(jugadores.activo, true),
+              ),
+            )
+            .limit(1);
+          permitido = Boolean(ficha);
+        }
+      } catch {
+        permitido = false;
+      }
+    }
+
+    if (!permitido) {
+      throw new ForbiddenException('No tienes acceso a esta foto');
+    }
+
+    const clave = extraerClaveR2(persona.fotoUrl);
+    if (!clave || !this.r2?.activo) {
+      throw new NotFoundException('Foto no encontrada');
+    }
+
+    const objeto = await this.r2.obtener(clave);
+    if (!objeto) throw new NotFoundException('Foto no encontrada');
+
+    return objeto;
   }
 
   private async proximoEntrenamientoDe(

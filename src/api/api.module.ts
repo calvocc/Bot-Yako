@@ -35,6 +35,7 @@ import { ComunicadosService } from './comunicados.service';
 import { FacturacionApiController } from './facturacion.controller';
 import { FamiliaController } from './familia.controller';
 import { FamiliaService } from './familia.service';
+import { FotosController } from './fotos.controller';
 import { IaAcademiaController } from './ia.controller';
 import { FLUJO_INVITADO, InvitadoFlujo } from './invitado.flujo';
 import { InvitadosAuthController } from './invitados-auth.controller';
@@ -82,6 +83,7 @@ import { YoController } from './yo.controller';
     CobrosApiController,
     FacturacionApiController,
     FamiliaController,
+    FotosController,
     IaAcademiaController,
     RetencionApiController,
     InvitadosAuthController,

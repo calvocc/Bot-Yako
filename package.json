@@ -27,6 +27,7 @@
     "admin:sesion": "node dist/scripts/crear-sesion.js"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1194.0",
     "@nestjs/common": "^11.1.6",
     "@nestjs/config": "^4.0.2",
     "@nestjs/core": "^11.1.6",

@@ -60,6 +60,8 @@ describe('documentoOpenApi', () => {
       '/familia/hijos/{personaId}/partidos',
       '/familia/hijos/{personaId}/partidos/{partidoId}',
       '/familia/hijos/{personaId}/foto',
+      '/familia/hijos/{personaId}/foto/archivo',
+      '/personas/{personaId}/foto',
       '/familia/pagos',
       '/familia/pagos/{pagoId}/comprobante',
       '/familia/hijos/{personaId}/paz-y-salvo',

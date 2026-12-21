@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AlmacenamientoModule } from './almacenamiento/almacenamiento.module';
 import { ApiModule } from './api/api.module';
 import { TelegramModule } from './channels/telegram/telegram.module';
 import { CobrosModule } from './cobros.module';
@@ -20,6 +21,7 @@ import { RetencionModule } from './retencion.module';
 @Module({
   imports: [
     ConfigModule,
+    AlmacenamientoModule,
     DbModule,
     RedisModule,
     EventosDominioModule,

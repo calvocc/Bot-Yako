@@ -1,5 +1,12 @@
 import { Injectable, Optional } from '@nestjs/common';
 import { and, asc, eq, getTableColumns, isNull, ne, or, sql } from 'drizzle-orm';
+import {
+  construirClaveFotoMenor,
+  extraerClaveR2,
+  PREFIJO_FOTO_R2,
+  R2Service,
+  validarImagenFoto,
+} from '../almacenamiento';
 import { CacheRapidaService } from '../core/cache/cache-rapida.service';
 import { clavePlantillaActiva } from '../core/cache/claves-cache';
 import { DbService, type EjecutorDb } from '../db/db.service';
@@ -106,12 +113,23 @@ export class DorsalOcupadoError extends Error {
   }
 }
 
+export class FotoJugadorError extends Error {
+  constructor(message: string) {
+    super(message);
+  }
+}
+
 @Injectable()
 export class JugadoresService {
   constructor(
     private readonly db: DbService,
     @Optional() private readonly cache?: CacheRapidaService,
+    @Optional() private readonly r2?: R2Service,
   ) {}
+
+  get almacenamientoFotosActivo(): boolean {
+    return this.r2?.activo ?? false;
+  }
 
   async listar(equipoId: string, incluirInactivos = false, tx?: EjecutorDb): Promise<Jugador[]> {
     const filas = await this.conEstadoPersona(tx ?? this.db.db)
@@ -737,6 +755,87 @@ export class JugadoresService {
     }
 
     return this.actualizarCampos(equipoId, jugadorId, { dorsal });
+  }
+
+  /**
+   * Guarda la foto de un jugador en el bucket privado de R2 (asociada a su
+   * `persona` en la academia) y elimina la foto anterior de R2 si existía.
+   */
+  async actualizarFoto(equipoId: string, jugadorId: string, contenido: Buffer): Promise<boolean> {
+    if (!this.r2?.activo) {
+      throw new FotoJugadorError(
+        'El almacenamiento de fotos aún no está configurado en el servidor.',
+      );
+    }
+
+    const validacion = validarImagenFoto(contenido);
+    if (!validacion.ok) {
+      throw new FotoJugadorError(validacion.motivo);
+    }
+
+    const [fila] = await this.db.db
+      .select({
+        personaId: personas.id,
+        academiaId: personas.academiaId,
+        fotoAnterior: personas.fotoUrl,
+      })
+      .from(jugadores)
+      .innerJoin(personas, eq(personas.id, jugadores.personaId))
+      .where(and(eq(jugadores.id, jugadorId), eq(jugadores.equipoId, equipoId)))
+      .limit(1);
+
+    if (!fila || !fila.academiaId) return false;
+
+    const claveNueva = construirClaveFotoMenor(
+      fila.academiaId,
+      fila.personaId,
+      validacion.formato.extension,
+    );
+    const valorGuardado = `${PREFIJO_FOTO_R2}${claveNueva}`;
+    const claveAnterior = extraerClaveR2(fila.fotoAnterior);
+
+    await this.r2.subir(claveNueva, contenido, validacion.formato.mime);
+
+    try {
+      await this.db.db
+        .update(personas)
+        .set({ fotoUrl: valorGuardado, fotoAutorizadaEn: new Date() })
+        .where(eq(personas.id, fila.personaId));
+    } catch (error) {
+      await this.r2.eliminar(claveNueva);
+      throw error;
+    }
+
+    if (claveAnterior && claveAnterior !== claveNueva) {
+      await this.r2.eliminar(claveAnterior);
+    }
+
+    return true;
+  }
+
+  /** Elimina la foto del jugador tanto de la ficha como del bucket privado R2. */
+  async quitarFoto(equipoId: string, jugadorId: string): Promise<boolean> {
+    const [fila] = await this.db.db
+      .select({
+        personaId: personas.id,
+        fotoAnterior: personas.fotoUrl,
+      })
+      .from(jugadores)
+      .innerJoin(personas, eq(personas.id, jugadores.personaId))
+      .where(and(eq(jugadores.id, jugadorId), eq(jugadores.equipoId, equipoId)))
+      .limit(1);
+
+    if (!fila) return false;
+
+    await this.db.db
+      .update(personas)
+      .set({ fotoUrl: null, fotoAutorizadaEn: null })
+      .where(eq(personas.id, fila.personaId));
+
+    const claveAnterior = extraerClaveR2(fila.fotoAnterior);
+    if (claveAnterior) await this.r2?.eliminar(claveAnterior);
+
+    return true;
   }
 
   /** El `update ... where jugadorId and equipoId` que comparten todos los `actualizarX`. */
