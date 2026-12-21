@@ -10,6 +10,13 @@
 export const CANALES = ['telegram', 'whatsapp'] as const;
 export type Canal = (typeof CANALES)[number];
 
+/** Error controlado cuando un adjunto enviado por el usuario supera el tope de tamaño. */
+export class ArchivoDemasiadoGrandeError extends Error {
+  constructor(mensaje = 'La foto supera el límite permitido de 5 MB') {
+    super(mensaje);
+  }
+}
+
 /** Referencia a una imagen enviada por el usuario en un mensaje entrante. */
 export interface ImagenEntrante {
   /** Identificador opaco del archivo en el canal (en Telegram, `file_id`). */

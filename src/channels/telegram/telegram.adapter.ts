@@ -10,7 +10,7 @@ import type {
   MensajeEnviado,
   RespuestaBot,
 } from '../channel.types';
-import { LIMITE_BYTES_ID_BOTON } from '../channel.types';
+import { ArchivoDemasiadoGrandeError, LIMITE_BYTES_ID_BOTON } from '../channel.types';
 
 /**
  * Telegram rechaza una edición cuyo resultado sería idéntico al mensaje actual.
@@ -214,18 +214,26 @@ export class TelegramAdapter implements ChannelAdapter {
   async descargarArchivo(archivoId: string, maxBytes: number): Promise<Buffer> {
     const info = await this.bot.telegram.getFile(archivoId);
     if (info.file_size !== undefined && info.file_size > maxBytes) {
-      throw new Error('La foto supera el límite permitido de 5 MB');
+      throw new ArchivoDemasiadoGrandeError();
     }
 
     const enlace = await this.bot.telegram.getFileLink(archivoId);
-    const respuesta = await fetch(enlace.toString());
+    let respuesta: Response;
+    try {
+      respuesta = await fetch(enlace.toString(), {
+        signal: AbortSignal.timeout(15_000),
+      });
+    } catch {
+      // Nunca propagar el error crudo de fetch: la URL de Telegram incluye el bot token.
+      throw new Error('No se pudo descargar la foto desde Telegram');
+    }
     if (!respuesta.ok || !respuesta.body) {
       throw new Error('No se pudo descargar la foto desde Telegram');
     }
 
     const contentLength = Number(respuesta.headers.get('content-length'));
     if (Number.isFinite(contentLength) && contentLength > maxBytes) {
-      throw new Error('La foto supera el límite permitido de 5 MB');
+      throw new ArchivoDemasiadoGrandeError();
     }
 
     const lector = respuesta.body.getReader();
@@ -240,7 +248,7 @@ export class TelegramAdapter implements ChannelAdapter {
         total += value.byteLength;
         if (total > maxBytes) {
           await lector.cancel();
-          throw new Error('La foto supera el límite permitido de 5 MB');
+          throw new ArchivoDemasiadoGrandeError();
         }
         partes.push(Buffer.from(value));
       }

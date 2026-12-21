@@ -1,12 +1,13 @@
 import type { ChannelAdapter } from '../channel-adapter.interface';
-import type {
-  Boton,
-  Canal,
-  ComandoDeMenu,
-  DestinoMensaje,
-  MensajeEntrante,
-  MensajeEnviado,
-  RespuestaBot,
+import {
+  ArchivoDemasiadoGrandeError,
+  type Boton,
+  type Canal,
+  type ComandoDeMenu,
+  type DestinoMensaje,
+  type MensajeEntrante,
+  type MensajeEnviado,
+  type RespuestaBot,
 } from '../channel.types';
 
 export interface EnvioCapturado {
@@ -48,7 +49,7 @@ export class FakeChannelAdapter implements ChannelAdapter {
       return Promise.reject(new Error(`Archivo de prueba no encontrado: ${archivoId}`));
     }
     if (contenido.length > maxBytes) {
-      return Promise.reject(new Error('La foto supera el límite permitido de 5 MB'));
+      return Promise.reject(new ArchivoDemasiadoGrandeError());
     }
     return Promise.resolve(Buffer.from(contenido));
   }

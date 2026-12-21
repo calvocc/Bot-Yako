@@ -21,8 +21,12 @@ export class FotosController {
     @Res() respuesta: Response,
   ): Promise<void> {
     const objeto = await this.familia.obtenerFotoAutorizada(sesion, personaId);
-    respuesta.setHeader('Content-Type', objeto.contentType);
+    const contentType = /^image\/(jpeg|png|webp)$/i.test(objeto.contentType)
+      ? objeto.contentType
+      : 'application/octet-stream';
+    respuesta.setHeader('Content-Type', contentType);
     respuesta.setHeader('Cache-Control', 'private, max-age=60');
+    respuesta.setHeader('Vary', 'Authorization, Cookie');
     respuesta.setHeader('X-Content-Type-Options', 'nosniff');
     respuesta.send(objeto.buffer);
   }

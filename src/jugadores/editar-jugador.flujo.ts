@@ -1,8 +1,12 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { MAX_BYTES_FOTO } from '../almacenamiento';
 import { ChannelRegistry } from '../channels/channel.registry';
-import type { Boton, RespuestaBot } from '../channels/channel.types';
+import {
+  ArchivoDemasiadoGrandeError,
+  type Boton,
+  type RespuestaBot,
+} from '../channels/channel.types';
 import { botonesDeOpciones } from '../conversacion/pasos-comunes/opciones';
 import { CLAVE_EQUIPO_ID, pasoSelectorEquipo } from '../conversacion/pasos-comunes/selector-equipo';
 import type { ContextoFlujo, Entrada, Flujo, Paso, Transicion } from '../conversacion/flow.types';
@@ -89,6 +93,8 @@ const BOTONES_POSICION: Boton[] = POSICIONES.map((p) => ({
  */
 @Injectable()
 export class EditarJugadorFlujo {
+  private readonly logger = new Logger(EditarJugadorFlujo.name);
+
   constructor(
     private readonly jugadores: JugadoresService,
     private readonly equipos: EquiposService,
@@ -510,11 +516,25 @@ export class EditarJugadorFlujo {
             bytes,
           );
         } catch (error) {
-          const motivo =
-            error instanceof FotoJugadorError || error instanceof Error
-              ? error.message
-              : 'error al procesar la imagen';
-          return { tipo: 'repetir', respuesta: preguntar(textos.editar.foto.invalida(motivo)) };
+          if (error instanceof FotoJugadorError || error instanceof ArchivoDemasiadoGrandeError) {
+            return {
+              tipo: 'repetir',
+              respuesta: preguntar(textos.editar.foto.invalida(error.message)),
+            };
+          }
+          this.logger.warn(
+            `Error procesando foto de jugador en /editarjugador: ${
+              error instanceof Error ? error.name : 'desconocido'
+            }`,
+          );
+          return {
+            tipo: 'repetir',
+            respuesta: preguntar(
+              textos.editar.foto.invalida(
+                'no pudimos descargar o guardar la imagen en este momento',
+              ),
+            ),
+          };
         }
 
         return this.alMenuConAviso();

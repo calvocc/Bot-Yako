@@ -546,13 +546,15 @@ export class FamiliaService {
       .select({
         id: personas.id,
         academiaId: personas.academiaId,
+        estado: personas.estado,
         fotoUrl: personas.fotoUrl,
       })
       .from(personas)
       .where(eq(personas.id, personaId))
       .limit(1);
 
-    if (!persona) throw new NotFoundException('Foto no encontrada');
+    if (!persona || persona.estado === 'archivado')
+      throw new NotFoundException('Foto no encontrada');
 
     let permitido = false;
 
@@ -586,7 +588,11 @@ export class FamiliaService {
             .select({ id: jugadores.id })
             .from(jugadores)
             .where(
-              and(eq(jugadores.personaId, personaId), inArray(jugadores.equipoId, acc.equipoIds)),
+              and(
+                eq(jugadores.personaId, personaId),
+                inArray(jugadores.equipoId, acc.equipoIds),
+                eq(jugadores.activo, true),
+              ),
             )
             .limit(1);
           permitido = Boolean(ficha);
