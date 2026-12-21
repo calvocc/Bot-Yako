@@ -4,17 +4,21 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  Headers,
   NotFoundException,
   Optional,
   Param,
   ParseUUIDPipe,
+  PayloadTooLargeException,
   Post,
   Put,
   Query,
+  Req,
   Res,
   UseGuards,
 } from '@nestjs/common';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
+import { MAX_BYTES_FOTO } from '../almacenamiento';
 import { ComprobantesService } from '../cobros/comprobantes.service';
 import { nombreDeArchivo } from '../pdf/documento';
 import { renderizarPdf } from '../pdf/render';
@@ -41,6 +45,46 @@ function padre(sesion: SesionActiva): string {
   if (sesion.cara !== 'familia') throw new ForbiddenException('Entra con la cara de familia');
 
   return sesion.usuarioId;
+}
+
+type RequestConRawBody = Request & { rawBody?: Buffer };
+
+async function leerCuerpoBinario(req: RequestConRawBody, maxBytes: number): Promise<Buffer> {
+  const contentLength = Number(req.headers['content-length']);
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    throw new PayloadTooLargeException('La foto supera el límite permitido de 5 MB');
+  }
+
+  if (Buffer.isBuffer(req.body)) {
+    if (req.body.length > maxBytes) {
+      throw new PayloadTooLargeException('La foto supera el límite permitido de 5 MB');
+    }
+    return req.body;
+  }
+
+  if (req.readableEnded) {
+    if (Buffer.isBuffer(req.rawBody)) {
+      if (req.rawBody.length > maxBytes) {
+        throw new PayloadTooLargeException('La foto supera el límite permitido de 5 MB');
+      }
+      return req.rawBody;
+    }
+    return Buffer.alloc(0);
+  }
+
+  const partes: Buffer[] = [];
+  let total = 0;
+
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array);
+    total += buf.length;
+    if (total > maxBytes) {
+      throw new PayloadTooLargeException('La foto supera el límite permitido de 5 MB');
+    }
+    partes.push(buf);
+  }
+
+  return Buffer.concat(partes, total);
 }
 
 /**
@@ -113,6 +157,29 @@ export class FamiliaController {
     @Body() cuerpo: ActualizarFotoDto,
   ) {
     return this.familia.actualizarFoto(padre(sesion), personaId, cuerpo.fotoUrl, cuerpo.autorizado);
+  }
+
+  /**
+   * Subida directa de archivo de imagen (JPG, PNG o WebP, máximo 5 MB) para
+   * almacenar la foto autorizada del menor en Cloudflare R2 (bucket privado).
+   */
+  @Post('hijos/:personaId/foto/archivo')
+  async subirFotoArchivo(
+    @Sesion() sesion: SesionActiva,
+    @Param('personaId', uuid) personaId: string,
+    @Query('autorizado') autorizadoQuery: string | undefined,
+    @Headers('x-autorizado-ley-1581') autorizadoHeader: string | undefined,
+    @Req() req: RequestConRawBody,
+  ) {
+    const usuarioId = padre(sesion);
+    const autorizado =
+      autorizadoQuery === 'true' ||
+      autorizadoQuery === '1' ||
+      autorizadoHeader === 'true' ||
+      autorizadoHeader === '1';
+
+    const contenido = await leerCuerpoBinario(req, MAX_BYTES_FOTO);
+    return this.familia.subirFotoArchivo(usuarioId, personaId, contenido, autorizado);
   }
 
   @Get('pagos')

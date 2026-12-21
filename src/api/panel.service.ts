@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { and, asc, desc, eq, inArray, lte, ne, notInArray, sql } from 'drizzle-orm';
+import { urlFotoParaPanel } from '../almacenamiento';
 import { CobrosService } from '../cobros/cobros.service';
 import { DbService } from '../db/db.service';
 import {
@@ -582,7 +583,7 @@ export class PanelService {
         dorsal: j.dorsal,
         posicion: j.posicion,
         fechaNacimiento: j.fechaNacimiento,
-        fotoUrl: j.personaId ? (fotos.get(j.personaId) ?? null) : null,
+        fotoUrl: j.personaId ? urlFotoParaPanel(j.personaId, fotos.get(j.personaId)) : null,
         partidos: stats?.partidos ?? 0,
         goles: stats?.goles ?? 0,
         asistencias: stats?.asistencias ?? 0,
@@ -846,7 +847,7 @@ export class PanelService {
         personaId: n.personaId,
         nombre: n.nombre,
         fechaNacimiento: n.fechaNacimiento,
-        fotoUrl: fotosDe.get(n.personaId) ?? null,
+        fotoUrl: urlFotoParaPanel(n.personaId, fotosDe.get(n.personaId)),
         estado: n.estado,
         inactivacionProgramadaPara: n.inactivacionProgramadaPara,
         equipos: equiposDe.get(n.personaId) ?? [],

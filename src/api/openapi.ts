@@ -1031,6 +1031,51 @@ export function documentoOpenApi(): DocumentoOpenApi {
           responses: { '200': { description: 'Foto actualizada' } },
         },
       },
+      '/familia/hijos/{personaId}/foto/archivo': {
+        post: {
+          summary:
+            'Sube una imagen binaria (JPG, PNG o WebP, máx. 5 MB) a Cloudflare R2 privado con autorización Ley 1581',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          parameters: [
+            paramUuid('personaId'),
+            {
+              name: 'autorizado',
+              in: 'query',
+              required: true,
+              schema: { type: 'boolean' },
+            },
+          ],
+          requestBody: {
+            required: true,
+            content: {
+              'image/jpeg': { schema: { type: 'string', format: 'binary' } },
+              'image/png': { schema: { type: 'string', format: 'binary' } },
+              'image/webp': { schema: { type: 'string', format: 'binary' } },
+            },
+          },
+          responses: {
+            '201': { description: 'Foto almacenada en bucket privado R2' },
+            '400': { description: 'Formato no soportado o sin autorización Ley 1581' },
+            '413': { description: 'El archivo supera los 5 MB permitidos' },
+            '503': { description: 'Almacenamiento R2 no configurado' },
+          },
+        },
+      },
+      '/personas/{personaId}/foto': {
+        get: {
+          summary:
+            'Entrega autenticada de la foto de un menor guardada en R2 (familia, academia o invitado del equipo)',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('personaId')],
+          responses: {
+            '200': { description: 'Bytes de la imagen autorizada' },
+            '403': { description: 'Sin permiso para consultar la foto de este menor' },
+            '404': { description: 'Foto no encontrada' },
+          },
+        },
+      },
       '/familia/pagos': {
         get: {
           summary: 'Cuentas pendientes e historial de pagos de los hijos vinculados',
