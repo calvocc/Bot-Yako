@@ -4,6 +4,7 @@ import { extraerClaveR2, R2Service } from '../almacenamiento';
 import { DbService } from '../db/db.service';
 import {
   academias,
+  accesosJugador,
   acudientesContacto,
   autorizacionesAcudiente,
   equipos,
@@ -180,6 +181,15 @@ export class AutorizacionesService {
               isNull(autorizacionesAcudiente.revocadaEn),
             ),
           );
+        if (tipo === 'acceso_jugador') {
+          // Si luego vuelve a autorizar, los aparatos de antes no reviven.
+          await this.db.db
+            .update(accesosJugador)
+            .set({ revocadoEn: ahora })
+            .where(
+              and(eq(accesosJugador.personaId, h.personaId), isNull(accesosJugador.revocadoEn)),
+            );
+        }
         if (tipo === 'foto_menor') {
           const [previa] = await this.db.db
             .select({ fotoUrl: personas.fotoUrl })

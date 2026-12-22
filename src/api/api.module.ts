@@ -30,6 +30,7 @@ import { AcademiaInvitadaService } from '../torneos/invitada.service';
 import { TorneosModule } from '../torneos/torneos.module';
 import { AcademiaController } from './academia.controller';
 import { AccesoService } from './acceso.service';
+import { AccesosJugadorService } from './accesos-jugador.service';
 import { AutenticadoGuard } from './autenticado.guard';
 import { CobrosApiController } from './cobros.controller';
 import { ComunicadosService } from './comunicados.service';
@@ -42,6 +43,9 @@ import { FLUJO_INVITADO, InvitadoFlujo } from './invitado.flujo';
 import { InsigniasController } from './insignias.controller';
 import { InvitadosAuthController } from './invitados-auth.controller';
 import { InvitadosService } from './invitados.service';
+import { JugadorAuthController, JugadorController } from './jugador.controller';
+import { JugadorGuard } from './jugador.guard';
+import { JugadorService } from './jugador.service';
 import { OpenApiController } from './openapi.controller';
 import { OrganizadoresController } from './organizadores.controller';
 import { PagosPersonalController } from './pagos-personal.controller';
@@ -92,6 +96,8 @@ import { YoController } from './yo.controller';
     IaAcademiaController,
     RetencionApiController,
     InvitadosAuthController,
+    JugadorAuthController,
+    JugadorController,
     TorneosController,
     TorneoInvitacionController,
     TorneoPublicoController,
@@ -115,6 +121,9 @@ import { YoController } from './yo.controller';
     InvitadoFlujo,
     FamiliaService,
     AutenticadoGuard,
+    AccesosJugadorService,
+    JugadorService,
+    JugadorGuard,
   ],
   exports: [SesionesService, InvitadosService, AuthService, PasskeysService],
 })

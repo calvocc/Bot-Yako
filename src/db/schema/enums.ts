@@ -174,6 +174,7 @@ export const tipoAutorizacionAcudienteEnum = pgEnum('tipo_autorizacion_acudiente
   'datos_y_encuestas',
   'foto_menor',
   'nombre_en_equipo',
+  'acceso_jugador',
 ]);
 
 /** Canal por el cual interactúa una familia con Yako (mensajería o panel web). */

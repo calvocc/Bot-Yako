@@ -2,6 +2,7 @@ import { ForbiddenException } from '@nestjs/common';
 import type { ComprobantesService } from '../cobros/comprobantes.service';
 import type { AutorizacionesService } from '../retencion/autorizaciones.service';
 import type { EncuestasService } from '../retencion/encuestas.service';
+import type { AccesosJugadorService } from './accesos-jugador.service';
 import type { ComunicadosService } from './comunicados.service';
 import { FamiliaController } from './familia.controller';
 import type { FamiliaService } from './familia.service';
@@ -44,6 +45,7 @@ describe('FamiliaController (retención y autorizaciones 3B)', () => {
       responderEncuestaSalida,
     } as unknown as EncuestasService,
     {} as unknown as PartidosPanelService,
+    {} as unknown as AccesosJugadorService,
   );
 
   beforeEach(() => {

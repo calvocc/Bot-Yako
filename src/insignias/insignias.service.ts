@@ -33,7 +33,7 @@ import {
 } from '../db/schema';
 import { EntrenamientosService } from '../entrenamientos/entrenamientos.service';
 import { AmbitoService, type DatosAmbito } from '../estadisticas/ambito';
-import { esDestacable, RATIO_MINIMO_VALLA_INVICTA, type NotaJugador } from '../eventos/puntaje';
+import { esDestacable, RATIO_MINIMO_VALLA_INVICTA, tuvoJugadas } from '../eventos/puntaje';
 import { hoyLocal } from '../partidos/fechas';
 import type { Partido } from '../partidos/partido.mapper';
 import { AutorizacionesService } from '../retencion/autorizaciones.service';
@@ -967,27 +967,6 @@ function compararFilas(a: FilaCalculada, b: FilaCalculada): number {
 /** Tope de minutos que cuentan: un reloj olvidado corriendo no regala puntos. */
 function minutosReglamentarios(partido: Partido): number {
   return partido.cantidadTiempos * partido.minutosPorTiempo;
-}
-
-/** Hizo algo en la cancha; las tarjetas no cuentan, se pueden ver en el banco. */
-function tuvoJugadas(n: NotaJugador): boolean {
-  return [
-    n.goles,
-    n.asistencias,
-    n.autogoles,
-    n.recuperaciones,
-    n.rechazos,
-    n.bloqueos,
-    n.salidasCentro,
-    n.regates,
-    n.tirosAlArco,
-    n.tirosAfuera,
-    n.pases,
-    n.faltasRecibidas,
-    n.faltasCometidas,
-    n.atajadas,
-    n.penalesAtajados,
-  ].some((veces) => veces > 0);
 }
 
 function partidosPorJugador(

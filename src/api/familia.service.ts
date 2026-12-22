@@ -32,6 +32,7 @@ import {
 import { EntrenamientosService } from '../entrenamientos/entrenamientos.service';
 import { AmbitoService } from '../estadisticas/ambito';
 import { temporadaActual } from '../estadisticas/estadisticas.service';
+import type { Posicion } from '../jugadores/posicion';
 import { hoyLocal } from '../partidos/fechas';
 import { AutorizacionesService } from '../retencion/autorizaciones.service';
 import { EncuestasService } from '../retencion/encuestas.service';
@@ -104,6 +105,27 @@ export interface PagosHijoFamilia {
     concepto: string;
     anio: number;
     mes: number;
+  }[];
+}
+
+/** Un niño con sus fichas activas, una por equipo. */
+export interface NinoConFichas {
+  personaId: string;
+  nombre: string;
+  estado: 'activo' | 'inactivo' | 'archivado';
+  academiaId: string;
+  academiaNombre: string;
+  fechaNacimiento: string | null;
+  fotoUrl: string | null;
+  fotoAutorizadaEn: Date | null;
+  equipos: { id: string; nombre: string }[];
+  fichas: {
+    personaId: string | null;
+    jugadorId: string;
+    equipoId: string;
+    equipoNombre: string;
+    dorsal: number | null;
+    posicion: Posicion | null;
   }[];
 }
 
@@ -606,7 +628,12 @@ export class FamiliaService {
       throw new ForbiddenException('No tienes acceso a esta foto');
     }
 
-    const clave = extraerClaveR2(persona.fotoUrl);
+    return this.leerFoto(persona.fotoUrl);
+  }
+
+  /** Los bytes de una foto guardada en R2. Quien llama ya validó el permiso. */
+  async leerFoto(fotoUrl: string | null): Promise<ObjetoR2> {
+    const clave = extraerClaveR2(fotoUrl);
     if (!clave || !this.r2?.activo) {
       throw new NotFoundException('Foto no encontrada');
     }
@@ -676,6 +703,18 @@ export class FamiliaService {
       ]),
     ].filter((id) => !personaFiltro || id === personaFiltro);
 
+    return this.cargarNinos(ids, incluirInactivos);
+  }
+
+  /** El niño con sus equipos, para su propia vista; `null` si ya no está activo. */
+  async ninoActivo(personaId: string): Promise<NinoConFichas | null> {
+    return (await this.cargarNinos([personaId], false))[0] ?? null;
+  }
+
+  private async cargarNinos(
+    ids: readonly string[],
+    incluirInactivos: boolean,
+  ): Promise<NinoConFichas[]> {
     if (ids.length === 0) return [];
 
     const filasPersonas = await this.db.db
@@ -693,7 +732,7 @@ export class FamiliaService {
       .innerJoin(academias, eq(academias.id, personas.academiaId))
       .where(
         and(
-          inArray(personas.id, ids),
+          inArray(personas.id, [...ids]),
           incluirInactivos
             ? inArray(personas.estado, ['activo', 'inactivo'])
             : eq(personas.estado, 'activo'),

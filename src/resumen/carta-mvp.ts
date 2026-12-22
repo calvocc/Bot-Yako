@@ -126,80 +126,62 @@ function cargarRutasFuentesTtf(): string[] {
   return rutasFuentesTtfCache;
 }
 
-function rotuloSegunCantidad(valor: number, singular: string, plural: string): string {
-  return valor === 1 ? singular : plural;
+/**
+ * Las jugadas que se pueden destacar de un jugador. Pondera por impacto
+ * deportivo para que goles, asistencias, penales atajados o atajadas clave
+ * nunca queden ocultos detrás de conteos más numerosos (como pases).
+ */
+const JUGADAS_DESTACABLES = [
+  { campo: 'goles', singular: 'Gol', plural: 'Goles', peso: 20 },
+  { campo: 'asistencias', singular: 'Asistencia', plural: 'Asistencias', peso: 15 },
+  { campo: 'penalesAtajados', singular: 'Pen. atajado', plural: 'Pen. atajados', peso: 22 },
+  { campo: 'atajadas', singular: 'Atajada', plural: 'Atajadas', peso: 6 },
+  { campo: 'bloqueos', singular: 'Bloqueo', plural: 'Bloqueos', peso: 4.5 },
+  { campo: 'salidasCentro', singular: 'Salida', plural: 'Salidas', peso: 4.5 },
+  { campo: 'recuperaciones', singular: 'Recuperación', plural: 'Recuperaciones', peso: 3.5 },
+  { campo: 'tirosAlArco', singular: 'Tiro al arco', plural: 'Tiros al arco', peso: 2.5 },
+  { campo: 'regates', singular: 'Regate', plural: 'Regates', peso: 2.2 },
+  { campo: 'rechazos', singular: 'Rechazo', plural: 'Rechazos', peso: 2.0 },
+  { campo: 'pases', singular: 'Pase', plural: 'Pases', peso: 0.9 },
+  { campo: 'faltasRecibidas', singular: 'Falta recib.', plural: 'Faltas recib.', peso: 1.5 },
+] as const;
+
+export type CampoDestacable = (typeof JUGADAS_DESTACABLES)[number]['campo'];
+
+export interface JugadaDestacada {
+  campo: CampoDestacable;
+  /** "Gol" o "Goles", según la cantidad. */
+  nombre: string;
+  valor: number;
+}
+
+/**
+ * Lo que hizo, de lo más a lo menos destacado; lo que no hizo no viene. Sirve
+ * para un partido y para la suma de la temporada. A igual impacto y cantidad
+ * gana la que está antes en `JUGADAS_DESTACABLES`.
+ */
+export function jugadasDestacadas(
+  conteos: Readonly<Record<CampoDestacable, number>>,
+): JugadaDestacada[] {
+  return JUGADAS_DESTACABLES.map((j) => ({ ...j, valor: conteos[j.campo] }))
+    .filter((j) => j.valor > 0)
+    .sort((a, b) => b.valor * b.peso - a.valor * a.peso || b.valor - a.valor)
+    .map(({ campo, singular, plural, valor }) => ({
+      campo,
+      nombre: valor === 1 ? singular : plural,
+      valor,
+    }));
 }
 
 /**
  * Selecciona las 4 estadísticas más destacadas del partido para la grilla 2×2
- * de la Carta MVP. Pondera por impacto deportivo para que goles, asistencias,
- * penales atajados o atajadas clave nunca queden ocultos detrás de conteos más
- * numerosos (como pases), y cuando no hay goles/asistencias ordena por las
- * cifras más altas del partido.
+ * de la Carta MVP (`jugadasDestacadas`) y completa con minutos y con las
+ * propias de su posición si hizo menos de cuatro cosas.
  */
 export function estadisticasDestacadasMvp(mvp: NotaJugador): EstadisticaCartaMvp[] {
-  const candidatas: {
-    singular: string;
-    plural: string;
-    valor: number;
-    peso: number;
-    prioridad: number;
-  }[] = [
-    { singular: 'GOL', plural: 'GOLES', valor: mvp.goles, peso: 20, prioridad: 12 },
-    {
-      singular: 'ASISTENCIA',
-      plural: 'ASISTENCIAS',
-      valor: mvp.asistencias,
-      peso: 15,
-      prioridad: 11,
-    },
-    {
-      singular: 'PEN. ATAJADO',
-      plural: 'PEN. ATAJADOS',
-      valor: mvp.penalesAtajados,
-      peso: 22,
-      prioridad: 10,
-    },
-    { singular: 'ATAJADA', plural: 'ATAJADAS', valor: mvp.atajadas, peso: 6, prioridad: 9 },
-    { singular: 'BLOQUEO', plural: 'BLOQUEOS', valor: mvp.bloqueos, peso: 4.5, prioridad: 8 },
-    { singular: 'SALIDA', plural: 'SALIDAS', valor: mvp.salidasCentro, peso: 4.5, prioridad: 7 },
-    {
-      singular: 'RECUPERACIÓN',
-      plural: 'RECUPERACIONES',
-      valor: mvp.recuperaciones,
-      peso: 3.5,
-      prioridad: 6,
-    },
-    {
-      singular: 'TIRO AL ARCO',
-      plural: 'TIROS AL ARCO',
-      valor: mvp.tirosAlArco,
-      peso: 2.5,
-      prioridad: 5,
-    },
-    { singular: 'REGATE', plural: 'REGATES', valor: mvp.regates, peso: 2.2, prioridad: 4 },
-    { singular: 'RECHAZO', plural: 'RECHAZOS', valor: mvp.rechazos, peso: 2.0, prioridad: 3 },
-    { singular: 'PASE', plural: 'PASES', valor: mvp.pases, peso: 0.9, prioridad: 2 },
-    {
-      singular: 'FALTA RECIB.',
-      plural: 'FALTAS RECIB.',
-      valor: mvp.faltasRecibidas,
-      peso: 1.5,
-      prioridad: 1,
-    },
-  ];
-
-  const positivas = candidatas
-    .filter((c) => c.valor > 0)
-    .sort(
-      (a, b) =>
-        b.valor * b.peso - a.valor * a.peso || b.valor - a.valor || b.prioridad - a.prioridad,
-    )
+  const positivas: EstadisticaCartaMvp[] = jugadasDestacadas(mvp)
     .slice(0, 4)
-    .map((c) => ({
-      rotulo: rotuloSegunCantidad(c.valor, c.singular, c.plural),
-      valor: String(c.valor),
-    }));
+    .map((j) => ({ rotulo: j.nombre.toLocaleUpperCase('es'), valor: String(j.valor) }));
 
   if (positivas.length < 4 && mvp.minutos > 0) {
     positivas.push({ rotulo: 'MINUTOS', valor: `${mvp.minutos}'` });

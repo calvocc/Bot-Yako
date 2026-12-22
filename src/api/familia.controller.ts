@@ -2,9 +2,12 @@ import {
   Body,
   ConflictException,
   Controller,
+  Delete,
   ForbiddenException,
   Get,
   Headers,
+  HttpCode,
+  HttpStatus,
   NotFoundException,
   Optional,
   Param,
@@ -26,11 +29,13 @@ import { AutorizacionesService } from '../retencion/autorizaciones.service';
 import { EncuestasService } from '../retencion/encuestas.service';
 import { AcademiaInvitadaService } from '../torneos/invitada.service';
 import { TorneoPublicoService } from '../torneos/publico.service';
+import { AccesosJugadorService } from './accesos-jugador.service';
 import { AutenticadoGuard, Sesion } from './autenticado.guard';
 import { ComunicadosService } from './comunicados.service';
 import {
   ActualizarAutorizacionFamiliaDto,
   ActualizarFotoDto,
+  DarAccesoJugadorDto,
   ResponderEncuestaSalidaDto,
   ResponderPreguntaFamiliaDto,
   TemporadaQuery,
@@ -101,6 +106,7 @@ export class FamiliaController {
     private readonly autorizaciones: AutorizacionesService,
     private readonly encuestas: EncuestasService,
     private readonly partidosPanel: PartidosPanelService,
+    private readonly accesosJugador: AccesosJugadorService,
     @Optional() private readonly invitada?: AcademiaInvitadaService,
     @Optional() private readonly torneosPublico?: TorneoPublicoService,
   ) {}
@@ -180,6 +186,42 @@ export class FamiliaController {
 
     const contenido = await leerCuerpoBinario(req, MAX_BYTES_FOTO);
     return this.familia.subirFotoArchivo(usuarioId, personaId, contenido, autorizado);
+  }
+
+  /** Si el hijo puede entrar a su propia vista y en qué aparatos está conectado. */
+  @Get('hijos/:personaId/acceso-jugador')
+  async accesoJugador(@Sesion() sesion: SesionActiva, @Param('personaId', uuid) personaId: string) {
+    return this.accesosJugador.estado(padre(sesion), personaId);
+  }
+
+  /** Autoriza (Ley 1581) y saca un enlace de un solo uso para el hijo. */
+  @Post('hijos/:personaId/acceso-jugador')
+  async darAccesoJugador(
+    @Sesion() sesion: SesionActiva,
+    @Param('personaId', uuid) personaId: string,
+    @Body() cuerpo: DarAccesoJugadorDto,
+  ) {
+    return this.accesosJugador.crear(padre(sesion), personaId, cuerpo.autorizado);
+  }
+
+  /** Quita todos los aparatos y revoca la autorización. */
+  @Delete('hijos/:personaId/acceso-jugador')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async quitarAccesoJugador(
+    @Sesion() sesion: SesionActiva,
+    @Param('personaId', uuid) personaId: string,
+  ): Promise<void> {
+    await this.accesosJugador.quitarTodo(padre(sesion), personaId);
+  }
+
+  @Delete('hijos/:personaId/acceso-jugador/:accesoId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async quitarAparatoJugador(
+    @Sesion() sesion: SesionActiva,
+    @Param('personaId', uuid) personaId: string,
+    @Param('accesoId', uuid) accesoId: string,
+  ): Promise<void> {
+    await this.accesosJugador.quitarAparato(padre(sesion), personaId, accesoId);
   }
 
   @Get('pagos')

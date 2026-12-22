@@ -93,12 +93,20 @@ export function urlFotoParaPanel(
   personaId: string,
   fotoUrl: string | null | undefined,
 ): string | null {
+  return rutaDeFoto(`/api/fotos/${personaId}`, fotoUrl);
+}
+
+/** La foto en la vista del niño: la misma idea, con una ruta que no lleva su id. */
+export function urlFotoParaJugador(fotoUrl: string | null | undefined): string | null {
+  return rutaDeFoto('/api/jugador/foto', fotoUrl);
+}
+
+function rutaDeFoto(ruta: string, fotoUrl: string | null | undefined): string | null {
   if (!fotoUrl) return null;
   const clave = extraerClaveR2(fotoUrl);
-  if (clave) {
-    const segmento = clave.split('/').pop() ?? '';
-    const version = segmento.split('.')[0]?.slice(0, 12) || '1';
-    return `/api/fotos/${personaId}?v=${encodeURIComponent(version)}`;
-  }
-  return fotoUrl;
+  if (!clave) return fotoUrl;
+
+  const segmento = clave.split('/').pop() ?? '';
+  const version = segmento.split('.')[0]?.slice(0, 12) || '1';
+  return `${ruta}?v=${encodeURIComponent(version)}`;
 }

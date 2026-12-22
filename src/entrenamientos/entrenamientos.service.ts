@@ -1,6 +1,6 @@
 import { condicionJugadorVisible } from '../jugadores/visibilidad';
 import { Injectable, Optional } from '@nestjs/common';
-import { and, desc, eq, gte, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import { EventosDominio } from '../core/eventos-dominio/eventos-dominio.service';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import {
@@ -206,6 +206,28 @@ export class EntrenamientosService {
     }
 
     return null; // Defensivo: no debería alcanzarse con `dias` no vacío.
+  }
+
+  /**
+   * Las fechas en que el equipo entrena desde hoy y por `dias` días: las de
+   * sus reglas recurrentes activas y las sesiones puntuales ya creadas.
+   */
+  async proximasFechas(
+    equipoId: string,
+    dias: number,
+    hoy: string = hoyLocal(),
+  ): Promise<string[]> {
+    const ventana = Array.from({ length: dias }, (_, i) => sumarDias(hoy, i));
+    const [diasSemana, puntuales] = await Promise.all([
+      this.diasRecurrentes(equipoId),
+      this.db.db
+        .select({ fecha: entrenamientos.fecha })
+        .from(entrenamientos)
+        .where(and(eq(entrenamientos.equipoId, equipoId), inArray(entrenamientos.fecha, ventana))),
+    ]);
+    const creadas = new Set(puntuales.map((p) => p.fecha));
+
+    return ventana.filter((f) => creadas.has(f) || diasSemana.includes(diaSemanaDe(f)));
   }
 
   /** Sesiones de un equipo sin asistencia tomada todavía, más recientes primero. */

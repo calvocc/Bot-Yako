@@ -4,7 +4,9 @@ import {
   armarPartidoPanel,
   clasificarPartidos,
   competenciasDeLista,
+  lineaDeJugador,
   recortarFichaParaFamilia,
+  recortarFichaParaJugador,
   resultadoDe,
   type PartidoPanel,
   type TorneoDelPartido,
@@ -320,5 +322,92 @@ describe('recortarFichaParaFamilia', () => {
   it('la figura se marca si es el hijo; sin jugar, la línea es nula', () => {
     expect(recortarFichaParaFamilia(ficha, new Set(['j-Jacob'])).hijo?.figura).toBe(true);
     expect(recortarFichaParaFamilia(ficha, new Set(['j-Otro'])).hijo).toBeNull();
+  });
+});
+
+describe('vista del jugador', () => {
+  const minutos = new Map([
+    ['j-Jacob', 50],
+    ['j-Andrés', 30],
+  ]);
+  const ficha = armarFichaPartido({
+    partido: partido(),
+    cantidadTiempos: 2,
+    minutosPorTiempo: 25,
+    eventos: EVENTOS_PARTIDO,
+    notas: NOTAS_PARTIDO,
+    minutoFinal: 50,
+    minutos,
+  });
+  const para = (id: string) => {
+    const ids = new Set([id]);
+    return recortarFichaParaJugador(
+      ficha,
+      lineaDeJugador({ notas: NOTAS_PARTIDO, minutos }, ids),
+      ids,
+    );
+  };
+
+  it('trae lo suyo y los goles sin decir quién hizo los de sus compañeros', () => {
+    const suya = para('j-Andrés');
+
+    expect(suya.yo).toEqual(
+      expect.objectContaining({ jugo: true, minutos: 30, nota: 7.4, goles: 1, figura: false }),
+    );
+    expect(suya.yo.jugadas[0]).toEqual({ campo: 'goles', nombre: 'Gol', valor: 1 });
+    expect(suya.goles.filter((g) => g.mio).map((g) => g.texto)).toEqual(['Gol tuyo']);
+    expect(suya.goles.find((g) => !g.propio)?.texto).toBe('Gol del rival');
+
+    const texto = JSON.stringify(suya);
+    expect(texto).not.toContain('Jacob');
+    expect(texto).not.toContain('j-');
+  });
+
+  it('«con pase tuyo» solo cuando hay un único gol posible en ese minuto', () => {
+    const base = {
+      ...ficha,
+      goles: [
+        { minuto: 8, tiempo: 1, propio: true, texto: '#9 Otro', jugadorId: 'j-Otro' },
+        { minuto: 20, tiempo: 1, propio: true, texto: '#9 Otro', jugadorId: 'j-Otro' },
+        { minuto: 20, tiempo: 1, propio: true, texto: '#9 Otro', jugadorId: 'j-Otro' },
+      ],
+      eventos: [8, 20].map((minuto) => ({
+        minuto,
+        tiempo: 1,
+        tipo: 'asistencia' as const,
+        texto: '#7 Yo',
+        entra: null,
+        jugadorId: 'j-Yo',
+        entraId: null,
+      })),
+    };
+    const ids = new Set(['j-Yo']);
+    const linea = lineaDeJugador({ notas: [], minutos: new Map() }, ids);
+
+    expect(recortarFichaParaJugador(base, linea, ids).goles.map((g) => g.texto)).toEqual([
+      'Gol del equipo, con pase tuyo',
+      'Gol del equipo',
+      'Gol del equipo',
+    ]);
+  });
+
+  it('sin convocatoria, o en el banco sin entrar, es «no jugaste» y sin nota', () => {
+    expect(para('j-Otro').yo).toEqual(expect.objectContaining({ jugo: false, nota: null }));
+
+    const banco = {
+      ...NOTAS_PARTIDO[0],
+      ...Object.fromEntries(
+        Object.entries(NOTAS_PARTIDO[0])
+          .filter(([, v]) => typeof v === 'number')
+          .map(([k]) => [k, 0]),
+      ),
+      jugadorId: 'j-Banco',
+      amarillas: 1,
+    };
+    const ids = new Set(['j-Banco']);
+    expect(lineaDeJugador({ notas: [banco], minutos }, ids).jugo).toBe(false);
+    // Sin reloj no hay cómo saberlo: si tiene nota, jugó.
+    const sinReloj = lineaDeJugador({ notas: [banco], minutos: new Map() }, ids);
+    expect(sinReloj).toEqual(expect.objectContaining({ jugo: true, minutos: null }));
   });
 });

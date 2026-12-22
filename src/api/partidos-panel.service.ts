@@ -15,12 +15,15 @@ import {
   armarPartidoPanel,
   clasificarPartidos,
   competenciasDeLista,
+  lineaDeJugador,
   recortarFichaParaFamilia,
+  recortarFichaParaJugador,
   type BalancePartidos,
   type CompetenciaDeLista,
   type EstadoPartidoPanel,
   type FichaPartido,
   type FichaPartidoFamilia,
+  type FichaPartidoJugador,
   type PartidoPanel,
 } from './partidos-panel';
 
@@ -216,6 +219,24 @@ export class PartidosPanelService {
     });
 
     return recortarFichaParaFamilia(ficha, jugadorIds);
+  }
+
+  /** Vista del jugador: lo suyo en un partido de su equipo, sin otros niños. */
+  async fichaDeJugador(
+    equipoIds: readonly string[],
+    jugadorIds: ReadonlySet<string>,
+    partidoId: string,
+  ): Promise<FichaPartidoJugador> {
+    const { fila, partido } = await this.jugadoDe(equipoIds, partidoId);
+    const datos = await this.resumen.datosDelPartido(partido);
+    const ficha = armarFichaPartido({
+      partido: fila,
+      cantidadTiempos: partido.cantidadTiempos,
+      minutosPorTiempo: partido.minutosPorTiempo,
+      ...datos,
+    });
+
+    return recortarFichaParaJugador(ficha, lineaDeJugador(datos, jugadorIds), jugadorIds);
   }
 
   /** El partido, si es de uno de esos equipos y ya empezó; si no, 404. */
