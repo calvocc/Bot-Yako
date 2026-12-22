@@ -111,6 +111,10 @@ export const autorizacionesAcudiente = pgTable(
     versionTexto: text('version_texto').notNull().default('v1'),
     otorgadaEn: timestamp('otorgada_en', { withTimezone: true }).notNull().defaultNow(),
     revocadaEn: timestamp('revocada_en', { withTimezone: true }),
+    /** Quién de la academia la registró en la matrícula; null = la dio la familia. */
+    registradaPor: uuid('registrada_por').references(() => usuarios.id, { onDelete: 'set null' }),
+    /** El acudiente que firmó en papel, cuando la registró la academia. */
+    firmadaPor: text('firmada_por'),
   },
   (t) => [
     index('idx_autorizaciones_acudiente_persona').on(t.academiaId, t.personaId, t.tipo),

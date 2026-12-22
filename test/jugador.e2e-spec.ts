@@ -352,7 +352,7 @@ describe('Vista del jugador (e2e)', () => {
       }
       // Si esto baja, la prueba dejó de mirar las rutas.
       expect(conSesion.length).toBeGreaterThan(120);
-      expect(suyas.length).toBe(8);
+      expect(suyas.length).toBe(12);
 
       const abiertas: string[] = [];
       for (const r of conSesion) {

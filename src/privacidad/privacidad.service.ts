@@ -25,7 +25,10 @@ import {
   insigniasLogros,
   insigniasNiveles,
   jugadores,
+  partidos,
   personas,
+  publicaciones,
+  reacciones,
   respuestasFamilia,
   solicitudesPrivacidad,
   usuarios,
@@ -87,6 +90,7 @@ export interface ExportacionDatosFamilia {
     nombre: string;
     creadoEn: string;
     canales: { canal: string; creadoEn: string }[];
+    reaccionesMuro: { tipo: string; creadoEn: string }[];
   };
   hijos: {
     personaId: string;
@@ -114,7 +118,14 @@ export interface ExportacionDatosFamilia {
       versionTexto: string;
       otorgadaEn: string;
       revocadaEn: string | null;
+      /** El acudiente que la firmó en papel, si la registró la academia. */
+      firmadaPor: string | null;
     }[];
+    /** Lo que el muro del equipo publicó de él y sus reacciones. */
+    muro: {
+      publicaciones: { tipo: string; fecha: string; rival: string | null; oculta: boolean }[];
+      reacciones: { tipo: string; creadoEn: string }[];
+    };
     /** Aparatos con los que el niño entró a su propia vista. */
     accesosJugador: {
       dispositivo: string | null;
@@ -145,6 +156,11 @@ export interface ExportacionDatosFamilia {
   solicitudesPrivacidad: SolicitudPrivacidadVista[];
 }
 
+const vistaReaccion = (r: { tipo: string; creadoEn: Date }) => ({
+  tipo: r.tipo,
+  creadoEn: r.creadoEn.toISOString(),
+});
+
 @Injectable()
 export class PrivacidadService {
   constructor(
@@ -168,13 +184,18 @@ export class PrivacidadService {
 
     if (!usuarioRow) throw new NotFoundException('Usuario no encontrado');
 
-    const [canales, hijosBase, solicitudes] = await Promise.all([
+    const [canales, hijosBase, solicitudes, misReacciones] = await Promise.all([
       this.db.db
         .select({ canal: identidadesUsuario.canal, creadoEn: identidadesUsuario.creadoEn })
         .from(identidadesUsuario)
         .where(eq(identidadesUsuario.usuarioId, usuarioId)),
       this.autorizaciones.hijosDelUsuario(usuarioId),
       this.listarSolicitudesUsuario(usuarioId),
+      this.db.db
+        .select({ tipo: reacciones.tipo, creadoEn: reacciones.creadoEn })
+        .from(reacciones)
+        .where(eq(reacciones.usuarioId, usuarioId))
+        .orderBy(desc(reacciones.creadoEn)),
     ]);
 
     const personaIds = hijosBase.map((h) => h.personaId);
@@ -186,6 +207,8 @@ export class PrivacidadService {
       cuentasRows,
       respuestasRows,
       accesosRows,
+      publicacionesRows,
+      reaccionesRows,
     ] =
       personaIds.length > 0
         ? await Promise.all([
@@ -231,6 +254,7 @@ export class PrivacidadService {
                 versionTexto: autorizacionesAcudiente.versionTexto,
                 otorgadaEn: autorizacionesAcudiente.otorgadaEn,
                 revocadaEn: autorizacionesAcudiente.revocadaEn,
+                firmadaPor: autorizacionesAcudiente.firmadaPor,
               })
               .from(autorizacionesAcudiente)
               .where(inArray(autorizacionesAcudiente.personaId, personaIds))
@@ -271,8 +295,30 @@ export class PrivacidadService {
               .from(accesosJugador)
               .where(inArray(accesosJugador.personaId, personaIds))
               .orderBy(desc(accesosJugador.creadoEn)),
+            this.db.db
+              .select({
+                personaId: jugadores.personaId,
+                tipo: publicaciones.tipo,
+                fecha: publicaciones.fecha,
+                rival: partidos.rival,
+                ocultaEn: publicaciones.ocultaEn,
+              })
+              .from(publicaciones)
+              .innerJoin(jugadores, eq(jugadores.id, publicaciones.jugadorId))
+              .leftJoin(partidos, eq(partidos.id, publicaciones.partidoId))
+              .where(inArray(jugadores.personaId, personaIds))
+              .orderBy(desc(publicaciones.fecha)),
+            this.db.db
+              .select({
+                personaId: reacciones.personaId,
+                tipo: reacciones.tipo,
+                creadoEn: reacciones.creadoEn,
+              })
+              .from(reacciones)
+              .where(inArray(reacciones.personaId, personaIds))
+              .orderBy(desc(reacciones.creadoEn)),
           ])
-        : [[], [], [], [], [], [], []];
+        : [[], [], [], [], [], [], [], [], []];
 
     const jugadorIds = jugadoresRows.map((j) => j.jugadorId);
     const presentesRows =
@@ -320,6 +366,7 @@ export class PrivacidadService {
           canal: c.canal,
           creadoEn: c.creadoEn.toISOString(),
         })),
+        reaccionesMuro: misReacciones.map(vistaReaccion),
       },
       hijos: hijosBase.map((h) => {
         const persona = personaPorId.get(h.personaId);
@@ -359,7 +406,21 @@ export class PrivacidadService {
               versionTexto: a.versionTexto,
               otorgadaEn: a.otorgadaEn.toISOString(),
               revocadaEn: a.revocadaEn ? a.revocadaEn.toISOString() : null,
+              firmadaPor: a.firmadaPor,
             })),
+          muro: {
+            publicaciones: publicacionesRows
+              .filter((p) => p.personaId === h.personaId)
+              .map((p) => ({
+                tipo: p.tipo,
+                fecha: p.fecha,
+                rival: p.rival,
+                oculta: p.ocultaEn !== null,
+              })),
+            reacciones: reaccionesRows
+              .filter((r) => r.personaId === h.personaId)
+              .map(vistaReaccion),
+          },
           accesosJugador: accesosRows.flatMap((a) =>
             a.personaId === h.personaId && a.canjeadoEn
               ? [
@@ -653,10 +714,16 @@ export class PrivacidadService {
           await tx.delete(usuariosJugadores).where(inArray(usuariosJugadores.jugadorId, jids));
           await tx.delete(insigniasNiveles).where(inArray(insigniasNiveles.jugadorId, jids));
           await tx.delete(insigniasLogros).where(inArray(insigniasLogros.jugadorId, jids));
+          await tx.delete(publicaciones).where(inArray(publicaciones.jugadorId, jids));
         }
 
         await tx.delete(acudientesContacto).where(eq(acudientesContacto.personaId, pid));
         await tx.delete(accesosJugador).where(eq(accesosJugador.personaId, pid));
+        await tx.delete(reacciones).where(eq(reacciones.personaId, pid));
+        await tx
+          .update(autorizacionesAcudiente)
+          .set({ firmadaPor: null })
+          .where(eq(autorizacionesAcudiente.personaId, pid));
 
         await tx
           .update(autorizacionesAcudiente)

@@ -1,8 +1,7 @@
 # Yako — Módulo Comunidad (red social de la academia)
 
 > Primera versión: diciembre de 2026. **Ajustada el 22 de diciembre de 2026** contra lo que Yako ya tiene construido, con las decisiones del usuario (sección 15).
-> Estado: planeado, sin construir. Las entregas están en la sección 12 y en [`yako-saas-plan.md`](yako-saas-plan.md), sección 3n.
-> Lo marcado con 🔶 es una propuesta que falta confirmar.
+> Estado: entrega 1 en construcción (diseño aprobado, API hecha, falta el panel). Las demás, planeadas. Las entregas están en la sección 12 y en [`yako-saas-plan.md`](yako-saas-plan.md), sección 3n.
 > Relacionado con: [`yako-saas-producto.md`](yako-saas-producto.md) y `yako-ia-vision.md` (este último no está en el repositorio).
 
 ---
@@ -34,7 +33,7 @@ Una **red privada por equipo**, alimentada por los partidos y los niveles que ya
 | Invitar familiares                 | No                       | Sí                             | No                     | No               | No                |
 
 - **Los compañeros se ven entre sí.** Es una excepción a la regla de «cada familia y cada niño ven solo lo suyo», y vale únicamente dentro del muro. La ficha del partido sigue sin mostrar minutos ni notas de otros niños.
-- Un compañero aparece solo si tiene autorización (sección 2.1).
+- Un compañero aparece solo si tiene autorización, y solo así él y su familia ven a los demás (sección 2.1).
 - El ingreso de los jugadores **ya está desarrollado**. Hoy es de solo lectura: este módulo le agrega ver el muro, reaccionar y denunciar una foto.
 - Un usuario puede tener varios hijos en equipos distintos: ve el muro de cada uno.
 - Nadie ve en el muro pagos, comunicados, asistencia ni datos de los adultos.
@@ -47,7 +46,10 @@ Son datos de menores, así que hace falta autorización del acudiente (Ley 1581)
 - **Se puede dar de dos formas:** la academia la registra en la matrícula, o la familia la da en el panel. A quien no la tenga se le pide la primera vez que entra, explicando qué se ve y quién lo ve, incluidos faltas, tarjetas, autogoles, niveles e insignias.
 - Queda guardado quién la registró. **Lo que decida la familia manda** sobre lo que registró la academia.
 - **Sin autorización**, el partido sale sin ese niño: sus goles aparecen como «Gol del equipo» y no se publican sus niveles ni insignias. Su familia, él mismo y el cuerpo técnico sí ven lo suyo.
-- Quitarla tiene efecto inmediato en todo el muro.
+- **Quien no aparece, tampoco ve a los demás.** Sin autorización, la familia y el niño no ven el muro del equipo: solo lo propio, con el marcador de sus partidos. Aplica igual si todavía falta la autorización o si la familia dijo que no. Va por niño y por equipo: quien tiene dos hijos puede ver el muro de uno y no el del otro. El cuerpo técnico y la academia no cambian.
+- Darla o quitarla tiene efecto inmediato en todo el muro, en los dos sentidos. La API es la que lo impide, no solo la pantalla.
+- **Un niño que ya no está en el equipo o está inactivo deja de salir** ante las demás familias, aunque haya autorizado: su familia ya no tendría dónde quitarlo.
+- **Un acceso de invitado temporal** (el enlace de 1 a 7 días para ver un equipo) no entra al muro.
 - Las fotos llevan otra autorización aparte (sección 4.3).
 
 ---
@@ -84,7 +86,7 @@ Los minutos jugados, la nota y el análisis con IA quedan solo para la familia d
 - Si después de la corrección un jugador ya no tiene nada que mostrar, su publicación se oculta.
 - Si vuelve a tener eventos, reaparece la misma publicación.
 - Una corrección no envía otra notificación.
-- 🔶 Mientras el partido está reabierto, la publicación dice «En corrección» y no muestra los resúmenes.
+- Mientras el partido está reabierto, la publicación dice «En corrección» y no muestra el marcador ni los resúmenes.
 
 ### 3.4 Niveles e insignias
 
@@ -233,10 +235,11 @@ Revisado contra el esquema real (`src/db/schema/`). Rige la regla de la sección
 
 **Se agrega a lo existente**
 
-- Dos tipos en `tipo_autorizacion_acudiente`: `muro_equipo` y `foto_comunidad`. La tabla `autorizaciones_acudiente` ya guarda versión del texto, fecha y revocación, así que no se crea otra.
-- Una columna que admite nulo, `autorizaciones_acudiente.registrada_por`, para saber si la registró alguien de la academia.
+- Dos tipos en `tipo_autorizacion_acudiente`: `muro_equipo` (entrega 1) y `foto_comunidad` (entrega 2). La tabla `autorizaciones_acudiente` ya guarda versión del texto, fecha y revocación, así que no se crea otra.
+- Dos columnas que admiten nulo en `autorizaciones_acudiente`: `registrada_por` (quién de la academia la registró) y `firmada_por` (el acudiente que firmó en papel).
+- El «no» de la familia también se guarda, como un permiso ya revocado, para que la academia no lo pueda pisar.
 
-**Tablas nuevas** (propuesta; se cierra al construir cada entrega)
+**Tablas nuevas** (las de la entrega 1 ya están, en la migración `0053_comunidad_muro`; las demás se cierran al construir cada entrega)
 
 ```sql
 -- Entrega 1
@@ -339,8 +342,12 @@ create table familiares_invitados (
 1. El partido pasa a `cerrado` y avisa por `EventosDominio.alCerrarPartido`, como ya hacen los niveles y las encuestas. Comunidad va **después** de calcular los niveles.
 2. Crea las publicaciones que falten con `insert ... on conflict do nothing` sobre los índices únicos, o vuelve a mostrar las que estaban ocultas.
 3. Oculta las de jugadores que ya no tienen nada que mostrar.
-4. Notifica solo si la publicación del partido es nueva.
+4. Notifica solo si la publicación del partido es nueva (entrega 4: la entrega 1 no avisa).
 5. **La tarea diaria repasa y crea lo que falte.** Yako no tiene cola de trabajos, y un fallo al cerrar solo queda en el registro. De ahí salen también las insignias que se ganan entrenando.
+
+**La historia de 2026** la crea la tarea diaria, o la primera persona que abre el muro de un equipo. No hace falta correr nada a mano.
+
+**Quién reaccionó** lo ve solo la familia del niño. Sale el nombre del cuerpo técnico, «Familia de Mateo S.» (nunca el nombre del adulto) y el nombre corto de los compañeros. Quien deja de aparecer en el muro también sale de esa lista.
 
 **Seguridad:** las fotos van en el almacenamiento privado (R2) que ya se usa, y se entregan a través de la API, que revisa el permiso en cada consulta, no solo en la pantalla.
 
@@ -352,7 +359,7 @@ create table familiares_invitados (
 
 - Ley 1581 de 2012 y Decreto 769 de 2026 (entornos digitales para niños y adolescentes): privacidad por defecto, control parental, verificación de edad, canal de quejas y evitar diseños que generen uso compulsivo. **El contenido del decreto está por verificar con el abogado.**
 - El muro va en orden cronológico, sin algoritmo que busque retener.
-- **Para el abogado:** autorización para aparecer en el muro, incluidos faltas, tarjetas y autogoles de un menor a la vista de otras familias; si vale la que registra la academia en la matrícula; ingreso de los niños que ya está desarrollado; autorización de imagen; niños del equipo rival; acceso de invitados; tiempo de conservación de fotos retiradas y suscripción premium.
+- **Para el abogado:** autorización para aparecer en el muro, incluidos faltas, tarjetas y autogoles de un menor a la vista de otras familias; si vale la que registra la academia en la matrícula; si se puede condicionar ver el muro a autorizar que el niño aparezca (la autorización debe ser libre); ingreso de los niños que ya está desarrollado; autorización de imagen; niños del equipo rival; acceso de invitados; tiempo de conservación de fotos retiradas y suscripción premium.
 - El texto de `/privacidad` del panel dice hoy que el niño no ve datos de otros niños. **Hay que cambiarlo en la entrega 1**, y el de las fotos en la entrega 2.
 
 ---
@@ -380,7 +387,7 @@ Cada entrega lleva primero el diseño aprobado en el lienzo, luego la API y lueg
 1. Al cerrar un partido hay una publicación del equipo y máximo una por jugador.
 2. Reabrir, corregir y cerrar no crea publicaciones nuevas ni borra reacciones.
 3. Subir de nivel o ganar una insignia crea máximo una publicación por niño y por día, visible en su muro y en el del equipo.
-4. Un niño sin autorización no aparece con nombre ante otras familias, ni en partidos, ni en niveles, ni en la historia. Al quitarla, desaparece de inmediato.
+4. Un niño sin autorización no aparece con nombre ante otras familias, ni en partidos, ni en niveles, ni en la historia. Al quitarla, desaparece de inmediato. Su familia y él no ven a los demás niños, ni con el enlace directo.
 5. El muro nunca muestra minutos, notas ni puntos de otro niño.
 6. Crear la historia de 2026 no envía avisos ni cambia ninguna fila existente, y repetirla no duplica nada.
 7. No existe forma de subir una foto sin partido.
@@ -421,7 +428,7 @@ Equipo 2015 Azul, 4 a 6 semanas.
 6. Máximo 6 invitados por jugador, y la regla de reincidencia de la sección 4.4.
 7. La academia no sube fotos por ahora.
 8. Los niveles y las insignias se publican solos en el muro del niño y en el del equipo.
-9. La autorización la registra la academia en la matrícula o la da la familia al entrar.
+9. La autorización la registra la academia en la matrícula o la da la familia al entrar. Quien no autoriza tampoco ve a los demás niños.
 10. El muro arranca con la historia de 2026, sin avisos.
 11. El perfil que viaja con el niño es la entrega 5.
 

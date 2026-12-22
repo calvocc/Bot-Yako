@@ -203,6 +203,17 @@ export class PartidosPanelService {
     return { temporada, temporadasDisponibles, ...clasificarPartidos(lista, hoy) };
   }
 
+  /** Esos partidos de un equipo, para el muro. */
+  async porIds(equipoId: string, partidoIds: readonly string[]): Promise<PartidoPanel[]> {
+    if (partidoIds.length === 0) return [];
+    const ids = sql.join(
+      partidoIds.map((id) => sql`${id}::uuid`),
+      sql`, `,
+    );
+
+    return this.listar([equipoId], sql`p.id in (${ids})`);
+  }
+
   /** Portal de padres: la ficha recortada (sin otros niños) de un partido del equipo del hijo. */
   async fichaDeHijo(
     equipoIds: readonly string[],

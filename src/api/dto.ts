@@ -18,8 +18,11 @@ import {
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
+import { tipoReaccionEnum } from '../db/schema';
 import { MAX_DIAS_INVITADO, MIN_DIAS_INVITADO } from './invitados.service';
 import { MAX_ACUDIENTES } from './panel.service';
+
+export type TipoReaccion = (typeof tipoReaccionEnum.enumValues)[number];
 
 /** Recorta espacios antes de validar: "   " queda vacío y no pasa `Length(1, …)`. */
 const Recortar = () =>
@@ -465,6 +468,39 @@ export class ActualizarAutorizacionFamiliaDto {
 export class NombreEnEquipoDto {
   @IsBoolean()
   visible!: boolean;
+}
+
+/** Página del muro: las publicaciones anteriores a esta. */
+export class MuroQuery {
+  @IsOptional()
+  @IsUUID()
+  antesDe?: string;
+}
+
+export class ReaccionDto {
+  /** `null` quita la reacción. */
+  @ValidateIf((dto: ReaccionDto) => dto.tipo !== null)
+  @IsIn(tipoReaccionEnum.enumValues)
+  tipo!: TipoReaccion | null;
+}
+
+export class AutorizarMuroDto {
+  @IsBoolean()
+  autorizado!: boolean;
+}
+
+/** La autorización que el acudiente ya firmó en la matrícula. */
+export class RegistrarAutorizacionMuroDto {
+  @Recortar()
+  @IsString()
+  @Length(3, 120)
+  firmadaPor!: string;
+
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'La fecha va como aaaa-mm-dd' })
+  fechaFirma!: string;
+
+  @Equals(true, { message: 'Confirma que tienes la autorización firmada' })
+  confirmado!: boolean;
 }
 
 export class UmbralesInsigniasDto {

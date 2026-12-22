@@ -175,6 +175,7 @@ export const tipoAutorizacionAcudienteEnum = pgEnum('tipo_autorizacion_acudiente
   'foto_menor',
   'nombre_en_equipo',
   'acceso_jugador',
+  'muro_equipo',
 ]);
 
 /** Canal por el cual interactúa una familia con Yako (mensajería o panel web). */
@@ -265,3 +266,13 @@ export const medioPagoPersonalEnum = pgEnum('medio_pago_personal', [
 
 /** Tipo de ajuste puntual en una liquidación de personal (bono o descuento). */
 export const tipoAjusteLiquidacionEnum = pgEnum('tipo_ajuste_liquidacion', ['bono', 'descuento']);
+
+/** Lo que Yako publica solo en el muro del equipo (Comunidad). */
+export const tipoPublicacionEnum = pgEnum('tipo_publicacion', [
+  'partido',
+  'jugador_partido',
+  'jugador_logros',
+]);
+
+/** Reacciones del muro, sin conteo: 👏 ⚽ 💪 ❤️. */
+export const tipoReaccionEnum = pgEnum('tipo_reaccion', ['aplauso', 'balon', 'fuerza', 'corazon']);
