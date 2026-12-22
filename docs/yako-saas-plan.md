@@ -728,7 +728,7 @@ Cada una lleva diseño aprobado en el lienzo, luego API y luego panel, un PR por
 - **Rutas de la familia:** `GET` y `POST /familia/hijos/:personaId/familiares`, `POST …/:invitadoId/enlace` y `DELETE …/:invitadoId`.
 - **Rutas de la academia:** `GET /equipos/:equipoId/muro/familiares` (la ve quien ve el equipo) y `POST /academias/:academiaId/ninos/:personaId/familiares/:invitadoId/quitar`, con motivo y el permiso `ninos_editar`.
 - **Rutas del familiar:** `POST /auth/familiar/vista` y `POST /auth/familiar` para entrar, y `/familiar/yo`, `/familiar/equipos/:equipoId/muro`, `/familiar/partidos/:partidoId/fotos`, `/familiar/fotos/:fotoId` y `/familiar/salir`. Su token no sirve en ninguna otra ruta. Un 401 trae `causa`: `retirado` o `vencido`.
-- **Privacidad:** salen al exportar los datos, se borran al anonimizar al niño y pasan a la ficha que queda al fusionar duplicados.
+- **Privacidad:** salen al exportar los datos, se borran al anonimizar al niño y pasan a la ficha que queda al fusionar duplicados, junto con los acudientes del niño.
 
 ### Antes del piloto
 

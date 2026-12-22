@@ -188,6 +188,7 @@ Perfil del equipo → Partidos → partido → pestaña **Fotos**. En la lista, 
 - **Con dos nietos** usa un enlace por niño y cambia de uno a otro en la misma pantalla.
 - **Si lo quita la academia**, dice el motivo: lo ve la familia durante 30 días, el familiar no. Puede quitarlo aunque esté en solo lectura por no pagar.
 - **Al entrar se compromete** a no reenviar ni publicar las fotos. Queda guardada la fecha y la versión del texto.
+- **Una denuncia por foto entre los familiares de un niño**, aunque después quiten a uno e inviten a otro. Así no se vuelve a ocultar una foto que la academia ya revisó.
 - **Responde quien lo invitó:** si deja de ser acudiente del niño o le bloquean la cuenta por un caso grave, el acceso se corta. Otro acudiente lo recupera sacando un enlace nuevo.
 
 ### 6.2 Versión premium (más adelante)

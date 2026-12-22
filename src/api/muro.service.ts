@@ -155,8 +155,9 @@ export class MuroService {
     return {
       ...this.encabezado(ctx),
       ...pagina,
-      // El muro vacío dice cuál es el próximo partido.
-      proximoPartido: vacio ? (await this.partidosPanel.deHijo([equipoId])).proximo : null,
+      // El muro vacío dice cuál es el próximo partido. Si ya se juega trae el marcador.
+      proximoPartido:
+        vacio && !sinEquipo(ctx) ? (await this.partidosPanel.deHijo([equipoId])).proximo : null,
     };
   }
 

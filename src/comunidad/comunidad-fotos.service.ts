@@ -211,10 +211,17 @@ type AutorDenuncia =
   | { personaId: string; usuarioId?: undefined; invitadoId?: undefined }
   | { invitadoId: string; usuarioId?: undefined; personaId?: undefined };
 
+/**
+ * Los familiares invitados de un niño cuentan como uno solo, también los que ya
+ * quitaron: si no, bastaría con invitar a otro para volver a ocultar la foto.
+ */
 function denunciaDe(autor: AutorDenuncia): SQL {
   if (autor.usuarioId !== undefined) return eq(denunciasFoto.usuarioId, autor.usuarioId);
   if (autor.personaId !== undefined) return eq(denunciasFoto.personaId, autor.personaId);
-  return eq(denunciasFoto.invitadoId, autor.invitadoId);
+  return sql`${denunciasFoto.invitadoId} in (
+    select f.id from familiares_invitados f
+    where f.persona_id = (
+      select i.persona_id from familiares_invitados i where i.id = ${autor.invitadoId}))`;
 }
 
 interface PartidoContexto {
@@ -1438,7 +1445,11 @@ export class ComunidadFotosService {
         .where(and(eq(denunciasFoto.fotoId, foto.id), denunciaDe(entrada)))
         .limit(1);
       if (previa.length > 0) {
-        throw new ConflictException('Ya denunciaste esta foto anteriormente');
+        throw new ConflictException(
+          entrada.invitadoId
+            ? 'Un familiar de este niño ya denunció esta foto'
+            : 'Ya denunciaste esta foto anteriormente',
+        );
       }
 
       const [denuncia] = await tx

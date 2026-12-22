@@ -88,6 +88,7 @@ describe('Familiares invitados (e2e)', () => {
   let otraMamaId: string;
   let equipoId: string;
   let otroEquipoId: string;
+  let terceroId: string;
   let tomas: string;
   let mateo: string;
   let personaTomas: string;
@@ -180,6 +181,7 @@ describe('Familiares invitados (e2e)', () => {
     academiaId = (await app.get(AcademiasService).crear('Academia Familiares')).id;
     equipoId = (await equiposSvc.crear(academiaId, 'Sub-11', formato, adminId)).id;
     otroEquipoId = (await equiposSvc.crear(academiaId, 'Sub-9', formato, adminId)).id;
+    terceroId = (await equiposSvc.crear(academiaId, 'Sub-7', formato, adminId)).id;
     await db.db.insert(academiaPersonal).values({
       academiaId,
       usuarioId: entrenadorId,
@@ -505,6 +507,33 @@ describe('Familiares invitados (e2e)', () => {
       }
     });
 
+    it('con el muro apagado y vacío no se cuela el marcador del partido en juego', async () => {
+      const { sesion } = await entrar(tokenMama, personaSara);
+      const { id } = await app.get(PartidosService).crear({
+        equipoId: terceroId,
+        rival: 'Tigres',
+        fecha: hoy,
+        formato,
+        creadoPor: adminId,
+      });
+      const [ficha] = await db.db
+        .insert(jugadores)
+        .values({ equipoId: terceroId, personaId: personaSara, nombre: 'Sara Herrera' })
+        .returning({ id: jugadores.id });
+      await app.get(TiemposService).iniciarEnVivo(id, adminId, [ficha.id]);
+      const proximo = async () =>
+        ((await muroDe(sesion, terceroId)) as unknown as { proximoPartido: { id: string } | null })
+          .proximoPartido;
+      try {
+        expect(await proximo()).toBeNull();
+        await autorizar(mamaId, personaSara, true);
+        expect(await proximo()).toMatchObject({ id });
+      } finally {
+        await autorizar(mamaId, personaSara, false);
+        await db.db.update(jugadores).set({ activo: false }).where(eq(jugadores.id, ficha.id));
+      }
+    });
+
     it('si el niño cambia de equipo, lo sigue al nuevo y deja de ver el anterior', async () => {
       const { sesion } = await entrar();
       await db.db.update(jugadores).set({ activo: false }).where(eq(jugadores.id, tomas));
@@ -597,6 +626,31 @@ describe('Familiares invitados (e2e)', () => {
         denuncias: [{ denunciadaPorTipo: 'anonimizado' }],
       });
     });
+  });
+
+  it('una foto ya revisada no se vuelve a ocultar quitando e invitando a otro familiar', async () => {
+    const denunciar = (sesion: string) =>
+      post(`/familiar/fotos/${fotoMateo}/denunciar`, { motivo: 'otro' }, sesion);
+    const primera = await entrar();
+    await denunciar(primera.sesion).expect(201);
+    const [denuncia] = await db.db
+      .select({ id: denunciasFoto.id })
+      .from(denunciasFoto)
+      .where(eq(denunciasFoto.fotoId, fotoMateo));
+    await pedir(
+      'patch',
+      `/academias/${academiaId}/comunidad/denuncias/${denuncia.id}`,
+      tokenAdmin,
+      { accion: 'restaurar' },
+    ).expect(200);
+    await borrar(`${lasDe()}/${primera.id}`, tokenMama).expect(204);
+
+    const otraVez = await entrar();
+    await denunciar(otraVez.sesion).expect(409);
+    await get(`/familiar/fotos/${fotoMateo}`, otraVez.sesion).expect(200);
+    // El límite es de los familiares de ese niño: los de otro sí pueden.
+    const deMateo = await entrar(tokenOtraMama, personaMateo);
+    await denunciar(deMateo.sesion).expect(201);
   });
 
   describe('cómo se le quita', () => {
@@ -746,21 +800,39 @@ describe('Familiares invitados (e2e)', () => {
     await get(`/familiar/partidos/${ajeno}/fotos`, sesion).expect(404);
   });
 
-  it('al fusionar un niño duplicado, sus familiares pasan a la ficha que queda', async () => {
+  it('al fusionar un niño duplicado, sus acudientes y familiares pasan a la ficha que queda', async () => {
     const [dup] = await db.db
       .insert(personas)
       .values({ academiaId, nombre: 'Sara Herrera', estado: 'activo' })
       .returning({ id: personas.id });
-    await db.db.insert(acudientesContacto).values({
-      personaId: dup.id,
-      usuarioId: mamaId,
-      nombre: 'Diana Herrera',
-      celular: '+573105559999',
+    const contacto = (personaId: string, usuarioId: string | null, celular: string) => ({
+      personaId,
+      usuarioId,
+      nombre: 'Carlos Herrera',
+      celular,
     });
-    const { sesion } = await entrar(tokenMama, dup.id);
+    // El papá solo está en la duplicada; la otra mamá está en las dos, sin cuenta en la que queda.
+    await db.db
+      .insert(acudientesContacto)
+      .values([
+        contacto(dup.id, papaId, '+573105559999'),
+        contacto(dup.id, otraMamaId, '+573105558888'),
+        contacto(personaSara, null, '+573105558888'),
+      ]);
+    const { sesion } = await entrar(tokenPapa, dup.id);
+    const deOtraMama = await entrar(tokenOtraMama, dup.id);
+
     const r = await app.get(NinosService).fusionar(academiaId, personaSara, dup.id, adminId);
     expect(r.tipo).toBe('fusionado');
     await muroDe(sesion, otroEquipoId);
+    await muroDe(deOtraMama.sesion, otroEquipoId);
+    expect((await lista(tokenPapa, personaSara)).cupos).toBe(4);
+    const contactos = await db.db
+      .select({ celular: acudientesContacto.celular })
+      .from(acudientesContacto)
+      .where(eq(acudientesContacto.personaId, personaSara));
+    // Diana, Carlos y la otra mamá: el celular repetido no se duplica.
+    expect(contactos).toHaveLength(3);
   });
 
   it('salen en la exportación de datos y desaparecen al anonimizar al niño', async () => {

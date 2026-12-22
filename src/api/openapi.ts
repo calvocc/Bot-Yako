@@ -3536,7 +3536,7 @@ export function documentoOpenApi(): DocumentoOpenApi {
           }),
           responses: {
             '201': { description: 'Denuncia registrada y foto ocultada' },
-            '409': { description: 'Ya la denunció' },
+            '409': { description: 'Ya la denunció un familiar de ese niño' },
           },
         },
       },
