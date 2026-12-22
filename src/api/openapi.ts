@@ -1163,7 +1163,10 @@ export function documentoOpenApi(): DocumentoOpenApi {
           security: SEGURIDAD_SESION,
           parameters: [paramUuid('personaId'), paramUuid('equipoId'), paramUuid('publicacionId')],
           requestBody: REACCION,
-          responses: { '200': { description: 'La reacción de quien mira' } },
+          responses: {
+            '200': { description: 'La reacción de quien mira' },
+            '409': { description: 'El partido está en corrección' },
+          },
         },
       },
       '/familia/hijos/{personaId}/muro/autorizacion': {
@@ -1229,7 +1232,6 @@ export function documentoOpenApi(): DocumentoOpenApi {
           responses: {
             '200': { description: 'Primer nombre, academia, equipo y nivel' },
             '404': { description: 'El enlace venció, ya se usó o no existe' },
-            '409': { description: 'El partido está en corrección' },
           },
         },
       },
@@ -1340,7 +1342,10 @@ export function documentoOpenApi(): DocumentoOpenApi {
           security: SEGURIDAD_JUGADOR,
           parameters: [paramUuid('equipoId'), paramUuid('publicacionId')],
           requestBody: REACCION,
-          responses: { '200': { description: 'La reacción de quien mira' } },
+          responses: {
+            '200': { description: 'La reacción de quien mira' },
+            '409': { description: 'El partido está en corrección' },
+          },
         },
       },
       '/jugador/foto': {
@@ -1412,7 +1417,10 @@ export function documentoOpenApi(): DocumentoOpenApi {
           security: SEGURIDAD_SESION,
           parameters: [paramUuid('equipoId'), paramUuid('publicacionId')],
           requestBody: REACCION,
-          responses: { '200': { description: 'La reacción de quien mira' } },
+          responses: {
+            '200': { description: 'La reacción de quien mira' },
+            '409': { description: 'El partido está en corrección' },
+          },
         },
       },
       '/equipos/{equipoId}/muro/autorizaciones': {
@@ -1540,7 +1548,6 @@ export function documentoOpenApi(): DocumentoOpenApi {
             '200': { description: 'Bytes de la imagen autorizada' },
             '403': { description: 'Sin permiso para consultar la foto de este menor' },
             '404': { description: 'Foto no encontrada' },
-            '409': { description: 'El partido está en corrección' },
           },
         },
       },
