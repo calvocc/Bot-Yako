@@ -21,6 +21,8 @@ import {
   entrenamientos,
   equipos,
   identidadesUsuario,
+  insigniasLogros,
+  insigniasNiveles,
   jugadores,
   personas,
   respuestasFamilia,
@@ -29,7 +31,7 @@ import {
   usuariosJugadores,
 } from '../db/schema';
 import { NotificadorService } from '../facturacion/notificador.service';
-import { AutorizacionesService } from '../retencion/autorizaciones.service';
+import { AutorizacionesService, TIPOS_AUTORIZACION } from '../retencion/autorizaciones.service';
 import { COMANDO_AUTORIZAR_1581, compactarUuid } from '../retencion/encuestas.service';
 import {
   ETIQUETA_ESTADO_SOLICITUD,
@@ -464,24 +466,19 @@ export class PrivacidadService {
       })
       .returning();
 
-    // Si radica revocatoria total sobre un menor, aplicar efecto inmediato en autorizaciones y foto
+    // Una revocatoria sobre un menor quita de inmediato todas sus autorizaciones (y la foto)
     if (entrada.tipo === 'revocatoria' && personaId) {
-      await Promise.all([
-        this.autorizaciones.actualizarParaUsuario({
-          usuarioId: entrada.usuarioId,
-          personaId,
-          autorizado: false,
-          canal: 'panel',
-          tipo: 'datos_y_encuestas',
-        }),
-        this.autorizaciones.actualizarParaUsuario({
-          usuarioId: entrada.usuarioId,
-          personaId,
-          autorizado: false,
-          canal: 'panel',
-          tipo: 'foto_menor',
-        }),
-      ]);
+      await Promise.all(
+        TIPOS_AUTORIZACION.map((tipo) =>
+          this.autorizaciones.actualizarParaUsuario({
+            usuarioId: entrada.usuarioId,
+            personaId,
+            autorizado: false,
+            canal: 'panel',
+            tipo,
+          }),
+        ),
+      );
     }
 
     const [vista] = await this.enriquecerSolicitudes([creada]);
@@ -622,6 +619,8 @@ export class PrivacidadService {
             .where(inArray(jugadores.id, jids));
 
           await tx.delete(usuariosJugadores).where(inArray(usuariosJugadores.jugadorId, jids));
+          await tx.delete(insigniasNiveles).where(inArray(insigniasNiveles.jugadorId, jids));
+          await tx.delete(insigniasLogros).where(inArray(insigniasLogros.jugadorId, jids));
         }
 
         await tx.delete(acudientesContacto).where(eq(acudientesContacto.personaId, pid));

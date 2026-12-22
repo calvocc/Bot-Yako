@@ -446,6 +446,44 @@ export class ActualizarAutorizacionFamiliaDto {
   personaId?: string;
 }
 
+export class NombreEnEquipoDto {
+  @IsBoolean()
+  visible!: boolean;
+}
+
+export class UmbralesInsigniasDto {
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  plata!: number;
+
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  oro!: number;
+
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  platino!: number;
+
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  diamante!: number;
+}
+
+export class ConfigurarInsigniasDto {
+  @IsOptional()
+  @IsBoolean()
+  rankingActivo?: boolean;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => UmbralesInsigniasDto)
+  umbrales?: UmbralesInsigniasDto;
+}
+
 export class ResponderPreguntaFamiliaDto {
   @Recortar()
   @IsString()

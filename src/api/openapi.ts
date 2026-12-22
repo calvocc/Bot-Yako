@@ -1014,6 +1014,91 @@ export function documentoOpenApi(): DocumentoOpenApi {
           responses: { '200': { description: 'Ficha recortada del partido' } },
         },
       },
+      '/familia/hijos/{personaId}/insignias': {
+        get: {
+          summary: 'Nivel, puntos, insignias e historial del hijo en la temporada',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('personaId')],
+          responses: { '200': { description: 'Uno por equipo, el mejor nivel primero' } },
+        },
+      },
+      '/familia/hijos/{personaId}/equipos/{equipoId}/niveles': {
+        get: {
+          summary: 'Niveles del equipo del hijo: nombre corto o iniciales, sin puntos (Ley 1581)',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('personaId'), paramUuid('equipoId')],
+          responses: {
+            '200': { description: 'Lista del equipo; `activo: false` si la academia la apagó' },
+          },
+        },
+      },
+      '/familia/hijos/{personaId}/nombre-en-equipo': {
+        put: {
+          summary: 'Permite o no que las familias del equipo vean el nombre corto del hijo',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('personaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['visible'],
+            properties: { visible: { type: 'boolean' } },
+          }),
+          responses: { '200': { description: 'Permiso actualizado' } },
+        },
+      },
+      '/equipos/{equipoId}/niveles': {
+        get: {
+          summary: 'Niveles del equipo con puntos, para el staff',
+          tags: ['Insignias'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('equipoId')],
+          responses: { '200': { description: 'Jugadores del nivel más alto al más bajo' } },
+        },
+      },
+      '/academias/{academiaId}/ninos/{personaId}/insignias': {
+        get: {
+          summary: 'Nivel, puntos, insignias e historial de un niño, para el staff',
+          tags: ['Insignias'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('personaId')],
+          responses: { '200': { description: 'Uno por equipo, el mejor nivel primero' } },
+        },
+      },
+      '/academias/{academiaId}/insignias/config': {
+        get: {
+          summary: 'Umbrales de los niveles y si las familias ven la lista del equipo',
+          tags: ['Insignias'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          responses: { '200': { description: 'Configuración de insignias' } },
+        },
+        patch: {
+          summary: 'Cambia los umbrales o la lista de las familias (solo director)',
+          tags: ['Insignias'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            properties: {
+              rankingActivo: { type: 'boolean' },
+              umbrales: {
+                type: 'object',
+                description: 'Porcentajes de los puntos posibles, en orden creciente',
+                required: ['plata', 'oro', 'platino', 'diamante'],
+                properties: {
+                  plata: { type: 'integer', minimum: 1, maximum: 100 },
+                  oro: { type: 'integer', minimum: 1, maximum: 100 },
+                  platino: { type: 'integer', minimum: 1, maximum: 100 },
+                  diamante: { type: 'integer', minimum: 1, maximum: 100 },
+                },
+              },
+            },
+          }),
+          responses: { '200': { description: 'Configuración actualizada' } },
+        },
+      },
       '/familia/hijos/{personaId}/foto': {
         put: {
           summary: 'Actualiza o elimina la foto del hijo (exige autorización del padre)',

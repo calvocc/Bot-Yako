@@ -8,6 +8,8 @@ export interface EventoAsistenciaGuardada {
 export interface EventoPartidoCerrado {
   partidoId: string;
   equipoId: string;
+  /** Líneas que un oyente quiere sumar al resumen que recibe quien cerró. */
+  avisos?: string[];
 }
 
 export interface EventoSalidaNino {

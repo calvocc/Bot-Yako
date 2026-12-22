@@ -83,7 +83,7 @@ El diseño está publicado en un artifact (lienzo de diseño): https://claude.ai
    - **Creación de partidos con IA (bot):** interpretar solicitudes en lenguaje natural completando los campos provistos y pidiendo solo lo faltante.
    - **Sugerencia de ejercicios con IA** para sesiones de entrenamiento.
 6. **Revisión legal final y valores definitivos de negocio:** todo el producto Ley 1581 ya quedó implementado (`Bot-Yako#109` y `yako-panel#27`); solo falta la validación formal con abogado de los textos `v1` de `/privacidad` y `/terminos`, y fijar los valores definitivos de la sección 4 (`parametros_facturacion` y `.env` de organizadores aliados).
-7. **Niveles e insignias para jugadores (planeado, sin empezar):** 5 niveles por temporada (Bronce, Plata, Oro, Platino, Diamante) que sube solo el niño por asistencia, partidos y juego limpio, con el rendimiento deportivo sumando con tope; insignias sueltas coleccionables y ranking del equipo con privacidad. Plan completo en la [sección 3l](#3l-niveles-e-insignias-para-jugadores-plan-sin-empezar).
+7. **Niveles e insignias para jugadores (diseño y API listos; falta el panel):** 5 niveles por temporada (Bronce, Plata, Oro, Platino, Diamante) que sube solo el niño por asistencia, partidos y juego limpio, con el rendimiento deportivo sumando con tope; insignias sueltas coleccionables y lista del equipo con privacidad. Detalle en la [sección 3l](#3l-niveles-e-insignias-para-jugadores).
 
 ## 0. Regla obligatoria: los datos existentes no se pierden ni se modifican
 
@@ -461,9 +461,9 @@ Cerrado el 17–18 de diciembre de 2026 con migraciones 100% aditivas (`0038` a 
 - **Temporadas reales (`Bot-Yako#108`, `yako-panel#25`):** la API expone `temporadasDisponibles` desde partidos cerrados reales (equipo, familia y `GET /academias/:id/temporadas`) para no mostrar años sin datos en el panel.
 - **Privacidad y Ley 1581 completa en producto (`Bot-Yako#109`, `yako-panel#27`, migración `0046`):** tabla `solicitudes_privacidad` (radicados `YKP-XXXXXX`, plazo legal 15 días hábiles); páginas públicas `/privacidad` y `/terminos`; consentimiento Ley 1581 en el onboarding de padres (`/invitarjugador` → `/unirme`) y comando `/privacidad`; exportación JSON de datos en 1 clic (`/api/familia/datos/exportar`, ocultando teléfonos de terceros); y gestión de solicitudes para directores con anonimización segura del menor preservando partidos, eventos y facturas históricas.
 
-## 3l. Niveles e insignias para jugadores (plan, sin empezar)
+## 3l. Niveles e insignias para jugadores
 
-> Planeado el 21 de diciembre de 2026. **No se ha empezado.** Se ejecuta tal como está aquí, en el orden de sus partes.
+> **Estado (22 de diciembre de 2026):** Parte 0 (diseño) aprobada, Parte 1 (API) hecha, Parte 2 (panel) pendiente.
 
 ### Contexto y decisiones
 
@@ -509,20 +509,29 @@ Los padres ven en el panel el nivel de su hijo y lo que le falta para subir. Cua
 - Una tarjeta roja resta 10 del total. Nunca descuenta de la asistencia, y el total nunca baja de 0.
 - Tope de la bolsa de Rendimiento: `min(rendimiento, 0,43 × (compromiso + partido))`. Así el rendimiento nunca pasa del 30 % del total.
 
-### Umbrales relativos al equipo
+- Un entrenamiento sin ningún presente es una lista sin tomar: no cuenta ni corta rachas.
+- El mes perfecto pide al menos 4 entrenamientos y se gana cuando el mes termina.
+- Un partido sin reloj no da puntos por minutos, y tampoco se exigen. Con reloj, los minutos cuentan hasta la duración pactada: uno olvidado corriendo no regala puntos.
+- Un suplente que no entró no suma el partido, aunque haya visto una tarjeta en el banco.
 
-Los umbrales salen de los **puntos posibles de la temporada del equipo**. Así una categoría que entrena 2 veces por semana no queda en desventaja frente a una que entrena 4.
+### Umbrales relativos
 
-| Nivel    | Umbral |
-| -------- | ------ |
-| Plata    | 20 %   |
-| Oro      | 45 %   |
-| Platino  | 70 %   |
-| Diamante | 90 %   |
+Cada nivel pide un porcentaje de los **puntos posibles**: lo que sumaría un niño que no falta nunca, con rachas y meses perfectos, y que juega todos los partidos completos y sin tarjetas. Así una categoría que entrena 2 veces por semana no queda en desventaja frente a una que entrena 4.
 
-- Puntos posibles = entrenamientos programados del equipo en la temporada (`entrenamientos_recurrentes`) × 10, más los partidos del calendario × 25.
-- Hasta que se arme el calendario, se usa un estimado por defecto.
-- Los porcentajes son parámetros por academia, con estos valores por defecto.
+| Nivel    | Umbral | Sin contar goles, equivale a ir a… |
+| -------- | ------ | ---------------------------------- |
+| Plata    | 15 %   | 1 de cada 4 entrenamientos         |
+| Oro      | 35 %   | la mitad                           |
+| Platino  | 55 %   | 7 de cada 10                       |
+| Diamante | 75 %   | casi 9 de cada 10                  |
+
+- **Por qué no 20 / 45 / 70 / 90 %:** el primer plan no contaba las rachas entre los puntos posibles. Al simularlo, con 70 % de asistencia ya se llegaba a Diamante.
+- **Lo que falta del año** sale de las reglas de entrenamiento activas y los partidos programados. Sin reglas, o si el equipo entrena menos de lo que dicen, se usa el ritmo que lleva. Sin reglas y con menos de un mes de historia, 2 por semana.
+- **Quien entra a mitad de año** se mide desde su primer entrenamiento o partido, con un piso de 300 puntos posibles para que un par de entrenamientos en diciembre no den Diamante.
+- **Nadie baja** de un nivel ya ganado en la temporada, tampoco si cambia de equipo o se unen dos fichas suyas. Las insignias sueltas sí siguen a los datos: si se corrige un partido, se corrigen.
+- **Niño en dos equipos:** un nivel por equipo; su ficha muestra primero el más alto.
+- Los porcentajes se cambian por academia.
+- **Cuándo se guardan:** al cerrar un partido y una vez al día. En enero la tarea diaria repasa también la temporada anterior, para que cuente el mes perfecto de diciembre.
 
 ### Insignias sueltas
 
@@ -536,9 +545,10 @@ Son coleccionables y no cambian el nivel. Cada una se gana una vez por temporada
 
 Aplican la regla de padres (cada familia ve solo los datos de su hijo y los del equipo) y la Ley 1581:
 
-- **Familias:** ven una tabla por equipo con el nombre corto («Juan C.»), el nivel y la barra de avance de cada niño. Los puntos y su detalle solo los ve la familia de cada niño.
+- **Familias:** ven una tabla por equipo con el nombre corto («Juan C.»), el nivel y la barra de avance de cada niño, sin ids. Los puntos y su detalle solo los ve la familia de cada niño.
+- **Orden:** por nivel y avance, no por puntos, para que quien llegó a mitad de año compita en igualdad.
 - **Staff:** ve el ranking completo, con puntos.
-- **Sin autorización:** si la familia no dio la autorización de nombre e imagen (`autorizaciones_acudiente`), el niño aparece solo con iniciales.
+- **Sin autorización:** el acudiente decide si su hijo sale con nombre corto (`autorizaciones_acudiente`, tipo `nombre_en_equipo`). Apagado por defecto: salen iniciales.
 - **Academia:** puede apagar el ranking.
 
 ### Parte 0: diseño en el lienzo (aprobación antes del código)
@@ -551,27 +561,23 @@ Aplican la regla de padres (cada familia ve solo los datos de su hijo y los del 
 3. **Ficha del niño en `Equipos` (staff):** la misma tarjeta de nivel.
 4. **Arte de las 5 insignias** en el estilo «noche y dorado», en modo oscuro y claro.
 
-### Parte 1: API (`calvocc/Bot-Yako`, una PR)
+### Parte 1: API (hecha)
 
-- **Motor puro en `src/insignias/`**, con specs en jest. Reutiliza `puntaje.ts` y `temporadaActual()`.
-  - `puntos.ts`: las bolsas, el tope y las rachas.
-  - `niveles.ts`: los umbrales relativos.
-  - `logros.ts`: las reglas de cada insignia.
-- **Migración aditiva `0048_insignias`**, con RLS como el resto de tablas de la academia:
-  - `insignias_niveles`: persona, temporada, nivel y `alcanzado_en`. Guarda una fila por cada subida, para el historial y para avisar una sola vez.
-  - `insignias_logros`: persona, temporada, logro, fecha, y el partido o entrenamiento de origen.
-  - `configuracion_insignias`: academia, umbrales y `ranking_activo`.
-- **`InsigniasService`:**
-  - calcula los puntos leyendo los datos existentes, sin escribir en ellos;
-  - registra subidas y logros con un gancho al cerrar un partido o al guardar asistencia, sin cambiar lo que esas operaciones ya hacen;
-  - tiene un recálculo diario que se puede repetir sin duplicar nada.
+- **Motor puro en `src/insignias/`**, con specs: `puntos.ts` (bolsas, tope, rachas), `niveles.ts` (puntos posibles y umbrales), `logros.ts` (insignias sueltas) y `nombres.ts`.
+- **Migración aditiva `0049_insignias`**, con RLS:
+  - `insignias_niveles`: una fila por jugador, temporada y nivel alcanzado. Sirve para el historial, para no bajar a nadie y para avisar una sola vez.
+  - `insignias_logros`: jugador, temporada, logro, fecha y partido de origen.
+  - `configuracion_insignias`: umbrales y `ranking_activo` por academia.
+- **`InsigniasService`:** calcula al leer, con los mismos partidos y notas de `/stats`, y solo escribe en sus tablas. Registra las subidas al cerrar un partido y en la tarea diaria `insignias_niveles`, que se puede repetir.
 - **Endpoints:**
-  - `GET /familia/hijos/:personaId/insignias`: solo para la familia de ese niño.
-  - `GET /equipos/:equipoId/ranking`: para las familias, solo nombre corto y nivel, respetando `ranking_activo`; para el staff, con puntos.
-  - `GET /academias/:id/jugadores/:personaId/insignias`: para el staff.
-  - `PATCH /academias/:id/insignias/config`: para el admin.
-- **Bot de Telegram:** el resumen de cierre de partido al staff agrega «Subieron de nivel: …». El aviso a las familias espera a WhatsApp.
-- **Además:** OpenAPI, e2e (`test/insignias.e2e-spec.ts`) y estos documentos.
+  - `GET /familia/hijos/:personaId/insignias`: nivel, puntos, insignias e historial.
+  - `GET /familia/hijos/:personaId/equipos/:equipoId/niveles`: la lista del equipo, sin puntos. Con la lista apagada, `activo: false`.
+  - `PUT /familia/hijos/:personaId/nombre-en-equipo`: el permiso del acudiente.
+  - `GET /equipos/:equipoId/niveles`: para el staff, con puntos e insignias.
+  - `GET /academias/:id/ninos/:personaId/insignias`: para el staff con `ninos_ver`.
+  - `GET` y `PATCH /academias/:id/insignias/config`: lee el staff y cambia solo el director.
+- **Telegram:** al cerrar un partido llega «Subieron de nivel: …». El primer cálculo de cada temporada no se anuncia. El aviso a las familias espera a WhatsApp.
+- **Ley 1581:** anonimizar a un menor borra sus niveles e insignias.
 
 ### Parte 2: panel (`calvocc/yako-panel`, una PR)
 

@@ -347,12 +347,20 @@ describe('Partido en vivo (e2e)', () => {
       const cierreEnEspera = new Promise<void>((resolve) => {
         soltarCierre = resolve;
       });
+      let avisarBloqueo: () => void = () => {};
+      const bloqueoTomado = new Promise<void>((resolve) => {
+        avisarBloqueo = resolve;
+      });
 
       const cierrePromesa = db.db.transaction(async (tx) => {
         await tx.execute(sql`select * from partidos where id = ${partido.id} for update`);
+        avisarBloqueo();
         await cierreEnEspera;
         await tx.execute(sql`update partidos set estado = 'cerrado' where id = ${partido.id}`);
       });
+
+      // Sin esto la carga a veces ganaba el lock y la prueba fallaba sola.
+      await bloqueoTomado;
 
       let resuelto = false;
       const cargaPromesa = gol(partido.id, admin, jacob.id).then((r) => {
