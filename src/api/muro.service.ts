@@ -453,7 +453,7 @@ export class MuroService {
               ? (reaccionaron.get(fila.id) ?? [])
               : null,
           fotos:
-            fila.tipo === 'partido' && fila.partidoId
+            fila.tipo === 'partido' && fila.partidoId && ctx.abierto
               ? (fotosPorPartido.get(fila.partidoId) ?? [])
               : fila.tipo === 'jugador_partido' && fila.partidoId && fila.jugadorId
                 ? (fotosPorPartido.get(fila.partidoId) ?? []).filter(

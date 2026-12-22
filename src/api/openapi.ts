@@ -3149,6 +3149,16 @@ export function documentoOpenApi(): DocumentoOpenApi {
               required: false,
               schema: { type: 'string', format: 'uuid' },
             },
+            {
+              name: 'sinNinos',
+              in: 'query',
+              required: false,
+              schema: {
+                type: 'boolean',
+                description:
+                  'Confirmación explícita de que no aparece ningún menor del equipo (obligatorio si personasIds viene vacío)',
+              },
+            },
           ],
           responses: {
             '201': { description: 'Foto subida' },
@@ -3257,6 +3267,16 @@ export function documentoOpenApi(): DocumentoOpenApi {
             },
           }),
           responses: { '200': { description: 'Denuncia resuelta y reincidencia actualizada' } },
+        },
+      },
+      '/academias/{academiaId}/comunidad/denuncias/bloqueos/{bloqueoId}/levantar': {
+        post: {
+          summary:
+            'Levanta un bloqueo grave tras revisión y restaura la ficha de personal si corresponde',
+          tags: ['Comunidad'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('bloqueoId')],
+          responses: { '200': { description: 'Bloqueo levantado' } },
         },
       },
       '/jugador/partidos/{partidoId}/fotos': {

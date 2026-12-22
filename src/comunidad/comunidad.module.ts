@@ -3,6 +3,7 @@ import { AlmacenamientoModule } from '../almacenamiento';
 import { EventosDominioModule } from '../core/eventos-dominio/eventos-dominio.module';
 import { EventosDominio } from '../core/eventos-dominio/eventos-dominio.service';
 import { FacturacionModule } from '../facturacion.module';
+import { IdentidadModule } from '../identidad/identidad.module';
 import { InsigniasModule } from '../insignias/insignias.module';
 import { RetencionModule } from '../retencion.module';
 import { TareasDiarias } from '../tareas/tareas-diarias';
@@ -19,6 +20,7 @@ import { PublicacionesService } from './publicaciones.service';
     AlmacenamientoModule,
     EventosDominioModule,
     FacturacionModule,
+    IdentidadModule,
     InsigniasModule,
     RetencionModule,
   ],
@@ -30,10 +32,14 @@ export class ComunidadModule implements OnModuleInit {
     private readonly tareas: TareasDiarias,
     private readonly eventosDominio: EventosDominio,
     private readonly publicaciones: PublicacionesService,
+    private readonly comunidadFotos: ComunidadFotosService,
   ) {}
 
   onModuleInit(): void {
     this.tareas.registrar('comunidad_publicaciones', () => this.publicaciones.sincronizar());
+    this.tareas.registrar('comunidad_purgar_evidencias', () =>
+      this.comunidadFotos.purgarEvidenciasVencidas(),
+    );
     this.eventosDominio.alCerrarPartido(async (ev) => {
       await this.publicaciones.procesarPartidoCerrado(ev.partidoId);
     });

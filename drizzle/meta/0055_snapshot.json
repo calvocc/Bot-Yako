@@ -1,5 +1,5 @@
 {
-  "id": "9e35db2e-9631-4ffc-9bb5-388fc789b08d",
+  "id": "2d5807a7-fda7-4d79-957e-35a623d9e6fd",
   "prevId": "6312a8c5-0fd4-4cbe-9a38-8b5df99e850e",
   "version": "7",
   "dialect": "postgresql",
@@ -12658,6 +12658,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "evidencia_purgada_en": {
+          "name": "evidencia_purgada_en",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "creado_en": {
           "name": "creado_en",
           "type": "timestamp with time zone",
@@ -12755,6 +12761,22 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_fotos_evidencia_pendiente": {
+          "name": "idx_fotos_evidencia_pendiente",
+          "columns": [
+            {
+              "expression": "evidencia_hasta",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"fotos\".\"estado\" = 'retirada' and \"fotos\".\"evidencia_hasta\" is not null and \"fotos\".\"evidencia_purgada_en\" is null",
           "concurrently": false,
           "method": "btree",
           "with": {}

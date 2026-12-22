@@ -9,6 +9,7 @@ import type { MensajeEntrante } from '../channels/channel.types';
  */
 export interface ResolvedorUsuario {
   resolverUsuario(mensaje: MensajeEntrante): Promise<string>;
+  estaBloqueadoGrave?(usuarioId: string): Promise<boolean>;
 }
 
 export const RESOLVEDOR_USUARIO = Symbol('RESOLVEDOR_USUARIO');

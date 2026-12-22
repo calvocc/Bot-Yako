@@ -151,10 +151,11 @@ export const envSchema = z
 
     /**
      * Módulo Comunidad — días que se conserva oculta en R2 una foto retirada
-     * como evidencia antes de poder purgarse (editable desde `.env` cuando el
-     * abogado defina el plazo legal definitivo).
+     * como evidencia antes de purgarla automáticamente (editable desde `.env`).
      */
     COMUNIDAD_EVIDENCIA_DIAS: z.coerce.number().int().positive().default(90),
+    /** Plazo de retención de evidencia para casos graves (reporte a autoridades). */
+    COMUNIDAD_EVIDENCIA_GRAVE_DIAS: z.coerce.number().int().positive().default(365),
   })
   // Si alguien enciende WhatsApp, exigimos la config completa en el arranque
   // en vez de fallar en el primer mensaje entrante.

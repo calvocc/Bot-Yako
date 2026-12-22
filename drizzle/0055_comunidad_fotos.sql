@@ -48,6 +48,7 @@ CREATE TABLE "fotos" (
 	"estado" "estado_foto" DEFAULT 'visible' NOT NULL,
 	"retirada_en" timestamp with time zone,
 	"evidencia_hasta" timestamp with time zone,
+	"evidencia_purgada_en" timestamp with time zone,
 	"creado_en" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
@@ -78,6 +79,7 @@ CREATE INDEX "idx_fotos_partido_visible" ON "fotos" USING btree ("partido_id","c
 CREATE INDEX "idx_fotos_jugador_visible" ON "fotos" USING btree ("jugador_id","creado_en") WHERE "fotos"."estado" = 'visible';--> statement-breakpoint
 CREATE INDEX "idx_fotos_academia_autor_estado" ON "fotos" USING btree ("academia_id","subida_por","estado");--> statement-breakpoint
 CREATE INDEX "idx_fotos_equipo" ON "fotos" USING btree ("equipo_id","creado_en");--> statement-breakpoint
+CREATE INDEX "idx_fotos_evidencia_pendiente" ON "fotos" USING btree ("evidencia_hasta") WHERE "fotos"."estado" = 'retirada' and "fotos"."evidencia_hasta" is not null and "fotos"."evidencia_purgada_en" is null;--> statement-breakpoint
 ALTER TABLE "reacciones" ADD CONSTRAINT "reacciones_foto_id_fotos_id_fk" FOREIGN KEY ("foto_id") REFERENCES "public"."fotos"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "idx_reacciones_foto" ON "reacciones" USING btree ("foto_id") WHERE "reacciones"."foto_id" is not null;--> statement-breakpoint
 ALTER TABLE "reacciones" ADD CONSTRAINT "reacciones_foto_usuario_key" UNIQUE("foto_id","usuario_id");--> statement-breakpoint

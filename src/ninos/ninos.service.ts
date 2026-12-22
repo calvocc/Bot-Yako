@@ -6,10 +6,12 @@ import { EventosDominio } from '../core/eventos-dominio/eventos-dominio.service'
 import { DbService, type EjecutorDb } from '../db/db.service';
 import {
   cuentasCobro,
+  denunciasFoto,
   descuentosNino,
   entrenamientoPresentes,
   equipos,
   eventos,
+  fotoPersonas,
   invitacionesJugador,
   jugadores,
   partidoTitulares,
@@ -303,6 +305,22 @@ export class NinosService {
 
       // 5. Consolidar descuento y cuentas de cobro a familias (Fase 1B).
       await this.consolidarCobros(tx, principalId, duplicadoId, usuarioId);
+
+      // 6. Mover marcas de fotos y denuncias de Comunidad a la ficha principal
+      //    sin duplicar la llave compuesta (foto_id, persona_id), para que revocar
+      //    `foto_comunidad` en la ficha principal oculte también fotos anteriores.
+      await tx.execute(sql`
+        insert into foto_personas (foto_id, persona_id)
+        select foto_id, ${principalId}::uuid
+        from foto_personas
+        where persona_id = ${duplicadoId}::uuid
+        on conflict (foto_id, persona_id) do nothing
+      `);
+      await tx.delete(fotoPersonas).where(eq(fotoPersonas.personaId, duplicadoId));
+      await tx
+        .update(denunciasFoto)
+        .set({ personaId: principalId })
+        .where(eq(denunciasFoto.personaId, duplicadoId));
 
       return {
         tipo: 'fusionado',

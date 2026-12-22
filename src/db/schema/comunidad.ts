@@ -95,6 +95,8 @@ export const fotos = pgTable(
     estado: estadoFotoEnum('estado').notNull().default('visible'),
     retiradaEn: timestamp('retirada_en', { withTimezone: true }),
     evidenciaHasta: timestamp('evidencia_hasta', { withTimezone: true }),
+    /** Fecha en que la tarea diaria borró el archivo de R2 (la fila se conserva por trazabilidad/reincidencia). */
+    evidenciaPurgadaEn: timestamp('evidencia_purgada_en', { withTimezone: true }),
     creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -106,6 +108,11 @@ export const fotos = pgTable(
       .where(sql`${t.estado} = 'visible'`),
     index('idx_fotos_academia_autor_estado').on(t.academiaId, t.subidaPor, t.estado),
     index('idx_fotos_equipo').on(t.equipoId, t.creadoEn),
+    index('idx_fotos_evidencia_pendiente')
+      .on(t.evidenciaHasta)
+      .where(
+        sql`${t.estado} = 'retirada' and ${t.evidenciaHasta} is not null and ${t.evidenciaPurgadaEn} is null`,
+      ),
   ],
 );
 

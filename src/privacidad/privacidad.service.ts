@@ -817,7 +817,12 @@ export class PrivacidadService {
         await tx.delete(accesosJugador).where(eq(accesosJugador.personaId, pid));
         await tx.delete(reacciones).where(eq(reacciones.personaId, pid));
 
-        // Comunidad (Entrega 2): desmarcar al menor de fotos y retirar fotos individuales sin caso grave.
+        // Comunidad (Entrega 2):
+        // - Desmarcar al menor en `foto_personas` y desvincular `denuncias_foto.persona_id`.
+        // - Retirar permanentemente TODAS las fotos donde aparecía o estaba enlazado
+        //   (aunque haya otros niños marcados) para que jamás vuelvan a ser visibles.
+        // - Nunca eliminar la fila de `fotos` (conserva las denuncias y la reincidencia del autor);
+        //   borrar el objeto de R2 salvo cuando existe denuncia de caso grave (evidencia legal).
         const fotosConElMenor = await tx
           .select({ fotoId: fotoPersonas.fotoId })
           .from(fotoPersonas)
@@ -832,55 +837,66 @@ export class PrivacidadService {
 
         if (fichasJugador.length > 0 || fotosMarcadasIds.length > 0) {
           const jids = fichasJugador.map((j) => j.id);
-          const candidatas = await tx
-            .select({ id: fotos.id, claveR2: fotos.claveR2, jugadorId: fotos.jugadorId })
-            .from(fotos)
-            .where(
-              and(
-                eq(fotos.academiaId, entrada.academiaId),
-                jids.length > 0 && fotosMarcadasIds.length > 0
-                  ? inArray(fotos.id, [
-                      ...fotosMarcadasIds,
-                      ...(
-                        await tx
-                          .select({ id: fotos.id })
-                          .from(fotos)
-                          .where(inArray(fotos.jugadorId, jids))
-                      ).map((x) => x.id),
-                    ])
-                  : jids.length > 0
-                    ? inArray(fotos.jugadorId, jids)
-                    : inArray(fotos.id, fotosMarcadasIds),
-              ),
-            );
+          const idsPorJugador =
+            jids.length > 0
+              ? (
+                  await tx
+                    .select({ id: fotos.id })
+                    .from(fotos)
+                    .where(
+                      and(eq(fotos.academiaId, entrada.academiaId), inArray(fotos.jugadorId, jids)),
+                    )
+                ).map((x) => x.id)
+              : [];
+          const idsAfectadas = [...new Set([...fotosMarcadasIds, ...idsPorJugador])];
 
-          if (candidatas.length > 0) {
-            const candIds = candidatas.map((c) => c.id);
-            const [otrosMarcados, casosGraves] = await Promise.all([
+          if (idsAfectadas.length > 0) {
+            const [filasAfectadas, casosGraves] = await Promise.all([
               tx
-                .select({ fotoId: fotoPersonas.fotoId })
-                .from(fotoPersonas)
-                .where(inArray(fotoPersonas.fotoId, candIds)),
+                .select({
+                  id: fotos.id,
+                  claveR2: fotos.claveR2,
+                  retiradaEn: fotos.retiradaEn,
+                })
+                .from(fotos)
+                .where(
+                  and(eq(fotos.academiaId, entrada.academiaId), inArray(fotos.id, idsAfectadas)),
+                ),
               tx
                 .select({ fotoId: denunciasFoto.fotoId })
                 .from(denunciasFoto)
                 .where(
-                  and(inArray(denunciasFoto.fotoId, candIds), eq(denunciasFoto.esCasoGrave, true)),
+                  and(
+                    inArray(denunciasFoto.fotoId, idsAfectadas),
+                    eq(denunciasFoto.esCasoGrave, true),
+                  ),
                 ),
             ]);
-            const conOtros = new Set(otrosMarcados.map((o) => o.fotoId));
             const protegidasPorCasoGrave = new Set(casosGraves.map((g) => g.fotoId));
 
-            const idsAEliminar: string[] = [];
-            for (const c of candidatas) {
-              if (protegidasPorCasoGrave.has(c.id)) continue;
-              if (!conOtros.has(c.id)) {
-                idsAEliminar.push(c.id);
-                clavesR2AEliminar.push(c.claveR2);
+            for (const c of filasAfectadas) {
+              if (protegidasPorCasoGrave.has(c.id)) {
+                await tx
+                  .update(fotos)
+                  .set({
+                    estado: 'retirada',
+                    retiradaEn: c.retiradaEn ?? ahora,
+                    jugadorId: null,
+                  })
+                  .where(eq(fotos.id, c.id));
+              } else {
+                if (c.claveR2) clavesR2AEliminar.push(c.claveR2);
+                await tx
+                  .update(fotos)
+                  .set({
+                    estado: 'retirada',
+                    retiradaEn: c.retiradaEn ?? ahora,
+                    evidenciaPurgadaEn: ahora,
+                    claveR2: '',
+                    jugadorId: null,
+                  })
+                  .where(eq(fotos.id, c.id));
               }
-            }
-            if (idsAEliminar.length > 0) {
-              await tx.delete(fotos).where(inArray(fotos.id, idsAEliminar));
             }
           }
         }

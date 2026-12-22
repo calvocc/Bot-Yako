@@ -124,16 +124,20 @@ export class ComunidadPartidosFotosController {
     @Headers('x-foto-personas') personasIdsHeader: string | undefined,
     @Query('jugadorId') jugadorIdQuery: string | undefined,
     @Headers('x-foto-jugador-id') jugadorIdHeader: string | undefined,
+    @Query('sinNinos') sinNinosQuery: string | undefined,
+    @Headers('x-foto-sin-ninos') sinNinosHeader: string | undefined,
     @Req() req: RequestConRawBody,
   ) {
     const personasIds = parsearListaUuids(personasIdsQuery ?? personasIdsHeader, 'personasIds');
     const jugadorId = parsearUuidOpcional(jugadorIdQuery ?? jugadorIdHeader, 'jugadorId');
+    const sinNinosRaw = sinNinosQuery ?? sinNinosHeader;
+    const sinNinos = sinNinosRaw === 'true' || sinNinosRaw === '1';
     const buffer = await leerCuerpoImagen(req, MAX_BYTES_FOTO);
 
     const foto = await this.fotos.subirFotoDePartido(
       sesion,
       partidoId,
-      { buffer, personasIds, jugadorId },
+      { buffer, personasIds, jugadorId, sinNinos },
       this.acceso,
     );
     return { foto };
@@ -239,5 +243,16 @@ export class ComunidadDenunciasController {
       { accion: cuerpo.accion, nota: cuerpo.nota },
       this.acceso,
     );
+  }
+
+  /** Levanta un bloqueo grave tras revisión y restaura la ficha de personal si aplica. */
+  @Post('bloqueos/:bloqueoId/levantar')
+  @HttpCode(HttpStatus.OK)
+  levantarBloqueo(
+    @Sesion() sesion: SesionActiva,
+    @Param('academiaId', new ParseUUIDPipe()) academiaId: string,
+    @Param('bloqueoId', new ParseUUIDPipe()) bloqueoId: string,
+  ) {
+    return this.fotos.levantarBloqueoGrave(sesion, academiaId, bloqueoId, this.acceso);
   }
 }

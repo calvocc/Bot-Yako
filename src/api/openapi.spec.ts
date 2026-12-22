@@ -178,6 +178,7 @@ describe('documentoOpenApi', () => {
       '/academias/{academiaId}/comunidad/denuncias',
       '/academias/{academiaId}/comunidad/denuncias/{denunciaId}/foto',
       '/academias/{academiaId}/comunidad/denuncias/{denunciaId}',
+      '/academias/{academiaId}/comunidad/denuncias/bloqueos/{bloqueoId}/levantar',
       '/jugador/partidos/{partidoId}/fotos',
       '/jugador/fotos/{fotoId}',
       '/jugador/fotos/{fotoId}/reaccion',

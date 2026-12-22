@@ -32,7 +32,7 @@ export class SesionesService {
     ahora: Date = new Date(),
     invitado?: { equipoId: string; invitadoId: string; venceEn: Date },
   ): Promise<{ token: string; sesion: SesionActiva }> {
-    if (!invitado && (await this.tieneBloqueoGrave(usuarioId))) {
+    if (await this.tieneBloqueoGrave(usuarioId)) {
       throw new ForbiddenException(
         'Esta cuenta se encuentra bloqueada preventivamente por un reporte grave pendiente de revisión por Yako',
       );
@@ -87,7 +87,7 @@ export class SesionesService {
 
     if (!fila) return null;
 
-    if (!fila.equipoInvitadoId && (await this.tieneBloqueoGrave(fila.usuarioId))) {
+    if (await this.tieneBloqueoGrave(fila.usuarioId)) {
       return null;
     }
 

@@ -71,6 +71,17 @@ export class ProcesadorMensajes {
       // hecho que hay un usuario, sin repetir el alta en cada uno.
       const usuarioId = await this.resolvedor?.resolverUsuario(mensaje);
 
+      if (usuarioId && (await this.resolvedor?.estaBloqueadoGrave?.(usuarioId))) {
+        await adaptador.enviar(
+          { canal: mensaje.canal, chatId: mensaje.chatId },
+          {
+            texto:
+              '🚫 Esta cuenta se encuentra bloqueada preventivamente por un reporte grave pendiente de revisión por Yako.',
+          },
+        );
+        return;
+      }
+
       const respuesta = await this.router.resolver(mensaje, usuarioId);
 
       if (respuesta) {

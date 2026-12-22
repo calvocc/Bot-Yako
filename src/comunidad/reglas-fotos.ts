@@ -24,6 +24,7 @@ export const ETIQUETA_MOTIVO_DENUNCIA: Record<MotivoDenunciaFoto, string> = {
 export const DIAS_SUSPENSION_REINCIDENCIA = 30;
 export const LIMITE_RETIRADAS_PERDIDA_PERMISO = 3;
 export const DIAS_EVIDENCIA_POR_DEFECTO = 90;
+export const DIAS_EVIDENCIA_GRAVE_POR_DEFECTO = 365;
 
 const DIA_MS = 24 * 60 * 60 * 1000;
 
