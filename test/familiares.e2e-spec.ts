@@ -60,6 +60,7 @@ interface Muro {
     jugador: { nombre: string } | null;
     resumen: string[];
     miReaccion: string | null;
+    conteo: Record<string, number>;
     reaccionaron: { nombre: string; tipo: string }[] | null;
     fotos: { id: string }[];
   }[];
@@ -571,17 +572,20 @@ describe('Familiares invitados (e2e)', () => {
       await put(reaccion(ficha.publicacion.id), sesion, { tipo: 'balon' }).expect(200);
       expect((await muroDe(sesion)).publicaciones.find((p) => p.tipo === 'partido')).toMatchObject({
         miReaccion: 'balon',
+        conteo: { balon: 1 },
         reaccionaron: null,
       });
 
-      const deFamilia = async () => {
+      const paraFamilia = async () => {
         const r = await get(
           `/familia/hijos/${personaTomas}/equipos/${equipoId}/muro/partidos/${jugado}`,
           tokenMama,
         ).expect(200);
-        return (r.body as { resumenes: Muro['publicaciones'] }).resumenes.find((p) => p.id === suya)
-          ?.reaccionaron;
+        return (r.body as { resumenes: Muro['publicaciones'] }).resumenes.find(
+          (p) => p.id === suya,
+        );
       };
+      const deFamilia = async () => (await paraFamilia())?.reaccionaron;
       expect(await deFamilia()).toEqual([{ nombre: 'Rosa Herrera', tipo: 'corazon' }]);
       const deOtra = await get(
         `/familia/hijos/${personaMateo}/equipos/${equipoId}/muro/partidos/${jugado}`,
@@ -598,8 +602,11 @@ describe('Familiares invitados (e2e)', () => {
       await put(reaccion(suya), sesion, { tipo: null }).expect(200);
       expect(await deFamilia()).toEqual([]);
       await put(reaccion(suya), sesion, { tipo: 'fuerza' }).expect(200);
+      expect((await paraFamilia())?.conteo).toEqual({ fuerza: 1 });
       await borrar(`${lasDe()}/${id}`, tokenMama).expect(204);
-      expect(await deFamilia()).toEqual([]);
+      // Sin acceso, sale de la lista y también del número.
+      expect(await paraFamilia()).toMatchObject({ conteo: {}, reaccionaron: [] });
+      expect((await paraFamilia())?.conteo).toEqual({});
     });
 
     it('reacciona a una foto y la denuncia una sola vez; se oculta y la academia sabe quién fue', async () => {

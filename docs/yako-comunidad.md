@@ -162,7 +162,8 @@ Perfil del equipo → Partidos → partido → pestaña **Fotos**. En la lista, 
 - **Todo lo publicado permite reaccionar:** partido, resumen del jugador, nivel o insignia, y foto.
 - Opciones: 👏 ⚽ 💪 ❤️. Solo positivas.
 - Una reacción por persona en cada publicación; se puede cambiar o quitar.
-- Sin conteo visible. La familia del niño sí ve quién reaccionó.
+- Cada emoji muestra cuántas personas lo tocaron, en todo lo publicado. Si nadie lo tocó, sale sin número: nunca «0».
+- Quiénes fueron lo ve solo la familia del niño.
 
 ---
 
@@ -367,6 +368,8 @@ create table familiares_invitados (
 
 **Quién reaccionó** lo ve solo la familia del niño. Sale el nombre del cuerpo técnico, «Familia de Mateo S.» (nunca el nombre del adulto) y el nombre corto de los compañeros. Quien deja de aparecer en el muro también sale de esa lista.
 
+**Cuántos reaccionaron** (`conteo`) llega a todas las vistas, sin nombres, en publicaciones y fotos. Cuenta también a quien mira. No cuenta al familiar invitado que perdió el acceso. Puede ser mayor que la lista de nombres, porque una familia que dejó de aparecer se cuenta pero no se nombra.
+
 **Seguridad:** las fotos van en el almacenamiento privado (R2) que ya se usa, y se entregan a través de la API, que revisa el permiso en cada consulta, no solo en la pantalla.
 
 **Privacidad:** al exportar o anonimizar los datos de un niño (`src/privacidad/privacidad.service.ts`) hay que incluir sus publicaciones, reacciones, fotos e invitados.
@@ -442,7 +445,7 @@ Equipo 2015 Azul, 4 a 6 semanas.
 2. Todo el equipo ve goles, faltas, tarjetas y autogoles. Los aportes van primero y lo demás al final, en tono neutro.
 3. El invitado ve solo lo de su jugador, más el marcador y las fotos del equipo.
 4. Minutos, nota y análisis quedan para la familia y el cuerpo técnico.
-5. Reacciones sin conteo.
+5. Reacciones con el número de cada emoji en todo lo publicado (antes: sin conteo). Los nombres, solo para la familia del niño.
 6. Máximo 6 invitados por jugador, y la regla de reincidencia de la sección 4.4.
 7. La academia no sube fotos por ahora.
 8. Los niveles y las insignias se publican solos en el muro del niño y en el del equipo.
