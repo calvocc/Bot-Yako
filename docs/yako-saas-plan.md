@@ -672,7 +672,7 @@ Una red privada por equipo. Yako publica solo los partidos, los niveles y las in
 ### Decisiones
 
 - **Los compañeros se ven entre sí**, con goles, faltas, tarjetas y autogoles. Es la única excepción a la regla de «cada familia y cada niño ven solo lo suyo», y vale solo dentro del muro. La ficha del partido sigue sin mostrar minutos ni notas de otros niños.
-- **Con autorización del acudiente** (tipo nuevo, `muro_equipo`): la registra la academia en la matrícula o la da la familia al entrar. Sin ella, el niño no aparece ante los demás.
+- **Con autorización del acudiente** (tipo nuevo, `muro_equipo`): la registra la academia en la matrícula o la da la familia al entrar. Sin ella, el niño no aparece ante los demás, y ni él ni su familia ven a los otros niños.
 - **Los niveles y las insignias se publican solos** en el muro del niño y en el del equipo, sin puntos ni posiciones.
 - **El familiar invitado** ve solo lo de su jugador, más el marcador y las fotos del equipo.
 - **Arranca con la historia de 2026**, sin avisos y sin cambiar ningún dato existente.
