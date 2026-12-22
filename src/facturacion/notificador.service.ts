@@ -1,10 +1,11 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull, notExists } from 'drizzle-orm';
 import { ChannelRegistry } from '../channels/channel.registry';
 import { TypedConfigService } from '../config/config.service';
 import { DbService } from '../db/db.service';
 import {
+  comunidadBloqueosGraves,
   equipos,
   identidadesUsuario,
   jugadores,
@@ -73,7 +74,13 @@ export class NotificadorService {
       .from(usuariosEquipos)
       .innerJoin(equipos, eq(equipos.id, usuariosEquipos.equipoId))
       .innerJoin(identidadesUsuario, eq(identidadesUsuario.usuarioId, usuariosEquipos.usuarioId))
-      .where(and(eq(equipos.academiaId, academiaId), eq(usuariosEquipos.rol, 'admin')));
+      .where(
+        and(
+          eq(equipos.academiaId, academiaId),
+          eq(usuariosEquipos.rol, 'admin'),
+          this.sinBloqueoGrave(),
+        ),
+      );
 
     return this.enviar(registro, destinos, `admins de ${academiaId}`, texto);
   }
@@ -106,7 +113,7 @@ export class NotificadorService {
       .selectDistinct({ canal: identidadesUsuario.canal, chatId: identidadesUsuario.canalUserId })
       .from(usuariosEquipos)
       .innerJoin(identidadesUsuario, eq(identidadesUsuario.usuarioId, usuariosEquipos.usuarioId))
-      .where(eq(usuariosEquipos.equipoId, equipoId));
+      .where(and(eq(usuariosEquipos.equipoId, equipoId), this.sinBloqueoGrave()));
 
     return this.enviar(registro, destinos, `equipo ${equipoId}`, texto);
   }
@@ -192,6 +199,21 @@ export class NotificadorService {
     }
 
     return enviados;
+  }
+
+  /** Una cuenta con bloqueo grave conserva su rol, pero no debe recibir avisos de la academia. */
+  private sinBloqueoGrave() {
+    return notExists(
+      this.db.db
+        .select({ id: comunidadBloqueosGraves.id })
+        .from(comunidadBloqueosGraves)
+        .where(
+          and(
+            eq(comunidadBloqueosGraves.usuarioId, usuariosEquipos.usuarioId),
+            isNull(comunidadBloqueosGraves.levantadoEn),
+          ),
+        ),
+    );
   }
 
   private async enviar(

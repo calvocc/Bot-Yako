@@ -84,7 +84,14 @@ export interface FotoComunidadVista {
 }
 
 export type VisorFotos =
-  { cara: 'staff' | 'familia'; usuarioId: string } | { cara: 'jugador'; personaId: string };
+  | { cara: 'staff'; usuarioId: string }
+  | {
+      cara: 'familia';
+      usuarioId: string;
+      /** Sus hijos en el equipo: con el muro apagado, sus fotos las sigue viendo su familia. */
+      personasPropias: ReadonlySet<string>;
+    }
+  | { cara: 'jugador'; personaId: string };
 
 export interface HijoElegibleEnEquipo {
   jugadorId: string;
@@ -178,6 +185,19 @@ interface PartidoContexto {
   estado: string;
   rival: string;
   fecha: string;
+}
+
+const idsDePersonas = (hijos: readonly HijoElegibleEnEquipo[]): Set<string> =>
+  new Set(hijos.map((h) => h.personaId));
+
+const visorDeSesion = (sesion: SesionActiva, hijos: readonly HijoElegibleEnEquipo[]): VisorFotos =>
+  sesion.cara === 'familia'
+    ? { cara: 'familia', usuarioId: sesion.usuarioId, personasPropias: idsDePersonas(hijos) }
+    : { cara: 'staff', usuarioId: sesion.usuarioId };
+
+function personasDelVisor(visor?: VisorFotos): ReadonlySet<string> | undefined {
+  if (visor?.cara === 'familia') return visor.personasPropias;
+  return visor?.cara === 'jugador' ? new Set([visor.personaId]) : undefined;
 }
 
 /**
@@ -539,14 +559,18 @@ export class ComunidadFotosService {
    * Un menor puede aparecer en fotos de Comunidad únicamente si tiene vigentes
    * AMBOS permisos Ley 1581: `foto_comunidad` Y `muro_equipo`. Apagar cualquiera
    * de los dos oculta de inmediato las fotos donde esté marcado o enlazado.
+   *
+   * `propias` son los hijos de quien mira (o el propio niño): a ellos no se les pide
+   * `muro_equipo`, porque apagarlo los oculta de los demás, no de su familia.
    */
   private async personasAutorizadasParaFotos(
     academiaId: string,
     personaIds: readonly string[],
-    tx?: EjecutorDb,
+    opciones: { propias?: ReadonlySet<string>; tx?: EjecutorDb } = {},
   ): Promise<Set<string>> {
     if (personaIds.length === 0) return new Set();
 
+    const { propias, tx } = opciones;
     const ejecutor = tx ?? this.db.db;
     const [conFoto, estadosMuro] = await Promise.all([
       ejecutor
@@ -566,7 +590,10 @@ export class ComunidadFotosService {
 
     const resultado = new Set<string>();
     for (const fila of conFoto) {
-      if (estadosMuro.get(fila.personaId)?.estado === 'autorizada') {
+      if (
+        propias?.has(fila.personaId) ||
+        estadosMuro.get(fila.personaId)?.estado === 'autorizada'
+      ) {
         resultado.add(fila.personaId);
       }
     }
@@ -650,7 +677,9 @@ export class ComunidadFotosService {
     const todasPersonasIds = [
       ...new Set([...marcados.map((m) => m.personaId), ...personaPorJugador.values()]),
     ];
-    const autorizados = await this.personasAutorizadasParaFotos(academiaId, todasPersonasIds);
+    const autorizados = await this.personasAutorizadasParaFotos(academiaId, todasPersonasIds, {
+      propias: personasDelVisor(visor),
+    });
 
     const usarNombreCorto = visor?.cara !== 'staff';
     const marcadosPorFoto = new Map<string, FotoPersonaMarcada[]>();
@@ -755,10 +784,7 @@ export class ComunidadFotosService {
       partido.academiaId,
       filasPermitidas,
       '/api/v1/comunidad/fotos',
-      {
-        cara: sesion.cara === 'familia' ? 'familia' : 'staff',
-        usuarioId: sesion.usuarioId,
-      },
+      visorDeSesion(sesion, hijosEnEquipo),
     );
 
     return {
@@ -1003,7 +1029,7 @@ export class ComunidadFotosService {
           const vigentesSet = await this.personasAutorizadasParaFotos(
             partido.academiaId,
             personasAValidar,
-            tx,
+            { tx },
           );
           if (personasAValidar.some((id) => !vigentesSet.has(id))) {
             throw new ConflictException(
@@ -1050,10 +1076,7 @@ export class ComunidadFotosService {
       partido.academiaId,
       [creada],
       '/api/v1/comunidad/fotos',
-      {
-        cara: sesion.cara === 'familia' ? 'familia' : 'staff',
-        usuarioId: sesion.usuarioId,
-      },
+      visorDeSesion(sesion, hijosEnEquipo),
     );
     if (!vista) {
       // Carrera posterior al commit: limpiar fila y objeto R2 antes de devolver 409.
@@ -1085,7 +1108,7 @@ export class ComunidadFotosService {
       throw new NotFoundException('Foto no disponible');
     }
 
-    const visible = await this.esFotoActualmenteVisible(foto);
+    const visible = await this.esFotoActualmenteVisible(foto, idsDePersonas(hijosEnEquipo));
     if (!visible || !foto.claveR2) throw new NotFoundException('Foto no disponible');
 
     const objeto = await this.r2?.obtener(foto.claveR2);
@@ -1107,7 +1130,7 @@ export class ComunidadFotosService {
       throw new NotFoundException('Foto no disponible');
     }
 
-    const visible = await this.esFotoActualmenteVisible(foto);
+    const visible = await this.esFotoActualmenteVisible(foto, new Set([personaId]));
     if (!visible || !foto.claveR2) throw new NotFoundException('Foto no disponible');
 
     const objeto = await this.r2?.obtener(foto.claveR2);
@@ -1138,7 +1161,7 @@ export class ComunidadFotosService {
       throw new NotFoundException('Foto no disponible');
     }
 
-    const visible = await this.esFotoActualmenteVisible(foto);
+    const visible = await this.esFotoActualmenteVisible(foto, idsDePersonas(hijosEnEquipo));
     if (!visible) throw new NotFoundException('Foto no disponible');
 
     if (tipo === null) {
@@ -1176,7 +1199,7 @@ export class ComunidadFotosService {
       throw new NotFoundException('Foto no disponible');
     }
 
-    const visible = await this.esFotoActualmenteVisible(foto);
+    const visible = await this.esFotoActualmenteVisible(foto, new Set([personaId]));
     if (!visible) throw new NotFoundException('Foto no disponible');
 
     if (tipo === null) {
@@ -1255,12 +1278,15 @@ export class ComunidadFotosService {
     };
   }
 
-  private async esFotoActualmenteVisible(foto: {
-    academiaId: string;
-    id: string;
-    estado: EstadoFoto;
-    personaIdJugador: string | null;
-  }): Promise<boolean> {
+  private async esFotoActualmenteVisible(
+    foto: {
+      academiaId: string;
+      id: string;
+      estado: EstadoFoto;
+      personaIdJugador: string | null;
+    },
+    propias: ReadonlySet<string>,
+  ): Promise<boolean> {
     if (foto.estado !== 'visible') return false;
     const marcados = await this.db.db
       .select({ personaId: fotoPersonas.personaId })
@@ -1270,7 +1296,9 @@ export class ComunidadFotosService {
     if (foto.personaIdJugador && !personaIds.includes(foto.personaIdJugador)) {
       personaIds.push(foto.personaIdJugador);
     }
-    const autorizados = await this.personasAutorizadasParaFotos(foto.academiaId, personaIds);
+    const autorizados = await this.personasAutorizadasParaFotos(foto.academiaId, personaIds, {
+      propias,
+    });
     return esFotoVisibleParaAudiencia(
       { estado: foto.estado, personasIds: personaIds },
       autorizados,
@@ -1692,6 +1720,7 @@ export class ComunidadFotosService {
         nuevoEstadoFoto = 'visible';
         await tx.update(fotos).set({ estado: 'visible' }).where(eq(fotos.id, foto.id));
       }
+      if (!otraPendiente) await this.vencerRetiradaSinPlazo(tx, foto.id, ahora);
 
       return {
         denunciaId: actual.id,
@@ -1702,8 +1731,26 @@ export class ComunidadFotosService {
   }
 
   /**
+   * Una foto retirada por anonimización se guarda sin plazo mientras tenga un caso grave.
+   * Al descartarse la última denuncia deja de ser evidencia: vence ya y la purga la borra.
+   */
+  private async vencerRetiradaSinPlazo(tx: EjecutorDb, fotoId: string, ahora: Date): Promise<void> {
+    await tx
+      .update(fotos)
+      .set({ evidenciaHasta: ahora })
+      .where(
+        and(
+          eq(fotos.id, fotoId),
+          eq(fotos.estado, 'retirada'),
+          isNull(fotos.evidenciaHasta),
+          isNull(fotos.evidenciaPurgadaEn),
+        ),
+      );
+  }
+
+  /**
    * Acción exclusiva de Yako: levanta un bloqueo grave previamente confirmado.
-   * Si no quedan otros bloqueos graves activos y este bloqueo había suspendido una
+   * Si este bloqueo había suspendido una
    * ficha `academia_personal` propia de esa academia, reactiva únicamente esa ficha
    * y restaura sus `usuarios_equipos` desde `academia_personal_equipos`.
    */
@@ -1736,19 +1783,9 @@ export class ComunidadFotosService {
         .set({ levantadoEn: ahora })
         .where(eq(comunidadBloqueosGraves.id, actual.id));
 
-      // Verificar si le quedan otros bloqueos graves activos en alguna academia
-      const [otroActivo] = await tx
-        .select({ id: comunidadBloqueosGraves.id })
-        .from(comunidadBloqueosGraves)
-        .where(
-          and(
-            eq(comunidadBloqueosGraves.usuarioId, actual.usuario_id),
-            isNull(comunidadBloqueosGraves.levantadoEn),
-          ),
-        )
-        .limit(1);
-
-      if (!otroActivo && actual.personal_suspendido_id) {
+      // Se restaura aunque quede otro bloqueo activo: ese ya corta el acceso en todas las
+      // academias, y al levantarlo solo devolvería su propia ficha, no esta.
+      if (actual.personal_suspendido_id) {
         const [ficha] = await tx
           .select()
           .from(academiaPersonal)
@@ -2146,6 +2183,7 @@ export class ComunidadFotosService {
           nuevoEstadoFoto = 'visible';
           await tx.update(fotos).set({ estado: 'visible' }).where(eq(fotos.id, foto.id));
         }
+        if (!otraPendiente) await this.vencerRetiradaSinPlazo(tx, foto.id, ahora);
 
         const reinc = await this.reincidenciaDeUsuario(academiaId, foto.subida_por, ahora, tx);
 

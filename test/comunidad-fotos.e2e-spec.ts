@@ -22,6 +22,7 @@ import {
   equipos,
   fotoPersonas,
   fotos,
+  identidadesUsuario,
   invitadosAcceso,
   jugadores,
   partidos,
@@ -589,6 +590,57 @@ describe('Comunidad — Entrega 2: Fotos, autorización, denuncias y seguridad (
       ),
     ).toBe(false);
 
+    // La excepción es lo suyo: con el muro apagado, su familia y él siguen viendo su foto
+    for (const [ruta, token] of [
+      ['', tokenPadreUno],
+      ['/jugador', tokenJugadorUno],
+    ]) {
+      const base = ruta === '' ? '/api/v1/comunidad/fotos' : '/api/v1/jugador/fotos';
+      const propia = await request(http())
+        .get(`/api/v1${ruta}/partidos/${partidoCerradoId}/fotos`)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+      expect((propia.body as { fotos: { id: string }[] }).fotos.map((f) => f.id)).toEqual([
+        fotoCreada.id,
+      ]);
+      await request(http())
+        .get(`${base}/${fotoCreada.id}`)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+      await request(http())
+        .put(`${base}/${fotoCreada.id}/reaccion`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ tipo: 'corazon' })
+        .expect(200);
+    }
+    // Pero no pueden subir, y sin permiso de fotos tampoco la ve su familia
+    await request(http())
+      .post(`/api/v1/partidos/${partidoCerradoId}/fotos?personasIds=${personaUnoId}`)
+      .set('Authorization', `Bearer ${tokenPadreUno}`)
+      .set('Content-Type', 'image/jpeg')
+      .send(imgConExif)
+      .expect(403);
+    await autorizarFotoComunidad(tokenPadreUno, personaUnoId, false);
+    await request(http())
+      .get(`/api/v1/comunidad/fotos/${fotoCreada.id}`)
+      .set('Authorization', `Bearer ${tokenPadreUno}`)
+      .expect(404);
+    await autorizarFotoComunidad(tokenPadreUno, personaUnoId, true);
+
+    // Si en la foto sale otro niño que apagó el muro, la excepción no aplica
+    await db.db.insert(fotoPersonas).values({ fotoId: fotoCreada.id, personaId: personaSinMuroId });
+    await autorizarFotoComunidad(tokenPadreSinMuro, personaSinMuroId, true);
+    await request(http())
+      .get(`/api/v1/comunidad/fotos/${fotoCreada.id}`)
+      .set('Authorization', `Bearer ${tokenPadreUno}`)
+      .expect(404);
+    await autorizarFotoComunidad(tokenPadreSinMuro, personaSinMuroId, false);
+    await db.db
+      .delete(fotoPersonas)
+      .where(
+        and(eq(fotoPersonas.fotoId, fotoCreada.id), eq(fotoPersonas.personaId, personaSinMuroId)),
+      );
+
     // Volver a activar muro_equipo restaura la visibilidad
     await autorizarMuro(tokenPadreUno, personaUnoId, true);
     await request(http())
@@ -1153,6 +1205,104 @@ describe('Comunidad — Entrega 2: Fotos, autorización, denuncias y seguridad (
     expect(academiasLegacyDespues.some((a) => a.academiaId === academiaId)).toBe(true);
   });
 
+  it('con bloqueos en dos academias, cada uno devuelve su ficha al levantarse y el bloqueado no recibe avisos', async () => {
+    const [profe] = await db.db
+      .insert(usuarios)
+      .values({ nombre: 'Profe Dos Academias' })
+      .returning({ id: usuarios.id });
+    usuariosCreados.push(profe.id);
+    const canalUserId = `fotos-e2e-${profe.id}`;
+    await db.db
+      .insert(identidadesUsuario)
+      .values({ usuarioId: profe.id, canal: 'telegram', canalUserId, chatId: canalUserId });
+    const [otra] = await db.db
+      .insert(academias)
+      .values({ nombre: 'COMUNIDAD_FOTOS_E2E Academia D' })
+      .returning({ id: academias.id });
+    const [otroEquipo] = await db.db
+      .insert(equipos)
+      .values({ academiaId: otra.id, nombre: 'Otro' })
+      .returning({ id: equipos.id });
+
+    const bloqueos: { bloqueoId: string; fichaId: string; equipo: string }[] = [];
+    for (const [ac, eqId] of [
+      [academiaId, equipoId],
+      [otra.id, otroEquipo.id],
+    ]) {
+      // Como lo deja un bloqueo: ficha suspendida, su asignación guardada y sin `usuarios_equipos`
+      const [ficha] = await db.db
+        .insert(academiaPersonal)
+        .values({
+          academiaId: ac,
+          usuarioId: profe.id,
+          nombre: 'Profe Dos Academias',
+          estado: 'suspendido',
+          rolBase: 'editor',
+          permisos: ['equipos_ver', 'equipos_editar'],
+        })
+        .returning({ id: academiaPersonal.id });
+      await db.db
+        .insert(academiaPersonalEquipos)
+        .values({ personalId: ficha.id, equipoId: eqId, rolEquipo: 'editor' });
+      const [b] = await db.db
+        .insert(comunidadBloqueosGraves)
+        .values({
+          usuarioId: profe.id,
+          academiaId: ac,
+          motivo: 'prueba',
+          personalSuspendidoId: ficha.id,
+        })
+        .returning({ id: comunidadBloqueosGraves.id });
+      bloqueos.push({ bloqueoId: b.id, fichaId: ficha.id, equipo: eqId });
+    }
+
+    const enviados: string[] = [];
+    const registro = {
+      obtener: () => ({
+        enviar: (destino: { chatId: string }) => {
+          enviados.push(destino.chatId);
+          return Promise.resolve();
+        },
+      }),
+    };
+    const notificador = new NotificadorService(db, { get: () => registro } as never);
+
+    for (const [i, b] of bloqueos.entries()) {
+      await request(http())
+        .post(`/api/v1/yako/comunidad/bloqueos/${b.bloqueoId}/levantar`)
+        .set('x-yako-admin-secreto', SECRETO_YAKO_TEST)
+        .expect(200);
+      const [ficha] = await db.db
+        .select({ estado: academiaPersonal.estado })
+        .from(academiaPersonal)
+        .where(eq(academiaPersonal.id, b.fichaId));
+      expect(ficha.estado).toBe('activo');
+      const roles = await db.db
+        .select()
+        .from(usuariosEquipos)
+        .where(
+          and(eq(usuariosEquipos.usuarioId, profe.id), eq(usuariosEquipos.equipoId, b.equipo)),
+        );
+      expect(roles).toHaveLength(1);
+
+      // Tras levantar el primero queda el segundo: sin acceso y sin avisos hasta que caiga
+      const libre = i === bloqueos.length - 1;
+      expect(await accesoSvc.academiasDe(profe.id)).toHaveLength(libre ? 2 : 0);
+      enviados.length = 0;
+      await notificador.avisarEquipo(equipoId, 'hola');
+      expect(enviados.includes(canalUserId)).toBe(libre);
+      await db.db
+        .update(usuariosEquipos)
+        .set({ rol: 'admin' })
+        .where(
+          and(eq(usuariosEquipos.usuarioId, profe.id), eq(usuariosEquipos.equipoId, equipoId)),
+        );
+      enviados.length = 0;
+      await notificador.avisarAdmins(academiaId, 'hola');
+      expect(enviados.includes(canalUserId)).toBe(libre);
+    }
+  });
+
   it('fusión de duplicados transfiere marcas foto_personas y fotos.jugador_id (#10) para no perder fotos ni permisos', async () => {
     const img = construirJpegConExif('GPS=5,5');
     // Crear ficha duplicada del niño 2 en el mismo equipo y subir foto ligada a `dupJugador.id`
@@ -1249,6 +1399,36 @@ describe('Comunidad — Entrega 2: Fotos, autorización, denuncias y seguridad (
       .send({ accion: 'retirar' })
       .expect(200);
 
+    // 3. Dos fotos con un reporte grave pendiente al anonimizar: se conservan como evidencia
+    const reportar = async (motivos: [string, string][]) => {
+      const sub = await request(http())
+        .post(`/api/v1/partidos/${partidoCerradoId}/fotos?personasIds=${personaUnoId}`)
+        .set('Authorization', `Bearer ${tokenPadreUno}`)
+        .set('Content-Type', 'image/jpeg')
+        .send(img)
+        .expect(201);
+      const id = (sub.body as { foto: { id: string } }).foto.id;
+      const denuncias: string[] = [];
+      for (const [token, motivo] of motivos) {
+        const den = await request(http())
+          .post(`/api/v1/comunidad/fotos/${id}/denunciar`)
+          .set('Authorization', `Bearer ${token}`)
+          .send({ motivo })
+          .expect(201);
+        denuncias.push((den.body as { denunciaId: string }).denunciaId);
+      }
+      const [{ claveR2 }] = await db.db
+        .select({ claveR2: fotos.claveR2 })
+        .from(fotos)
+        .where(eq(fotos.id, id));
+      return { claveR2, denuncias };
+    };
+    const soloGrave = await reportar([[tokenPadreDosHijos, 'caso_grave']]);
+    const graveYNormal = await reportar([
+      [tokenPadreDosHijos, 'caso_grave'],
+      [tokenAdminEntrenador, 'otro'],
+    ]);
+
     const faltasAntes = (await comunidadFotosSvc.reincidenciaDeUsuario(academiaId, padreDosHijosId))
       .retiradasCount;
     expect(faltasAntes).toBeGreaterThanOrEqual(1);
@@ -1304,6 +1484,27 @@ describe('Comunidad — Entrega 2: Fotos, autorización, denuncias y seguridad (
     const purgadasPostAnon = await comunidadFotosSvc.purgarEvidenciasVencidas();
     expect(purgadasPostAnon).toBeGreaterThanOrEqual(1);
     expect(r2Mock.objetos.has(filaGrupalAntes.claveR2)).toBe(false);
+
+    // Descartado el caso grave, la foto del niño anonimizado ya no es evidencia y también se borra
+    const descartar = (id: string) =>
+      request(http())
+        .post(`/api/v1/yako/comunidad/denuncias/${id}/descartar-grave`)
+        .set('x-yako-admin-secreto', SECRETO_YAKO_TEST)
+        .send({})
+        .expect(200);
+    await descartar(soloGrave.denuncias[0]);
+    await descartar(graveYNormal.denuncias[0]);
+    await comunidadFotosSvc.purgarEvidenciasVencidas();
+    expect(r2Mock.objetos.has(soloGrave.claveR2)).toBe(false);
+    // Esta espera a que la academia cierre la otra denuncia
+    expect(r2Mock.objetos.has(graveYNormal.claveR2)).toBe(true);
+    await request(http())
+      .patch(`/api/v1/academias/${academiaId}/comunidad/denuncias/${graveYNormal.denuncias[1]}`)
+      .set('Authorization', `Bearer ${tokenDirector}`)
+      .send({ accion: 'restaurar' })
+      .expect(200);
+    await comunidadFotosSvc.purgarEvidenciasVencidas();
+    expect(r2Mock.objetos.has(graveYNormal.claveR2)).toBe(false);
 
     // #13 Las denuncias y el conteo de faltas del autor (padreDosHijos) NO se perdieron tras anonimizar
     const faltasDespues = (

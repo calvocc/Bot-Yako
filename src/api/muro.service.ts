@@ -409,7 +409,13 @@ export class MuroService {
             ctx.mirada.cara === 'jugador' ? '/api/v1/jugador/fotos' : '/api/v1/comunidad/fotos',
             ctx.mirada.cara === 'jugador'
               ? { cara: 'jugador', personaId: ctx.mirada.personaId }
-              : { cara: ctx.mirada.cara, usuarioId: ctx.mirada.usuarioId },
+              : ctx.mirada.cara === 'familia'
+                ? {
+                    cara: 'familia',
+                    usuarioId: ctx.mirada.usuarioId,
+                    personasPropias: new Set([ctx.mirada.personaId]),
+                  }
+                : { cara: 'staff', usuarioId: ctx.mirada.usuarioId },
           )
         : Promise.resolve(new Map<string, FotoComunidadVista[]>()),
     ]);
