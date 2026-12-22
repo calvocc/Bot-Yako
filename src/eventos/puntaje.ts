@@ -130,6 +130,27 @@ export interface NotaJugador {
   golesTiroLibre: number;
 }
 
+/** Hizo algo en la cancha; las tarjetas no cuentan, se pueden ver en el banco. */
+export function tuvoJugadas(n: NotaJugador): boolean {
+  return [
+    n.goles,
+    n.asistencias,
+    n.autogoles,
+    n.recuperaciones,
+    n.rechazos,
+    n.bloqueos,
+    n.salidasCentro,
+    n.regates,
+    n.tirosAlArco,
+    n.tirosAfuera,
+    n.pases,
+    n.faltasRecibidas,
+    n.faltasCometidas,
+    n.atajadas,
+    n.penalesAtajados,
+  ].some((veces) => veces > 0);
+}
+
 export function posicionEfectiva(posicion: Posicion | null): Posicion {
   return posicion ?? POSICION_POR_DEFECTO;
 }

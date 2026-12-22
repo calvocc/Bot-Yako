@@ -13,6 +13,7 @@ import { botonComando } from '../conversacion/comandos';
 import { DbService } from '../db/db.service';
 import {
   academias,
+  accesosJugador,
   acudientesContacto,
   autorizacionesAcudiente,
   cuentasCobro,
@@ -114,6 +115,13 @@ export interface ExportacionDatosFamilia {
       otorgadaEn: string;
       revocadaEn: string | null;
     }[];
+    /** Aparatos con los que el niño entró a su propia vista. */
+    accesosJugador: {
+      dispositivo: string | null;
+      conectadoEn: string;
+      ultimoUsoEn: string | null;
+      revocadoEn: string | null;
+    }[];
     asistencias: {
       sesionesRegistradas: number;
       ultimaFecha: string | null;
@@ -177,6 +185,7 @@ export class PrivacidadService {
       autorizacionesRows,
       cuentasRows,
       respuestasRows,
+      accesosRows,
     ] =
       personaIds.length > 0
         ? await Promise.all([
@@ -251,8 +260,19 @@ export class PrivacidadService {
               .from(respuestasFamilia)
               .where(inArray(respuestasFamilia.personaId, personaIds))
               .orderBy(desc(respuestasFamilia.respondidaEn)),
+            this.db.db
+              .select({
+                personaId: accesosJugador.personaId,
+                dispositivo: accesosJugador.dispositivo,
+                canjeadoEn: accesosJugador.canjeadoEn,
+                ultimoUsoEn: accesosJugador.ultimoUsoEn,
+                revocadoEn: accesosJugador.revocadoEn,
+              })
+              .from(accesosJugador)
+              .where(inArray(accesosJugador.personaId, personaIds))
+              .orderBy(desc(accesosJugador.creadoEn)),
           ])
-        : [[], [], [], [], [], []];
+        : [[], [], [], [], [], [], []];
 
     const jugadorIds = jugadoresRows.map((j) => j.jugadorId);
     const presentesRows =
@@ -340,6 +360,18 @@ export class PrivacidadService {
               otorgadaEn: a.otorgadaEn.toISOString(),
               revocadaEn: a.revocadaEn ? a.revocadaEn.toISOString() : null,
             })),
+          accesosJugador: accesosRows.flatMap((a) =>
+            a.personaId === h.personaId && a.canjeadoEn
+              ? [
+                  {
+                    dispositivo: a.dispositivo,
+                    conectadoEn: a.canjeadoEn.toISOString(),
+                    ultimoUsoEn: a.ultimoUsoEn?.toISOString() ?? null,
+                    revocadoEn: a.revocadoEn?.toISOString() ?? null,
+                  },
+                ]
+              : [],
+          ),
           asistencias: {
             sesionesRegistradas: asis?.count ?? 0,
             ultimaFecha: asis?.ultima ?? null,
@@ -624,6 +656,7 @@ export class PrivacidadService {
         }
 
         await tx.delete(acudientesContacto).where(eq(acudientesContacto.personaId, pid));
+        await tx.delete(accesosJugador).where(eq(accesosJugador.personaId, pid));
 
         await tx
           .update(autorizacionesAcudiente)

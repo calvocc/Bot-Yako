@@ -93,6 +93,45 @@ export const sesiones = pgTable(
 );
 
 /**
+ * Acceso del niño a su propia vista (`/jugador/*`). Cada fila es un aparato:
+ * nace como un enlace de un solo uso que crea su acudiente y, al canjearlo,
+ * guarda la sesión de ese aparato. No es una fila de `sesiones` porque el niño
+ * no es un usuario: así su token no sirve en ninguna ruta de familia ni de
+ * academia. De los dos tokens solo se guarda el SHA-256.
+ */
+export const accesosJugador = pgTable(
+  'accesos_jugador',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    academiaId: uuid('academia_id')
+      .notNull()
+      .references(() => academias.id, { onDelete: 'cascade' }),
+    personaId: uuid('persona_id')
+      .notNull()
+      .references(() => personas.id, { onDelete: 'cascade' }),
+    /** El acudiente que lo creó: si deja de serlo, el acceso se corta. */
+    autorizadoPor: uuid('autorizado_por')
+      .notNull()
+      .references(() => usuarios.id, { onDelete: 'cascade' }),
+    enlaceHash: text('enlace_hash').notNull().unique(),
+    enlaceVenceEn: timestamp('enlace_vence_en', { withTimezone: true }).notNull(),
+    /** Los cuatro son null hasta que el niño abre el enlace y entra. */
+    canjeadoEn: timestamp('canjeado_en', { withTimezone: true }),
+    sesionHash: text('sesion_hash').unique(),
+    sesionVenceEn: timestamp('sesion_vence_en', { withTimezone: true }),
+    ultimoUsoEn: timestamp('ultimo_uso_en', { withTimezone: true }),
+    /** "iPhone", "Tablet Android"…: para que el acudiente lo reconozca. */
+    dispositivo: text('dispositivo'),
+    revocadoEn: timestamp('revocado_en', { withTimezone: true }),
+    creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_accesos_jugador_persona').on(t.personaId),
+    index('idx_accesos_jugador_autorizado_por').on(t.autorizadoPor),
+  ],
+);
+
+/**
  * Comunicados enviados por la academia (a toda la academia, una sede, una
  * categoría o un equipo). Visibles en el panel de padres y reenviados por el
  * canal cuando hay tutores vinculados.

@@ -81,7 +81,7 @@ El diseño está publicado en un artifact (lienzo de diseño): https://claude.ai
 2. **Wompi (pagos en línea):** pago en línea de la factura de Yako (cuenta de Yako), mensualidades de familias (cuenta de cada academia) e inscripciones de torneos. Se activa cuando haya cuenta verificada.
 3. **Correo transaccional:** la subida directa de fotos de menores a Cloudflare R2 privado ya está (`Bot-Yako#115`, `yako-panel#33`).
    - **Correo (ej. Resend):** envío automático de invitaciones a torneos y personal por email (hoy se comparten por enlace / WhatsApp).
-4. **Producción y la regla de la sección 0:** sacar un `pg_dump` completo (guardado fuera de Dokploy y Supabase, con prueba de restauración y verificación de huella) antes de aplicar las migraciones nuevas en producción (la última es `0049_insignias.sql`).
+4. **Producción y la regla de la sección 0:** sacar un `pg_dump` completo (guardado fuera de Dokploy y Supabase, con prueba de restauración y verificación de huella) antes de aplicar las migraciones nuevas en producción (la última es `0052_accesos_jugador.sql`).
 5. **Mejoras de IA en entrenamientos (sin dependencias externas):** la creación de partidos escribiéndolos en el bot ya está (`docs/yako-flujo-conversacion.md`, sección 3).
    - **Sugerencia de ejercicios con IA** para sesiones de entrenamiento.
 6. **Revisión legal final y valores definitivos de negocio:** todo el producto Ley 1581 ya quedó implementado (`Bot-Yako#109` y `yako-panel#27`); solo falta la validación formal con abogado de los textos `v1` de `/privacidad` y `/terminos`, y fijar los valores definitivos de la sección 4 (`parametros_facturacion` y `.env` de organizadores aliados).
@@ -614,6 +614,51 @@ Aplican la regla de padres (cada familia ve solo los datos de su hijo y los del 
    - huella antes y después del despliegue, que debe salir idéntica porque solo hay tablas nuevas;
    - los niveles de los jugadores reales salen de sus datos actuales, sin escribir nada en ellos.
 5. **Fusión:** nada se fusiona sin el pedido explícito del usuario.
+
+## 3m. Vista del jugador
+
+> **Estado (22 de diciembre de 2026):** Parte 0 (diseño) aprobada, Parte 1 (API) hecha, Parte 2 (panel) pendiente.
+
+El niño entra a ver su proceso sin usar la cuenta de sus papás. Los niveles se hicieron para motivarlo a él.
+
+### Decisiones
+
+- **El acceso lo da su acudiente** desde la ficha del hijo, con autorización expresa (Ley 1581), y lo quita cuando quiera.
+- **Ve la nota** de cada partido, igual que la familia.
+- **Solo ve lo suyo:** ni la lista de niveles del equipo ni los nombres de sus compañeros.
+- **Solo mira:** no escribe nada en Yako.
+
+### Qué ve y qué no
+
+- **Mi inicio:** su ficha al estilo de la carta MVP (foto o silueta, nota promedio y sus cuatro jugadas más destacadas), su nivel, lo que viene y su último partido.
+- **Mis partidos:** próximos y jugados, con minutos, nota y jugadas. En los goles sale «Gol tuyo», «Gol del equipo» o «Gol del rival».
+- **Mis entrenos:** los próximos 14 días y su asistencia, que cuenta desde que llegó al equipo.
+- **Mi nivel:** puntos, insignias e historial.
+- **No ve:** pagos, comunicados, encuestas, autorizaciones, datos de sus papás, celulares ni otros niños.
+
+### Cómo entra
+
+1. El acudiente autoriza y sale un enlace (y su QR) de un solo uso que vence en 15 minutos.
+2. El niño lo abre y toca **ENTRAR**. Ver la vista previa no gasta el enlace.
+3. Ese aparato queda conectado 90 días, que se renuevan al usarlo.
+
+El acceso se corta al instante si el acudiente lo quita, si el niño se retira o se anonimiza, si se revoca la autorización o si quien lo autorizó deja de ser su acudiente. Volver a autorizar no revive los aparatos de antes.
+
+### Parte 1: API (hecha)
+
+- **Migración aditiva `0052_accesos_jugador`:** tabla `accesos_jugador`, con RLS, y el tipo de autorización `acceso_jugador`. No toca ninguna fila existente. Solo guarda el SHA-256 de los tokens y un nombre corto del aparato.
+- **Sesión aparte:** el niño no es un usuario, así que no usa `sesiones`. `JugadorGuard` solo acepta su token, y ese token no sirve en ninguna otra ruta.
+- **Rutas del acudiente:** `GET`, `POST` y `DELETE /familia/hijos/:personaId/acceso-jugador`, y `DELETE …/acceso-jugador/:accesoId` para un solo aparato.
+- **Entrada:** `POST /auth/jugador/vista` (de quién es el enlace) y `POST /auth/jugador` (entrar).
+- **Rutas del niño:** `GET /jugador/yo`, `inicio`, `partidos`, `partidos/:id`, `entrenos`, `insignias` y `foto`, y `POST /jugador/salir`. Ninguna recibe a quién mirar.
+- **Privacidad:** la exportación de datos lista los aparatos y anonimizar al niño los borra.
+- **Prueba de seguridad:** `test/jugador.e2e-spec.ts` recorre todas las rutas reales de la API con el token del niño y exige 401 en las de adultos. Una ruta nueva queda cubierta sola.
+
+### Parte 2: panel (`calvocc/yako-panel`, una PR)
+
+- `app/jugador/*` con las pantallas aprobadas y cookie propia (`yako_jugador`), aparte de la de los adultos.
+- La tarjeta «Acceso de tu hijo» en la ficha del hijo.
+- El texto de la foto y `/privacidad` dicen que el niño también ve su foto.
 
 ## 4. Valores por definir (van en `parametros_facturacion`, no en el código)
 

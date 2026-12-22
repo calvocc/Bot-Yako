@@ -52,6 +52,14 @@ const jsonBody = (schema: Record<string, unknown>) => ({
   content: { 'application/json': { schema } },
 });
 
+const SEGURIDAD_JUGADOR: Array<Record<string, string[]>> = [{ jugadorAuth: [] }];
+
+const ENLACE_JUGADOR = jsonBody({
+  type: 'object',
+  required: ['token'],
+  properties: { token: { type: 'string', minLength: 43, maxLength: 43 } },
+});
+
 /** Ajustes de niveles; todo es opcional. */
 const CONFIG_INSIGNIAS = {
   type: 'object',
@@ -118,6 +126,11 @@ export function documentoOpenApi(): DocumentoOpenApi {
     components: {
       securitySchemes: {
         bearerAuth: { type: 'http', scheme: 'bearer' },
+        jugadorAuth: {
+          type: 'http',
+          scheme: 'bearer',
+          description: 'Token del niño: solo sirve en `/jugador/*`',
+        },
         cookieAuth: { type: 'apiKey', in: 'cookie', name: 'yako_sesion' },
       },
     },
@@ -1084,6 +1097,136 @@ export function documentoOpenApi(): DocumentoOpenApi {
             properties: { visible: { type: 'boolean' } },
           }),
           responses: { '200': { description: 'Permiso actualizado' } },
+        },
+      },
+      '/familia/hijos/{personaId}/acceso-jugador': {
+        get: {
+          summary: 'Si el hijo puede entrar a su propia vista y sus aparatos conectados',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('personaId')],
+          responses: { '200': { description: 'Permiso y aparatos' } },
+        },
+        post: {
+          summary: 'Autoriza el acceso del hijo y crea un enlace de un solo uso (15 minutos)',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('personaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['autorizado'],
+            properties: { autorizado: { type: 'boolean', const: true } },
+          }),
+          responses: {
+            '201': { description: 'Token del enlace y su vencimiento; no se vuelve a mostrar' },
+            '400': { description: 'Falta la autorización del acudiente' },
+          },
+        },
+        delete: {
+          summary: 'Quita todo el acceso del hijo y revoca la autorización',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('personaId')],
+          responses: { '204': { description: 'Acceso quitado' } },
+        },
+      },
+      '/familia/hijos/{personaId}/acceso-jugador/{accesoId}': {
+        delete: {
+          summary: 'Desconecta un aparato del hijo',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('personaId'), paramUuid('accesoId')],
+          responses: { '204': { description: 'Aparato desconectado' } },
+        },
+      },
+      '/auth/jugador/vista': {
+        post: {
+          summary: 'De quién es el enlace del jugador, sin gastarlo',
+          tags: ['Jugador'],
+          requestBody: ENLACE_JUGADOR,
+          responses: {
+            '200': { description: 'Primer nombre, academia, equipo y nivel' },
+            '404': { description: 'El enlace venció, ya se usó o no existe' },
+          },
+        },
+      },
+      '/auth/jugador': {
+        post: {
+          summary: 'Canjea el enlace por la sesión del niño en ese aparato (90 días)',
+          tags: ['Jugador'],
+          requestBody: ENLACE_JUGADOR,
+          responses: {
+            '200': { description: 'Token de la sesión del niño' },
+            '404': { description: 'El enlace venció, ya se usó o no existe' },
+          },
+        },
+      },
+      '/jugador/yo': {
+        get: {
+          summary: 'Nombre, academia, equipos y foto del niño',
+          tags: ['Jugador'],
+          security: SEGURIDAD_JUGADOR,
+          responses: { '200': { description: 'Datos del niño de la sesión' } },
+        },
+      },
+      '/jugador/inicio': {
+        get: {
+          summary: 'Su ficha con promedios, lo que viene y su último partido',
+          tags: ['Jugador'],
+          security: SEGURIDAD_JUGADOR,
+          responses: { '200': { description: 'Datos del niño de la sesión' } },
+        },
+      },
+      '/jugador/partidos': {
+        get: {
+          summary: 'Sus partidos de la temporada con minutos y nota',
+          tags: ['Jugador'],
+          security: SEGURIDAD_JUGADOR,
+          parameters: [
+            { name: 'temporada', in: 'query', required: false, schema: { type: 'integer' } },
+          ],
+          responses: { '200': { description: 'Datos del niño de la sesión' } },
+        },
+      },
+      '/jugador/partidos/{partidoId}': {
+        get: {
+          summary: 'Lo que hizo en un partido y los goles, sin nombres',
+          tags: ['Jugador'],
+          security: SEGURIDAD_JUGADOR,
+          parameters: [paramUuid('partidoId')],
+          responses: { '200': { description: 'Datos del niño de la sesión' } },
+        },
+      },
+      '/jugador/entrenos': {
+        get: {
+          summary: 'Entrenos de los próximos 14 días y asistencia',
+          tags: ['Jugador'],
+          security: SEGURIDAD_JUGADOR,
+          responses: { '200': { description: 'Datos del niño de la sesión' } },
+        },
+      },
+      '/jugador/insignias': {
+        get: {
+          summary: 'Su nivel, puntos, insignias e historial',
+          tags: ['Jugador'],
+          security: SEGURIDAD_JUGADOR,
+          responses: { '200': { description: 'Datos del niño de la sesión' } },
+        },
+      },
+      '/jugador/foto': {
+        get: {
+          summary: 'La foto del niño',
+          tags: ['Jugador'],
+          security: SEGURIDAD_JUGADOR,
+          responses: { '200': { description: 'Datos del niño de la sesión' } },
+        },
+      },
+      '/jugador/salir': {
+        post: {
+          summary: 'Desconecta este aparato',
+          tags: ['Jugador'],
+          security: SEGURIDAD_JUGADOR,
+          responses: { '204': { description: 'Aparato desconectado' } },
         },
       },
       '/equipos/{equipoId}/niveles': {

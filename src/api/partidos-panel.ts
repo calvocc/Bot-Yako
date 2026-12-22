@@ -1,12 +1,14 @@
 import { esGol } from '../eventos/evento.tipos';
 import type { EventoCargado } from '../eventos/eventos.service';
-import { esDestacable, type NotaJugador } from '../eventos/puntaje';
+import { esDestacable, tuvoJugadas, type NotaJugador } from '../eventos/puntaje';
 import { tirosTotales } from '../estadisticas/analitica';
 import { esGolAFavor, esGolEnContra, quien } from '../estadisticas/pdf';
 import {
   estadisticasDestacadasMvp,
+  jugadasDestacadas,
   SIGLA_POSICION,
   type EstadisticaCartaMvp,
+  type JugadaDestacada,
 } from '../resumen/carta-mvp';
 
 /**
@@ -493,5 +495,106 @@ export function recortarFichaParaFamilia(
           figura: ficha.figura !== null && jugadorIds.has(ficha.figura.jugadorId),
         }
       : null,
+  };
+}
+
+// ------------------------------------------------------- Vista del jugador
+
+/** Lo que el niño hizo en un partido. */
+export interface LineaJugador {
+  /** `false`: no fue convocado o no entró. Entonces todo lo demás va vacío. */
+  jugo: boolean;
+  /** `null` si el partido se cargó sin reloj. */
+  minutos: number | null;
+  nota: number | null;
+  goles: number;
+  asistencias: number;
+  amarillas: number;
+  rojas: number;
+  /** Fue la figura del partido. */
+  figura: boolean;
+  /** Todo lo que hizo, de lo más a lo menos destacado. */
+  jugadas: JugadaDestacada[];
+}
+
+/** La línea de un jugador; con reloj, el que no entró ni hizo nada no jugó. */
+export function lineaDeJugador(
+  datos: { notas: readonly NotaJugador[]; minutos: ReadonlyMap<string, number> },
+  jugadorIds: ReadonlySet<string>,
+): LineaJugador {
+  const nota = datos.notas.find((n) => jugadorIds.has(n.jugadorId));
+  const conReloj = datos.minutos.size > 0;
+  const minutos = nota ? (datos.minutos.get(nota.jugadorId) ?? 0) : 0;
+
+  if (!nota || (conReloj && minutos === 0 && !tuvoJugadas(nota))) {
+    return {
+      jugo: false,
+      minutos: null,
+      nota: null,
+      goles: 0,
+      asistencias: 0,
+      amarillas: 0,
+      rojas: 0,
+      figura: false,
+      jugadas: [],
+    };
+  }
+
+  return {
+    jugo: true,
+    minutos: conReloj ? minutos : null,
+    nota: nota.nota,
+    goles: nota.goles,
+    asistencias: nota.asistencias,
+    amarillas: nota.amarillas,
+    rojas: nota.rojas,
+    figura: datos.notas[0] === nota && esDestacable(nota),
+    jugadas: jugadasDestacadas(nota),
+  };
+}
+
+export interface FichaPartidoJugador {
+  partido: PartidoPanel;
+  yo: LineaJugador;
+  goles: { minuto: number; tiempo: number | null; propio: boolean; mio: boolean; texto: string }[];
+}
+
+/**
+ * La ficha del partido para el niño: lo suyo y los goles, sin decir quién hizo
+ * los de sus compañeros. "Con pase tuyo" sale solo cuando no hay duda de a
+ * qué gol corresponde: uno del equipo en el mismo minuto que su asistencia.
+ */
+export function recortarFichaParaJugador(
+  ficha: FichaPartido,
+  yo: LineaJugador,
+  jugadorIds: ReadonlySet<string>,
+): FichaPartidoJugador {
+  const esMio = (g: GolFicha) => g.jugadorId !== null && jugadorIds.has(g.jugadorId);
+  const mismoMomento = (
+    a: { minuto: number | null; tiempo: number | null },
+    b: { minuto: number | null; tiempo: number | null },
+  ) => a.minuto === b.minuto && a.tiempo === b.tiempo;
+  const conPaseMio = new Set(
+    ficha.eventos
+      .filter((e) => e.tipo === 'asistencia' && e.jugadorId && jugadorIds.has(e.jugadorId))
+      .flatMap((e) => {
+        const candidatos = ficha.goles.filter((g) => g.propio && !esMio(g) && mismoMomento(g, e));
+        return candidatos.length === 1 ? candidatos : [];
+      }),
+  );
+
+  return {
+    partido: ficha.partido,
+    yo,
+    goles: ficha.goles.map((g) => {
+      const mio = esMio(g);
+      let texto = 'Gol del rival';
+      if (g.propio) {
+        if (mio) texto = 'Gol tuyo';
+        else texto = conPaseMio.has(g) ? 'Gol del equipo, con pase tuyo' : 'Gol del equipo';
+      } else if (mio) texto = 'Autogol';
+
+      return { minuto: g.minuto, tiempo: g.tiempo, propio: g.propio, mio, texto };
+    }),
   };
 }

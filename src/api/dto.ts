@@ -1,6 +1,7 @@
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  Equals,
   IsArray,
   IsBoolean,
   IsIn,
@@ -225,6 +226,20 @@ export class CanjearInvitadoDto {
   @IsString()
   @Length(43, 43)
   token!: string;
+}
+
+/** El enlace que abre el niño, para verlo antes de entrar o para entrar. */
+export class EnlaceJugadorDto {
+  @Recortar()
+  @IsString()
+  @Length(43, 43)
+  token!: string;
+}
+
+/** El acudiente autoriza (Ley 1581) que su hijo entre a su propia vista. */
+export class DarAccesoJugadorDto {
+  @Equals(true, { message: 'Se requiere tu autorización para darle acceso a tu hijo' })
+  autorizado!: boolean;
 }
 
 export class ProntoPagoDto {
