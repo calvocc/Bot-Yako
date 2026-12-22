@@ -131,12 +131,13 @@ describe('niveles', () => {
     ['2 entrenamientos por semana', [2, 4]],
     ['4 entrenamientos por semana', [1, 2, 4, 5]],
   ])('la constancia manda igual con %s', (_nombre, dias) => {
-    // Leyenda pide constancia y, además, algunas jugadas en los partidos.
-    const conJugadas = Array.from({ length: 18 }, () => partido({ rechazos: 2 }));
-    expect(nivelCon(dias, 90, 20, conJugadas)).toBe(5);
-    expect(nivelCon(dias, 75, 20, sinGoles(15))).toBe(4);
-    expect(nivelCon(dias, 55, 20, sinGoles(11))).toBe(3);
-    expect(nivelCon(dias, 30, 20, sinGoles(6))).toBe(2);
+    // Con un par de jugadas por partido, que ya cuentan en el máximo.
+    const jugados = (n: number) => Array.from({ length: n }, () => partido({ rechazos: 2 }));
+
+    expect(nivelCon(dias, 90, 20, jugados(18))).toBe(5);
+    expect(nivelCon(dias, 75, 20, jugados(15))).toBe(4);
+    expect(nivelCon(dias, 55, 20, jugados(11))).toBe(3);
+    expect(nivelCon(dias, 30, 20, jugados(6))).toBe(2);
   });
 
   it('el máximo incluye las acciones: solo jugar siempre no da Leyenda', () => {
