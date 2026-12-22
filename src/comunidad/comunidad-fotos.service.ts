@@ -140,6 +140,8 @@ export interface DenunciaFotoVista {
   motivoEtiqueta: string;
   detalle: string | null;
   esCasoGrave: boolean;
+  /** ID del bloqueo grave activo asociado a esta denuncia o autor en la academia (si existe). */
+  bloqueoId: string | null;
   estado: EstadoDenunciaFoto;
   resolucionNota: string | null;
   resueltaPorNombre: string | null;
@@ -393,6 +395,15 @@ export class ComunidadFotosService {
           esStaff: false,
         };
       }
+      if (await this.membresias.academiaEnSoloLectura(partido.academiaId)) {
+        return {
+          abierto: true,
+          rolSubida: null,
+          motivoNoPuedeSubir: 'La academia está en solo lectura hasta pagar la factura de Yako',
+          hijosEnEquipo,
+          esStaff: false,
+        };
+      }
       return {
         abierto: true,
         rolSubida: 'familia',
@@ -453,6 +464,16 @@ export class ComunidadFotosService {
       };
     }
 
+    if (await this.membresias.academiaEnSoloLectura(partido.academiaId)) {
+      return {
+        abierto: true,
+        rolSubida: null,
+        motivoNoPuedeSubir: 'La academia está en solo lectura hasta pagar la factura de Yako',
+        hijosEnEquipo: [],
+        esStaff: true,
+      };
+    }
+
     return {
       abierto: true,
       rolSubida: 'entrenador',
@@ -493,18 +514,13 @@ export class ComunidadFotosService {
     const personaIds = filas.map((f) => f.personaId);
     const [autorizadosFoto, estadosMuro] = await Promise.all([
       this.autorizaciones.personasAutorizadas(academiaId, personaIds, 'foto_comunidad'),
-      opciones.esStaff
-        ? Promise.resolve(null)
-        : this.autorizaciones.estadoMuro(academiaId, personaIds),
+      this.autorizaciones.estadoMuro(academiaId, personaIds),
     ]);
 
     return filas.flatMap((f): NinoElegibleFoto[] => {
       const esPropio = opciones.personasPropias?.has(f.personaId) ?? false;
-      if (
-        !opciones.esStaff &&
-        !esPropio &&
-        estadosMuro?.get(f.personaId)?.estado !== 'autorizada'
-      ) {
+      const tieneMuro = estadosMuro.get(f.personaId)?.estado === 'autorizada';
+      if (!opciones.esStaff && !esPropio && !tieneMuro) {
         return [];
       }
       return [
@@ -513,16 +529,54 @@ export class ComunidadFotosService {
           jugadorId: f.jugadorId,
           nombre: opciones.esStaff ? f.nombre : nombreCortoEnEquipo(f.nombre),
           dorsal: f.dorsal,
-          autorizadoFotoComunidad: autorizadosFoto.has(f.personaId),
+          autorizadoFotoComunidad: autorizadosFoto.has(f.personaId) && tieneMuro,
         },
       ];
     });
   }
 
   /**
-   * Hidrata fotos visibles filtrando en vivo por autorización `foto_comunidad`:
+   * Un menor puede aparecer en fotos de Comunidad únicamente si tiene vigentes
+   * AMBOS permisos Ley 1581: `foto_comunidad` Y `muro_equipo`. Apagar cualquiera
+   * de los dos oculta de inmediato las fotos donde esté marcado o enlazado.
+   */
+  private async personasAutorizadasParaFotos(
+    academiaId: string,
+    personaIds: readonly string[],
+    tx?: EjecutorDb,
+  ): Promise<Set<string>> {
+    if (personaIds.length === 0) return new Set();
+
+    const ejecutor = tx ?? this.db.db;
+    const [conFoto, estadosMuro] = await Promise.all([
+      ejecutor
+        .select({ personaId: autorizacionesAcudiente.personaId })
+        .from(autorizacionesAcudiente)
+        .where(
+          and(
+            eq(autorizacionesAcudiente.academiaId, academiaId),
+            inArray(autorizacionesAcudiente.personaId, [...personaIds]),
+            eq(autorizacionesAcudiente.tipo, 'foto_comunidad'),
+            eq(autorizacionesAcudiente.otorgada, true),
+            isNull(autorizacionesAcudiente.revocadaEn),
+          ),
+        ),
+      this.autorizaciones.estadoMuro(academiaId, personaIds, tx),
+    ]);
+
+    const resultado = new Set<string>();
+    for (const fila of conFoto) {
+      if (estadosMuro.get(fila.personaId)?.estado === 'autorizada') {
+        resultado.add(fila.personaId);
+      }
+    }
+    return resultado;
+  }
+
+  /**
+   * Hidrata fotos visibles filtrando en vivo por autorización `foto_comunidad` y `muro_equipo`:
    * - Revisa TODOS los niños marcados en `foto_personas` Y el niño de `foto.jugadorId`.
-   * - Si cualquiera revocó `foto_comunidad`, la foto se oculta al instante.
+   * - Si cualquiera revocó `foto_comunidad` o apagó `muro_equipo`, la foto se oculta al instante.
    * - Ante familias y niños, muestra `nombreCortoEnEquipo` en `personasMarcadas`.
    */
   private async hidratarFotosVisibles(
@@ -536,7 +590,7 @@ export class ComunidadFotosService {
       estado: EstadoFoto;
       creadoEn: Date;
     }[],
-    prefijoUrl: '/api/v1/comunidad/fotos' | '/api/jugador/fotos',
+    prefijoUrl: '/api/v1/comunidad/fotos' | '/api/v1/jugador/fotos',
     visor?: VisorFotos,
   ): Promise<FotoComunidadVista[]> {
     if (filas.length === 0) return [];
@@ -563,7 +617,11 @@ export class ComunidadFotosService {
         .where(inArray(usuarios.id, autorIds)),
       jugadorIdsEnlazados.length > 0
         ? this.db.db
-            .select({ jugadorId: jugadores.id, personaId: jugadores.personaId })
+            .select({
+              jugadorId: jugadores.id,
+              personaId: jugadores.personaId,
+              nombre: jugadores.nombre,
+            })
             .from(jugadores)
             .where(inArray(jugadores.id, jugadorIdsEnlazados))
         : Promise.resolve([]),
@@ -583,18 +641,16 @@ export class ComunidadFotosService {
     ]);
 
     const personaPorJugador = new Map<string, string>();
+    const nombreHijoPorJugador = new Map<string, string>();
     for (const j of jugadoresEnlazados) {
       if (j.personaId) personaPorJugador.set(j.jugadorId, j.personaId);
+      nombreHijoPorJugador.set(j.jugadorId, j.nombre);
     }
 
     const todasPersonasIds = [
       ...new Set([...marcados.map((m) => m.personaId), ...personaPorJugador.values()]),
     ];
-    const autorizados = await this.autorizaciones.personasAutorizadas(
-      academiaId,
-      todasPersonasIds,
-      'foto_comunidad',
-    );
+    const autorizados = await this.personasAutorizadasParaFotos(academiaId, todasPersonasIds);
 
     const usarNombreCorto = visor?.cara !== 'staff';
     const marcadosPorFoto = new Map<string, FotoPersonaMarcada[]>();
@@ -629,13 +685,22 @@ export class ComunidadFotosService {
       );
       if (!visible) continue;
 
+      const nombreHijo = f.jugadorId ? nombreHijoPorJugador.get(f.jugadorId) : undefined;
+      // Regla §2 del muro: ante familias y niños, las fotos de otras familias nunca revelan el nombre del adulto.
+      const subidaPorNombre =
+        f.jugadorId && usarNombreCorto
+          ? nombreHijo
+            ? `Familia de ${nombreCortoEnEquipo(nombreHijo)}`
+            : 'Familia del equipo'
+          : (nombreAutor.get(f.subidaPor) ?? (f.jugadorId ? 'Usuario' : 'Entrenador'));
+
       resultado.push({
         id: f.id,
         partidoId: f.partidoId,
         equipoId: f.equipoId,
         jugadorId: f.jugadorId,
         subidaPorId: f.subidaPor,
-        subidaPorNombre: nombreAutor.get(f.subidaPor) ?? 'Usuario',
+        subidaPorNombre,
         subidaPorRol: f.jugadorId ? 'familia' : 'entrenador',
         personasMarcadas: personasFoto,
         url: `${prefijoUrl}/${f.id}`,
@@ -745,7 +810,7 @@ export class ComunidadFotosService {
     const fotosVisibles = await this.hidratarFotosVisibles(
       partido.academiaId,
       filasPermitidas,
-      '/api/jugador/fotos',
+      '/api/v1/jugador/fotos',
       { cara: 'jugador', personaId },
     );
 
@@ -877,14 +942,30 @@ export class ComunidadFotosService {
     }
 
     if (personasAValidar.length > 0) {
-      const autorizados = await this.autorizaciones.personasAutorizadas(
+      // Ante familias, nunca exponer nombres de compañeros que no autorizaron `muro_equipo`.
+      if (rolSubida === 'familia') {
+        const propiosIds = new Set(hijosEnEquipo.map((h) => h.personaId));
+        const terceros = personasMarcadasUnicas.filter((id) => !propiosIds.has(id));
+        if (terceros.length > 0) {
+          const estadosMuro = await this.autorizaciones.estadoMuro(partido.academiaId, terceros);
+          if (terceros.some((id) => estadosMuro.get(id)?.estado !== 'autorizada')) {
+            throw new BadRequestException(
+              'No se puede publicar la foto porque uno de los niños marcados no tiene autorización para aparecer en Comunidad',
+            );
+          }
+        }
+      }
+
+      const autorizados = await this.personasAutorizadasParaFotos(
         partido.academiaId,
         personasAValidar,
-        'foto_comunidad',
       );
       const sinAutorizacion = personasAValidar
         .filter((id) => !autorizados.has(id))
-        .map((id) => mapaNombres.get(id) ?? 'un niño');
+        .map((id) => {
+          const nombre = mapaNombres.get(id) ?? 'un niño';
+          return rolSubida === 'entrenador' ? nombre : nombreCortoEnEquipo(nombre);
+        });
       if (sinAutorizacion.length > 0) {
         throw new BadRequestException(
           `No se puede publicar la foto porque no tienen autorización de fotos en Comunidad: ${sinAutorizacion.join(', ')}`,
@@ -917,21 +998,13 @@ export class ComunidadFotosService {
     };
     try {
       creada = await this.db.db.transaction(async (tx) => {
-        // Re-validar autorización `foto_comunidad` dentro de la transacción (evita filas huérfanas).
+        // Re-validar `foto_comunidad` + `muro_equipo` dentro de la transacción (evita filas huérfanas).
         if (personasAValidar.length > 0) {
-          const vigentes = await tx
-            .select({ personaId: autorizacionesAcudiente.personaId })
-            .from(autorizacionesAcudiente)
-            .where(
-              and(
-                eq(autorizacionesAcudiente.academiaId, partido.academiaId),
-                inArray(autorizacionesAcudiente.personaId, personasAValidar),
-                eq(autorizacionesAcudiente.tipo, 'foto_comunidad'),
-                eq(autorizacionesAcudiente.otorgada, true),
-                isNull(autorizacionesAcudiente.revocadaEn),
-              ),
-            );
-          const vigentesSet = new Set(vigentes.map((v) => v.personaId));
+          const vigentesSet = await this.personasAutorizadasParaFotos(
+            partido.academiaId,
+            personasAValidar,
+            tx,
+          );
           if (personasAValidar.some((id) => !vigentesSet.has(id))) {
             throw new ConflictException(
               'La autorización de uno de los niños cambió durante la subida; intenta de nuevo',
@@ -1197,11 +1270,7 @@ export class ComunidadFotosService {
     if (foto.personaIdJugador && !personaIds.includes(foto.personaIdJugador)) {
       personaIds.push(foto.personaIdJugador);
     }
-    const autorizados = await this.autorizaciones.personasAutorizadas(
-      foto.academiaId,
-      personaIds,
-      'foto_comunidad',
-    );
+    const autorizados = await this.personasAutorizadasParaFotos(foto.academiaId, personaIds);
     return esFotoVisibleParaAudiencia(
       { estado: foto.estado, personasIds: personaIds },
       autorizados,
@@ -1380,10 +1449,12 @@ export class ComunidadFotosService {
 
   /**
    * Aplica bloqueo grave confirmado:
-   * - Registra bloqueo activo en `comunidad_bloqueos_graves` (bloquea sesiones y bot).
-   * - Revoca todas sus sesiones activas (incluidas las de invitado).
-   * - Revoca todos los enlaces de invitado que creó (`invitados_acceso`).
-   * - Suspende sus fichas en `academia_personal` y limpia `usuarios_equipos`.
+   * - Registra bloqueo activo en `comunidad_bloqueos_graves` (bloquea sesiones, bot y
+   *   `AccesoService.academiasDe` en todas las academias sin mutar fichas ajenas ni legacy).
+   * - Revoca todas sus sesiones activas (incluidas las de invitado) y enlaces creados.
+   * - Suspende únicamente la ficha `activo` de `academia_personal` en ESTA academia
+   *   (guardando su `id` en `personal_suspendido_id` para restaurar solo esa al levantar)
+   *   y limpia sus `usuarios_equipos` en esta academia si tenía dicha ficha.
    */
   private async aplicarBloqueoGraveEnTx(
     tx: EjecutorDb,
@@ -1396,12 +1467,25 @@ export class ComunidadFotosService {
       ahora: Date;
     },
   ): Promise<string> {
+    const [fichaSuspendida] = await tx
+      .update(academiaPersonal)
+      .set({ estado: 'suspendido', actualizadoEn: entrada.ahora })
+      .where(
+        and(
+          eq(academiaPersonal.usuarioId, entrada.usuarioBloqueadoId),
+          eq(academiaPersonal.academiaId, entrada.academiaId),
+          eq(academiaPersonal.estado, 'activo'),
+        ),
+      )
+      .returning({ id: academiaPersonal.id });
+
     const [creado] = await tx
       .insert(comunidadBloqueosGraves)
       .values({
         usuarioId: entrada.usuarioBloqueadoId,
         academiaId: entrada.academiaId,
         denunciaId: entrada.denunciaId,
+        personalSuspendidoId: fichaSuspendida?.id ?? null,
         motivo: entrada.motivo.slice(0, 1000),
         creadoPor: entrada.creadoPor,
         creadoEn: entrada.ahora,
@@ -1423,53 +1507,226 @@ export class ComunidadFotosService {
         ),
       );
 
-    await tx
-      .update(academiaPersonal)
-      .set({ estado: 'suspendido', actualizadoEn: entrada.ahora })
-      .where(eq(academiaPersonal.usuarioId, entrada.usuarioBloqueadoId));
-
-    // Limpiar `usuarios_equipos` igual que `PersonalService.cambiarEstado` (bloquea también el bot).
-    await tx
-      .delete(usuariosEquipos)
-      .where(eq(usuariosEquipos.usuarioId, entrada.usuarioBloqueadoId));
+    // Solo limpiar `usuarios_equipos` de esta academia si había ficha activa suspendida
+    // (evita destruir equipos de otras academias o de usuarios legacy sin `academia_personal`;
+    // `AccesoService.academiasDe`, `SesionesService` y el bot bloquean globalmente mientras
+    // el registro en `comunidad_bloqueos_graves` esté activo).
+    if (fichaSuspendida) {
+      const equiposAcademia = await tx
+        .select({ id: equipos.id })
+        .from(equipos)
+        .where(eq(equipos.academiaId, entrada.academiaId));
+      const eqIds = equiposAcademia.map((e) => e.id);
+      if (eqIds.length > 0) {
+        await tx
+          .delete(usuariosEquipos)
+          .where(
+            and(
+              eq(usuariosEquipos.usuarioId, entrada.usuarioBloqueadoId),
+              inArray(usuariosEquipos.equipoId, eqIds),
+            ),
+          );
+      }
+    }
 
     return creado.id;
   }
 
   /**
-   * Levanta un bloqueo grave previamente confirmado, reactiva la ficha de personal
-   * en esa academia y restaura sus `usuarios_equipos` desde `academia_personal_equipos`.
+   * Lista para el equipo interno de Yako las denuncias de caso grave y los
+   * bloqueos graves activos (incluyendo `bloqueoId` para poder gestionarlos).
    */
-  async levantarBloqueoGrave(
-    sesion: SesionActiva,
-    academiaId: string,
-    bloqueoId: string,
-    acceso: AccesoVerificadorComunidad,
-  ): Promise<{ bloqueoId: string; usuarioId: string; levantadoEn: string }> {
-    this.exigirNoInvitadoTemporal(sesion);
-    if (sesion.cara !== 'academia') {
-      throw new ForbiddenException('Entra con la cara de academia para gestionar bloqueos');
-    }
-    await acceso.exigirPermiso(sesion.usuarioId, academiaId, 'ninos_editar');
+  async listarCasosGravesParaYako(): Promise<{
+    denuncias: {
+      id: string;
+      academiaId: string;
+      fotoId: string;
+      fotoEstado: EstadoFoto;
+      subidaPorId: string;
+      motivo: MotivoDenunciaFoto;
+      detalle: string | null;
+      estado: EstadoDenunciaFoto;
+      bloqueoId: string | null;
+      creadoEn: string;
+    }[];
+    bloqueosActivos: {
+      bloqueoId: string;
+      usuarioId: string;
+      academiaId: string;
+      denunciaId: string | null;
+      personalSuspendidoId: string | null;
+      motivo: string;
+      creadoEn: string;
+    }[];
+  }> {
+    const [denunciasRows, bloqueosRows] = await Promise.all([
+      this.db.db
+        .select({
+          id: denunciasFoto.id,
+          academiaId: denunciasFoto.academiaId,
+          fotoId: denunciasFoto.fotoId,
+          fotoEstado: fotos.estado,
+          subidaPorId: fotos.subidaPor,
+          motivo: denunciasFoto.motivo,
+          detalle: denunciasFoto.detalle,
+          estado: denunciasFoto.estado,
+          creadoEn: denunciasFoto.creadoEn,
+        })
+        .from(denunciasFoto)
+        .innerJoin(fotos, eq(fotos.id, denunciasFoto.fotoId))
+        .where(eq(denunciasFoto.esCasoGrave, true))
+        .orderBy(desc(denunciasFoto.creadoEn)),
+      this.db.db
+        .select({
+          bloqueoId: comunidadBloqueosGraves.id,
+          usuarioId: comunidadBloqueosGraves.usuarioId,
+          academiaId: comunidadBloqueosGraves.academiaId,
+          denunciaId: comunidadBloqueosGraves.denunciaId,
+          personalSuspendidoId: comunidadBloqueosGraves.personalSuspendidoId,
+          motivo: comunidadBloqueosGraves.motivo,
+          creadoEn: comunidadBloqueosGraves.creadoEn,
+        })
+        .from(comunidadBloqueosGraves)
+        .where(isNull(comunidadBloqueosGraves.levantadoEn))
+        .orderBy(desc(comunidadBloqueosGraves.creadoEn)),
+    ]);
 
+    const bloqueoPorDenuncia = new Map<string, string>();
+    const bloqueoPorClave = new Map<string, string>();
+    for (const b of bloqueosRows) {
+      if (b.denunciaId) bloqueoPorDenuncia.set(b.denunciaId, b.bloqueoId);
+      bloqueoPorClave.set(`${b.academiaId}:${b.usuarioId}`, b.bloqueoId);
+    }
+
+    return {
+      denuncias: denunciasRows.map((d) => ({
+        id: d.id,
+        academiaId: d.academiaId,
+        fotoId: d.fotoId,
+        fotoEstado: d.fotoEstado,
+        subidaPorId: d.subidaPorId,
+        motivo: d.motivo,
+        detalle: d.detalle,
+        estado: d.estado,
+        bloqueoId:
+          bloqueoPorDenuncia.get(d.id) ??
+          bloqueoPorClave.get(`${d.academiaId}:${d.subidaPorId}`) ??
+          null,
+        creadoEn: d.creadoEn.toISOString(),
+      })),
+      bloqueosActivos: bloqueosRows.map((b) => ({
+        bloqueoId: b.bloqueoId,
+        usuarioId: b.usuarioId,
+        academiaId: b.academiaId,
+        denunciaId: b.denunciaId,
+        personalSuspendidoId: b.personalSuspendidoId,
+        motivo: b.motivo,
+        creadoEn: b.creadoEn.toISOString(),
+      })),
+    };
+  }
+
+  /**
+   * Acción exclusiva de Yako: descarta una denuncia marcada `caso_grave` por error
+   * (la cierra como `restaurada` y devuelve la foto a `visible` si no tiene otras
+   * denuncias pendientes).
+   */
+  async descartarCasoGravePorYako(
+    denunciaId: string,
+    nota?: string | null,
+  ): Promise<{ denunciaId: string; estado: EstadoDenunciaFoto; fotoEstado: EstadoFoto }> {
+    const ahora = new Date();
+    const notaLimpia = nota?.trim().slice(0, 500) || 'Caso grave descartado tras revisión de Yako';
+
+    return this.db.db.transaction(async (tx) => {
+      const [ref] = await tx
+        .select({ fotoId: denunciasFoto.fotoId })
+        .from(denunciasFoto)
+        .where(eq(denunciasFoto.id, denunciaId))
+        .limit(1);
+      if (!ref) throw new NotFoundException('Denuncia no encontrada');
+
+      const fotosBloqueadas = await tx.execute<{ id: string; estado: EstadoFoto }>(
+        sql`select id, estado from fotos where id = ${ref.fotoId} for update`,
+      );
+      const foto = fotosBloqueadas[0];
+      if (!foto) throw new NotFoundException('Foto no encontrada');
+
+      const bloqueadas = await tx.execute<{
+        id: string;
+        foto_id: string;
+        es_caso_grave: boolean;
+        estado: EstadoDenunciaFoto;
+      }>(
+        sql`select id, foto_id, es_caso_grave, estado
+            from denuncias_foto
+            where id = ${denunciaId}
+            for update`,
+      );
+      const actual = bloqueadas[0];
+      if (!actual) throw new NotFoundException('Denuncia no encontrada');
+      if (!actual.es_caso_grave) {
+        throw new BadRequestException('Esta denuncia no está marcada como caso grave');
+      }
+      if (actual.estado !== 'pendiente') {
+        throw new ConflictException('Esta denuncia ya fue resuelta');
+      }
+
+      await tx
+        .update(denunciasFoto)
+        .set({
+          estado: 'restaurada',
+          resolucionNota: notaLimpia,
+          resueltaEn: ahora,
+        })
+        .where(eq(denunciasFoto.id, actual.id));
+
+      const [otraPendiente] = await tx
+        .select({ id: denunciasFoto.id })
+        .from(denunciasFoto)
+        .where(and(eq(denunciasFoto.fotoId, actual.foto_id), eq(denunciasFoto.estado, 'pendiente')))
+        .limit(1);
+
+      let nuevoEstadoFoto: EstadoFoto = foto.estado;
+      if (!otraPendiente && foto.estado === 'en_revision') {
+        nuevoEstadoFoto = 'visible';
+        await tx.update(fotos).set({ estado: 'visible' }).where(eq(fotos.id, foto.id));
+      }
+
+      return {
+        denunciaId: actual.id,
+        estado: 'restaurada' as EstadoDenunciaFoto,
+        fotoEstado: nuevoEstadoFoto,
+      };
+    });
+  }
+
+  /**
+   * Acción exclusiva de Yako: levanta un bloqueo grave previamente confirmado.
+   * Si no quedan otros bloqueos graves activos y este bloqueo había suspendido una
+   * ficha `academia_personal` propia de esa academia, reactiva únicamente esa ficha
+   * y restaura sus `usuarios_equipos` desde `academia_personal_equipos`.
+   */
+  async levantarBloqueoGravePorYako(
+    bloqueoId: string,
+  ): Promise<{ bloqueoId: string; usuarioId: string; academiaId: string; levantadoEn: string }> {
     const ahora = new Date();
 
-    const resultado = await this.db.db.transaction(async (tx) => {
+    return this.db.db.transaction(async (tx) => {
       const bloqueados = await tx.execute<{
         id: string;
         usuario_id: string;
-        levantado_en: Date | null;
+        academia_id: string;
+        personal_suspendido_id: string | null;
+        levantado_en: Date | string | null;
       }>(
-        sql`select id, usuario_id, levantado_en
+        sql`select id, usuario_id, academia_id, personal_suspendido_id, levantado_en
             from comunidad_bloqueos_graves
-            where id = ${bloqueoId} and academia_id = ${academiaId}
+            where id = ${bloqueoId}
             for update`,
       );
       const actual = bloqueados[0];
       if (!actual) throw new NotFoundException('Bloqueo no encontrado');
-      if (actual.usuario_id === sesion.usuarioId) {
-        throw new ForbiddenException('No puedes levantar tu propio bloqueo');
-      }
       if (actual.levantado_en) {
         throw new ConflictException('Este bloqueo ya fue levantado');
       }
@@ -1491,18 +1748,20 @@ export class ComunidadFotosService {
         )
         .limit(1);
 
-      if (!otroActivo) {
-        const fichas = await tx
+      if (!otroActivo && actual.personal_suspendido_id) {
+        const [ficha] = await tx
           .select()
           .from(academiaPersonal)
           .where(
             and(
-              eq(academiaPersonal.usuarioId, actual.usuario_id),
+              eq(academiaPersonal.id, actual.personal_suspendido_id),
+              eq(academiaPersonal.academiaId, actual.academia_id),
               eq(academiaPersonal.estado, 'suspendido'),
             ),
-          );
+          )
+          .limit(1);
 
-        for (const ficha of fichas) {
+        if (ficha) {
           await tx
             .update(academiaPersonal)
             .set({ estado: 'activo', actualizadoEn: ahora })
@@ -1549,11 +1808,10 @@ export class ComunidadFotosService {
       return {
         bloqueoId: actual.id,
         usuarioId: actual.usuario_id,
+        academiaId: actual.academia_id,
         levantadoEn: ahora.toISOString(),
       };
     });
-
-    return resultado;
   }
 
   /** Lista denuncias de la academia (nunca invitado temporal; oculta denunciante si visor es el autor). */
@@ -1619,7 +1877,7 @@ export class ComunidadFotosService {
     ];
     const autoresIds = [...new Set(filas.map((f) => f.subidaPor))];
 
-    const [usrs, pers, retiradasAutores] = await Promise.all([
+    const [usrs, pers, retiradasAutores, bloqueosAcademia] = await Promise.all([
       usuarioIds.length > 0
         ? this.db.db
             .select({ id: usuarios.id, nombre: usuarios.nombre })
@@ -1649,10 +1907,30 @@ export class ComunidadFotosService {
             inArray(fotos.subidaPor, autoresIds),
           ),
         ),
+      this.db.db
+        .select({
+          id: comunidadBloqueosGraves.id,
+          usuarioId: comunidadBloqueosGraves.usuarioId,
+          denunciaId: comunidadBloqueosGraves.denunciaId,
+        })
+        .from(comunidadBloqueosGraves)
+        .where(
+          and(
+            eq(comunidadBloqueosGraves.academiaId, academiaId),
+            isNull(comunidadBloqueosGraves.levantadoEn),
+            inArray(comunidadBloqueosGraves.usuarioId, autoresIds),
+          ),
+        ),
     ]);
 
     const usrMap = new Map(usrs.map((u) => [u.id, u.nombre]));
     const perMap = new Map(pers.map((p) => [p.id, p.nombre]));
+    const bloqueoPorDenuncia = new Map<string, string>();
+    const bloqueoPorAutor = new Map<string, string>();
+    for (const b of bloqueosAcademia) {
+      if (b.denunciaId) bloqueoPorDenuncia.set(b.denunciaId, b.id);
+      bloqueoPorAutor.set(b.usuarioId, b.id);
+    }
     const retiradasPorAutor = new Map<string, { retiradaEn: Date | null; creadoEn: Date }[]>();
     for (const r of retiradasAutores) {
       const lista = retiradasPorAutor.get(r.subidaPor) ?? [];
@@ -1700,6 +1978,9 @@ export class ComunidadFotosService {
         motivoEtiqueta: ETIQUETA_MOTIVO_DENUNCIA[f.motivo],
         detalle: f.detalle,
         esCasoGrave: f.esCasoGrave,
+        bloqueoId: f.esCasoGrave
+          ? (bloqueoPorDenuncia.get(f.id) ?? bloqueoPorAutor.get(f.subidaPor) ?? null)
+          : null,
         estado: f.estado,
         resolucionNota: f.resolucionNota,
         resueltaPorNombre: f.resueltaPor ? (usrMap.get(f.resueltaPor) ?? null) : null,
@@ -1799,7 +2080,7 @@ export class ComunidadFotosService {
         id: string;
         subida_por: string;
         estado: EstadoFoto;
-        evidencia_hasta: Date | null;
+        evidencia_hasta: Date | string | null;
       }>(
         sql`select id, subida_por, estado, evidencia_hasta
             from fotos
@@ -1876,6 +2157,7 @@ export class ComunidadFotosService {
           estado: 'restaurada' as EstadoDenunciaFoto,
           fotoEstado: nuevoEstadoFoto,
           esCasoGrave: false,
+          bloqueadoPorCasoGrave: false,
           bloqueoId: null,
           evidenciaHasta: null,
           reincidencia: reinc,
@@ -1890,20 +2172,26 @@ export class ComunidadFotosService {
           and(eq(denunciasFoto.fotoId, actual.foto_id), eq(denunciasFoto.estado, 'pendiente')),
         );
       const hayOtraGravePendiente = pendientesFoto.some((d) => d.id !== actual.id && d.esCasoGrave);
-      const escalarGrave = entrada.accion === 'escalar_caso_grave' || actual.es_caso_grave;
-      const requierePlazoGrave = escalarGrave || hayOtraGravePendiente;
+      // Solo `escalar_caso_grave` confirma y bloquea cuenta; `retirar` sobre un reporte
+      // `caso_grave` retira la foto conservando la evidencia grave sin bloquear unilateralmente.
+      const bloquearPorCasoGrave = entrada.accion === 'escalar_caso_grave';
+      const requierePlazoGrave =
+        bloquearPorCasoGrave || actual.es_caso_grave || hayOtraGravePendiente;
 
       const fechaNuevaEvidencia = calcularEvidenciaHasta(
         ahora,
         requierePlazoGrave ? diasEvidenciaGrave : diasEvidencia,
       );
-      // Nunca acortar un plazo de evidencia ya extendido
+      // Nunca acortar un plazo de evidencia ya extendido (`tx.execute` devuelve timestamps como texto).
+      const evidenciaPrevia = foto.evidencia_hasta ? new Date(foto.evidencia_hasta) : null;
       const evidenciaHasta =
-        foto.evidencia_hasta && foto.evidencia_hasta.getTime() > fechaNuevaEvidencia.getTime()
-          ? foto.evidencia_hasta
+        evidenciaPrevia &&
+        !Number.isNaN(evidenciaPrevia.getTime()) &&
+        evidenciaPrevia.getTime() > fechaNuevaEvidencia.getTime()
+          ? evidenciaPrevia
           : fechaNuevaEvidencia;
 
-      if (escalarGrave) {
+      if (bloquearPorCasoGrave) {
         // Escalar: cierra la denuncia actual (y cualquier otra pendiente) preservando `es_caso_grave = true`
         await tx
           .update(denunciasFoto)
@@ -1918,7 +2206,8 @@ export class ComunidadFotosService {
             and(eq(denunciasFoto.fotoId, actual.foto_id), eq(denunciasFoto.estado, 'pendiente')),
           );
       } else {
-        // Retiro normal: cierra solo denuncias NO graves; jamás borra ni cierra una denuncia grave paralela
+        // Retiro normal: cierra la denuncia actual (manteniendo su flag `es_caso_grave` intacto)
+        // y cualquier otra pendiente NO grave; jamás cierra ni pisa otra denuncia grave paralela.
         await tx
           .update(denunciasFoto)
           .set({
@@ -1931,7 +2220,9 @@ export class ComunidadFotosService {
             and(
               eq(denunciasFoto.fotoId, actual.foto_id),
               eq(denunciasFoto.estado, 'pendiente'),
-              eq(denunciasFoto.esCasoGrave, false),
+              actual.es_caso_grave
+                ? sql`(${denunciasFoto.id} = ${actual.id} or ${denunciasFoto.esCasoGrave} = false)`
+                : eq(denunciasFoto.esCasoGrave, false),
             ),
           );
       }
@@ -1946,19 +2237,21 @@ export class ComunidadFotosService {
         .where(eq(fotos.id, foto.id));
 
       let bloqueoId: string | null = null;
-      if (escalarGrave) {
-        const [yaBloqueado] = await tx
+      if (bloquearPorCasoGrave) {
+        // Cada academia mantiene su propio registro de bloqueo grave independiente.
+        const [yaBloqueadoEnAcademia] = await tx
           .select({ id: comunidadBloqueosGraves.id })
           .from(comunidadBloqueosGraves)
           .where(
             and(
               eq(comunidadBloqueosGraves.usuarioId, foto.subida_por),
+              eq(comunidadBloqueosGraves.academiaId, academiaId),
               isNull(comunidadBloqueosGraves.levantadoEn),
             ),
           )
           .limit(1);
         bloqueoId =
-          yaBloqueado?.id ??
+          yaBloqueadoEnAcademia?.id ??
           (await this.aplicarBloqueoGraveEnTx(tx, {
             usuarioBloqueadoId: foto.subida_por,
             academiaId,
@@ -1978,7 +2271,8 @@ export class ComunidadFotosService {
         motivo: actual.motivo,
         estado: 'retirada' as EstadoDenunciaFoto,
         fotoEstado: 'retirada' as EstadoFoto,
-        esCasoGrave: escalarGrave,
+        esCasoGrave: bloquearPorCasoGrave || actual.es_caso_grave,
+        bloqueadoPorCasoGrave: bloquearPorCasoGrave,
         bloqueoId,
         evidenciaHasta: evidenciaHasta.toISOString(),
         reincidencia: reinc,
@@ -1986,7 +2280,7 @@ export class ComunidadFotosService {
     });
 
     if (this.notificador) {
-      if (resultado.esCasoGrave) {
+      if (resultado.bloqueadoPorCasoGrave) {
         this.notificarSeguro(
           this.notificador.avisarEquipoYako(
             `🚨 CASO GRAVE CONFIRMADO POR ACADEMIA (denuncia ${resultado.denunciaId})\n` +
@@ -1998,6 +2292,17 @@ export class ComunidadFotosService {
           'caso grave confirmado a Yako',
         );
       } else if (resultado.estado === 'retirada') {
+        if (resultado.esCasoGrave) {
+          this.notificarSeguro(
+            this.notificador.avisarEquipoYako(
+              `⚠️ REPORTE GRAVE RETIRADO SIN BLOQUEO DE CUENTA (denuncia ${resultado.denunciaId})\n` +
+                `Academia: ${academiaId} · Foto ID: ${resultado.fotoId}\n` +
+                `Evidencia retenida hasta: ${resultado.evidenciaHasta?.slice(0, 10) ?? 'N/D'}\n` +
+                `${notaLimpia ? `Nota de la academia: ${notaLimpia}` : ''}`,
+            ),
+            'retiro de reporte grave a Yako',
+          );
+        }
         this.notificarSeguro(
           this.notificador.avisarUsuarios(
             [resultado.subidaPor],
@@ -2036,6 +2341,8 @@ export class ComunidadFotosService {
    * la trazabilidad de denuncias y el conteo histórico de reincidencia.
    */
   async purgarEvidenciasVencidas(ahora: Date = new Date()): Promise<number> {
+    if (!this.r2?.activo) return 0;
+
     const vencidas = await this.db.db
       .select({ id: fotos.id, claveR2: fotos.claveR2 })
       .from(fotos)
@@ -2053,7 +2360,8 @@ export class ComunidadFotosService {
 
     let purgadas = 0;
     for (const f of vencidas) {
-      await this.r2?.eliminar(f.claveR2);
+      const eliminada = await this.r2.eliminar(f.claveR2);
+      if (!eliminada) continue;
       await this.db.db
         .update(fotos)
         .set({ claveR2: '', evidenciaPurgadaEn: ahora })
@@ -2085,7 +2393,7 @@ export class ComunidadFotosService {
   async listarFotosVisiblesPorPartidos(
     academiaId: string,
     partidoIds: readonly string[],
-    prefijoUrl: '/api/v1/comunidad/fotos' | '/api/jugador/fotos' = '/api/v1/comunidad/fotos',
+    prefijoUrl: '/api/v1/comunidad/fotos' | '/api/v1/jugador/fotos' = '/api/v1/comunidad/fotos',
     visor?: VisorFotos,
   ): Promise<Map<string, FotoComunidadVista[]>> {
     const resultado = new Map<string, FotoComunidadVista[]>();
@@ -2123,7 +2431,7 @@ export class ComunidadFotosService {
   async listarFotosVisiblesPorJugador(
     academiaId: string,
     jugadorId: string,
-    prefijoUrl: '/api/v1/comunidad/fotos' | '/api/jugador/fotos' = '/api/v1/comunidad/fotos',
+    prefijoUrl: '/api/v1/comunidad/fotos' | '/api/v1/jugador/fotos' = '/api/v1/comunidad/fotos',
     visor?: VisorFotos,
   ): Promise<FotoComunidadVista[]> {
     const filas = await this.db.db

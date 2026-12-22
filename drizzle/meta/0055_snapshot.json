@@ -1,5 +1,5 @@
 {
-  "id": "2d5807a7-fda7-4d79-957e-35a623d9e6fd",
+  "id": "7ae592ef-3b37-4085-81d6-a98e8bfe9c0f",
   "prevId": "6312a8c5-0fd4-4cbe-9a38-8b5df99e850e",
   "version": "7",
   "dialect": "postgresql",
@@ -12179,6 +12179,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "personal_suspendido_id": {
+          "name": "personal_suspendido_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "motivo": {
           "name": "motivo",
           "type": "text",
@@ -12256,6 +12262,19 @@
           "tableTo": "denuncias_foto",
           "columnsFrom": [
             "denuncia_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "comunidad_bloqueos_graves_personal_suspendido_id_academia_personal_id_fk": {
+          "name": "comunidad_bloqueos_graves_personal_suspendido_id_academia_personal_id_fk",
+          "tableFrom": "comunidad_bloqueos_graves",
+          "tableTo": "academia_personal",
+          "columnsFrom": [
+            "personal_suspendido_id"
           ],
           "columnsTo": [
             "id"

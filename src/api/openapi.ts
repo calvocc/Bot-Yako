@@ -3269,13 +3269,38 @@ export function documentoOpenApi(): DocumentoOpenApi {
           responses: { '200': { description: 'Denuncia resuelta y reincidencia actualizada' } },
         },
       },
-      '/academias/{academiaId}/comunidad/denuncias/bloqueos/{bloqueoId}/levantar': {
+      '/yako/comunidad/casos-graves': {
+        get: {
+          summary:
+            'Operación interna Yako: lista denuncias de caso grave y bloqueos activos (incluye `bloqueoId`)',
+          tags: ['Comunidad'],
+          responses: {
+            '200': { description: 'Listado de casos graves y bloqueos activos' },
+            '401': { description: 'Secreto interno de Yako inválido o ausente' },
+          },
+        },
+      },
+      '/yako/comunidad/denuncias/{denunciaId}/descartar-grave': {
         post: {
           summary:
-            'Levanta un bloqueo grave tras revisión y restaura la ficha de personal si corresponde',
+            'Operación interna Yako: descarta un reporte `caso_grave` erróneo y restaura la foto si no hay otras pendientes',
           tags: ['Comunidad'],
-          security: SEGURIDAD_SESION,
-          parameters: [paramUuid('academiaId'), paramUuid('bloqueoId')],
+          parameters: [paramUuid('denunciaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            properties: {
+              nota: { type: 'string', maxLength: 500 },
+            },
+          }),
+          responses: { '200': { description: 'Caso grave descartado' } },
+        },
+      },
+      '/yako/comunidad/bloqueos/{bloqueoId}/levantar': {
+        post: {
+          summary:
+            'Operación interna Yako: levanta un bloqueo grave y restaura únicamente la ficha de personal suspendida por ese bloqueo',
+          tags: ['Comunidad'],
+          parameters: [paramUuid('bloqueoId')],
           responses: { '200': { description: 'Bloqueo levantado' } },
         },
       },

@@ -7,6 +7,7 @@ CREATE TABLE "comunidad_bloqueos_graves" (
 	"usuario_id" uuid NOT NULL,
 	"academia_id" uuid NOT NULL,
 	"denuncia_id" uuid,
+	"personal_suspendido_id" uuid,
 	"motivo" text NOT NULL,
 	"creado_por" uuid,
 	"creado_en" timestamp with time zone DEFAULT now() NOT NULL,
@@ -57,6 +58,7 @@ ALTER TABLE "reacciones" ADD COLUMN "foto_id" uuid;--> statement-breakpoint
 ALTER TABLE "comunidad_bloqueos_graves" ADD CONSTRAINT "comunidad_bloqueos_graves_usuario_id_usuarios_id_fk" FOREIGN KEY ("usuario_id") REFERENCES "public"."usuarios"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "comunidad_bloqueos_graves" ADD CONSTRAINT "comunidad_bloqueos_graves_academia_id_academias_id_fk" FOREIGN KEY ("academia_id") REFERENCES "public"."academias"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "comunidad_bloqueos_graves" ADD CONSTRAINT "comunidad_bloqueos_graves_denuncia_id_denuncias_foto_id_fk" FOREIGN KEY ("denuncia_id") REFERENCES "public"."denuncias_foto"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "comunidad_bloqueos_graves" ADD CONSTRAINT "comunidad_bloqueos_graves_personal_suspendido_id_academia_personal_id_fk" FOREIGN KEY ("personal_suspendido_id") REFERENCES "public"."academia_personal"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "comunidad_bloqueos_graves" ADD CONSTRAINT "comunidad_bloqueos_graves_creado_por_usuarios_id_fk" FOREIGN KEY ("creado_por") REFERENCES "public"."usuarios"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "denuncias_foto" ADD CONSTRAINT "denuncias_foto_academia_id_academias_id_fk" FOREIGN KEY ("academia_id") REFERENCES "public"."academias"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "denuncias_foto" ADD CONSTRAINT "denuncias_foto_foto_id_fotos_id_fk" FOREIGN KEY ("foto_id") REFERENCES "public"."fotos"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint

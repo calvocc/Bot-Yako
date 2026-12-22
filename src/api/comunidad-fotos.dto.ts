@@ -31,3 +31,10 @@ export class ListarDenunciasQueryDto {
   @IsIn(['pendiente', 'restaurada', 'retirada'])
   estado?: EstadoDenunciaFoto;
 }
+
+export class DescartarCasoGraveDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  nota?: string;
+}

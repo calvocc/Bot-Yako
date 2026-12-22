@@ -22,6 +22,7 @@ import {
 import { usuarios } from './identidad';
 import { academias, equipos, jugadores, personas } from './organizacion';
 import { partidos } from './partidos';
+import { academiaPersonal } from './personal';
 
 /**
  * Una entrada del muro del equipo. No guarda el contenido: el marcador, lo que
@@ -190,6 +191,10 @@ export const comunidadBloqueosGraves = pgTable(
       .notNull()
       .references(() => academias.id, { onDelete: 'cascade' }),
     denunciaId: uuid('denuncia_id').references(() => denunciasFoto.id, { onDelete: 'set null' }),
+    /** Ficha `academia_personal` que pasó de `activo` a `suspendido` por este bloqueo (solo se restaura esa). */
+    personalSuspendidoId: uuid('personal_suspendido_id').references(() => academiaPersonal.id, {
+      onDelete: 'set null',
+    }),
     motivo: text('motivo').notNull(),
     creadoPor: uuid('creado_por').references(() => usuarios.id, { onDelete: 'set null' }),
     creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),

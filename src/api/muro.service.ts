@@ -406,7 +406,7 @@ export class MuroService {
         ? this.fotosComunidad.listarFotosVisiblesPorPartidos(
             ctx.equipo.academiaId,
             partidoIds,
-            ctx.mirada.cara === 'jugador' ? '/api/jugador/fotos' : '/api/v1/comunidad/fotos',
+            ctx.mirada.cara === 'jugador' ? '/api/v1/jugador/fotos' : '/api/v1/comunidad/fotos',
             ctx.mirada.cara === 'jugador'
               ? { cara: 'jugador', personaId: ctx.mirada.personaId }
               : { cara: ctx.mirada.cara, usuarioId: ctx.mirada.usuarioId },

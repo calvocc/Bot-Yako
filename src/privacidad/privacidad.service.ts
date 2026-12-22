@@ -766,7 +766,8 @@ export class PrivacidadService {
     }
 
     const ahora = new Date();
-    const clavesR2AEliminar: string[] = [];
+    const clavesPerfilAEliminar: string[] = [];
+    const fotosComunidadAPurgar: { fotoId: string; claveR2: string }[] = [];
     const [actualizada] = await this.db.db.transaction(async (tx) => {
       if (debeAnonimizar && actual.personaId) {
         const pid = actual.personaId;
@@ -777,7 +778,7 @@ export class PrivacidadService {
           .where(and(eq(personas.id, pid), eq(personas.academiaId, entrada.academiaId)))
           .limit(1);
         const clavePerfil = extraerClaveR2(personaActual?.fotoUrl);
-        if (clavePerfil) clavesR2AEliminar.push(clavePerfil);
+        if (clavePerfil) clavesPerfilAEliminar.push(clavePerfil);
 
         await tx
           .update(personas)
@@ -885,14 +886,16 @@ export class PrivacidadService {
                   })
                   .where(eq(fotos.id, c.id));
               } else {
-                if (c.claveR2) clavesR2AEliminar.push(c.claveR2);
+                // Conservar `claveR2` hasta que R2 confirme el borrado: si R2 falla ahora,
+                // la foto queda oculta (`retirada`) y `purgarEvidenciasVencidas` reintentará.
+                if (c.claveR2) fotosComunidadAPurgar.push({ fotoId: c.id, claveR2: c.claveR2 });
                 await tx
                   .update(fotos)
                   .set({
                     estado: 'retirada',
                     retiradaEn: c.retiradaEn ?? ahora,
-                    evidenciaPurgadaEn: ahora,
-                    claveR2: '',
+                    evidenciaHasta: ahora,
+                    evidenciaPurgadaEn: c.claveR2 ? null : ahora,
                     jugadorId: null,
                   })
                   .where(eq(fotos.id, c.id));
@@ -952,8 +955,18 @@ export class PrivacidadService {
         .returning();
     });
 
-    for (const clave of clavesR2AEliminar) {
+    for (const clave of clavesPerfilAEliminar) {
       await this.r2?.eliminar(clave);
+    }
+
+    for (const f of fotosComunidadAPurgar) {
+      const eliminada = await this.r2?.eliminar(f.claveR2);
+      if (eliminada) {
+        await this.db.db
+          .update(fotos)
+          .set({ claveR2: '', evidenciaPurgadaEn: ahora })
+          .where(eq(fotos.id, f.fotoId));
+      }
     }
 
     const [vista] = await this.enriquecerSolicitudes([actualizada]);

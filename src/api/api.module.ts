@@ -38,6 +38,7 @@ import {
   ComunidadDenunciasController,
   ComunidadFotosController,
   ComunidadPartidosFotosController,
+  ComunidadYakoController,
 } from './comunidad-fotos.controller';
 import { ComunicadosService } from './comunicados.service';
 import { FacturacionApiController } from './facturacion.controller';
@@ -125,6 +126,7 @@ import { YoController } from './yo.controller';
     ComunidadPartidosFotosController,
     ComunidadFotosController,
     ComunidadDenunciasController,
+    ComunidadYakoController,
     OpenApiController,
   ],
   providers: [

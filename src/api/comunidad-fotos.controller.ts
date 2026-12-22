@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import {
   BadRequestException,
   Body,
@@ -6,6 +7,9 @@ import {
   Headers,
   HttpCode,
   HttpStatus,
+  Logger,
+  NotFoundException,
+  Optional,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -15,15 +19,18 @@ import {
   Query,
   Req,
   Res,
+  UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { MAX_BYTES_FOTO } from '../almacenamiento';
 import { ComunidadFotosService } from '../comunidad/comunidad-fotos.service';
+import { TypedConfigService } from '../config/config.service';
 import { AccesoService } from './acceso.service';
 import { AutenticadoGuard, Sesion } from './autenticado.guard';
 import {
   DenunciarFotoDto,
+  DescartarCasoGraveDto,
   ListarDenunciasQueryDto,
   ResolverDenunciaFotoDto,
 } from './comunidad-fotos.dto';
@@ -244,15 +251,69 @@ export class ComunidadDenunciasController {
       this.acceso,
     );
   }
+}
 
-  /** Levanta un bloqueo grave tras revisión y restaura la ficha de personal si aplica. */
+const HEADER_SECRETO_YAKO = 'x-yako-admin-secreto';
+
+/**
+ * Acciones exclusivas del equipo interno de Yako sobre casos graves de Comunidad
+ * (`/api/v1/yako/comunidad/*`).
+ *
+ * Protegido con `YAKO_ADMIN_SECRETO` en tiempo constante (como `/tareas/diarias`):
+ * sin el secreto configurado devuelve 404; con secreto inválido, 401.
+ * Ningún administrador de academia puede descartar un caso grave ni levantar bloqueos.
+ */
+@Controller('api/v1/yako/comunidad')
+export class ComunidadYakoController {
+  private readonly logger = new Logger(ComunidadYakoController.name);
+  private readonly secreto: Buffer | null;
+
+  constructor(
+    private readonly fotos: ComunidadFotosService,
+    @Optional() config?: TypedConfigService,
+  ) {
+    const valor = config?.get('YAKO_ADMIN_SECRETO');
+    this.secreto = valor ? Buffer.from(valor, 'utf8') : null;
+  }
+
+  private verificarSecretoYako(recibido?: string): void {
+    if (!this.secreto) throw new NotFoundException();
+    if (!recibido) throw new UnauthorizedException();
+
+    const buffer = Buffer.from(recibido, 'utf8');
+    if (buffer.length !== this.secreto.length || !timingSafeEqual(buffer, this.secreto)) {
+      this.logger.warn('Se rechazó una llamada interna de Yako con secreto inválido');
+      throw new UnauthorizedException();
+    }
+  }
+
+  /** Lista denuncias de caso grave y bloqueos activos (incluyendo `bloqueoId`). */
+  @Get('casos-graves')
+  listarCasosGraves(@Headers(HEADER_SECRETO_YAKO) secreto?: string) {
+    this.verificarSecretoYako(secreto);
+    return this.fotos.listarCasosGravesParaYako();
+  }
+
+  /** Descarta un reporte `caso_grave` erróneo y restaura la foto si no hay otras pendientes. */
+  @Post('denuncias/:denunciaId/descartar-grave')
+  @HttpCode(HttpStatus.OK)
+  descartarCasoGrave(
+    @Headers(HEADER_SECRETO_YAKO) secreto: string | undefined,
+    @Param('denunciaId', new ParseUUIDPipe()) denunciaId: string,
+    @Body() cuerpo: DescartarCasoGraveDto,
+  ) {
+    this.verificarSecretoYako(secreto);
+    return this.fotos.descartarCasoGravePorYako(denunciaId, cuerpo.nota);
+  }
+
+  /** Levanta un bloqueo grave tras revisión de Yako y restaura solo la ficha suspendida por él. */
   @Post('bloqueos/:bloqueoId/levantar')
   @HttpCode(HttpStatus.OK)
   levantarBloqueo(
-    @Sesion() sesion: SesionActiva,
-    @Param('academiaId', new ParseUUIDPipe()) academiaId: string,
+    @Headers(HEADER_SECRETO_YAKO) secreto: string | undefined,
     @Param('bloqueoId', new ParseUUIDPipe()) bloqueoId: string,
   ) {
-    return this.fotos.levantarBloqueoGrave(sesion, academiaId, bloqueoId, this.acceso);
+    this.verificarSecretoYako(secreto);
+    return this.fotos.levantarBloqueoGravePorYako(bloqueoId);
   }
 }

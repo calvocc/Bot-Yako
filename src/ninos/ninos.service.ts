@@ -12,6 +12,7 @@ import {
   equipos,
   eventos,
   fotoPersonas,
+  fotos,
   invitacionesJugador,
   jugadores,
   partidoTitulares,
@@ -666,6 +667,8 @@ export class NinosService {
       .update(invitacionesJugador)
       .set({ jugadorId: prin.id })
       .where(eq(invitacionesJugador.jugadorId, dup.id));
+
+    await tx.update(fotos).set({ jugadorId: prin.id }).where(eq(fotos.jugadorId, dup.id));
 
     // 6. Desactivar ficha duplicada primero (libera su dorsal si choca) y completar
     //    datos vacíos en la principal sin sobreescribir los que ya tenía.
