@@ -16,6 +16,7 @@ export const PERMISOS_MODULO = [
   'facturacion_yako',
   'sedes_gestionar',
   'personal_gestionar',
+  'pagos_personal',
   'ia_academia',
 ] as const;
 
@@ -53,7 +54,8 @@ export const PERFILES_PERSONAL = [
   {
     id: 'administrativo',
     nombre: 'Administrativo / Tesorero',
-    descripcion: 'Gestiona niños, cartera, cobros, facturación Yako y comunicados.',
+    descripcion:
+      'Gestiona niños, cartera, cobros, pagos al personal, facturación Yako y comunicados.',
     rolBase: 'viewer' as Rol,
     todosLosEquipos: true,
     permisos: [
@@ -62,6 +64,7 @@ export const PERFILES_PERSONAL = [
       'comunicados_enviar',
       'cobros_cartera',
       'facturacion_yako',
+      'pagos_personal',
     ] as PermisoModulo[],
   },
   {

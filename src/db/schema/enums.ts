@@ -230,3 +230,37 @@ export const estadoSolicitudPrivacidadEnum = pgEnum('estado_solicitud_privacidad
   'atendida',
   'rechazada',
 ]);
+
+/** Modalidad de remuneración de un entrenador o miembro del staff. */
+export const modalidadPagoPersonalEnum = pgEnum('modalidad_pago_personal', [
+  'fijo',
+  'por_actividad',
+  'mixto',
+]);
+
+/** Periodicidad de liquidación de honorarios/nómina del staff. */
+export const periodicidadPagoPersonalEnum = pgEnum('periodicidad_pago_personal', [
+  'mensual',
+  'quincenal',
+]);
+
+/** Ciclo de vida de una liquidación de pago a un entrenador/staff. */
+export const estadoLiquidacionPersonalEnum = pgEnum('estado_liquidacion_personal', [
+  'borrador',
+  'aprobada',
+  'parcial',
+  'pagada',
+  'anulada',
+]);
+
+/** Medios de desembolso de la academia hacia entrenadores y staff. */
+export const medioPagoPersonalEnum = pgEnum('medio_pago_personal', [
+  'efectivo',
+  'transferencia',
+  'nequi',
+  'daviplata',
+  'otro',
+]);
+
+/** Tipo de ajuste puntual en una liquidación de personal (bono o descuento). */
+export const tipoAjusteLiquidacionEnum = pgEnum('tipo_ajuste_liquidacion', ['bono', 'descuento']);

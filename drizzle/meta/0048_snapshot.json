@@ -1,5 +1,5 @@
 {
-  "id": "3b3dd701-c763-4925-ade6-dc1116111a1a",
+  "id": "e4578282-7f61-41b9-8dc1-da7502003f81",
   "prevId": "2dffddc4-0ca8-44c8-bd3b-c705614eca0b",
   "version": "7",
   "dialect": "postgresql",
@@ -10532,6 +10532,903 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.personal_esquemas_pago": {
+      "name": "personal_esquemas_pago",
+      "schema": "",
+      "columns": {
+        "personal_id": {
+          "name": "personal_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "academia_id": {
+          "name": "academia_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "modalidad": {
+          "name": "modalidad",
+          "type": "modalidad_pago_personal",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'fijo'"
+        },
+        "periodicidad": {
+          "name": "periodicidad",
+          "type": "periodicidad_pago_personal",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'mensual'"
+        },
+        "valor_fijo": {
+          "name": "valor_fijo",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "valor_entrenamiento": {
+          "name": "valor_entrenamiento",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "valor_partido": {
+          "name": "valor_partido",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "datos_bancarios": {
+          "name": "datos_bancarios",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "activo": {
+          "name": "activo",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "actualizado_por": {
+          "name": "actualizado_por",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "actualizado_en": {
+          "name": "actualizado_en",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_personal_esquemas_academia": {
+          "name": "idx_personal_esquemas_academia",
+          "columns": [
+            {
+              "expression": "academia_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "activo",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "personal_esquemas_pago_personal_id_academia_personal_id_fk": {
+          "name": "personal_esquemas_pago_personal_id_academia_personal_id_fk",
+          "tableFrom": "personal_esquemas_pago",
+          "tableTo": "academia_personal",
+          "columnsFrom": [
+            "personal_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "personal_esquemas_pago_academia_id_academias_id_fk": {
+          "name": "personal_esquemas_pago_academia_id_academias_id_fk",
+          "tableFrom": "personal_esquemas_pago",
+          "tableTo": "academias",
+          "columnsFrom": [
+            "academia_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "personal_esquemas_pago_actualizado_por_usuarios_id_fk": {
+          "name": "personal_esquemas_pago_actualizado_por_usuarios_id_fk",
+          "tableFrom": "personal_esquemas_pago",
+          "tableTo": "usuarios",
+          "columnsFrom": [
+            "actualizado_por"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "personal_esquemas_valores_check": {
+          "name": "personal_esquemas_valores_check",
+          "value": "\"personal_esquemas_pago\".\"valor_fijo\" >= 0 and \"personal_esquemas_pago\".\"valor_entrenamiento\" >= 0 and \"personal_esquemas_pago\".\"valor_partido\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.personal_liquidacion_ajustes": {
+      "name": "personal_liquidacion_ajustes",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "liquidacion_id": {
+          "name": "liquidacion_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tipo": {
+          "name": "tipo",
+          "type": "tipo_ajuste_liquidacion",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "concepto": {
+          "name": "concepto",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "valor": {
+          "name": "valor",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "creado_por": {
+          "name": "creado_por",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "creado_en": {
+          "name": "creado_en",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_personal_liq_ajustes_liq": {
+          "name": "idx_personal_liq_ajustes_liq",
+          "columns": [
+            {
+              "expression": "liquidacion_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "personal_liquidacion_ajustes_liquidacion_id_personal_liquidaciones_id_fk": {
+          "name": "personal_liquidacion_ajustes_liquidacion_id_personal_liquidaciones_id_fk",
+          "tableFrom": "personal_liquidacion_ajustes",
+          "tableTo": "personal_liquidaciones",
+          "columnsFrom": [
+            "liquidacion_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "personal_liquidacion_ajustes_creado_por_usuarios_id_fk": {
+          "name": "personal_liquidacion_ajustes_creado_por_usuarios_id_fk",
+          "tableFrom": "personal_liquidacion_ajustes",
+          "tableTo": "usuarios",
+          "columnsFrom": [
+            "creado_por"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "personal_liq_ajustes_valor_check": {
+          "name": "personal_liq_ajustes_valor_check",
+          "value": "\"personal_liquidacion_ajustes\".\"valor\" > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.personal_liquidaciones": {
+      "name": "personal_liquidaciones",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "academia_id": {
+          "name": "academia_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "personal_id": {
+          "name": "personal_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "personal_nombre": {
+          "name": "personal_nombre",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "personal_cargo": {
+          "name": "personal_cargo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "anio": {
+          "name": "anio",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "mes": {
+          "name": "mes",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "periodo": {
+          "name": "periodo",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "fecha_inicio": {
+          "name": "fecha_inicio",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "fecha_fin": {
+          "name": "fecha_fin",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "modalidad": {
+          "name": "modalidad",
+          "type": "modalidad_pago_personal",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "valor_fijo": {
+          "name": "valor_fijo",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "valor_entrenamiento": {
+          "name": "valor_entrenamiento",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "valor_partido": {
+          "name": "valor_partido",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "entrenamientos_calculados": {
+          "name": "entrenamientos_calculados",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "entrenamientos_liquidados": {
+          "name": "entrenamientos_liquidados",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "partidos_calculados": {
+          "name": "partidos_calculados",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "partidos_liquidados": {
+          "name": "partidos_liquidados",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "subtotal_fijo": {
+          "name": "subtotal_fijo",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "subtotal_actividad": {
+          "name": "subtotal_actividad",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "total_bonos": {
+          "name": "total_bonos",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "total_descuentos": {
+          "name": "total_descuentos",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "total_neto": {
+          "name": "total_neto",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "pagado": {
+          "name": "pagado",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "estado": {
+          "name": "estado",
+          "type": "estado_liquidacion_personal",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'borrador'"
+        },
+        "observaciones": {
+          "name": "observaciones",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "aprobada_por": {
+          "name": "aprobada_por",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "aprobada_en": {
+          "name": "aprobada_en",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pagada_en": {
+          "name": "pagada_en",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "anulada_por": {
+          "name": "anulada_por",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "motivo_anulacion": {
+          "name": "motivo_anulacion",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "creado_por": {
+          "name": "creado_por",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "creado_en": {
+          "name": "creado_en",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "actualizado_en": {
+          "name": "actualizado_en",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_personal_liq_academia_periodo": {
+          "name": "idx_personal_liq_academia_periodo",
+          "columns": [
+            {
+              "expression": "academia_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "anio",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "mes",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "periodo",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_personal_liq_personal_estado": {
+          "name": "idx_personal_liq_personal_estado",
+          "columns": [
+            {
+              "expression": "personal_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "estado",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "personal_liq_activa_periodo_key": {
+          "name": "personal_liq_activa_periodo_key",
+          "columns": [
+            {
+              "expression": "academia_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "personal_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "anio",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "mes",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "periodo",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"personal_liquidaciones\".\"estado\" <> 'anulada' and \"personal_liquidaciones\".\"personal_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "personal_liquidaciones_academia_id_academias_id_fk": {
+          "name": "personal_liquidaciones_academia_id_academias_id_fk",
+          "tableFrom": "personal_liquidaciones",
+          "tableTo": "academias",
+          "columnsFrom": [
+            "academia_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "personal_liquidaciones_personal_id_academia_personal_id_fk": {
+          "name": "personal_liquidaciones_personal_id_academia_personal_id_fk",
+          "tableFrom": "personal_liquidaciones",
+          "tableTo": "academia_personal",
+          "columnsFrom": [
+            "personal_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "personal_liquidaciones_aprobada_por_usuarios_id_fk": {
+          "name": "personal_liquidaciones_aprobada_por_usuarios_id_fk",
+          "tableFrom": "personal_liquidaciones",
+          "tableTo": "usuarios",
+          "columnsFrom": [
+            "aprobada_por"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "personal_liquidaciones_anulada_por_usuarios_id_fk": {
+          "name": "personal_liquidaciones_anulada_por_usuarios_id_fk",
+          "tableFrom": "personal_liquidaciones",
+          "tableTo": "usuarios",
+          "columnsFrom": [
+            "anulada_por"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "personal_liquidaciones_creado_por_usuarios_id_fk": {
+          "name": "personal_liquidaciones_creado_por_usuarios_id_fk",
+          "tableFrom": "personal_liquidaciones",
+          "tableTo": "usuarios",
+          "columnsFrom": [
+            "creado_por"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "personal_liq_periodo_check": {
+          "name": "personal_liq_periodo_check",
+          "value": "\"personal_liquidaciones\".\"mes\" between 1 and 12 and \"personal_liquidaciones\".\"periodo\" between 0 and 2"
+        },
+        "personal_liq_montos_check": {
+          "name": "personal_liq_montos_check",
+          "value": "\"personal_liquidaciones\".\"valor_fijo\" >= 0 and \"personal_liquidaciones\".\"valor_entrenamiento\" >= 0 and \"personal_liquidaciones\".\"valor_partido\" >= 0 and \"personal_liquidaciones\".\"entrenamientos_calculados\" >= 0 and \"personal_liquidaciones\".\"entrenamientos_liquidados\" >= 0 and \"personal_liquidaciones\".\"partidos_calculados\" >= 0 and \"personal_liquidaciones\".\"partidos_liquidados\" >= 0 and \"personal_liquidaciones\".\"subtotal_fijo\" >= 0 and \"personal_liquidaciones\".\"subtotal_actividad\" >= 0 and \"personal_liquidaciones\".\"total_bonos\" >= 0 and \"personal_liquidaciones\".\"total_descuentos\" >= 0 and \"personal_liquidaciones\".\"total_neto\" >= 0 and \"personal_liquidaciones\".\"pagado\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.personal_pagos": {
+      "name": "personal_pagos",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "academia_id": {
+          "name": "academia_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "liquidacion_id": {
+          "name": "liquidacion_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "numero": {
+          "name": "numero",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "monto": {
+          "name": "monto",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "fecha": {
+          "name": "fecha",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "medio": {
+          "name": "medio",
+          "type": "medio_pago_personal",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "referencia": {
+          "name": "referencia",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "nota": {
+          "name": "nota",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "anulado": {
+          "name": "anulado",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "anulado_por": {
+          "name": "anulado_por",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "anulado_en": {
+          "name": "anulado_en",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "motivo_anulacion": {
+          "name": "motivo_anulacion",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "creado_por": {
+          "name": "creado_por",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "creado_en": {
+          "name": "creado_en",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_personal_pagos_liquidacion": {
+          "name": "idx_personal_pagos_liquidacion",
+          "columns": [
+            {
+              "expression": "liquidacion_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "anulado",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_personal_pagos_academia_fecha": {
+          "name": "idx_personal_pagos_academia_fecha",
+          "columns": [
+            {
+              "expression": "academia_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "fecha",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "personal_pagos_academia_numero_key": {
+          "name": "personal_pagos_academia_numero_key",
+          "columns": [
+            {
+              "expression": "academia_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "numero",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "personal_pagos_academia_id_academias_id_fk": {
+          "name": "personal_pagos_academia_id_academias_id_fk",
+          "tableFrom": "personal_pagos",
+          "tableTo": "academias",
+          "columnsFrom": [
+            "academia_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "personal_pagos_liquidacion_id_personal_liquidaciones_id_fk": {
+          "name": "personal_pagos_liquidacion_id_personal_liquidaciones_id_fk",
+          "tableFrom": "personal_pagos",
+          "tableTo": "personal_liquidaciones",
+          "columnsFrom": [
+            "liquidacion_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "personal_pagos_anulado_por_usuarios_id_fk": {
+          "name": "personal_pagos_anulado_por_usuarios_id_fk",
+          "tableFrom": "personal_pagos",
+          "tableTo": "usuarios",
+          "columnsFrom": [
+            "anulado_por"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "personal_pagos_creado_por_usuarios_id_fk": {
+          "name": "personal_pagos_creado_por_usuarios_id_fk",
+          "tableFrom": "personal_pagos",
+          "tableTo": "usuarios",
+          "columnsFrom": [
+            "creado_por"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "personal_pagos_monto_check": {
+          "name": "personal_pagos_monto_check",
+          "value": "\"personal_pagos\".\"monto\" > 0 and \"personal_pagos\".\"numero\" > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.solicitudes_privacidad": {
       "name": "solicitudes_privacidad",
       "schema": "",
@@ -10759,289 +11656,6 @@
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
-    },
-    "public.configuracion_insignias": {
-      "name": "configuracion_insignias",
-      "schema": "",
-      "columns": {
-        "academia_id": {
-          "name": "academia_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "ranking_activo": {
-          "name": "ranking_activo",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "pct_plata": {
-          "name": "pct_plata",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 15
-        },
-        "pct_oro": {
-          "name": "pct_oro",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 35
-        },
-        "pct_platino": {
-          "name": "pct_platino",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 55
-        },
-        "pct_diamante": {
-          "name": "pct_diamante",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 75
-        },
-        "actualizado_por": {
-          "name": "actualizado_por",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "actualizado_en": {
-          "name": "actualizado_en",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "configuracion_insignias_academia_id_academias_id_fk": {
-          "name": "configuracion_insignias_academia_id_academias_id_fk",
-          "tableFrom": "configuracion_insignias",
-          "tableTo": "academias",
-          "columnsFrom": [
-            "academia_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "configuracion_insignias_actualizado_por_usuarios_id_fk": {
-          "name": "configuracion_insignias_actualizado_por_usuarios_id_fk",
-          "tableFrom": "configuracion_insignias",
-          "tableTo": "usuarios",
-          "columnsFrom": [
-            "actualizado_por"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "configuracion_insignias_umbrales_check": {
-          "name": "configuracion_insignias_umbrales_check",
-          "value": "\"configuracion_insignias\".\"pct_plata\" >= 1 and \"configuracion_insignias\".\"pct_plata\" < \"configuracion_insignias\".\"pct_oro\" and \"configuracion_insignias\".\"pct_oro\" < \"configuracion_insignias\".\"pct_platino\" and \"configuracion_insignias\".\"pct_platino\" < \"configuracion_insignias\".\"pct_diamante\" and \"configuracion_insignias\".\"pct_diamante\" <= 100"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.insignias_logros": {
-      "name": "insignias_logros",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "jugador_id": {
-          "name": "jugador_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "temporada": {
-          "name": "temporada",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "logro": {
-          "name": "logro",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "fecha": {
-          "name": "fecha",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "partido_id": {
-          "name": "partido_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "creado_en": {
-          "name": "creado_en",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "idx_insignias_logros_partido": {
-          "name": "idx_insignias_logros_partido",
-          "columns": [
-            {
-              "expression": "partido_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "insignias_logros_jugador_id_jugadores_id_fk": {
-          "name": "insignias_logros_jugador_id_jugadores_id_fk",
-          "tableFrom": "insignias_logros",
-          "tableTo": "jugadores",
-          "columnsFrom": [
-            "jugador_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "insignias_logros_partido_id_partidos_id_fk": {
-          "name": "insignias_logros_partido_id_partidos_id_fk",
-          "tableFrom": "insignias_logros",
-          "tableTo": "partidos",
-          "columnsFrom": [
-            "partido_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "insignias_logros_jugador_key": {
-          "name": "insignias_logros_jugador_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "jugador_id",
-            "temporada",
-            "logro"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.insignias_niveles": {
-      "name": "insignias_niveles",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "jugador_id": {
-          "name": "jugador_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "temporada": {
-          "name": "temporada",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "nivel": {
-          "name": "nivel",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "alcanzado_en": {
-          "name": "alcanzado_en",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "insignias_niveles_jugador_id_jugadores_id_fk": {
-          "name": "insignias_niveles_jugador_id_jugadores_id_fk",
-          "tableFrom": "insignias_niveles",
-          "tableTo": "jugadores",
-          "columnsFrom": [
-            "jugador_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "insignias_niveles_jugador_key": {
-          "name": "insignias_niveles_jugador_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "jugador_id",
-            "temporada",
-            "nivel"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "insignias_niveles_nivel_check": {
-          "name": "insignias_niveles_nivel_check",
-          "value": "\"insignias_niveles\".\"nivel\" between 1 and 5"
-        }
-      },
-      "isRLSEnabled": false
     }
   },
   "enums": {
@@ -11160,6 +11774,17 @@
         "consumido"
       ]
     },
+    "public.estado_liquidacion_personal": {
+      "name": "estado_liquidacion_personal",
+      "schema": "public",
+      "values": [
+        "borrador",
+        "aprobada",
+        "parcial",
+        "pagada",
+        "anulada"
+      ]
+    },
     "public.estado_partido": {
       "name": "estado_partido",
       "schema": "public",
@@ -11234,6 +11859,17 @@
         "wompi"
       ]
     },
+    "public.medio_pago_personal": {
+      "name": "medio_pago_personal",
+      "schema": "public",
+      "values": [
+        "efectivo",
+        "transferencia",
+        "nequi",
+        "daviplata",
+        "otro"
+      ]
+    },
     "public.modalidad_pago": {
       "name": "modalidad_pago",
       "schema": "public",
@@ -11241,6 +11877,15 @@
         "pronto_pago",
         "en_fecha",
         "tardio"
+      ]
+    },
+    "public.modalidad_pago_personal": {
+      "name": "modalidad_pago_personal",
+      "schema": "public",
+      "values": [
+        "fijo",
+        "por_actividad",
+        "mixto"
       ]
     },
     "public.modo_carga_partido": {
@@ -11265,6 +11910,14 @@
       "values": [
         "en_vivo",
         "post_partido"
+      ]
+    },
+    "public.periodicidad_pago_personal": {
+      "name": "periodicidad_pago_personal",
+      "schema": "public",
+      "values": [
+        "mensual",
+        "quincenal"
       ]
     },
     "public.posicion_jugador": {
@@ -11314,13 +11967,20 @@
         "pagos_panel"
       ]
     },
+    "public.tipo_ajuste_liquidacion": {
+      "name": "tipo_ajuste_liquidacion",
+      "schema": "public",
+      "values": [
+        "bono",
+        "descuento"
+      ]
+    },
     "public.tipo_autorizacion_acudiente": {
       "name": "tipo_autorizacion_acudiente",
       "schema": "public",
       "values": [
         "datos_y_encuestas",
-        "foto_menor",
-        "nombre_en_equipo"
+        "foto_menor"
       ]
     },
     "public.tipo_descuento_nino": {

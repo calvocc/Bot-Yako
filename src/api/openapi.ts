@@ -2507,6 +2507,143 @@ export function documentoOpenApi(): DocumentoOpenApi {
           responses: { '200': { description: 'Vinculado y activado' } },
         },
       },
+      '/academias/{academiaId}/pagos-personal': {
+        get: {
+          summary: 'Resumen de nómina/pagos a entrenadores de un periodo y balance del mes',
+          tags: ['Personal'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          responses: { '200': { description: 'KPIs, balance y listado de liquidaciones' } },
+        },
+      },
+      '/academias/{academiaId}/pagos-personal/esquemas/{personalId}': {
+        put: {
+          summary: 'Configura el acuerdo de pago de un entrenador o miembro del staff',
+          tags: ['Personal'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('personalId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: [
+              'modalidad',
+              'periodicidad',
+              'valorFijo',
+              'valorEntrenamiento',
+              'valorPartido',
+              'activo',
+            ],
+            properties: {
+              modalidad: { type: 'string', enum: ['fijo', 'por_actividad', 'mixto'] },
+              periodicidad: { type: 'string', enum: ['mensual', 'quincenal'] },
+              valorFijo: { type: 'integer', minimum: 0 },
+              valorEntrenamiento: { type: 'integer', minimum: 0 },
+              valorPartido: { type: 'integer', minimum: 0 },
+              datosBancarios: { type: ['string', 'null'], maxLength: 200 },
+              activo: { type: 'boolean' },
+            },
+          }),
+          responses: { '200': { description: 'Esquema guardado' } },
+        },
+      },
+      '/academias/{academiaId}/pagos-personal/preliquidar': {
+        post: {
+          summary:
+            'Genera borradores de pre-liquidación calculando entrenamientos y partidos del periodo',
+          tags: ['Personal'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          responses: { '201': { description: 'Pre-liquidaciones creadas' } },
+        },
+      },
+      '/academias/{academiaId}/pagos-personal/liquidaciones/{liquidacionId}': {
+        get: {
+          summary: 'Detalle completo de una liquidación con sesiones detectadas, ajustes y pagos',
+          tags: ['Personal'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('liquidacionId')],
+          responses: { '200': { description: 'Detalle de liquidación' } },
+        },
+        patch: {
+          summary: 'Ajusta sesiones, partidos u observaciones de una liquidación en borrador',
+          tags: ['Personal'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('liquidacionId')],
+          responses: { '200': { description: 'Borrador actualizado' } },
+        },
+      },
+      '/academias/{academiaId}/pagos-personal/liquidaciones/{liquidacionId}/ajustes': {
+        post: {
+          summary: 'Agrega un bono o descuento a una liquidación en borrador',
+          tags: ['Personal'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('liquidacionId')],
+          responses: { '201': { description: 'Ajuste agregado' } },
+        },
+      },
+      '/academias/{academiaId}/pagos-personal/liquidaciones/{liquidacionId}/ajustes/{ajusteId}': {
+        delete: {
+          summary: 'Elimina un bono o descuento de una liquidación en borrador',
+          tags: ['Personal'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('liquidacionId'), paramUuid('ajusteId')],
+          responses: { '200': { description: 'Ajuste eliminado' } },
+        },
+      },
+      '/academias/{academiaId}/pagos-personal/liquidaciones/{liquidacionId}/aprobar': {
+        post: {
+          summary: 'Aprueba una liquidación en borrador congelando montos para pago',
+          tags: ['Personal'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('liquidacionId')],
+          responses: { '201': { description: 'Liquidación aprobada' } },
+        },
+      },
+      '/academias/{academiaId}/pagos-personal/liquidaciones/{liquidacionId}/anular': {
+        post: {
+          summary: 'Anula una liquidación sin pagos registrados',
+          tags: ['Personal'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('liquidacionId')],
+          responses: { '201': { description: 'Liquidación anulada' } },
+        },
+      },
+      '/academias/{academiaId}/pagos-personal/liquidaciones/{liquidacionId}/pagos': {
+        post: {
+          summary: 'Registra un pago total o abono parcial y notifica al entrenador por Telegram',
+          tags: ['Personal'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('liquidacionId')],
+          responses: { '201': { description: 'Pago registrado' } },
+        },
+      },
+      '/academias/{academiaId}/pagos-personal/pagos/{pagoId}/anular': {
+        post: {
+          summary: 'Anula un desembolso y recalcula el saldo de la liquidación',
+          tags: ['Personal'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('pagoId')],
+          responses: { '201': { description: 'Pago anulado' } },
+        },
+      },
+      '/academias/{academiaId}/pagos-personal/pagos/{pagoId}/comprobante': {
+        get: {
+          summary: 'Descarga el comprobante PDF EGR-XXXX del pago (gestor o beneficiario)',
+          tags: ['Personal'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('pagoId')],
+          responses: { '200': { description: 'Comprobante en PDF' } },
+        },
+      },
+      '/academias/{academiaId}/mis-pagos': {
+        get: {
+          summary:
+            'Vista privada de acuerdos, liquidaciones aprobadas/pagadas y comprobantes propios',
+          tags: ['Personal'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          responses: { '200': { description: 'Resumen personal de pagos' } },
+        },
+      },
       '/familia/datos/exportar': {
         get: {
           summary:

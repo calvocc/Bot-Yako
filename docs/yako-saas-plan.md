@@ -562,7 +562,7 @@ Aplican la regla de padres (cada familia ve solo los datos de su hijo y los del 
 ### Parte 1: API (hecha)
 
 - **Motor puro en `src/insignias/`**, con specs: `puntos.ts` (bolsas, tope, rachas), `niveles.ts` (puntos posibles y umbrales), `logros.ts` (insignias sueltas) y `nombres.ts`.
-- **Migración aditiva `0048_insignias`**, con RLS:
+- **Migración aditiva `0049_insignias`**, con RLS:
   - `insignias_niveles`: una fila por jugador, temporada y nivel alcanzado. Sirve para el historial, para no bajar a nadie y para avisar una sola vez.
   - `insignias_logros`: jugador, temporada, logro, fecha y partido de origen.
   - `configuracion_insignias`: umbrales y `ranking_activo` por academia.

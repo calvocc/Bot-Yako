@@ -44,6 +44,7 @@ import { InvitadosAuthController } from './invitados-auth.controller';
 import { InvitadosService } from './invitados.service';
 import { OpenApiController } from './openapi.controller';
 import { OrganizadoresController } from './organizadores.controller';
+import { PagosPersonalController } from './pagos-personal.controller';
 import { PanelService } from './panel.service';
 import { PartidosPanelService } from './partidos-panel.service';
 import { PersonalController } from './personal.controller';
@@ -97,6 +98,7 @@ import { YoController } from './yo.controller';
     OrganizadoresController,
     PersonalController,
     PersonalPublicoController,
+    PagosPersonalController,
     PrivacidadController,
     OpenApiController,
   ],
