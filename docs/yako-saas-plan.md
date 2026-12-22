@@ -85,6 +85,7 @@ El diseño está publicado en un artifact (lienzo de diseño): https://claude.ai
 5. **Mejoras de IA en entrenamientos (sin dependencias externas):** la creación de partidos escribiéndolos en el bot ya está (`docs/yako-flujo-conversacion.md`, sección 3).
    - **Sugerencia de ejercicios con IA** para sesiones de entrenamiento.
 6. **Revisión legal final y valores definitivos de negocio:** todo el producto Ley 1581 ya quedó implementado (`Bot-Yako#109` y `yako-panel#27`); solo falta la validación formal con abogado de los textos `v1` de `/privacidad` y `/terminos`, y fijar los valores definitivos de la sección 4 (`parametros_facturacion` y `.env` de organizadores aliados).
+7. **Comunidad, el muro del equipo:** planeada en 5 entregas (sección 3n). Sigue el diseño de la entrega 1.
 
 ## 0. Regla obligatoria: los datos existentes no se pierden ni se modifican
 
@@ -559,6 +560,7 @@ Aplican la regla de padres (cada familia ve solo los datos de su hijo y los del 
 - **Staff:** ve el ranking completo, con puntos.
 - **Sin autorización:** el acudiente decide si su hijo sale con nombre corto (`autorizaciones_acudiente`, tipo `nombre_en_equipo`). Apagado por defecto: salen iniciales.
 - **Academia:** puede apagar el ranking.
+- **En Comunidad (planeado, sección 3n):** las subidas de nivel y las insignias se publicarán en el muro del equipo, con su propia autorización y sin puntos ni posiciones.
 
 ### Parte 0: diseño en el lienzo (aprobación antes del código)
 
@@ -627,6 +629,7 @@ El niño entra a ver su proceso sin usar la cuenta de sus papás. Los niveles se
 - **Ve la nota** de cada partido, igual que la familia.
 - **Solo ve lo suyo:** ni la lista de niveles del equipo ni los nombres de sus compañeros.
 - **Solo mira:** no escribe nada en Yako.
+- **Lo que cambia con Comunidad (planeado, sección 3n):** en el muro verá a los compañeros autorizados y podrá reaccionar y denunciar fotos. El resto de su vista sigue igual.
 
 ### Qué ve y qué no
 
@@ -659,6 +662,35 @@ El acceso se corta al instante si el acudiente lo quita, si el niño se retira o
 - `app/jugador/*` con las pantallas aprobadas y cookie propia (`yako_jugador`), aparte de la de los adultos.
 - La tarjeta «Acceso de tu hijo» en la ficha del hijo.
 - El texto de la foto y `/privacidad` dicen que el niño también ve su foto.
+
+## 3n. Comunidad: el muro del equipo
+
+> **Estado (22 de diciembre de 2026):** planeada y sin construir. Sigue el diseño de la entrega 1. El detalle está en [`docs/yako-comunidad.md`](yako-comunidad.md).
+
+Una red privada por equipo. Yako publica solo los partidos, los niveles y las insignias; las familias y el entrenador suben fotos, y todos reaccionan.
+
+### Decisiones
+
+- **Los compañeros se ven entre sí**, con goles, faltas, tarjetas y autogoles. Es la única excepción a la regla de «cada familia y cada niño ven solo lo suyo», y vale solo dentro del muro. La ficha del partido sigue sin mostrar minutos ni notas de otros niños.
+- **Con autorización del acudiente** (tipo nuevo, `muro_equipo`): la registra la academia en la matrícula o la da la familia al entrar. Sin ella, el niño no aparece ante los demás.
+- **Los niveles y las insignias se publican solos** en el muro del niño y en el del equipo, sin puntos ni posiciones.
+- **El familiar invitado** ve solo lo de su jugador, más el marcador y las fotos del equipo.
+- **Arranca con la historia de 2026**, sin avisos y sin cambiar ningún dato existente.
+
+### Entregas
+
+Cada una lleva diseño aprobado en el lienzo, luego API y luego panel, un PR por parte. Las migraciones solo agregan.
+
+1. **Muro y reacciones**, con niveles, insignias, autorización e historia de 2026.
+2. **Fotos con autorización y denuncias**, siempre juntas.
+3. **Familiares invitados.**
+4. **Avisos agrupados**, en el panel y por Telegram. Por WhatsApp cuando esté conectado.
+5. **El perfil viaja con el niño** entre academias: enlaza las dos fichas con permiso de la familia, sin mover datos.
+
+### Antes del piloto
+
+- Vincular a las familias de 2015 Azul: hoy ningún niño tiene un acudiente con cuenta.
+- Revisar con el abogado las autorizaciones, el texto nuevo de `/privacidad` y el Decreto 769 de 2026.
 
 ## 4. Valores por definir (van en `parametros_facturacion`, no en el código)
 
