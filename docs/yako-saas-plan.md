@@ -511,7 +511,8 @@ Los padres ven en el panel el nivel de su hijo y lo que le falta para subir. Cua
 
 - Un entrenamiento sin ningún presente es una lista sin tomar: no cuenta ni corta rachas.
 - El mes perfecto pide al menos 4 entrenamientos y se gana cuando el mes termina.
-- Un partido sin reloj no da puntos por minutos, y tampoco se exigen.
+- Un partido sin reloj no da puntos por minutos, y tampoco se exigen. Con reloj, los minutos cuentan hasta la duración pactada: uno olvidado corriendo no regala puntos.
+- Un suplente que no entró no suma el partido, aunque haya visto una tarjeta en el banco.
 
 ### Umbrales relativos
 
@@ -525,11 +526,12 @@ Cada nivel pide un porcentaje de los **puntos posibles**: lo que sumaría un ni�
 | Diamante | 75 %   | casi 9 de cada 10                  |
 
 - **Por qué no 20 / 45 / 70 / 90 %:** el primer plan no contaba las rachas entre los puntos posibles. Al simularlo, con 70 % de asistencia ya se llegaba a Diamante.
-- **Lo que falta del año** sale de las reglas de entrenamiento activas y los partidos programados. Sin reglas, se usa el ritmo que lleva el equipo, o 2 por semana si lleva menos de un mes.
+- **Lo que falta del año** sale de las reglas de entrenamiento activas y los partidos programados. Sin reglas, o si el equipo entrena menos de lo que dicen, se usa el ritmo que lleva. Sin reglas y con menos de un mes de historia, 2 por semana.
 - **Quien entra a mitad de año** se mide desde su primer entrenamiento o partido, con un piso de 300 puntos posibles para que un par de entrenamientos en diciembre no den Diamante.
-- **Nadie baja** de un nivel ya ganado en la temporada. Las insignias sueltas sí siguen a los datos: si se corrige un partido, se corrigen.
+- **Nadie baja** de un nivel ya ganado en la temporada, tampoco si cambia de equipo o se unen dos fichas suyas. Las insignias sueltas sí siguen a los datos: si se corrige un partido, se corrigen.
 - **Niño en dos equipos:** un nivel por equipo; su ficha muestra primero el más alto.
 - Los porcentajes se cambian por academia.
+- **Cuándo se guardan:** al cerrar un partido y una vez al día. En enero la tarea diaria repasa también la temporada anterior, para que cuente el mes perfecto de diciembre.
 
 ### Insignias sueltas
 
@@ -566,7 +568,7 @@ Aplican la regla de padres (cada familia ve solo los datos de su hijo y los del 
   - `insignias_niveles`: una fila por jugador, temporada y nivel alcanzado. Sirve para el historial, para no bajar a nadie y para avisar una sola vez.
   - `insignias_logros`: jugador, temporada, logro, fecha y partido de origen.
   - `configuracion_insignias`: umbrales y `ranking_activo` por academia.
-- **`InsigniasService`:** calcula al leer, con los mismos partidos y notas de `/stats`, y solo escribe en sus tablas. Registra las subidas al cerrar un partido, al guardar asistencia y en la tarea diaria `insignias_niveles`, que se puede repetir.
+- **`InsigniasService`:** calcula al leer, con los mismos partidos y notas de `/stats`, y solo escribe en sus tablas. Registra las subidas al cerrar un partido y en la tarea diaria `insignias_niveles`, que se puede repetir.
 - **Endpoints:**
   - `GET /familia/hijos/:personaId/insignias`: nivel, puntos, insignias e historial.
   - `GET /familia/hijos/:personaId/equipos/:equipoId/niveles`: la lista del equipo, sin puntos. Con la lista apagada, `activo: false`.

@@ -1,7 +1,7 @@
 import type { Server } from 'node:http';
 import { type INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import request from 'supertest';
 import { SesionesService } from '../src/api/sesiones.service';
 import { AppModule } from '../src/app.module';
@@ -9,6 +9,7 @@ import { DbService } from '../src/db/db.service';
 import {
   academias,
   acudientesContacto,
+  autorizacionesAcudiente,
   equipos,
   jugadores,
   personas,
@@ -167,6 +168,10 @@ describe('Privacidad y Ley 1581 completa (e2e)', () => {
   });
 
   it('radica revocatoria revocando autorizaciones y foto al instante y bloquea duplicados activos', async () => {
+    await enviar('put', `/familia/hijos/${personaId}/nombre-en-equipo`, tokenPadre, {
+      visible: true,
+    }).expect(200);
+
     const creada = await enviar('post', '/familia/privacidad/solicitudes', tokenPadre, {
       personaId,
       tipo: 'revocatoria',
@@ -183,6 +188,18 @@ describe('Privacidad y Ley 1581 completa (e2e)', () => {
       .from(personas)
       .where(eq(personas.id, personaId));
     expect(perRow.fotoUrl).toBeNull();
+
+    // No queda vigente ninguna autorización, tampoco la del nombre en el equipo
+    const vigentes = await db.db
+      .select({ tipo: autorizacionesAcudiente.tipo })
+      .from(autorizacionesAcudiente)
+      .where(
+        and(
+          eq(autorizacionesAcudiente.personaId, personaId),
+          isNull(autorizacionesAcudiente.revocadaEn),
+        ),
+      );
+    expect(vigentes).toEqual([]);
 
     // Duplicado activo del mismo tipo y menor -> 409
     await enviar('post', '/familia/privacidad/solicitudes', tokenPadre, {

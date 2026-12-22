@@ -1,5 +1,21 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { and, desc, eq, gte, inArray, isNotNull, lt, lte, max, ne, sql } from 'drizzle-orm';
+import {
+  and,
+  between,
+  desc,
+  eq,
+  exists,
+  gte,
+  inArray,
+  isNotNull,
+  lt,
+  lte,
+  max,
+  ne,
+  or,
+  sql,
+} from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { DbService } from '../db/db.service';
 import {
   configuracionInsignias,
@@ -17,9 +33,9 @@ import {
 } from '../db/schema';
 import { EntrenamientosService } from '../entrenamientos/entrenamientos.service';
 import { AmbitoService, type DatosAmbito } from '../estadisticas/ambito';
-import { temporadaActual } from '../estadisticas/estadisticas.service';
-import { esDestacable } from '../eventos/puntaje';
+import { esDestacable, type NotaJugador } from '../eventos/puntaje';
 import { hoyLocal } from '../partidos/fechas';
+import type { Partido } from '../partidos/partido.mapper';
 import { AutorizacionesService } from '../retencion/autorizaciones.service';
 import { formatoSchema } from '../torneos/formato/config';
 import { resolverLlave } from '../torneos/llaves';
@@ -96,6 +112,14 @@ export interface SubidaNivel {
   nivel: number;
 }
 
+interface EquipoCalculado {
+  filas: FilaCalculada[];
+  /** Si el equipo ya tenía niveles guardados en la temporada. */
+  yaCalculado: boolean;
+  /** El nivel más alto que cada jugador ya había ganado en la temporada. */
+  ganado: ReadonlyMap<string, number>;
+}
+
 interface FilaCalculada {
   jugadorId: string;
   personaId: string | null;
@@ -113,6 +137,8 @@ interface FilaCalculada {
 @Injectable()
 export class InsigniasService {
   private readonly logger = new Logger(InsigniasService.name);
+  /** Lecturas en curso, por equipo y día. */
+  private readonly leyendo = new Map<string, Promise<EquipoCalculado>>();
 
   constructor(
     private readonly db: DbService,
@@ -156,9 +182,13 @@ export class InsigniasService {
       throw new BadRequestException('Cada nivel debe pedir más que el anterior, entre 1 y 100 %');
     }
 
-    // Antes de mover los umbrales se guarda lo ganado con los de hoy: así
-    // subirlos no le quita a nadie un nivel que todavía no se había registrado.
-    if (entrada.umbrales) await this.recalcularAcademia(academiaId);
+    // Antes de subir un umbral se guarda lo ganado con los de hoy: así no le
+    // quita a nadie un nivel que todavía no se había registrado. Con los
+    // nuevos no hay que recalcular: el nivel sale al leer.
+    const sube = (Object.keys(actual.umbrales) as (keyof Umbrales)[]).some(
+      (nivel) => siguiente.umbrales[nivel] > actual.umbrales[nivel],
+    );
+    if (sube) await this.guardarLoGanado(academiaId);
 
     const valores = {
       rankingActivo: siguiente.rankingActivo,
@@ -174,8 +204,6 @@ export class InsigniasService {
       .insert(configuracionInsignias)
       .values({ academiaId, ...valores })
       .onConflictDoUpdate({ target: configuracionInsignias.academiaId, set: valores });
-
-    if (entrada.umbrales) await this.recalcularAcademia(academiaId);
 
     return siguiente;
   }
@@ -203,7 +231,7 @@ export class InsigniasService {
     const porEquipo: InsigniasEnEquipo[] = [];
 
     for (const ficha of fichas.filter((f) => f.activo)) {
-      const { filas } = await this.calcularEquipo(ficha.equipoId, temporada, hoy);
+      const { filas } = await this.leerEquipo(ficha.equipoId, temporada, hoy);
       const calculo = filas.find((f) => f.jugadorId === ficha.jugadorId)?.calculo;
       if (!calculo) continue;
 
@@ -250,7 +278,7 @@ export class InsigniasService {
     hoy: string = hoyLocal(),
   ): Promise<{ temporada: number; filas: FilaNivelesStaff[] }> {
     const temporada = Number(hoy.slice(0, 4));
-    const { filas } = await this.calcularEquipo(equipoId, temporada, hoy);
+    const { filas } = await this.leerEquipo(equipoId, temporada, hoy);
 
     return {
       temporada,
@@ -290,7 +318,7 @@ export class InsigniasService {
 
     if (!rankingActivo) return { temporada, activo: false, nombreVisible, filas: [] };
 
-    const { filas } = await this.calcularEquipo(equipoId, temporada, hoy);
+    const { filas } = await this.leerEquipo(equipoId, temporada, hoy);
     const conNombre = await this.autorizaciones.personasAutorizadas(
       academiaId,
       filas.flatMap((f) => f.personaId ?? []),
@@ -331,42 +359,95 @@ export class InsigniasService {
       : [];
   }
 
-  async procesarAsistencia(entrenamientoId: string): Promise<SubidaNivel[]> {
-    const [sesion] = await this.db.db
-      .select({ equipoId: entrenamientos.equipoId, fecha: entrenamientos.fecha })
-      .from(entrenamientos)
-      .where(eq(entrenamientos.id, entrenamientoId))
-      .limit(1);
+  /**
+   * Tarea diaria: los equipos con actividad en la temporada. En enero repasa
+   * también la anterior, para que cuenten el mes perfecto de diciembre y las
+   * finales aprobadas tarde. Un equipo que falla no frena a los demás.
+   */
+  async recalcularTodos(hoy: string): Promise<number> {
+    const actual = Number(hoy.slice(0, 4));
+    const temporadas = hoy.slice(5, 7) === '01' ? [actual - 1, actual] : [actual];
+    let subidas = 0;
+    let fallidos = 0;
 
-    return sesion ? this.recalcularEquipo(sesion.equipoId, Number(sesion.fecha.slice(0, 4))) : [];
+    for (const temporada of temporadas) {
+      const r = await this.recalcularLista(
+        await this.equiposConActividad(temporada),
+        temporada,
+        hoy,
+      );
+      subidas += r.subidas;
+      fallidos += r.fallidos;
+    }
+
+    if (fallidos > 0) throw new Error(`Fallaron los niveles de ${fallidos} equipos`);
+
+    return subidas;
   }
 
-  /** Tarea diaria: todos los equipos. Un equipo que falla no frena a los demás. */
-  async recalcularTodos(hoy: string): Promise<number> {
-    const lista = await this.db.db.select({ id: equipos.id }).from(equipos);
+  private async guardarLoGanado(academiaId: string): Promise<void> {
+    const hoy = hoyLocal();
+    const temporada = Number(hoy.slice(0, 4));
 
-    return this.recalcularLista(
-      lista.map((e) => e.id),
+    await this.recalcularLista(
+      await this.equiposConActividad(temporada, academiaId),
+      temporada,
       hoy,
     );
   }
 
-  private async recalcularAcademia(academiaId: string): Promise<void> {
-    const lista = await this.db.db
+  /** Equipos con algún entrenamiento o partido cerrado en la temporada. */
+  private async equiposConActividad(temporada: number, academiaId?: string): Promise<string[]> {
+    const desde = `${temporada}-01-01`;
+    const hasta = `${temporada}-12-31`;
+    const filas = await this.db.db
       .select({ id: equipos.id })
       .from(equipos)
-      .where(eq(equipos.academiaId, academiaId));
+      .where(
+        and(
+          academiaId ? eq(equipos.academiaId, academiaId) : undefined,
+          or(
+            exists(
+              this.db.db
+                .select({ id: entrenamientos.id })
+                .from(entrenamientos)
+                .where(
+                  and(
+                    eq(entrenamientos.equipoId, equipos.id),
+                    between(entrenamientos.fecha, desde, hasta),
+                  ),
+                ),
+            ),
+            exists(
+              this.db.db
+                .select({ id: partidos.id })
+                .from(partidos)
+                .where(
+                  and(
+                    eq(partidos.equipoId, equipos.id),
+                    eq(partidos.estado, 'cerrado'),
+                    between(partidos.fecha, desde, hasta),
+                  ),
+                ),
+            ),
+          ),
+        ),
+      );
 
-    for (const equipo of lista) await this.recalcularEquipo(equipo.id, temporadaActual());
+    return filas.map((f) => f.id);
   }
 
-  private async recalcularLista(equipoIds: readonly string[], hoy: string): Promise<number> {
+  private async recalcularLista(
+    equipoIds: readonly string[],
+    temporada: number,
+    hoy: string,
+  ): Promise<{ subidas: number; fallidos: number }> {
     let subidas = 0;
     let fallidos = 0;
 
     for (const equipoId of equipoIds) {
       try {
-        subidas += (await this.recalcularEquipo(equipoId, Number(hoy.slice(0, 4)), hoy)).length;
+        subidas += (await this.recalcularEquipo(equipoId, temporada, hoy)).length;
       } catch (error) {
         fallidos += 1;
         this.logger.error(
@@ -377,9 +458,7 @@ export class InsigniasService {
       }
     }
 
-    if (fallidos > 0) throw new Error(`Fallaron los niveles de ${fallidos} equipos`);
-
-    return subidas;
+    return { subidas, fallidos };
   }
 
   /**
@@ -392,7 +471,7 @@ export class InsigniasService {
     temporada: number,
     hoy: string = hoyLocal(),
   ): Promise<SubidaNivel[]> {
-    const { filas, yaCalculado } = await this.calcularEquipo(equipoId, temporada, hoy);
+    const { filas, yaCalculado, ganado } = await this.calcularEquipo(equipoId, temporada, hoy);
     const conCalculo = filas.flatMap((f) => (f.calculo ? [{ ...f, calculo: f.calculo }] : []));
 
     if (conCalculo.length === 0) return [];
@@ -442,7 +521,10 @@ export class InsigniasService {
 
       if (!yaCalculado) return [];
 
-      const subieron = new Set(nuevos.filter((n) => n.nivel > 1).map((n) => n.jugadorId));
+      // Lo que trae de otro equipo se guarda acá, pero no es una subida.
+      const subieron = new Set(
+        nuevos.filter((n) => n.nivel > (ganado.get(n.jugadorId) ?? 1)).map((n) => n.jugadorId),
+      );
 
       return conCalculo
         .filter((f) => subieron.has(f.jugadorId))
@@ -454,12 +536,29 @@ export class InsigniasService {
     });
   }
 
+  /**
+   * `calcularEquipo` para mostrar: varias familias que abren la lista a la vez
+   * comparten el mismo cálculo. Lo que guarda siempre calcula de nuevo.
+   */
+  private leerEquipo(equipoId: string, temporada: number, hoy: string): Promise<EquipoCalculado> {
+    const clave = `${equipoId}:${temporada}:${hoy}`;
+    const enCurso = this.leyendo.get(clave);
+    if (enCurso) return enCurso;
+
+    const lectura = this.calcularEquipo(equipoId, temporada, hoy).finally(() =>
+      this.leyendo.delete(clave),
+    );
+    this.leyendo.set(clave, lectura);
+
+    return lectura;
+  }
+
   /** Todo el equipo, del nivel más alto al más bajo; al final, quien aún no empieza. */
   private async calcularEquipo(
     equipoId: string,
     temporada: number,
     hoy: string,
-  ): Promise<{ filas: FilaCalculada[]; yaCalculado: boolean }> {
+  ): Promise<EquipoCalculado> {
     const fin = `${temporada}-12-31`;
     const academiaId = await this.academiaDe(equipoId);
     const [config, datos, asistencia, diasSemana, programados, deTorneo, guardados] =
@@ -480,12 +579,7 @@ export class InsigniasService {
             ),
           ),
         this.partidosDeTorneo(equipoId, temporada),
-        this.db.db
-          .select({ jugadorId: insigniasNiveles.jugadorId, nivel: max(insigniasNiveles.nivel) })
-          .from(insigniasNiveles)
-          .innerJoin(jugadores, eq(jugadores.id, insigniasNiveles.jugadorId))
-          .where(and(eq(jugadores.equipoId, equipoId), eq(insigniasNiveles.temporada, temporada)))
-          .groupBy(insigniasNiveles.jugadorId),
+        this.nivelesGuardados(equipoId, temporada),
       ]);
 
     const ganado = new Map(guardados.map((g) => [g.jugadorId, g.nivel ?? 1]));
@@ -496,7 +590,7 @@ export class InsigniasService {
     const duracion = new Map(datos.porPartido.map((p) => [p.partidoId, p.minutoFinal]));
     const cerrados = datos.partidos.map((p) => ({
       fecha: p.fecha,
-      minutos: duracion.get(p.id) ?? 0,
+      minutos: Math.min(duracion.get(p.id) ?? 0, minutosReglamentarios(p)),
     }));
 
     const faltantes = entrenamientosQueFaltan({
@@ -558,7 +652,38 @@ export class InsigniasService {
       };
     });
 
-    return { filas: filas.sort(compararFilas), yaCalculado: guardados.length > 0 };
+    return {
+      filas: filas.sort(compararFilas),
+      yaCalculado: guardados.some((g) => g.propio),
+      ganado,
+    };
+  }
+
+  /**
+   * El nivel más alto que cada jugador del equipo ya ganó en la temporada.
+   * Cuenta también el de sus fichas inactivas (cambió de equipo o se unieron
+   * dos fichas suyas): nadie baja por eso.
+   */
+  private nivelesGuardados(equipoId: string, temporada: number) {
+    const ficha = alias(jugadores, 'ficha');
+
+    return this.db.db
+      .select({
+        jugadorId: jugadores.id,
+        nivel: max(insigniasNiveles.nivel),
+        propio: sql<boolean>`bool_or(${ficha.id} = ${jugadores.id})`,
+      })
+      .from(jugadores)
+      .innerJoin(
+        ficha,
+        or(
+          eq(ficha.id, jugadores.id),
+          and(eq(ficha.personaId, jugadores.personaId), eq(ficha.activo, false)),
+        ),
+      )
+      .innerJoin(insigniasNiveles, eq(insigniasNiveles.jugadorId, ficha.id))
+      .where(and(eq(jugadores.equipoId, equipoId), eq(insigniasNiveles.temporada, temporada)))
+      .groupBy(jugadores.id);
   }
 
   private async academiaDe(equipoId: string): Promise<string> {
@@ -697,6 +822,32 @@ function compararFilas(a: FilaCalculada, b: FilaCalculada): number {
   );
 }
 
+/** Tope de minutos que cuentan: un reloj olvidado corriendo no regala puntos. */
+function minutosReglamentarios(partido: Partido): number {
+  return partido.cantidadTiempos * partido.minutosPorTiempo;
+}
+
+/** Hizo algo en la cancha; las tarjetas no cuentan, se pueden ver en el banco. */
+function tuvoJugadas(n: NotaJugador): boolean {
+  return [
+    n.goles,
+    n.asistencias,
+    n.autogoles,
+    n.recuperaciones,
+    n.rechazos,
+    n.bloqueos,
+    n.salidasCentro,
+    n.regates,
+    n.tirosAlArco,
+    n.tirosAfuera,
+    n.pases,
+    n.faltasRecibidas,
+    n.faltasCometidas,
+    n.atajadas,
+    n.penalesAtajados,
+  ].some((veces) => veces > 0);
+}
+
 function partidosPorJugador(
   datos: DatosAmbito,
   deTorneo: ReadonlyMap<string, unknown>,
@@ -711,9 +862,13 @@ function partidosPorJugador(
     const figura = esDestacable(rendimiento.notas[0]) ? rendimiento.notas[0].jugadorId : null;
 
     for (const nota of rendimiento.notas) {
-      const minutos = rendimiento.minutos.get(nota.jugadorId) ?? 0;
-      // Con reloj, nota 0 es alguien convocado que no entró ni tuvo eventos.
-      if (rendimiento.minutoFinal > 0 && minutos === 0 && nota.nota === 0) continue;
+      const minutos = Math.min(
+        rendimiento.minutos.get(nota.jugadorId) ?? 0,
+        minutosReglamentarios(partido),
+      );
+      // Con reloj, 0 minutos y ninguna jugada es un suplente que no entró,
+      // aunque lo hayan amonestado en el banco.
+      if (rendimiento.minutoFinal > 0 && minutos === 0 && !tuvoJugadas(nota)) continue;
 
       const lista = porJugador.get(nota.jugadorId) ?? [];
       lista.push({

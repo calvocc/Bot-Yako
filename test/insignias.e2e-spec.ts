@@ -82,12 +82,17 @@ describe('Niveles e insignias (e2e)', () => {
   };
 
   /** Sesiones cada 3 días desde esa fecha; `quienes` dice quién fue a cada una. */
-  const entrenar = async (desde: string, cuantas: number, quienes: (i: number) => string[]) => {
+  const entrenar = async (
+    desde: string,
+    cuantas: number,
+    quienes: (i: number) => string[],
+    equipo = equipoId,
+  ) => {
     const filas = await db.db
       .insert(entrenamientos)
       .values(
         Array.from({ length: cuantas }, (_, i) => ({
-          equipoId,
+          equipoId: equipo,
           fecha: sumarDias(desde, i * 3),
           creadoPor: adminId,
         })),
@@ -331,6 +336,75 @@ describe('Niveles e insignias (e2e)', () => {
         umbrales: { plata: 15, oro: 35, platino: 55, diamante: 75 },
       },
     });
+  });
+
+  it('en enero cuenta el mes perfecto de diciembre, y cambiar de equipo no baja', async () => {
+    const jugadoresSvc = app.get(JugadoresService);
+    const viejo = await jugadoresSvc.crear(otroEquipo, 'Sara Ruiz', 5);
+    await entrenar('2025-12-02', 5, () => [viejo.id], otroEquipo);
+    const logros = async () =>
+      (
+        await db.db
+          .select({ logro: insigniasLogros.logro, temporada: insigniasLogros.temporada })
+          .from(insigniasLogros)
+          .where(eq(insigniasLogros.jugadorId, viejo.id))
+      ).map((l) => `${l.logro} ${l.temporada}`);
+
+    await insignias.recalcularTodos(FIN_PASADA);
+    expect(await logros()).toEqual([]);
+    await insignias.recalcularTodos('2026-01-01');
+    expect(await logros()).toEqual([`mes_perfecto ${PASADA}`]);
+    expect(await nivelesDe(viejo.id)).toEqual([1, 2]);
+
+    // Pasa a otro equipo: ficha nueva, la anterior inactiva.
+    const formato = { cantidadTiempos: 2, minutosPorTiempo: 25 };
+    const destino = await app.get(EquiposService).crear(academiaId, 'Sub-15', formato, adminId);
+    const ficha = await jugadoresSvc.crear(destino.id, 'Sara Ruiz', 5);
+    await db.db.execute(sql`
+      update jugadores set persona_id = (select persona_id from jugadores where id = ${viejo.id})
+      where id = ${ficha.id}`);
+    await db.db.update(jugadores).set({ activo: false }).where(eq(jugadores.id, viejo.id));
+    await entrenar('2025-12-20', 1, () => [ficha.id], destino.id);
+
+    const { filas } = await insignias.nivelesParaStaff(destino.id, FIN_PASADA);
+    expect(filas[0].progreso).toMatchObject({ nivel: 'plata', puntos: { total: 10 } });
+    await insignias.recalcularEquipo(destino.id, PASADA);
+    expect(await nivelesDe(ficha.id)).toEqual([1, 2]);
+  });
+
+  it('un reloj olvidado no regala minutos, ni una tarjeta en el banco el partido', async () => {
+    const jugadoresSvc = app.get(JugadoresService);
+    const titular = await jugadoresSvc.crear(otroEquipo, 'Lucas Rey', 1);
+    const suplente = await jugadoresSvc.crear(otroEquipo, 'Iker Paz', 2);
+    const partidosSvc = app.get(PartidosService);
+    const partido = await partidosSvc.crear({
+      equipoId: otroEquipo,
+      rival: 'Halcones',
+      fecha: '2025-12-13',
+      formato: { cantidadTiempos: 2, minutosPorTiempo: 25 },
+      creadoPor: adminId,
+    });
+    await app.get(TiemposService).iniciarEnVivo(partido.id, adminId, [titular.id]);
+    await db.db.execute(sql`
+      update partido_tiempos set iniciado_en = iniciado_en - interval '10 hours'
+      where partido_id = ${partido.id}`);
+    await app.get(EventosService).registrar({
+      partidoId: partido.id,
+      tipo: 'tarjeta_amarilla',
+      equipoOrigen: 'propio',
+      jugadorId: suplente.id,
+      reportadoPor: adminId,
+      forzar: true,
+    });
+    await partidosSvc.cerrar(partido.id, adminId, { propio: 0, rival: 0 });
+
+    const { filas } = await insignias.nivelesParaStaff(otroEquipo, FIN_PASADA);
+    expect(filas.find((f) => f.jugadorId === titular.id)?.progreso?.puntos.partidos).toEqual({
+      jugados: 1,
+      minutos: 50,
+      sinTarjetas: 1,
+    });
+    expect(filas.find((f) => f.jugadorId === suplente.id)?.progreso).toBeNull();
   });
 
   it('guardar la asistencia de hoy arranca la temporada en Bronce, con historial', async () => {

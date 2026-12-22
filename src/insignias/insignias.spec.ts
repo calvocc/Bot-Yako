@@ -188,6 +188,10 @@ describe('niveles', () => {
     expect(
       entrenamientosQueFaltan({ ...base, diasSemana: [], fechasHechas: unoPorSemana }),
     ).toHaveLength(4);
+    // Cambió de días y la regla vieja sigue activa: 4 días en papel, 1 real.
+    expect(
+      entrenamientosQueFaltan({ ...base, diasSemana: [1, 2, 3, 4], fechasHechas: unoPorSemana }),
+    ).toHaveLength(4);
     expect(
       entrenamientosQueFaltan({
         hoy: '2027-01-05',

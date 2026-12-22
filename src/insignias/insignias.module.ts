@@ -9,8 +9,9 @@ import { TareasDiarias } from '../tareas/tareas-diarias';
 import { describirSubidas, InsigniasService } from './insignias.service';
 
 /**
- * Niveles e insignias de los jugadores. Se actualizan solos al cerrar un
- * partido, al guardar una asistencia y una vez al día.
+ * Niveles e insignias de los jugadores. El panel los calcula al leer; se
+ * guardan al cerrar un partido y una vez al día, no al tomar asistencia, para
+ * no hacer esperar al profe.
  */
 @Module({
   imports: [
@@ -35,9 +36,6 @@ export class InsigniasModule implements OnModuleInit {
     this.eventosDominio.alCerrarPartido(async (ev) => {
       const aviso = describirSubidas(await this.insignias.procesarPartidoCerrado(ev.partidoId));
       if (aviso) ev.avisos?.push(aviso);
-    });
-    this.eventosDominio.alGuardarAsistencia(async (ev) => {
-      await this.insignias.procesarAsistencia(ev.entrenamientoId);
     });
   }
 }

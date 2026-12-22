@@ -69,6 +69,8 @@ const SEMANAS_MINIMAS_DE_HISTORIA = 4;
 /**
  * Las fechas de entrenamiento que faltan, de mañana al final de la temporada:
  * las de la regla recurrente del equipo o, si no tiene, al ritmo que lleva.
+ * Si entrena menos de lo que dice la regla, manda el ritmo: las reglas viejas
+ * quedan activas al cambiar de días y sumarían entrenamientos que no existen.
  */
 export function entrenamientosQueFaltan(entrada: {
   hoy: string;
@@ -81,14 +83,16 @@ export function entrenamientosQueFaltan(entrada: {
   const dias = new Set(diasSemana);
   const fechas: string[] = [];
 
-  if (dias.size > 0) {
+  const ritmo = ritmoSemanal(hoy, fechasHechas);
+
+  if (dias.size > 0 && (ritmo === null || ritmo >= dias.size)) {
     for (let fecha = sumarDias(hoy, 1); fecha <= fin; fecha = sumarDias(fecha, 1)) {
       if (dias.has(new Date(`${fecha}T00:00:00Z`).getUTCDay())) fechas.push(fecha);
     }
     return fechas;
   }
 
-  const paso = 7 / ritmoSemanal(hoy, fechasHechas);
+  const paso = 7 / (ritmo ?? ENTRENAMIENTOS_SEMANA_POR_DEFECTO);
 
   for (let i = 1; ; i += 1) {
     const fecha = sumarDias(hoy, Math.round(i * paso));
@@ -97,12 +101,13 @@ export function entrenamientosQueFaltan(entrada: {
   }
 }
 
-function ritmoSemanal(hoy: string, fechas: readonly string[]): number {
+/** Entrenamientos por semana que lleva el equipo; `null` con menos de un mes de historia. */
+function ritmoSemanal(hoy: string, fechas: readonly string[]): number | null {
   const [primera] = [...fechas].sort();
-  if (!primera) return ENTRENAMIENTOS_SEMANA_POR_DEFECTO;
+  if (!primera) return null;
 
   const semanas = (Date.parse(hoy) - Date.parse(primera)) / (7 * 24 * 60 * 60 * 1000);
-  if (semanas < SEMANAS_MINIMAS_DE_HISTORIA) return ENTRENAMIENTOS_SEMANA_POR_DEFECTO;
+  if (semanas < SEMANAS_MINIMAS_DE_HISTORIA) return null;
 
   return Math.min(7, Math.max(0.5, fechas.length / semanas));
 }
