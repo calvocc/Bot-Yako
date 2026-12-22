@@ -44,6 +44,14 @@ import { ComunicadosService } from './comunicados.service';
 import { FacturacionApiController } from './facturacion.controller';
 import { FamiliaController } from './familia.controller';
 import { FamiliaService } from './familia.service';
+import {
+  FamiliarAuthController,
+  FamiliarController,
+  FamiliaresAcademiaController,
+  FamiliaresFamiliaController,
+} from './familiar.controller';
+import { FamiliarGuard } from './familiar.guard';
+import { FamiliaresInvitadosService } from './familiares-invitados.service';
 import { FotosController } from './fotos.controller';
 import { IaAcademiaController } from './ia.controller';
 import { FLUJO_INVITADO, InvitadoFlujo } from './invitado.flujo';
@@ -115,6 +123,10 @@ import { YoController } from './yo.controller';
     MuroFamiliaController,
     MuroStaffController,
     MuroJugadorController,
+    FamiliaresFamiliaController,
+    FamiliaresAcademiaController,
+    FamiliarAuthController,
+    FamiliarController,
     TorneosController,
     TorneoInvitacionController,
     TorneoPublicoController,
@@ -146,6 +158,8 @@ import { YoController } from './yo.controller';
     JugadorService,
     JugadorGuard,
     MuroService,
+    FamiliaresInvitadosService,
+    FamiliarGuard,
   ],
   exports: [SesionesService, InvitadosService, AuthService, PasskeysService],
 })

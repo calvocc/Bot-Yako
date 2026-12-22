@@ -16,6 +16,7 @@ import {
   estadoDenunciaFotoEnum,
   estadoFotoEnum,
   motivoDenunciaFotoEnum,
+  planInvitadoEnum,
   tipoPublicacionEnum,
   tipoReaccionEnum,
 } from './enums';
@@ -139,8 +140,54 @@ export const fotoPersonas = pgTable(
 );
 
 /**
+ * Un familiar que sigue a UN niño (Comunidad — Entrega 3). Lo invita su
+ * acudiente con un enlace de un solo uso y entra con sesión propia, como el
+ * niño en `accesos_jugador`: no es un usuario, y su token no sirve en ninguna
+ * otra ruta. No confundir con `invitados_acceso`, el invitado temporal que crea
+ * la academia para ver un equipo.
+ */
+export const familiaresInvitados = pgTable(
+  'familiares_invitados',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    personaId: uuid('persona_id')
+      .notNull()
+      .references(() => personas.id, { onDelete: 'cascade' }),
+    /** El acudiente que responde por él: si deja de serlo, el acceso se corta. */
+    invitadoPor: uuid('invitado_por')
+      .notNull()
+      .references(() => usuarios.id, { onDelete: 'cascade' }),
+    nombre: text('nombre').notNull(),
+    parentesco: text('parentesco').notNull(),
+    plan: planInvitadoEnum('plan').notNull().default('basico'),
+    /** El texto que autorizó el acudiente al invitarlo y que aceptó el familiar al entrar. */
+    versionTexto: text('version_texto').notNull(),
+    /** De los dos tokens solo se guarda el SHA-256. */
+    enlaceHash: text('enlace_hash').notNull().unique(),
+    enlaceVenceEn: timestamp('enlace_vence_en', { withTimezone: true }).notNull(),
+    /** Se vacían al sacar un enlace nuevo: el aparato de antes queda desconectado. */
+    canjeadoEn: timestamp('canjeado_en', { withTimezone: true }),
+    sesionHash: text('sesion_hash').unique(),
+    sesionVenceEn: timestamp('sesion_vence_en', { withTimezone: true }),
+    /** Cuándo se comprometió a no reenviar ni publicar las fotos. */
+    compromisoEn: timestamp('compromiso_en', { withTimezone: true }),
+    ultimoUsoEn: timestamp('ultimo_uso_en', { withTimezone: true }),
+    revocadoEn: timestamp('revocado_en', { withTimezone: true }),
+    revocadoPor: uuid('revocado_por').references(() => usuarios.id, { onDelete: 'set null' }),
+    /** Solo si lo quitó la academia: lo ve la familia, no el familiar. */
+    motivoAcademia: text('motivo_academia'),
+    creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_familiares_invitados_persona').on(t.personaId),
+    index('idx_familiares_invitados_invitado_por').on(t.invitadoPor),
+  ],
+);
+
+/**
  * Denuncias sobre fotos de Comunidad.
- * Puede radicarla un adulto (`usuarioId`) o un niño desde su vista (`personaId`).
+ * Puede radicarla un adulto (`usuarioId`) un niño desde su vista
+ * (`personaId`) o un familiar invitado (`invitadoId`).
  * Quien subió la foto nunca ve quién la denunció; la academia sí.
  */
 export const denunciasFoto = pgTable(
@@ -155,6 +202,9 @@ export const denunciasFoto = pgTable(
       .references(() => fotos.id, { onDelete: 'cascade' }),
     usuarioId: uuid('usuario_id').references(() => usuarios.id, { onDelete: 'set null' }),
     personaId: uuid('persona_id').references(() => personas.id, { onDelete: 'set null' }),
+    invitadoId: uuid('invitado_id').references(() => familiaresInvitados.id, {
+      onDelete: 'set null',
+    }),
     motivo: motivoDenunciaFotoEnum('motivo').notNull(),
     detalle: text('detalle'),
     esCasoGrave: boolean('es_caso_grave').notNull().default(false),
@@ -167,11 +217,12 @@ export const denunciasFoto = pgTable(
   (t) => [
     check(
       'denuncias_foto_un_solo_autor',
-      sql`not (${t.usuarioId} is not null and ${t.personaId} is not null)`,
+      sql`num_nonnulls(${t.usuarioId}, ${t.personaId}, ${t.invitadoId}) <= 1`,
     ),
     index('idx_denuncias_foto_academia_estado').on(t.academiaId, t.estado, t.creadoEn),
     index('idx_denuncias_foto_foto').on(t.fotoId),
     index('idx_denuncias_foto_persona').on(t.personaId),
+    index('idx_denuncias_foto_invitado').on(t.invitadoId),
   ],
 );
 
@@ -209,7 +260,8 @@ export const comunidadBloqueosGraves = pgTable(
 
 /**
  * Una reacción por persona en cada publicación o foto.
- * El niño no es un usuario: reacciona como `persona`.
+ * El niño y el familiar invitado no son usuarios: reaccionan como `persona` y
+ * como `invitado`.
  */
 export const reacciones = pgTable(
   'reacciones',
@@ -221,6 +273,9 @@ export const reacciones = pgTable(
     fotoId: uuid('foto_id').references(() => fotos.id, { onDelete: 'cascade' }),
     usuarioId: uuid('usuario_id').references(() => usuarios.id, { onDelete: 'cascade' }),
     personaId: uuid('persona_id').references(() => personas.id, { onDelete: 'cascade' }),
+    invitadoId: uuid('invitado_id').references(() => familiaresInvitados.id, {
+      onDelete: 'cascade',
+    }),
     tipo: tipoReaccionEnum('tipo').notNull(),
     creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -229,12 +284,18 @@ export const reacciones = pgTable(
     unique('reacciones_persona_key').on(t.publicacionId, t.personaId),
     unique('reacciones_foto_usuario_key').on(t.fotoId, t.usuarioId),
     unique('reacciones_foto_persona_key').on(t.fotoId, t.personaId),
+    unique('reacciones_invitado_key').on(t.publicacionId, t.invitadoId),
+    unique('reacciones_foto_invitado_key').on(t.fotoId, t.invitadoId),
     index('idx_reacciones_usuario').on(t.usuarioId),
     index('idx_reacciones_persona').on(t.personaId),
+    index('idx_reacciones_invitado').on(t.invitadoId),
     index('idx_reacciones_foto')
       .on(t.fotoId)
       .where(sql`${t.fotoId} is not null`),
-    check('reacciones_autor_check', sql`num_nonnulls(${t.usuarioId}, ${t.personaId}) = 1`),
+    check(
+      'reacciones_autor_check',
+      sql`num_nonnulls(${t.usuarioId}, ${t.personaId}, ${t.invitadoId}) = 1`,
+    ),
     check('reacciones_objetivo_check', sql`num_nonnulls(${t.publicacionId}, ${t.fotoId}) = 1`),
   ],
 );

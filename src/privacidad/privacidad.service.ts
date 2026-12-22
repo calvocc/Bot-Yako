@@ -22,6 +22,7 @@ import {
   entrenamientoPresentes,
   entrenamientos,
   equipos,
+  familiaresInvitados,
   fotoPersonas,
   fotos,
   identidadesUsuario,
@@ -135,6 +136,15 @@ export interface ExportacionDatosFamilia {
       conectadoEn: string;
       ultimoUsoEn: string | null;
       revocadoEn: string | null;
+    }[];
+    /** Los familiares a los que su familia dejó seguirlo. */
+    familiaresInvitados: {
+      nombre: string;
+      parentesco: string;
+      invitadoEn: string;
+      ultimaEntradaEn: string | null;
+      retiradoEn: string | null;
+      motivoAcademia: string | null;
     }[];
     asistencias: {
       sesionesRegistradas: number;
@@ -252,6 +262,7 @@ export class PrivacidadService {
       cuentasRows,
       respuestasRows,
       accesosRows,
+      familiaresRows,
       publicacionesRows,
       reaccionesRows,
       fotosHijosRows,
@@ -344,6 +355,19 @@ export class PrivacidadService {
               .orderBy(desc(accesosJugador.creadoEn)),
             this.db.db
               .select({
+                personaId: familiaresInvitados.personaId,
+                nombre: familiaresInvitados.nombre,
+                parentesco: familiaresInvitados.parentesco,
+                creadoEn: familiaresInvitados.creadoEn,
+                ultimoUsoEn: familiaresInvitados.ultimoUsoEn,
+                revocadoEn: familiaresInvitados.revocadoEn,
+                motivoAcademia: familiaresInvitados.motivoAcademia,
+              })
+              .from(familiaresInvitados)
+              .where(inArray(familiaresInvitados.personaId, personaIds))
+              .orderBy(desc(familiaresInvitados.creadoEn)),
+            this.db.db
+              .select({
                 personaId: jugadores.personaId,
                 tipo: publicaciones.tipo,
                 fecha: publicaciones.fecha,
@@ -387,7 +411,7 @@ export class PrivacidadService {
               .where(inArray(denunciasFoto.personaId, personaIds))
               .orderBy(desc(denunciasFoto.creadoEn)),
           ])
-        : [[], [], [], [], [], [], [], [], [], [], []];
+        : [[], [], [], [], [], [], [], [], [], [], [], []];
 
     const jugadorIds = jugadoresRows.map((j) => j.jugadorId);
     const presentesRows =
@@ -502,6 +526,16 @@ export class PrivacidadService {
                 ]
               : [],
           ),
+          familiaresInvitados: familiaresRows
+            .filter((f) => f.personaId === h.personaId)
+            .map((f) => ({
+              nombre: f.nombre,
+              parentesco: f.parentesco,
+              invitadoEn: f.creadoEn.toISOString(),
+              ultimaEntradaEn: f.ultimoUsoEn?.toISOString() ?? null,
+              retiradoEn: f.revocadoEn?.toISOString() ?? null,
+              motivoAcademia: f.motivoAcademia,
+            })),
           asistencias: {
             sesionesRegistradas: asis?.count ?? 0,
             ultimaFecha: asis?.ultima ?? null,
@@ -816,6 +850,8 @@ export class PrivacidadService {
 
         await tx.delete(acudientesContacto).where(eq(acudientesContacto.personaId, pid));
         await tx.delete(accesosJugador).where(eq(accesosJugador.personaId, pid));
+        // Se lleva sus reacciones; sus denuncias quedan sin autor.
+        await tx.delete(familiaresInvitados).where(eq(familiaresInvitados.personaId, pid));
         await tx.delete(reacciones).where(eq(reacciones.personaId, pid));
 
         // Comunidad (Entrega 2):

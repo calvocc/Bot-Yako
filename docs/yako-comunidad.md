@@ -179,6 +179,17 @@ Perfil del equipo → Partidos → partido → pestaña **Fotos**. En la lista, 
 - Si el niño cambia de equipo, el invitado pasa a ver el equipo nuevo y deja de ver el anterior.
 - **Es un acceso nuevo.** El invitado que ya existe en Yako es otra cosa: lo crea la academia, ve todo un equipo entre 1 y 7 días y usa la sesión de quien lo invitó. Este tiene sesión propia, como la del jugador.
 
+**Decidido con el diseño (22 de diciembre de 2026):**
+
+- El enlace dura **3 días**, sirve una sola vez y para un solo celular. Si el familiar cambia de celular, los papás sacan otro enlace y el anterior se desconecta al instante.
+- Los **6 cupos son del niño**, compartidos entre sus acudientes. Un enlace sin abrir o vencido ocupa cupo hasta que lo quiten.
+- **No ve el nombre de otros niños ni de sus familias:** la foto de otra familia dice «Una familia del equipo», no salen los goles de los compañeros y solo se nombra a su niño entre los marcados.
+- **Con el muro de la familia apagado** ve solo lo de su niño, sin marcadores ni fotos de los demás.
+- **Con dos nietos** usa un enlace por niño y cambia de uno a otro en la misma pantalla.
+- **Si lo quita la academia**, dice el motivo: lo ve la familia durante 30 días, el familiar no. Puede quitarlo aunque esté en solo lectura por no pagar.
+- **Al entrar se compromete** a no reenviar ni publicar las fotos. Queda guardada la fecha y la versión del texto.
+- **Responde quien lo invitó:** si deja de ser acudiente del niño o le bloquean la cuenta por un caso grave, el acceso se corta. Otro acudiente lo recupera sacando un enlace nuevo.
+
 ### 6.2 Versión premium (más adelante)
 
 Suscripción mensual que el invitado paga **directamente a Yako**. Sería un ingreso nuevo: hoy el único cliente que paga suscripción es la academia.
@@ -321,14 +332,19 @@ create table familiares_invitados (
   persona_id       uuid not null references personas(id) on delete cascade,
   invitado_por     uuid not null references usuarios(id) on delete cascade,
   nombre           text not null,
-  parentesco       text,
+  parentesco       text not null,
   plan             plan_invitado not null default 'basico',
+  version_texto    text not null,
   enlace_hash      text not null unique,   -- SHA-256: el enlace no se guarda
   enlace_vence_en  timestamptz not null,
   canjeado_en      timestamptz,
   sesion_hash      text unique,            -- SHA-256
   sesion_vence_en  timestamptz,
+  compromiso_en    timestamptz,            -- no reenviar ni publicar las fotos
+  ultimo_uso_en    timestamptz,
   revocado_en      timestamptz,
+  revocado_por     uuid references usuarios(id) on delete set null,
+  motivo_academia  text,                   -- solo si lo quitó la academia
   creado_en        timestamptz not null default now()
 );
 -- `reacciones` y `denuncias_foto` suman `invitado_id` como tercer autor posible.
@@ -360,7 +376,7 @@ create table familiares_invitados (
 
 - Ley 1581 de 2012 y Decreto 769 de 2026 (entornos digitales para niños y adolescentes): privacidad por defecto, control parental, verificación de edad, canal de quejas y evitar diseños que generen uso compulsivo. **El contenido del decreto está por verificar con el abogado.**
 - El muro va en orden cronológico, sin algoritmo que busque retener.
-- **Para el abogado:** autorización para aparecer en el muro, incluidos faltas, tarjetas y autogoles de un menor a la vista de otras familias; si vale la que registra la academia en la matrícula; si se puede condicionar ver el muro a autorizar que el niño aparezca (la autorización debe ser libre); ingreso de los niños que ya está desarrollado; autorización de imagen; niños del equipo rival; acceso de invitados; tiempo de conservación de fotos retiradas y suscripción premium.
+- **Para el abogado:** autorización para aparecer en el muro, incluidos faltas, tarjetas y autogoles de un menor a la vista de otras familias; si vale la que registra la academia en la matrícula; el texto con el que el familiar invitado se compromete a no reenviar ni publicar las fotos; si se puede condicionar ver el muro a autorizar que el niño aparezca (la autorización debe ser libre); ingreso de los niños que ya está desarrollado; autorización de imagen; niños del equipo rival; acceso de invitados; tiempo de conservación de fotos retiradas y suscripción premium.
 - El texto de `/privacidad` del panel ya explica el muro (entrega 1). También el de las fotos y las denuncias (entrega 2).
 
 ---
@@ -412,7 +428,7 @@ Equipo 2015 Azul, 4 a 6 semanas.
 - Partidos con al menos una foto, y cuántas sube el entrenador frente a los papás.
 - Reacción de las familias a ver faltas, tarjetas y autogoles en el muro: preguntarles al final del piloto.
 - Publicaciones con al menos una reacción, y si las de niveles e insignias reciben más que las de partidos.
-- Invitados por jugador y cuántos vuelven cada semana (indica si la versión premium tiene futuro).
+- Invitados por jugador y cuántos vuelven cada semana (indica si la versión premium tiene futuro). Sale de `familiares_invitados`: los que tienen `ultimo_uso_en` en los últimos 7 días, que se actualiza una vez al día.
 - Fotos denunciadas y tiempo de respuesta de la academia.
 
 ---

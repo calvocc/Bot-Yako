@@ -11,6 +11,7 @@ import {
   entrenamientoPresentes,
   equipos,
   eventos,
+  familiaresInvitados,
   fotoPersonas,
   fotos,
   invitacionesJugador,
@@ -322,6 +323,12 @@ export class NinosService {
         .update(denunciasFoto)
         .set({ personaId: principalId })
         .where(eq(denunciasFoto.personaId, duplicadoId));
+
+      // 7. Los familiares invitados siguen al niño a la ficha principal: es el mismo.
+      await tx
+        .update(familiaresInvitados)
+        .set({ personaId: principalId })
+        .where(eq(familiaresInvitados.personaId, duplicadoId));
 
       return {
         tipo: 'fusionado',

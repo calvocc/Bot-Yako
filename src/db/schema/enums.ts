@@ -278,6 +278,9 @@ export const tipoPublicacionEnum = pgEnum('tipo_publicacion', [
 /** Reacciones del muro, sin conteo: 👏 ⚽ 💪 ❤️. */
 export const tipoReaccionEnum = pgEnum('tipo_reaccion', ['aplauso', 'balon', 'fuerza', 'corazon']);
 
+/** Plan de un familiar invitado. Hoy todos son `basico`: no se cobra ni se muestra. */
+export const planInvitadoEnum = pgEnum('plan_invitado', ['basico', 'premium']);
+
 /** Estado de visibilidad y moderación de una foto en Comunidad (Entrega 2). */
 export const estadoFotoEnum = pgEnum('estado_foto', ['visible', 'en_revision', 'retirada']);
 

@@ -3,6 +3,7 @@
  * para generar el cliente tipado en Next.js (`openapi-typescript` u otro).
  */
 import { TOPE_MAXIMO, VALORES_YAKO } from '../insignias/valores';
+import { PARENTESCOS_FAMILIAR } from './familiares-invitados.service';
 
 export interface OperacionOpenApi {
   summary: string;
@@ -68,6 +69,7 @@ const REACCION = jsonBody({
 });
 
 const SEGURIDAD_JUGADOR: Array<Record<string, string[]>> = [{ jugadorAuth: [] }];
+const SEGURIDAD_FAMILIAR: Array<Record<string, string[]>> = [{ familiarAuth: [] }];
 
 const ENLACE_JUGADOR = jsonBody({
   type: 'object',
@@ -145,6 +147,11 @@ export function documentoOpenApi(): DocumentoOpenApi {
           type: 'http',
           scheme: 'bearer',
           description: 'Token del niño: solo sirve en `/jugador/*`',
+        },
+        familiarAuth: {
+          type: 'http',
+          scheme: 'bearer',
+          description: 'Token del familiar invitado: solo sirve en `/familiar/*`',
         },
         cookieAuth: { type: 'apiKey', in: 'cookie', name: 'yako_sesion' },
       },
@@ -3302,6 +3309,245 @@ export function documentoOpenApi(): DocumentoOpenApi {
           tags: ['Comunidad'],
           parameters: [paramUuid('bloqueoId')],
           responses: { '200': { description: 'Bloqueo levantado' } },
+        },
+      },
+      '/familia/hijos/{personaId}/familiares': {
+        get: {
+          summary: 'Los familiares que siguen al hijo, con su estado y los cupos libres',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('personaId')],
+          responses: {
+            '200': {
+              description:
+                'Hasta 6 por niño; los que quitó la academia salen 30 días con el motivo',
+            },
+          },
+        },
+        post: {
+          summary: 'Invita a un familiar y crea su enlace de un solo uso (3 días)',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('personaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['nombre', 'parentesco', 'autorizado'],
+            properties: {
+              nombre: { type: 'string', minLength: 2, maxLength: 60 },
+              parentesco: { type: 'string', enum: [...PARENTESCOS_FAMILIAR] },
+              autorizado: { type: 'boolean', const: true },
+            },
+          }),
+          responses: {
+            '201': { description: 'Token del enlace y su vencimiento; no se vuelve a mostrar' },
+            '400': { description: 'Falta el nombre, el parentesco o la autorización' },
+            '409': { description: 'Ya son 6' },
+          },
+        },
+      },
+      '/familia/hijos/{personaId}/familiares/{invitadoId}/enlace': {
+        post: {
+          summary: 'Otro enlace para el mismo familiar: el anterior y su celular se desconectan ya',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('personaId'), paramUuid('invitadoId')],
+          responses: {
+            '201': { description: 'Token del enlace y su vencimiento; no se vuelve a mostrar' },
+          },
+        },
+      },
+      '/familia/hijos/{personaId}/familiares/{invitadoId}': {
+        delete: {
+          summary: 'Quita al familiar de inmediato y libera el cupo',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('personaId'), paramUuid('invitadoId')],
+          responses: {
+            '204': { description: 'Acceso quitado' },
+          },
+        },
+      },
+      '/equipos/{equipoId}/muro/familiares': {
+        get: {
+          summary: 'Los familiares invitados de los niños activos del equipo',
+          tags: ['Muro'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('equipoId')],
+          responses: {
+            '200': { description: 'Familiar, a quién sigue, quién lo invitó y su última entrada' },
+          },
+        },
+      },
+      '/academias/{academiaId}/ninos/{personaId}/familiares/{invitadoId}/quitar': {
+        post: {
+          summary:
+            'La academia quita a un familiar invitado; el motivo lo ve la familia, no el familiar',
+          tags: ['Muro'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('personaId'), paramUuid('invitadoId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['motivo'],
+            properties: { motivo: { type: 'string', minLength: 3, maxLength: 300 } },
+          }),
+          responses: {
+            '204': { description: 'Acceso quitado' },
+          },
+        },
+      },
+      '/auth/familiar/vista': {
+        post: {
+          summary: 'Quién invita y a seguir a qué niño, sin gastar el enlace',
+          tags: ['Familiar invitado'],
+          requestBody: ENLACE_JUGADOR,
+          responses: {
+            '200': { description: 'Primeros nombres, academia, equipo y dorsal' },
+            '404': { description: 'El enlace venció, ya se usó o no existe' },
+          },
+        },
+      },
+      '/auth/familiar': {
+        post: {
+          summary: 'Canjea el enlace por la sesión de ese celular (90 días)',
+          tags: ['Familiar invitado'],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['token', 'compromiso'],
+            properties: {
+              token: { type: 'string', minLength: 43, maxLength: 43 },
+              compromiso: { type: 'boolean', const: true },
+            },
+          }),
+          responses: {
+            '200': { description: 'Token de la sesión del familiar' },
+            '400': { description: 'Falta el compromiso de no reenviar ni publicar las fotos' },
+            '404': { description: 'El enlace venció, ya se usó o no existe' },
+          },
+        },
+      },
+      '/familiar/yo': {
+        get: {
+          summary: 'Quién es, quién lo invitó, a quién sigue y los equipos del niño',
+          tags: ['Familiar invitado'],
+          security: SEGURIDAD_FAMILIAR,
+          responses: {
+            '200': { description: 'Datos de la sesión' },
+            '401': {
+              description:
+                'El acceso venció (`causa: vencido`) o se lo quitaron (`causa: retirado`)',
+            },
+          },
+        },
+      },
+      '/familiar/equipos/{equipoId}/muro': {
+        get: {
+          summary: 'El muro del niño y los partidos de su equipo, sin nada de los demás niños',
+          tags: ['Familiar invitado'],
+          security: SEGURIDAD_FAMILIAR,
+          parameters: [paramUuid('equipoId'), ANTES_DE],
+          responses: {
+            '200': {
+              description: 'Con el muro de la familia apagado, solo lo del niño y sin marcadores',
+            },
+          },
+        },
+      },
+      '/familiar/equipos/{equipoId}/muro/partidos/{partidoId}': {
+        get: {
+          summary: 'Un partido con lo que hizo su niño',
+          tags: ['Familiar invitado'],
+          security: SEGURIDAD_FAMILIAR,
+          parameters: [paramUuid('equipoId'), paramUuid('partidoId')],
+          responses: {
+            '200': { description: 'El partido y, si jugó, el resumen de su niño' },
+            '404': { description: 'No es de su equipo o la familia apagó el muro' },
+          },
+        },
+      },
+      '/familiar/equipos/{equipoId}/muro/publicaciones/{publicacionId}/reaccion': {
+        put: {
+          summary: 'Pone, cambia o quita la reacción a una publicación',
+          tags: ['Familiar invitado'],
+          security: SEGURIDAD_FAMILIAR,
+          parameters: [paramUuid('equipoId'), paramUuid('publicacionId')],
+          requestBody: REACCION,
+          responses: {
+            '200': { description: 'La reacción de quien mira' },
+            '409': { description: 'El partido está en corrección' },
+          },
+        },
+      },
+      '/familiar/partidos/{partidoId}/fotos': {
+        get: {
+          summary: 'Fotos visibles de un partido, sin nombres de otros niños ni de sus familias',
+          tags: ['Familiar invitado'],
+          security: SEGURIDAD_FAMILIAR,
+          parameters: [paramUuid('partidoId')],
+          responses: {
+            '200': { description: 'Fotos visibles del partido' },
+          },
+        },
+      },
+      '/familiar/fotos/{fotoId}': {
+        get: {
+          summary: 'Entrega autenticada de una foto visible',
+          tags: ['Familiar invitado'],
+          security: SEGURIDAD_FAMILIAR,
+          parameters: [paramUuid('fotoId')],
+          responses: {
+            '200': { description: 'Imagen binaria' },
+          },
+        },
+      },
+      '/familiar/fotos/{fotoId}/reaccion': {
+        put: {
+          summary: 'Pone, cambia o quita la reacción a una foto',
+          tags: ['Familiar invitado'],
+          security: SEGURIDAD_FAMILIAR,
+          parameters: [paramUuid('fotoId')],
+          requestBody: REACCION,
+          responses: {
+            '200': { description: 'La reacción de quien mira' },
+          },
+        },
+      },
+      '/familiar/fotos/{fotoId}/denunciar': {
+        post: {
+          summary: 'Denuncia una foto: se oculta al instante',
+          tags: ['Familiar invitado'],
+          security: SEGURIDAD_FAMILIAR,
+          parameters: [paramUuid('fotoId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['motivo'],
+            properties: {
+              motivo: {
+                type: 'string',
+                enum: [
+                  'inadecuada',
+                  'mi_hijo_no_deberia_aparecer',
+                  'ofensiva',
+                  'caso_grave',
+                  'otro',
+                ],
+              },
+              detalle: { type: 'string', maxLength: 500 },
+            },
+          }),
+          responses: {
+            '201': { description: 'Denuncia registrada y foto ocultada' },
+            '409': { description: 'Ya la denunció' },
+          },
+        },
+      },
+      '/familiar/salir': {
+        post: {
+          summary: 'Cierra la sesión; para volver necesita otro enlace',
+          tags: ['Familiar invitado'],
+          security: SEGURIDAD_FAMILIAR,
+          responses: {
+            '204': { description: 'Sesión cerrada' },
+          },
         },
       },
       '/jugador/partidos/{partidoId}/fotos': {
