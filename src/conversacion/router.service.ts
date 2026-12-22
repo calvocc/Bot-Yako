@@ -171,9 +171,9 @@ export class Router {
     const texto = mensaje.texto?.trim();
     const textoSuelto = !!texto && !mensaje.seleccionId && !!this.textoLibre;
 
-    // Texto escrito en un menú que solo tiene botones: es una pregunta nueva,
-    // no una respuesta al menú. Si el texto libre la atiende, el menú se cierra.
-    if (textoSuelto && (await this.motor.esperaSoloBotones(mensaje))) {
+    // Texto escrito en un menú que solo tiene botones (o que el paso cede): es
+    // un tema nuevo, no una respuesta. Si el texto libre lo atiende, se cierra.
+    if (textoSuelto && (await this.motor.textoEsDeOtroTema(mensaje, texto))) {
       const resultado = await this.textoLibre!({ mensaje, argumento: texto }, usuarioId);
 
       if (resultado) {

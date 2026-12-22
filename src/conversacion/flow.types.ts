@@ -49,6 +49,12 @@ export interface Paso {
    * se lo pasa al texto libre (la IA), si hay quien lo atienda.
    */
   readonly soloBotones?: boolean;
+  /**
+   * El paso entiende texto, pero este en particular pide otra cosa (en medio
+   * de las preguntas a la IA, "crea un partido contra…"). Se trata igual que
+   * en `soloBotones`: se cierra el flujo y el texto empieza de cero.
+   */
+  readonly cedeTexto?: (texto: string) => boolean;
 }
 
 export interface Flujo {

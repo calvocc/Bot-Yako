@@ -14,6 +14,8 @@ export interface IntercambioIa {
   respuesta: string;
 }
 
+export type CuotaAgotada = Extract<ResultadoPregunta, { tipo: 'cuota' }>;
+
 export type ResultadoPregunta =
   | { tipo: 'respuesta'; texto: string; consultaId: string }
   | { tipo: 'cuota'; limite: number; motivoInvitada?: string; etapaInvitada?: string }
@@ -110,6 +112,42 @@ export class AgenteService {
     return this.proveedor.activo;
   }
 
+  /**
+   * El tope del staff de un equipo, si ya se alcanzó: el semanal de la
+   * academia invitada primero, después el diario. Lo comparte todo lo que el
+   * staff le pide a la IA (también crear partidos escribiendo).
+   */
+  async cuotaDelStaff(equipoId: string, ahora: Date): Promise<CuotaAgotada | null> {
+    const invitada = await this.cuotaInvitada?.(equipoId, ahora);
+
+    if (invitada && invitada.usadasSemana >= invitada.limiteSemanal) {
+      return {
+        tipo: 'cuota',
+        limite: invitada.limiteSemanal,
+        motivoInvitada: invitada.motivo,
+        etapaInvitada: invitada.etapa,
+      };
+    }
+
+    const limite = this.config.get('IA_PREGUNTAS_POR_DIA');
+    const hechas = await this.consultas.contarDelStaffDesde(equipoId, inicioDelDiaLocal(ahora));
+
+    return hechas >= limite ? { tipo: 'cuota', limite } : null;
+  }
+
+  private async cuotaDeFamilia(
+    usuarioId: string | undefined,
+    ahora: Date,
+  ): Promise<CuotaAgotada | null> {
+    const limite = this.config.get('IA_PREGUNTAS_FAMILIA_POR_DIA');
+
+    if (!usuarioId) return { tipo: 'cuota', limite };
+
+    const hechas = await this.consultas.contarDeFamiliaDesde(usuarioId, inicioDelDiaLocal(ahora));
+
+    return hechas >= limite ? { tipo: 'cuota', limite } : null;
+  }
+
   async preguntar(entrada: {
     equipoId: string;
     equipoNombre: string;
@@ -123,30 +161,11 @@ export class AgenteService {
   }): Promise<ResultadoPregunta & { preguntaAnonima?: string; respuestaAnonima?: string }> {
     const ahora = entrada.ahora ?? new Date();
     const { familia } = entrada;
-    if (!familia && this.cuotaInvitada) {
-      const cuotaInv = await this.cuotaInvitada(entrada.equipoId, ahora);
-      if (cuotaInv && cuotaInv.usadasSemana >= cuotaInv.limiteSemanal) {
-        return {
-          tipo: 'cuota',
-          limite: cuotaInv.limiteSemanal,
-          motivoInvitada: cuotaInv.motivo,
-          etapaInvitada: cuotaInv.etapa,
-        };
-      }
-    }
+    const cuota = familia
+      ? await this.cuotaDeFamilia(entrada.usuarioId, ahora)
+      : await this.cuotaDelStaff(entrada.equipoId, ahora);
 
-    const inicioDelDia = inicioDelDiaLocal(ahora);
-
-    const limite = this.config.get(
-      familia ? 'IA_PREGUNTAS_FAMILIA_POR_DIA' : 'IA_PREGUNTAS_POR_DIA',
-    );
-    const hechas = familia
-      ? entrada.usuarioId
-        ? await this.consultas.contarDeFamiliaDesde(entrada.usuarioId, inicioDelDia)
-        : limite
-      : await this.consultas.contarDelStaffDesde(entrada.equipoId, inicioDelDia);
-
-    if (hechas >= limite) return { tipo: 'cuota', limite };
+    if (cuota) return cuota;
 
     const inicio = Date.now();
 

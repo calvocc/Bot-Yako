@@ -20,7 +20,7 @@ export const textos = {
   ayudaFamilia:
     '🧠 Y sin comando: escríbeme una pregunta sobre tu hijo o hija, como "¿cómo le fue en el último torneo?".',
   ayuda:
-    '🧠 Y sin comando: escríbeme una pregunta sobre el equipo, como "¿en qué minutos nos hacen goles?".',
+    '🧠 Y sin comando: escríbeme una pregunta sobre el equipo, como "¿en qué minutos nos hacen goles?", o pídeme un partido: "partido el sábado contra Halcones, 2 tiempos de 25".',
   seguir: 'Puedes seguir preguntando, o tocar ✅ Listo.',
   escribeLaPregunta: 'Escríbeme la pregunta con palabras, o toca ✅ Listo para salir.',
   cuota: (limite: number): string =>

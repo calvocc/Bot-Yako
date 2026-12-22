@@ -9,9 +9,14 @@ import { EventosService } from './eventos/eventos.service';
 import { OrganizacionModule } from './organizacion.module';
 import { AlineacionService } from './partidos/alineacion.service';
 import { CachePartidoVivoService } from './partidos/cache-partido-vivo.service';
-import { FLUJO_NUEVO_PARTIDO, NuevoPartidoFlujo } from './partidos/nuevo-partido.flujo';
+import {
+  CLAVE_PEDIDO,
+  FLUJO_NUEVO_PARTIDO,
+  NuevoPartidoFlujo,
+} from './partidos/nuevo-partido.flujo';
 import { PartidosHandler } from './partidos/partidos.handler';
 import { PartidosService } from './partidos/partidos.service';
+import { RegistroInterprete } from './partidos/pedido-partido';
 import { FLUJO_REABRIR, ReabrirFlujo } from './partidos/reabrir.flujo';
 import { TiemposService } from './partidos/tiempos.service';
 import { ResumenService } from './resumen/resumen.service';
@@ -37,6 +42,7 @@ import { ResumenService } from './resumen/resumen.service';
     ResumenService,
     PartidosHandler,
     NuevoPartidoFlujo,
+    RegistroInterprete,
     ReabrirFlujo,
     CargarFlujo,
   ],
@@ -49,6 +55,7 @@ import { ResumenService } from './resumen/resumen.service';
     EventosService,
     ColaEventosEnVivoService,
     ResumenService,
+    RegistroInterprete,
   ],
 })
 export class PartidosModule implements OnModuleInit {
@@ -66,7 +73,12 @@ export class PartidosModule implements OnModuleInit {
     this.registro.registrar(this.cargar.construir());
     this.registro.registrar(this.reabrir.construir());
 
-    this.router.registrarComando('nuevopartido', { tipo: 'flujo', flujoId: FLUJO_NUEVO_PARTIDO });
+    this.router.registrarComando('nuevopartido', {
+      tipo: 'flujo',
+      flujoId: FLUJO_NUEVO_PARTIDO,
+      // `/nuevopartido el sábado contra Halcones`: la IA lee lo que ya vino.
+      datosIniciales: (ctx) => ({ [CLAVE_PEDIDO]: ctx.argumento ?? '' }),
+    });
     this.router.registrarComando('reabrir', { tipo: 'flujo', flujoId: FLUJO_REABRIR });
 
     // Los tres entran por el mismo flujo y se separan una vez elegido el

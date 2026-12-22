@@ -117,16 +117,21 @@ export class FlowEngine {
     return sesion !== null;
   }
 
-  /** ¿La conversación abierta está en un paso que solo entiende botones? */
-  async esperaSoloBotones(mensaje: MensajeEntrante): Promise<boolean> {
+  /**
+   * ¿Este texto no es para el paso abierto? Pasa si el paso solo entiende
+   * botones, o si él mismo lo cede.
+   */
+  async textoEsDeOtroTema(mensaje: MensajeEntrante, texto: string): Promise<boolean> {
     const sesion = await this.sesiones.leer({
       canal: mensaje.canal,
       canalUserId: mensaje.canalUserId,
     });
 
-    return (
-      sesion !== null && !!this.registro.obtenerPaso(sesion.flujoId, sesion.pasoId)?.soloBotones
-    );
+    if (!sesion) return false;
+
+    const paso = this.registro.obtenerPaso(sesion.flujoId, sesion.pasoId);
+
+    return !!paso?.soloBotones || !!paso?.cedeTexto?.(texto);
   }
 
   async abandonar(mensaje: MensajeEntrante): Promise<void> {

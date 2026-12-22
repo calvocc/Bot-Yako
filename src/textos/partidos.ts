@@ -23,6 +23,39 @@ export const textos = {
     botonFormatoHabitual: 'El de siempre',
     botonFormatoOtro: 'Otro para este',
 
+    /** Lo que ya se leyó del mensaje, antes de preguntar lo que falta. */
+    anotado: (datos: string[]) => `📝 Anoté: ${datos.join(' · ')}.`,
+    noEntendi: () => 'No alcancé a leer los datos en tu mensaje; vamos paso a paso.',
+    sinCuota: () => '⏳ Ya se usaron las consultas a la IA disponibles; vamos paso a paso.',
+    iaCaida: () => 'No pude leer tu mensaje ahora; vamos paso a paso.',
+
+    confirmar: (datos: {
+      equipo: string;
+      rival: string;
+      fecha: string;
+      competencia: string;
+      competenciaNueva: boolean;
+      formato: string;
+      formatoHabitual: boolean;
+    }) =>
+      [
+        '¿Creo este partido?',
+        '',
+        `🆚 ${datos.equipo} vs ${datos.rival}`,
+        `📅 ${datos.fecha}`,
+        `🏆 ${datos.competencia || 'Sin competencia'}${datos.competenciaNueva ? ' (nueva)' : ''}`,
+        `⏱️ ${datos.formato}${datos.formatoHabitual ? ' (el de siempre)' : ''}`,
+      ].join('\n'),
+    tocaParaConfirmar: () => 'Toca ✅ para crearlo, o el dato que quieras cambiar.',
+    botonCrear: '✅ Crear partido',
+    botonCambiarEquipo: 'Cambiar equipo',
+    botonCambiarRival: 'Cambiar rival',
+    botonCambiarFecha: 'Cambiar fecha',
+    botonCambiarCompetencia: 'Cambiar competencia',
+    botonCambiarFormato: 'Cambiar formato',
+    botonNoCrear: '❌ No crear',
+    noCreado: () => '👌 Listo, no creé nada.',
+
     creado: (detalle: string, formato: string) =>
       [
         'Partido creado ✅',

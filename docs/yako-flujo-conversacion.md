@@ -89,14 +89,17 @@ Bot: ¡Listo! Quedaste como Editor en "Ringo Amaya — Sub-11" ✅
 `/nuevoequipo` (solo Admin) — crea un equipo adicional dentro de la misma academia. Repite el mismo mini flujo del onboarding: nombre → formato de partido → plantilla.
 
 `/plantilla` — ver o editar jugadores de un equipo (solo Admin/Editor edita).
+
 - Si el usuario pertenece a un solo equipo, entra directo.
 - Si pertenece a varios, primero pregunta a cuál:
+
 ```
 Bot: Perteneces a más de un equipo. ¿Cuál?
      [Ringo Amaya — Sub-11]  [Ringo Amaya — Sub-9]
 ```
 
 `/invitar` (solo Admin):
+
 ```
 Bot: ¿Para qué equipo es esta invitación?
      [Sub-11]  [Sub-9]
@@ -137,6 +140,30 @@ Bot: Partido creado ✅
 ```
 
 Si elige "Cambiar para este partido", se repite la pregunta de tiempos/minutos como en el onboarding (útil para torneos relámpago con formato reducido).
+
+### Escribiéndolo (con IA)
+
+El staff puede pedirlo en una frase, sin comando o después de `/nuevopartido`:
+
+```
+User: partido el sábado contra Halcones, 2 tiempos de 20
+Bot: 📝 Anoté: vs Halcones · sábado 26 dic · 2 tiempos x 20 min.
+     ¿En qué competencia?
+User: [Sin competencia]
+Bot: ¿Creo este partido?
+     🆚 Sub-11 vs Halcones
+     📅 sábado 26 dic
+     🏆 Sin competencia
+     ⏱️ 2 tiempos x 20 min
+     [✅ Crear partido] [Cambiar rival] [Cambiar fecha] … [❌ No crear]
+```
+
+- **Pregunta solo lo que falta.** El formato que no se dice es el del equipo, y se ve en la confirmación.
+- **Nada se guarda sin confirmar**, tampoco una competencia nueva.
+- **La IA solo señala qué parte del mensaje es cada dato.** El equipo, los permisos y la fecha los resuelve el código, y un rival, fecha o competencia que no esté escrito en el mensaje se descarta.
+- **Lo ambiguo se pregunta:** "el sábado" dicho un sábado, "en ocho días", o dos equipos posibles.
+- **Los nombres de los niños del equipo no salen:** van con alias, igual que en las preguntas a la IA.
+- **Cuenta en el tope diario de preguntas del equipo.** Sin cupo, sin IA o si falla, quedan las preguntas de siempre.
 
 ---
 
@@ -221,13 +248,15 @@ User: [Jacob #10]
 
 **Chequeo de duplicados (automático, invisible si no hay coincidencia):**
 
-*Caso sin coincidencia (primer reporte):*
+_Caso sin coincidencia (primer reporte):_
+
 ```
 Bot: ⚽ ¡Gol! Jacob #10, min 23 (Tiempo 1). Marcador: 1-0
      (lo registraste tú)
 ```
 
-*Caso con coincidencia (otro ya lo cargó hace <60s):*
+_Caso con coincidencia (otro ya lo cargó hace <60s):_
+
 ```
 Bot: ⚠️ Hace 40 segundos, Carlos ya registró:
      Gol de Jacob, min 23
@@ -235,6 +264,7 @@ Bot: ⚠️ Hace 40 segundos, Carlos ya registró:
      ¿Tu reporte es un gol distinto o es el mismo que ya se cargó?
      [Es otro gol]  [Ya estaba registrado]
 ```
+
 - `[Es otro gol]` → se agrega como evento aparte, marcador se actualiza.
 - `[Ya estaba registrado]` → no se guarda nada.
 
@@ -279,6 +309,7 @@ Bot: Tiempo 2 finalizado (era el último). Marcador: 2-1
 User: /deshacer
 Bot: Se eliminó: Gol de Jacob, min 23 (lo cargaste tú hace 1 min)
 ```
+
 > `/deshacer` solo borra eventos cargados por el mismo usuario, salvo que sea Admin (que puede deshacer cualquiera).
 
 ---
@@ -350,6 +381,7 @@ por categoría (participación, ataque, defensa, portería solo si ataja,
 disciplina) en lenguaje simple con minutos medidos y ritmo de aporte en
 palabras, y el botón `📅 Partidos` abre los últimos partidos con detalle por
 partido.
+
 ```
 User: /stats Jacob
 Bot: 📊 Jacob #10 — Ringo Amaya Sub-11 · Temporada 2026
@@ -373,6 +405,7 @@ Bot: 📋 Sub-11: Toca un jugador para ver sus estadísticas 👇
 `/tabla` — sin más muestra la ficha del equipo directo si pertenece a uno
 solo; si pertenece a varios, primero los ofrece con botones y enseña solo el
 elegido.
+
 ```
 User: /tabla
 Bot: 📋 Ringo Amaya Sub-11 — Temporada 2026
@@ -394,6 +427,7 @@ Bot: 📋 Ringo Amaya Sub-11 — Temporada 2026
      🟨 2 amarillas · 🟥 0 rojas · 🙃 0 autogoles
      [👥 Ver jugadores]
 ```
+
 Debajo de la ficha sale `👥 Ver jugadores`, que lleva al listado
 seleccionable de jugadores del equipo (lo mismo que `/stats` sin nombre)
 para ver las fichas individuales.
@@ -404,37 +438,37 @@ para ver las fichas individuales.
 
 ## 9. Caeres borde importantes
 
-| Situación | Comportamiento |
-|---|---|
-| Un Viewer intenta `/cargar` | "No tienes permiso para cargar eventos. Pídele al admin que te dé rol de Editor." |
-| Se intenta cargar evento a un partido de otro equipo | No aparece en la lista de `/cargar` — el bot solo muestra partidos del equipo elegido. |
-| Dos personas tocan `[🏁 Finalizar]` casi al mismo tiempo | Solo la primera confirmación cierra el partido; la segunda ve "Este partido ya fue finalizado por Carlos." |
-| Dos personas tocan `[⏸️ Finalizar tiempo]` casi al mismo tiempo | Solo la primera confirmación cierra el tiempo; la segunda ve "El Tiempo 1 ya fue finalizado por Carlos." |
-| Se carga un evento y el tiempo actual estaba finalizado | El bot arranca el siguiente tiempo automáticamente antes de guardar el evento (ver 5a). |
-| Admin quiere reabrir un partido cerrado | `/reabrir` (solo Admin) → vuelve a `estado = en_progreso` en el último tiempo jugado, mantiene todos los eventos ya cargados. |
-| Se carga un evento sin seleccionar jugador (ej. gol en propia meta del rival) | Opción `[Autogol]` dentro del selector de "¿Quién anotó?" |
-| El usuario pertenece a un solo equipo | Ningún comando pregunta "¿cuál equipo?" — se resuelve solo. |
+| Situación                                                                     | Comportamiento                                                                                                                |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Un Viewer intenta `/cargar`                                                   | "No tienes permiso para cargar eventos. Pídele al admin que te dé rol de Editor."                                             |
+| Se intenta cargar evento a un partido de otro equipo                          | No aparece en la lista de `/cargar` — el bot solo muestra partidos del equipo elegido.                                        |
+| Dos personas tocan `[🏁 Finalizar]` casi al mismo tiempo                      | Solo la primera confirmación cierra el partido; la segunda ve "Este partido ya fue finalizado por Carlos."                    |
+| Dos personas tocan `[⏸️ Finalizar tiempo]` casi al mismo tiempo               | Solo la primera confirmación cierra el tiempo; la segunda ve "El Tiempo 1 ya fue finalizado por Carlos."                      |
+| Se carga un evento y el tiempo actual estaba finalizado                       | El bot arranca el siguiente tiempo automáticamente antes de guardar el evento (ver 5a).                                       |
+| Admin quiere reabrir un partido cerrado                                       | `/reabrir` (solo Admin) → vuelve a `estado = en_progreso` en el último tiempo jugado, mantiene todos los eventos ya cargados. |
+| Se carga un evento sin seleccionar jugador (ej. gol en propia meta del rival) | Opción `[Autogol]` dentro del selector de "¿Quién anotó?"                                                                     |
+| El usuario pertenece a un solo equipo                                         | Ningún comando pregunta "¿cuál equipo?" — se resuelve solo.                                                                   |
 
 ---
 
 ## Resumen de comandos
 
-| Comando | Rol mínimo | Qué hace |
-|---|---|---|
-| `/start` | — | Onboarding / crear academia / vincular cuenta con código |
-| `/unirme [código]` | — | Sumarse a un equipo adicional |
-| `/equipos` | Viewer | Listar equipos de la academia / a los que pertenece |
-| `/nuevoequipo` | Admin | Crear un equipo/categoría nuevo dentro de la academia |
-| `/plantilla` | Viewer (ver) / Admin-Editor (editar) | Ver o editar jugadores de un equipo |
-| `/invitar` | Admin | Generar código/link de invitación con equipo y rol |
-| `/permisos` | Admin | Cambiar rol de un usuario en un equipo |
-| `/nuevopartido` | Editor | Crear partido (con formato de tiempos) |
-| `/partidos` | Viewer | Listar partidos y su estado |
-| `/cargar` | Editor | Entrar al flujo de carga (en vivo o post partido) |
-| `/finalizar` | Editor | Cerrar partido en vivo y generar resumen |
-| `/reabrir` | Admin | Reabrir un partido cerrado |
-| `/deshacer` | Editor (propio) / Admin (cualquiera) | Eliminar el último evento |
-| `/stats [jugador]` | Viewer | Estadísticas acumuladas |
-| `/tabla` | Viewer | Resumen del equipo en la temporada |
-| `/ayuda` | — | Lista de comandos |
-| `/cancelar` | — | Salir de un flujo a medias sin quedar atrapado |
+| Comando            | Rol mínimo                           | Qué hace                                                 |
+| ------------------ | ------------------------------------ | -------------------------------------------------------- |
+| `/start`           | —                                    | Onboarding / crear academia / vincular cuenta con código |
+| `/unirme [código]` | —                                    | Sumarse a un equipo adicional                            |
+| `/equipos`         | Viewer                               | Listar equipos de la academia / a los que pertenece      |
+| `/nuevoequipo`     | Admin                                | Crear un equipo/categoría nuevo dentro de la academia    |
+| `/plantilla`       | Viewer (ver) / Admin-Editor (editar) | Ver o editar jugadores de un equipo                      |
+| `/invitar`         | Admin                                | Generar código/link de invitación con equipo y rol       |
+| `/permisos`        | Admin                                | Cambiar rol de un usuario en un equipo                   |
+| `/nuevopartido`    | Editor                               | Crear partido (con formato de tiempos)                   |
+| `/partidos`        | Viewer                               | Listar partidos y su estado                              |
+| `/cargar`          | Editor                               | Entrar al flujo de carga (en vivo o post partido)        |
+| `/finalizar`       | Editor                               | Cerrar partido en vivo y generar resumen                 |
+| `/reabrir`         | Admin                                | Reabrir un partido cerrado                               |
+| `/deshacer`        | Editor (propio) / Admin (cualquiera) | Eliminar el último evento                                |
+| `/stats [jugador]` | Viewer                               | Estadísticas acumuladas                                  |
+| `/tabla`           | Viewer                               | Resumen del equipo en la temporada                       |
+| `/ayuda`           | —                                    | Lista de comandos                                        |
+| `/cancelar`        | —                                    | Salir de un flujo a medias sin quedar atrapado           |
