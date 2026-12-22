@@ -1229,6 +1229,7 @@ export function documentoOpenApi(): DocumentoOpenApi {
           responses: {
             '200': { description: 'Primer nombre, academia, equipo y nivel' },
             '404': { description: 'El enlace venció, ya se usó o no existe' },
+            '409': { description: 'El partido está en corrección' },
           },
         },
       },
@@ -1539,6 +1540,7 @@ export function documentoOpenApi(): DocumentoOpenApi {
             '200': { description: 'Bytes de la imagen autorizada' },
             '403': { description: 'Sin permiso para consultar la foto de este menor' },
             '404': { description: 'Foto no encontrada' },
+            '409': { description: 'El partido está en corrección' },
           },
         },
       },

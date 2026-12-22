@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { and, asc, eq, inArray, isNotNull, isNull, or, type SQL, sql } from 'drizzle-orm';
 import {
   EVENTO_VISIBLE,
@@ -12,6 +12,7 @@ import {
   acudientesContacto,
   equipos,
   jugadores,
+  partidos,
   personas,
   publicaciones,
   reacciones,
@@ -146,6 +147,7 @@ export class MuroService {
   /** Un partido con lo que hizo cada niño que se puede ver, el propio primero. */
   async partido(equipoId: string, partidoId: string, mirada: Mirada) {
     const ctx = await this.contexto(equipoId, mirada);
+    await this.publicaciones.asegurarHistoria(equipoId);
     const filas = await this.db.db
       .select()
       .from(publicaciones)
@@ -202,9 +204,10 @@ export class MuroService {
     mirada: Mirada,
   ): Promise<{ miReaccion: TipoReaccion | null }> {
     const ctx = await this.contexto(equipoId, mirada);
-    const [fila] = await this.db.db
-      .select()
+    const [encontrada] = await this.db.db
+      .select({ fila: publicaciones, estadoPartido: partidos.estado })
       .from(publicaciones)
+      .leftJoin(partidos, eq(partidos.id, publicaciones.partidoId))
       .where(
         and(
           eq(publicaciones.id, publicacionId),
@@ -213,8 +216,12 @@ export class MuroService {
         ),
       )
       .limit(1);
+    const fila = encontrada?.fila;
     const permitida = fila && (fila.tipo === 'partido' ? ctx.abierto : this.seVe(ctx, fila));
     if (!permitida) throw new NotFoundException('Publicación no encontrada');
+    if (fila.partidoId && encontrada.estadoPartido !== 'cerrado') {
+      throw new ConflictException('El partido está en corrección. Podrás reaccionar cuando cierre');
+    }
 
     const esNino = mirada.cara === 'jugador';
     if (tipo === null) {
@@ -349,7 +356,7 @@ export class MuroService {
           filtro,
           antesDe
             ? sql`(${publicaciones.fecha}, ${publicaciones.creadoEn}, ${publicaciones.id}) < (
-                select a.fecha, a.creado_en, a.id from publicaciones a where a.id = ${antesDe})`
+                select a.fecha, a.creado_en, a.id from publicaciones a where a.id = ${antesDe} and a.equipo_id = ${ctx.equipo.id})`
             : undefined,
         ),
       )
@@ -642,11 +649,20 @@ export class MuroService {
         ),
     ]);
 
+    // Con dos hijos en el equipo salen los dos, siempre en el mismo orden.
+    const hijos = new Map<string, Set<string>>();
+    for (const { usuarioId, jugadorId } of [...porFicha, ...porContacto]) {
+      const nombre = ctx.nombres.get(jugadorId);
+      if (!usuarioId || !nombre) continue;
+      hijos.set(usuarioId, (hijos.get(usuarioId) ?? new Set()).add(nombre));
+    }
+    const enumerar = new Intl.ListFormat('es');
+
     return new Map(
-      [...porFicha, ...porContacto].flatMap((v): [string, string][] => {
-        const nombre = ctx.nombres.get(v.jugadorId);
-        return v.usuarioId && nombre ? [[v.usuarioId, `Familia de ${nombre}`]] : [];
-      }),
+      [...hijos].map(([usuarioId, nombres]) => [
+        usuarioId,
+        `Familia de ${enumerar.format([...nombres].sort((a, b) => a.localeCompare(b, 'es')))}`,
+      ]),
     );
   }
 }

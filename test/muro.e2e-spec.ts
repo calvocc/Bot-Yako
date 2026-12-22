@@ -21,6 +21,7 @@ import {
   publicaciones,
   reacciones,
   usuarios,
+  usuariosJugadores,
 } from '../src/db/schema';
 import { EquiposService } from '../src/equipos/equipos.service';
 import { EventosService } from '../src/eventos/eventos.service';
@@ -379,6 +380,23 @@ describe('Muro del equipo (e2e)', () => {
       expect.objectContaining({ miReaccion: 'fuerza', reaccionaron: null }),
     );
 
+    // Con dos hijos en el equipo, la familia sale con los dos.
+    await db.db
+      .insert(usuariosJugadores)
+      .values({ usuarioId: mateo.papa, jugadorId: nicolas.jugadorId });
+    await autorizar(nicolas, true).expect(200);
+    const conDos = (await pedir('get', rutaDe(tomas) + deTomas, tomas.token)).body as Muro;
+    expect(laDe(conDos)?.reaccionaron?.[0].nombre).toBe('Familia de Mateo S. y Nicolás R.');
+    await autorizar(nicolas, false).expect(200);
+    await db.db
+      .delete(usuariosJugadores)
+      .where(
+        and(
+          eq(usuariosJugadores.usuarioId, mateo.papa),
+          eq(usuariosJugadores.jugadorId, nicolas.jugadorId),
+        ),
+      );
+
     // Si Mateo deja de aparecer, su familia también sale de la lista.
     await autorizar(mateo, false).expect(200);
     const despues = (await pedir('get', rutaDe(tomas) + deTomas, tomas.token)).body as Muro;
@@ -443,6 +461,12 @@ describe('Muro del equipo (e2e)', () => {
     );
     expect(enCorreccion.publicacion.goles).toEqual([]);
     expect(enCorreccion.resumenes).toEqual([]);
+    // Mientras tanto nadie reacciona al partido ni a lo que hizo cada niño.
+    for (const { id } of antes.filter((f) => f.partidoId === partidoId)) {
+      await pedir('put', `/equipos/${equipoId}/muro/publicaciones/${id}/reaccion`, tokenAdmin, {
+        tipo: 'balon',
+      }).expect(409);
+    }
 
     // El segundo gol no era de Nicolás: se le quita y se queda sin nada que mostrar.
     await db.db
@@ -486,6 +510,9 @@ describe('Muro del equipo (e2e)', () => {
       nivel: 1,
       alcanzadoEn: new Date('2026-03-09T15:00:00Z'),
     });
+    // Un enlace directo al partido también crea la historia si nadie ha abierto el muro.
+    await db.db.delete(publicaciones).where(eq(publicaciones.equipoId, equipoId));
+    expect((await partidoDe(tomas)).publicacion.partido?.id).toBe(partidoId);
     await db.db.delete(publicaciones).where(eq(publicaciones.equipoId, equipoId));
     const huella = () =>
       Promise.all([
@@ -571,6 +598,17 @@ describe('Muro del equipo (e2e)', () => {
       (f) => f.tipo !== 'jugador_partido' && !f.ocultaEn,
     );
     expect(vistas.map((v) => v.id).sort()).toEqual(esperadas.map((f) => f.id).sort());
+    // El cursor de otro equipo no sirve: diría de qué fecha es algo ajeno.
+    const [ajena] = await db.db
+      .select({ id: publicaciones.id })
+      .from(publicaciones)
+      .where(eq(publicaciones.equipoId, otroEquipoId));
+    const conAjeno = await pedir(
+      'get',
+      `/equipos/${equipoId}/muro?antesDe=${ajena.id}`,
+      tokenAdmin,
+    ).expect(200);
+    expect((conAjeno.body as Muro).publicaciones).toEqual([]);
     expect(vistas.map((v) => v.fecha)).toEqual(
       vistas
         .map((v) => v.fecha)
@@ -598,6 +636,7 @@ describe('Muro del equipo (e2e)', () => {
       respuesta: 'Listo, sus datos quedaron borrados',
       anonimizarMenor: true,
     });
+    await registrar(tomas).expect(404);
     await publicacionesSvc.sincronizar();
     expect((await delEquipo()).filter((f) => f.jugadorId === tomas.jugadorId)).toEqual([]);
     expect(

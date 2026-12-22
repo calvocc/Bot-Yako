@@ -299,7 +299,9 @@ export class AutorizacionesService {
     }
 
     return this.db.db.transaction(async (tx) => {
-      await this.bloquearNino(tx, academiaId, personaId);
+      const { estado } = await this.bloquearNino(tx, academiaId, personaId);
+      // Archivado: pidió borrar sus datos, o su ficha se unió a otra.
+      if (estado === 'archivado') throw new NotFoundException('Niño no encontrado');
       const previo = (await this.estadoMuro(academiaId, [personaId], tx)).get(personaId);
       if (previo?.estado === 'rechazada') {
         throw new ConflictException('La familia dijo que no. Solo ella puede autorizarlo');
@@ -369,13 +371,14 @@ export class AutorizacionesService {
   /** Dos personas decidiendo a la vez sobre el mismo niño van en fila. */
   private async bloquearNino(tx: EjecutorDb, academiaId: string, personaId: string) {
     const [nino] = await tx
-      .select({ id: personas.id })
+      .select({ estado: personas.estado })
       .from(personas)
       .where(and(eq(personas.id, personaId), eq(personas.academiaId, academiaId)))
       .for('update')
       .limit(1);
 
     if (!nino) throw new NotFoundException('Niño no encontrado');
+    return nino;
   }
 
   /** Resuelve los hijos vinculados a un usuario por `usuarios_jugadores` o `acudientes_contacto`. */
