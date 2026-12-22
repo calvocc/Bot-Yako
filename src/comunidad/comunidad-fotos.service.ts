@@ -8,7 +8,7 @@ import {
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { and, desc, eq, inArray, isNotNull, isNull, lte, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, lte, ne, type SQL, sql } from 'drizzle-orm';
 import {
   construirClaveFotoComunidad,
   type ObjetoR2,
@@ -28,6 +28,7 @@ import {
   comunidadBloqueosGraves,
   denunciasFoto,
   equipos,
+  familiaresInvitados,
   fotoPersonas,
   fotos,
   invitadosAcceso,
@@ -72,8 +73,10 @@ export interface FotoComunidadVista {
   id: string;
   partidoId: string;
   equipoId: string;
+  /** El niño al que está enlazada. `null` ante un familiar invitado si es otro niño. */
   jugadorId: string | null;
-  subidaPorId: string;
+  /** `null` ante un familiar invitado: no sabe quién la subió. */
+  subidaPorId: string | null;
   subidaPorNombre: string;
   subidaPorRol: 'familia' | 'entrenador';
   personasMarcadas: FotoPersonaMarcada[];
@@ -91,7 +94,32 @@ export type VisorFotos =
       /** Sus hijos en el equipo: con el muro apagado, sus fotos las sigue viendo su familia. */
       personasPropias: ReadonlySet<string>;
     }
-  | { cara: 'jugador'; personaId: string };
+  | VisorDeNino;
+
+/** Quien mira sin ser usuario: el propio niño, o un familiar invitado que lo sigue. */
+export type VisorDeNino =
+  | { cara: 'jugador'; personaId: string }
+  | { cara: 'invitado'; invitadoId: string; personaId: string };
+
+/** De dónde baja la imagen cada quien: cada vista entra con su propia sesión. */
+export type PrefijoFotos =
+  '/api/v1/comunidad/fotos' | '/api/v1/jugador/fotos' | '/api/v1/familiar/fotos';
+
+export const prefijoFotosDe = (cara: VisorFotos['cara']): PrefijoFotos =>
+  cara === 'jugador'
+    ? '/api/v1/jugador/fotos'
+    : cara === 'invitado'
+      ? '/api/v1/familiar/fotos'
+      : '/api/v1/comunidad/fotos';
+
+/** La reacción de quien mira, sea usuario, niño o familiar invitado. */
+export function reaccionPropia(
+  visor: VisorDeNino | { cara: 'staff' | 'familia'; usuarioId: string },
+): SQL {
+  if (visor.cara === 'invitado') return eq(reacciones.invitadoId, visor.invitadoId);
+  if (visor.cara === 'jugador') return eq(reacciones.personaId, visor.personaId);
+  return eq(reacciones.usuarioId, visor.usuarioId);
+}
 
 export interface HijoElegibleEnEquipo {
   jugadorId: string;
@@ -119,7 +147,7 @@ export interface RespuestaFotosPartidoAdulto {
   ninosElegibles: NinoElegibleFoto[];
 }
 
-export interface RespuestaFotosPartidoJugador {
+export interface RespuestaFotosPartidoDeNino {
   partidoId: string;
   abierto: boolean;
   fotos: FotoComunidadVista[];
@@ -139,7 +167,7 @@ export interface DenunciaFotoVista {
   subidaPorId: string;
   subidaPorNombre: string;
   /** Visible solo para administradores ajenos a la foto; confidencial si el visor subió la foto. */
-  denunciadaPorTipo: 'usuario' | 'jugador' | 'anonimizado' | 'confidencial';
+  denunciadaPorTipo: 'usuario' | 'jugador' | 'invitado' | 'anonimizado' | 'confidencial';
   denunciadaPorNombre: string;
   /** `false` si quien consulta es el autor de la foto (no puede absolverse a sí mismo). */
   puedeResolver: boolean;
@@ -177,6 +205,25 @@ export interface AccesoVerificadorComunidad {
   ): Promise<AccesoAcademia>;
 }
 
+/** Exactamente uno de los tres. */
+type AutorDenuncia =
+  | { usuarioId: string; personaId?: undefined; invitadoId?: undefined }
+  | { personaId: string; usuarioId?: undefined; invitadoId?: undefined }
+  | { invitadoId: string; usuarioId?: undefined; personaId?: undefined };
+
+/**
+ * Los familiares invitados de un niño cuentan como uno solo, también los que ya
+ * quitaron: si no, bastaría con invitar a otro para volver a ocultar la foto.
+ */
+function denunciaDe(autor: AutorDenuncia): SQL {
+  if (autor.usuarioId !== undefined) return eq(denunciasFoto.usuarioId, autor.usuarioId);
+  if (autor.personaId !== undefined) return eq(denunciasFoto.personaId, autor.personaId);
+  return sql`${denunciasFoto.invitadoId} in (
+    select f.id from familiares_invitados f
+    where f.persona_id = (
+      select i.persona_id from familiares_invitados i where i.id = ${autor.invitadoId}))`;
+}
+
 interface PartidoContexto {
   id: string;
   equipoId: string;
@@ -197,7 +244,9 @@ const visorDeSesion = (sesion: SesionActiva, hijos: readonly HijoElegibleEnEquip
 
 function personasDelVisor(visor?: VisorFotos): ReadonlySet<string> | undefined {
   if (visor?.cara === 'familia') return visor.personasPropias;
-  return visor?.cara === 'jugador' ? new Set([visor.personaId]) : undefined;
+  return visor?.cara === 'jugador' || visor?.cara === 'invitado'
+    ? new Set([visor.personaId])
+    : undefined;
 }
 
 /**
@@ -605,6 +654,8 @@ export class ComunidadFotosService {
    * - Revisa TODOS los niños marcados en `foto_personas` Y el niño de `foto.jugadorId`.
    * - Si cualquiera revocó `foto_comunidad` o apagó `muro_equipo`, la foto se oculta al instante.
    * - Ante familias y niños, muestra `nombreCortoEnEquipo` en `personasMarcadas`.
+   * - Un familiar invitado no recibe nada de otros niños: ni nombres, ni fichas, ni
+   *   de qué familia es la foto.
    */
   private async hidratarFotosVisibles(
     academiaId: string,
@@ -617,7 +668,7 @@ export class ComunidadFotosService {
       estado: EstadoFoto;
       creadoEn: Date;
     }[],
-    prefijoUrl: '/api/v1/comunidad/fotos' | '/api/v1/jugador/fotos',
+    prefijoUrl: PrefijoFotos,
     visor?: VisorFotos,
   ): Promise<FotoComunidadVista[]> {
     if (filas.length === 0) return [];
@@ -656,14 +707,7 @@ export class ComunidadFotosService {
         ? this.db.db
             .select({ fotoId: reacciones.fotoId, tipo: reacciones.tipo })
             .from(reacciones)
-            .where(
-              and(
-                inArray(reacciones.fotoId, fotoIds),
-                visor.cara === 'jugador'
-                  ? eq(reacciones.personaId, visor.personaId)
-                  : eq(reacciones.usuarioId, visor.usuarioId),
-              ),
-            )
+            .where(and(inArray(reacciones.fotoId, fotoIds), reaccionPropia(visor)))
         : Promise.resolve([]),
     ]);
 
@@ -682,6 +726,7 @@ export class ComunidadFotosService {
     });
 
     const usarNombreCorto = visor?.cara !== 'staff';
+    const soloSuyo = visor?.cara === 'invitado' ? visor.personaId : null;
     const marcadosPorFoto = new Map<string, FotoPersonaMarcada[]>();
     for (const m of marcados) {
       const lista = marcadosPorFoto.get(m.fotoId) ?? [];
@@ -714,10 +759,15 @@ export class ComunidadFotosService {
       );
       if (!visible) continue;
 
+      const esDeOtro =
+        soloSuyo !== null &&
+        f.jugadorId !== null &&
+        personaPorJugador.get(f.jugadorId) !== soloSuyo;
       const nombreHijo = f.jugadorId ? nombreHijoPorJugador.get(f.jugadorId) : undefined;
       // Regla §2 del muro: ante familias y niños, las fotos de otras familias nunca revelan el nombre del adulto.
-      const subidaPorNombre =
-        f.jugadorId && usarNombreCorto
+      const subidaPorNombre = esDeOtro
+        ? 'Una familia del equipo'
+        : f.jugadorId && usarNombreCorto
           ? nombreHijo
             ? `Familia de ${nombreCortoEnEquipo(nombreHijo)}`
             : 'Familia del equipo'
@@ -727,11 +777,12 @@ export class ComunidadFotosService {
         id: f.id,
         partidoId: f.partidoId,
         equipoId: f.equipoId,
-        jugadorId: f.jugadorId,
-        subidaPorId: f.subidaPor,
+        jugadorId: esDeOtro ? null : f.jugadorId,
+        subidaPorId: soloSuyo === null ? f.subidaPor : null,
         subidaPorNombre,
         subidaPorRol: f.jugadorId ? 'familia' : 'entrenador',
-        personasMarcadas: personasFoto,
+        personasMarcadas:
+          soloSuyo === null ? personasFoto : personasFoto.filter((m) => m.personaId === soloSuyo),
         url: `${prefijoUrl}/${f.id}`,
         miReaccion: miReaccionPorFoto.get(f.id) ?? null,
         creadoEn: f.creadoEn.toISOString(),
@@ -800,12 +851,13 @@ export class ComunidadFotosService {
     };
   }
 
-  /** Lista fotos visibles de un partido para el niño en `/api/v1/jugador`. */
-  async listarFotosDePartidoParaJugador(
-    personaId: string,
+  /** Fotos visibles de un partido para el niño o para un familiar invitado que lo sigue. */
+  async listarFotosDePartidoDeNino(
+    visor: VisorDeNino,
     partidoId: string,
-  ): Promise<RespuestaFotosPartidoJugador> {
+  ): Promise<RespuestaFotosPartidoDeNino> {
     const partido = await this.buscarPartido(partidoId);
+    const { personaId } = visor;
     const fichasPropias = await this.fichasDePersonaEnEquipo(personaId, partido.equipoId);
     if (fichasPropias.length === 0) {
       throw new NotFoundException('Partido no encontrado');
@@ -836,8 +888,8 @@ export class ComunidadFotosService {
     const fotosVisibles = await this.hidratarFotosVisibles(
       partido.academiaId,
       filasPermitidas,
-      '/api/v1/jugador/fotos',
-      { cara: 'jugador', personaId },
+      prefijoFotosDe(visor.cara),
+      visor,
     );
 
     return { partidoId: partido.id, abierto, fotos: fotosVisibles };
@@ -1116,8 +1168,8 @@ export class ComunidadFotosService {
     return objeto;
   }
 
-  /** Verifica acceso, regla `muro_equipo` y `foto_comunidad`, y entrega bytes desde R2 (niño). */
-  async obtenerBinarioFotoParaJugador(personaId: string, fotoId: string): Promise<ObjetoR2> {
+  /** La foto, si es del equipo del niño y su muro deja verla (con el muro apagado, solo las suyas). */
+  private async fotoAlAlcanceDe(personaId: string, fotoId: string) {
     const foto = await this.buscarFotoConPartido(fotoId);
     const fichasPropias = await this.fichasDePersonaEnEquipo(personaId, foto.equipoId);
     if (fichasPropias.length === 0) {
@@ -1129,6 +1181,13 @@ export class ComunidadFotosService {
     if (!abierto && (!foto.jugadorId || !fichasPropias.includes(foto.jugadorId))) {
       throw new NotFoundException('Foto no disponible');
     }
+
+    return foto;
+  }
+
+  /** Verifica acceso, regla `muro_equipo` y `foto_comunidad`, y entrega bytes desde R2 (niño e invitado). */
+  async obtenerBinarioFotoDeNino(personaId: string, fotoId: string): Promise<ObjetoR2> {
+    const foto = await this.fotoAlAlcanceDe(personaId, fotoId);
 
     const visible = await this.esFotoActualmenteVisible(foto, new Set([personaId]));
     if (!visible || !foto.claveR2) throw new NotFoundException('Foto no disponible');
@@ -1181,23 +1240,14 @@ export class ComunidadFotosService {
     return { miReaccion: tipo };
   }
 
-  /** Pone, cambia o quita (`null`) la reacción de un niño sobre una foto visible de su equipo. */
-  async reaccionarFotoJugador(
-    personaId: string,
+  /** Pone, cambia o quita (`null`) la reacción del niño o de su familiar sobre una foto visible. */
+  async reaccionarFotoDeNino(
+    visor: VisorDeNino,
     fotoId: string,
     tipo: TipoReaccion | null,
   ): Promise<{ miReaccion: TipoReaccion | null }> {
-    const foto = await this.buscarFotoConPartido(fotoId);
-    const fichasPropias = await this.fichasDePersonaEnEquipo(personaId, foto.equipoId);
-    if (fichasPropias.length === 0) {
-      throw new NotFoundException('Foto no encontrada');
-    }
-
-    const estadosMuro = await this.autorizaciones.estadoMuro(foto.academiaId, [personaId]);
-    const abierto = estadosMuro.get(personaId)?.estado === 'autorizada';
-    if (!abierto && (!foto.jugadorId || !fichasPropias.includes(foto.jugadorId))) {
-      throw new NotFoundException('Foto no disponible');
-    }
+    const { personaId } = visor;
+    const foto = await this.fotoAlAlcanceDe(personaId, fotoId);
 
     const visible = await this.esFotoActualmenteVisible(foto, new Set([personaId]));
     if (!visible) throw new NotFoundException('Foto no disponible');
@@ -1205,13 +1255,20 @@ export class ComunidadFotosService {
     if (tipo === null) {
       await this.db.db
         .delete(reacciones)
-        .where(and(eq(reacciones.fotoId, foto.id), eq(reacciones.personaId, personaId)));
+        .where(and(eq(reacciones.fotoId, foto.id), reaccionPropia(visor)));
     } else {
       await this.db.db
         .insert(reacciones)
-        .values({ fotoId: foto.id, personaId, tipo })
+        .values({
+          fotoId: foto.id,
+          tipo,
+          ...(visor.cara === 'invitado' ? { invitadoId: visor.invitadoId } : { personaId }),
+        })
         .onConflictDoUpdate({
-          target: [reacciones.fotoId, reacciones.personaId],
+          target: [
+            reacciones.fotoId,
+            visor.cara === 'invitado' ? reacciones.invitadoId : reacciones.personaId,
+          ],
           set: { tipo },
         });
     }
@@ -1333,33 +1390,23 @@ export class ComunidadFotosService {
 
     return this.registrarDenuncia(foto, {
       usuarioId: sesion.usuarioId,
-      personaId: null,
       motivo: entrada.motivo,
       detalle: entrada.detalle?.trim() || null,
     });
   }
 
-  /** Denuncia radicada por un niño desde `/api/v1/jugador`. */
-  async denunciarFotoJugador(
-    personaId: string,
+  /** Denuncia radicada por un niño o por un familiar invitado desde su propia vista. */
+  async denunciarFotoDeNino(
+    visor: VisorDeNino,
     fotoId: string,
     entrada: { motivo: MotivoDenunciaFoto; detalle?: string | null },
   ): Promise<{ denunciaId: string; fotoEstado: EstadoFoto; esCasoGrave: boolean }> {
-    const foto = await this.buscarFotoConPartido(fotoId);
-    const fichasPropias = await this.fichasDePersonaEnEquipo(personaId, foto.equipoId);
-    if (fichasPropias.length === 0) {
-      throw new NotFoundException('Foto no encontrada');
-    }
-
-    const estadosMuro = await this.autorizaciones.estadoMuro(foto.academiaId, [personaId]);
-    const abierto = estadosMuro.get(personaId)?.estado === 'autorizada';
-    if (!abierto && (!foto.jugadorId || !fichasPropias.includes(foto.jugadorId))) {
-      throw new NotFoundException('Foto no disponible');
-    }
+    const foto = await this.fotoAlAlcanceDe(visor.personaId, fotoId);
 
     return this.registrarDenuncia(foto, {
-      usuarioId: null,
-      personaId,
+      ...(visor.cara === 'invitado'
+        ? { invitadoId: visor.invitadoId }
+        : { personaId: visor.personaId }),
       motivo: entrada.motivo,
       detalle: entrada.detalle?.trim() || null,
     });
@@ -1373,9 +1420,7 @@ export class ComunidadFotosService {
       subidaPor: string;
       partido: PartidoContexto;
     },
-    entrada: {
-      usuarioId: string | null;
-      personaId: string | null;
+    entrada: AutorDenuncia & {
       motivo: MotivoDenunciaFoto;
       detalle: string | null;
     },
@@ -1397,17 +1442,14 @@ export class ComunidadFotosService {
       const previa = await tx
         .select({ id: denunciasFoto.id })
         .from(denunciasFoto)
-        .where(
-          and(
-            eq(denunciasFoto.fotoId, foto.id),
-            entrada.usuarioId
-              ? eq(denunciasFoto.usuarioId, entrada.usuarioId)
-              : eq(denunciasFoto.personaId, entrada.personaId!),
-          ),
-        )
+        .where(and(eq(denunciasFoto.fotoId, foto.id), denunciaDe(entrada)))
         .limit(1);
       if (previa.length > 0) {
-        throw new ConflictException('Ya denunciaste esta foto anteriormente');
+        throw new ConflictException(
+          entrada.invitadoId
+            ? 'Un familiar de este niño ya denunció esta foto'
+            : 'Ya denunciaste esta foto anteriormente',
+        );
       }
 
       const [denuncia] = await tx
@@ -1417,6 +1459,7 @@ export class ComunidadFotosService {
           fotoId: foto.id,
           usuarioId: entrada.usuarioId,
           personaId: entrada.personaId,
+          invitadoId: entrada.invitadoId,
           motivo: entrada.motivo,
           detalle: entrada.detalle ? entrada.detalle.slice(0, 500) : null,
           esCasoGrave,
@@ -1874,6 +1917,8 @@ export class ComunidadFotosService {
         fotoId: denunciasFoto.fotoId,
         usuarioId: denunciasFoto.usuarioId,
         personaId: denunciasFoto.personaId,
+        invitadoId: denunciasFoto.invitadoId,
+        invitadoNombre: familiaresInvitados.nombre,
         motivo: denunciasFoto.motivo,
         detalle: denunciasFoto.detalle,
         esCasoGrave: denunciasFoto.esCasoGrave,
@@ -1895,6 +1940,7 @@ export class ComunidadFotosService {
       .innerJoin(fotos, eq(fotos.id, denunciasFoto.fotoId))
       .innerJoin(partidos, eq(partidos.id, fotos.partidoId))
       .innerJoin(equipos, eq(equipos.id, fotos.equipoId))
+      .leftJoin(familiaresInvitados, eq(familiaresInvitados.id, denunciasFoto.invitadoId))
       .where(and(...condiciones))
       .orderBy(desc(denunciasFoto.creadoEn));
 
@@ -1986,14 +2032,16 @@ export class ComunidadFotosService {
           ? 'usuario'
           : f.personaId
             ? 'jugador'
-            : 'anonimizado';
+            : f.invitadoId
+              ? 'invitado'
+              : 'anonimizado';
       const denunciadaPorNombre = esFotoPropia
         ? 'Confidencial'
         : f.usuarioId
           ? (usrMap.get(f.usuarioId) ?? 'Usuario')
           : f.personaId
             ? (perMap.get(f.personaId) ?? 'Jugador')
-            : 'Denunciante anonimizado';
+            : (f.invitadoNombre ?? 'Denunciante anonimizado');
 
       return {
         id: f.id,
@@ -2431,7 +2479,7 @@ export class ComunidadFotosService {
   async listarFotosVisiblesPorPartidos(
     academiaId: string,
     partidoIds: readonly string[],
-    prefijoUrl: '/api/v1/comunidad/fotos' | '/api/v1/jugador/fotos' = '/api/v1/comunidad/fotos',
+    prefijoUrl: PrefijoFotos = '/api/v1/comunidad/fotos',
     visor?: VisorFotos,
   ): Promise<Map<string, FotoComunidadVista[]>> {
     const resultado = new Map<string, FotoComunidadVista[]>();
@@ -2469,7 +2517,7 @@ export class ComunidadFotosService {
   async listarFotosVisiblesPorJugador(
     academiaId: string,
     jugadorId: string,
-    prefijoUrl: '/api/v1/comunidad/fotos' | '/api/v1/jugador/fotos' = '/api/v1/comunidad/fotos',
+    prefijoUrl: PrefijoFotos = '/api/v1/comunidad/fotos',
     visor?: VisorFotos,
   ): Promise<FotoComunidadVista[]> {
     const filas = await this.db.db

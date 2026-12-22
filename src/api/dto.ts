@@ -19,6 +19,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { tipoReaccionEnum } from '../db/schema';
+import { PARENTESCOS_FAMILIAR, type ParentescoFamiliar } from './familiares-invitados.service';
 import { MAX_DIAS_INVITADO, MIN_DIAS_INVITADO } from './invitados.service';
 import { MAX_ACUDIENTES } from './panel.service';
 
@@ -243,6 +244,33 @@ export class EnlaceJugadorDto {
 export class DarAccesoJugadorDto {
   @Equals(true, { message: 'Se requiere tu autorización para darle acceso a tu hijo' })
   autorizado!: boolean;
+}
+
+/** El acudiente invita a un familiar a seguir a su hijo y autoriza (Ley 1581) lo que verá. */
+export class InvitarFamiliarDto {
+  @Recortar()
+  @IsString()
+  @Length(2, 60)
+  nombre!: string;
+
+  @IsIn(PARENTESCOS_FAMILIAR)
+  parentesco!: ParentescoFamiliar;
+
+  @Equals(true, { message: 'Se requiere tu autorización para que esta persona vea a tu hijo' })
+  autorizado!: boolean;
+}
+
+export class QuitarFamiliarDto {
+  @Recortar()
+  @IsString()
+  @Length(3, 300)
+  motivo!: string;
+}
+
+/** El familiar entra con su enlace y se compromete a no reenviar ni publicar las fotos. */
+export class EntrarFamiliarDto extends EnlaceJugadorDto {
+  @Equals(true, { message: 'Para entrar debes aceptar no reenviar ni publicar las fotos' })
+  compromiso!: boolean;
 }
 
 export class ProntoPagoDto {

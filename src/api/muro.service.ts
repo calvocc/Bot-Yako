@@ -3,6 +3,8 @@ import { and, asc, eq, inArray, isNotNull, isNull, or, type SQL, sql } from 'dri
 import {
   ComunidadFotosService,
   type FotoComunidadVista,
+  prefijoFotosDe,
+  reaccionPropia,
 } from '../comunidad/comunidad-fotos.service';
 import {
   EVENTO_VISIBLE,
@@ -15,6 +17,7 @@ import {
   academiaPersonal,
   acudientesContacto,
   equipos,
+  familiaresInvitados,
   jugadores,
   partidos,
   personas,
@@ -38,7 +41,8 @@ export const PUBLICACIONES_POR_PAGINA = 10;
 export type Mirada =
   | { cara: 'staff'; usuarioId: string }
   | { cara: 'familia'; usuarioId: string; personaId: string }
-  | { cara: 'jugador'; personaId: string };
+  | { cara: 'jugador'; personaId: string }
+  | { cara: 'invitado'; invitadoId: string; personaId: string };
 
 export interface JugadorMuro {
   jugadorId: string;
@@ -59,6 +63,7 @@ export interface PartidoMuro {
   competencia: string | null;
   /** Reabierto para corregirlo: sin marcador ni resúmenes hasta que se cierre. */
   enCorreccion: boolean;
+  /** También `null` para el familiar invitado si la familia apagó el muro. */
   marcadorPropio: number | null;
   marcadorRival: number | null;
   resultado: ResultadoPartido | null;
@@ -112,6 +117,10 @@ const SIN_RESPUESTA: AutorizacionMuro = { estado: 'falta', origen: null, desde: 
  * se aplican acá, en cada lectura: un niño sin autorización no sale con nombre
  * ante otras familias, y él y la suya tampoco ven a los demás. Nunca lleva
  * minutos, notas, puntos ni cuántas reacciones hay.
+ *
+ * El familiar invitado (`cara: 'invitado'`) ve a UN niño y, del equipo, solo el
+ * marcador y las fotos: los demás no salen ni con el nombre, y si la familia
+ * apaga el muro tampoco ve los marcadores.
  */
 @Injectable()
 export class MuroService {
@@ -146,14 +155,16 @@ export class MuroService {
     return {
       ...this.encabezado(ctx),
       ...pagina,
-      // El muro vacío dice cuál es el próximo partido.
-      proximoPartido: vacio ? (await this.partidosPanel.deHijo([equipoId])).proximo : null,
+      // El muro vacío dice cuál es el próximo partido. Si ya se juega trae el marcador.
+      proximoPartido:
+        vacio && !sinEquipo(ctx) ? (await this.partidosPanel.deHijo([equipoId])).proximo : null,
     };
   }
 
   /** Un partido con lo que hizo cada niño que se puede ver, el propio primero. */
   async partido(equipoId: string, partidoId: string, mirada: Mirada) {
     const ctx = await this.contexto(equipoId, mirada);
+    if (sinEquipo(ctx)) throw new NotFoundException('Partido no encontrado');
     await this.publicaciones.asegurarHistoria(equipoId);
     const filas = await this.db.db
       .select()
@@ -230,21 +241,21 @@ export class MuroService {
       throw new ConflictException('El partido está en corrección. Podrás reaccionar cuando cierre');
     }
 
-    const esNino = mirada.cara === 'jugador';
     if (tipo === null) {
       await this.db.db
         .delete(reacciones)
-        .where(and(eq(reacciones.publicacionId, publicacionId), reaccionDe(mirada)));
+        .where(and(eq(reacciones.publicacionId, publicacionId), reaccionPropia(mirada)));
     } else {
+      const autor = autorDeReaccion(mirada);
       await this.db.db
         .insert(reacciones)
         .values({
           publicacionId,
           tipo,
-          ...(esNino ? { personaId: mirada.personaId } : { usuarioId: mirada.usuarioId }),
+          ...autor.valores,
         })
         .onConflictDoUpdate({
-          target: [reacciones.publicacionId, esNino ? reacciones.personaId : reacciones.usuarioId],
+          target: [reacciones.publicacionId, autor.columna],
           set: { tipo },
         });
     }
@@ -341,7 +352,12 @@ export class MuroService {
       abierto,
       nombres: new Map(
         todas
-          .filter((f) => mirada.cara === 'staff' || f.esPropio || (abierto && f.aparece))
+          .filter(
+            (f) =>
+              mirada.cara === 'staff' ||
+              f.esPropio ||
+              (mirada.cara !== 'invitado' && abierto && f.aparece),
+          )
           .map((f) => [f.jugadorId, f.nombre]),
       ),
     };
@@ -406,16 +422,14 @@ export class MuroService {
         ? this.fotosComunidad.listarFotosVisiblesPorPartidos(
             ctx.equipo.academiaId,
             partidoIds,
-            ctx.mirada.cara === 'jugador' ? '/api/v1/jugador/fotos' : '/api/v1/comunidad/fotos',
-            ctx.mirada.cara === 'jugador'
-              ? { cara: 'jugador', personaId: ctx.mirada.personaId }
-              : ctx.mirada.cara === 'familia'
-                ? {
-                    cara: 'familia',
-                    usuarioId: ctx.mirada.usuarioId,
-                    personasPropias: new Set([ctx.mirada.personaId]),
-                  }
-                : { cara: 'staff', usuarioId: ctx.mirada.usuarioId },
+            prefijoFotosDe(ctx.mirada.cara),
+            ctx.mirada.cara === 'familia'
+              ? {
+                  cara: 'familia',
+                  usuarioId: ctx.mirada.usuarioId,
+                  personasPropias: new Set([ctx.mirada.personaId]),
+                }
+              : ctx.mirada,
           )
         : Promise.resolve(new Map<string, FotoComunidadVista[]>()),
     ]);
@@ -424,7 +438,7 @@ export class MuroService {
     return filas.flatMap((fila): PublicacionMuro[] => {
       const panel = fila.partidoId ? porId.get(fila.partidoId) : undefined;
       if (fila.partidoId && !panel) return [];
-      const partido = panel ? vistaPartido(panel) : null;
+      const partido = panel ? vistaPartido(panel, !sinEquipo(ctx)) : null;
       const ficha = fila.jugadorId ? ctx.fichas.get(fila.jugadorId) : undefined;
       const { goles, conteos } = hechos.get(fila.partidoId ?? '') ?? SIN_HECHOS;
       const cerrado = partido !== null && !partido.enCorreccion;
@@ -445,7 +459,8 @@ export class MuroService {
           fecha: fila.fecha,
           partido,
           goles:
-            fila.tipo === 'partido' && cerrado
+            // Al invitado no se le cuentan los goles de los demás; los del suyo van en `propio`.
+            fila.tipo === 'partido' && cerrado && ctx.mirada.cara !== 'invitado'
               ? goles.map((g) => ({ minuto: g.minuto, texto: textoDeGol(g, ctx.nombres) }))
               : [],
           propio: propio.length > 0 ? propio : null,
@@ -555,7 +570,7 @@ export class MuroService {
             reacciones.publicacionId,
             filas.map((f) => f.id),
           ),
-          reaccionDe(mirada),
+          reaccionPropia(mirada),
         ),
       );
 
@@ -568,7 +583,8 @@ export class MuroService {
 
   /**
    * Quién reaccionó a lo de su hijo. Solo salen el cuerpo técnico y las
-   * familias y los niños que siguen apareciendo en el muro.
+   * familias y los niños que siguen apareciendo en el muro, y los familiares que
+   * su propia familia invitó y no han perdido el acceso.
    */
   private async quienesReaccionaron(
     ctx: Contexto,
@@ -584,9 +600,17 @@ export class MuroService {
         personaId: reacciones.personaId,
         tipo: reacciones.tipo,
         nombre: usuarios.nombre,
+        invitado: familiaresInvitados.nombre,
       })
       .from(reacciones)
       .leftJoin(usuarios, eq(usuarios.id, reacciones.usuarioId))
+      .leftJoin(
+        familiaresInvitados,
+        and(
+          eq(familiaresInvitados.id, reacciones.invitadoId),
+          isNull(familiaresInvitados.revocadoEn),
+        ),
+      )
       .where(
         inArray(
           reacciones.publicacionId,
@@ -611,7 +635,7 @@ export class MuroService {
       if (r.personaId) nombre = ninos.get(r.personaId);
       else if (r.usuarioId) {
         nombre = staff.has(r.usuarioId) ? r.nombre : familias.get(r.usuarioId);
-      }
+      } else nombre = r.invitado;
       if (!nombre) continue;
       const previas = porPublicacion.get(r.publicacionId) ?? [];
       porPublicacion.set(r.publicacionId, [...previas, { nombre, tipo: r.tipo }]);
@@ -715,17 +739,26 @@ const lista = (ids: readonly string[]): SQL =>
     sql`, `,
   );
 
-const reaccionDe = (mirada: Mirada): SQL =>
-  mirada.cara === 'jugador'
-    ? eq(reacciones.personaId, mirada.personaId)
-    : eq(reacciones.usuarioId, mirada.usuarioId);
+/** El invitado de una familia que apagó el muro: del equipo no ve ni el marcador. */
+const sinEquipo = (ctx: Contexto): boolean => ctx.mirada.cara === 'invitado' && !ctx.abierto;
+
+function autorDeReaccion(mirada: Mirada) {
+  if (mirada.cara === 'invitado') {
+    return { valores: { invitadoId: mirada.invitadoId }, columna: reacciones.invitadoId };
+  }
+  if (mirada.cara === 'jugador') {
+    return { valores: { personaId: mirada.personaId }, columna: reacciones.personaId };
+  }
+  return { valores: { usuarioId: mirada.usuarioId }, columna: reacciones.usuarioId };
+}
 
 function vistaJugador({ jugadorId, nombre, dorsal, esPropio, aparece }: Ficha): JugadorMuro {
   return { jugadorId, nombre, dorsal, esPropio, aparece };
 }
 
-function vistaPartido(p: PartidoPanel): PartidoMuro {
+function vistaPartido(p: PartidoPanel, conMarcador: boolean): PartidoMuro {
   const enCorreccion = p.estado !== 'cerrado';
+  const callado = enCorreccion || !conMarcador;
 
   return {
     id: p.id,
@@ -733,9 +766,9 @@ function vistaPartido(p: PartidoPanel): PartidoMuro {
     rival: p.rival,
     competencia: p.torneo?.nombre ?? p.competencia?.nombre ?? null,
     enCorreccion,
-    marcadorPropio: enCorreccion ? null : p.marcadorPropio,
-    marcadorRival: enCorreccion ? null : p.marcadorRival,
-    resultado: enCorreccion ? null : p.resultado,
+    marcadorPropio: callado ? null : p.marcadorPropio,
+    marcadorRival: callado ? null : p.marcadorRival,
+    resultado: callado ? null : p.resultado,
   };
 }
 

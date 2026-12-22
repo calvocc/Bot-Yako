@@ -14,13 +14,15 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import type { Response } from 'express';
-import { ComunidadFotosService } from '../comunidad/comunidad-fotos.service';
+import { ComunidadFotosService, type VisorDeNino } from '../comunidad/comunidad-fotos.service';
 import { AccesosJugadorService, type JugadorActivo } from './accesos-jugador.service';
 import { DenunciarFotoDto } from './comunidad-fotos.dto';
 import { EnlaceJugadorDto, ReaccionDto, TemporadaQuery } from './dto';
 import { enviarFoto } from './fotos.controller';
 import { Jugador, JugadorGuard } from './jugador.guard';
 import { JugadorService } from './jugador.service';
+
+const visor = ({ personaId }: JugadorActivo): VisorDeNino => ({ cara: 'jugador', personaId });
 
 /** La puerta de la vista del jugador: sin guard, porque aún no hay sesión. */
 @Controller('api/v1/auth/jugador')
@@ -98,7 +100,7 @@ export class JugadorController {
     @Jugador() jugador: JugadorActivo,
     @Param('partidoId', new ParseUUIDPipe()) partidoId: string,
   ) {
-    return this.comunidadFotos.listarFotosDePartidoParaJugador(jugador.personaId, partidoId);
+    return this.comunidadFotos.listarFotosDePartidoDeNino(visor(jugador), partidoId);
   }
 
   /** Entrega autenticada de una foto de Comunidad del equipo del niño. */
@@ -110,7 +112,7 @@ export class JugadorController {
   ): Promise<void> {
     enviarFoto(
       respuesta,
-      await this.comunidadFotos.obtenerBinarioFotoParaJugador(jugador.personaId, fotoId),
+      await this.comunidadFotos.obtenerBinarioFotoDeNino(jugador.personaId, fotoId),
     );
   }
 
@@ -121,7 +123,7 @@ export class JugadorController {
     @Param('fotoId', new ParseUUIDPipe()) fotoId: string,
     @Body() cuerpo: ReaccionDto,
   ) {
-    return this.comunidadFotos.reaccionarFotoJugador(jugador.personaId, fotoId, cuerpo.tipo);
+    return this.comunidadFotos.reaccionarFotoDeNino(visor(jugador), fotoId, cuerpo.tipo);
   }
 
   /** Permite al niño denunciar una foto de su equipo; se oculta de inmediato. */
@@ -132,7 +134,7 @@ export class JugadorController {
     @Param('fotoId', new ParseUUIDPipe()) fotoId: string,
     @Body() cuerpo: DenunciarFotoDto,
   ) {
-    return this.comunidadFotos.denunciarFotoJugador(jugador.personaId, fotoId, {
+    return this.comunidadFotos.denunciarFotoDeNino(visor(jugador), fotoId, {
       motivo: cuerpo.motivo,
       detalle: cuerpo.detalle,
     });

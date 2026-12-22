@@ -89,7 +89,7 @@ El diseño está publicado en un artifact (lienzo de diseño): https://claude.ai
 5. **Mejoras de IA en entrenamientos (sin dependencias externas):** la creación de partidos escribiéndolos en el bot ya está (`docs/yako-flujo-conversacion.md`, sección 3).
    - **Sugerencia de ejercicios con IA** para sesiones de entrenamiento.
 6. **Revisión legal final y valores definitivos de negocio:** todo el producto Ley 1581 ya quedó implementado (`Bot-Yako#109` y `yako-panel#27`); solo falta la validación formal con abogado de los textos `v1` de `/privacidad` y `/terminos`, y fijar los valores definitivos de la sección 4 (`parametros_facturacion` y `.env` de organizadores aliados).
-7. **Comunidad, el muro del equipo:** planeada en 5 entregas (sección 3n). Las entregas 1 (muro) y 2 (fotos y denuncias) están en producción; sigue la entrega 3, los familiares invitados. Antes del piloto faltan los puntos del final de esa sección.
+7. **Comunidad, el muro del equipo:** planeada en 5 entregas (sección 3n). Las entregas 1 (muro) y 2 (fotos y denuncias) están en producción; de la entrega 3, los familiares invitados, está la API y falta el panel. Antes del piloto faltan los puntos del final de esa sección.
 
 ## 0. Regla obligatoria: los datos existentes no se pierden ni se modifican
 
@@ -671,7 +671,7 @@ El acceso se corta al instante si el acudiente lo quita, si el niño se retira o
 
 ## 3n. Comunidad: el muro del equipo
 
-> **Estado (22 de diciembre de 2026):** entregas 1 y 2 en producción. Las demás, planeadas. El detalle está en [`docs/yako-comunidad.md`](yako-comunidad.md).
+> **Estado (22 de diciembre de 2026):** entregas 1 y 2 en producción. De la 3 está la API; falta el panel, con el diseño ya aprobado. Las demás, planeadas. El detalle está en [`docs/yako-comunidad.md`](yako-comunidad.md).
 
 Una red privada por equipo. Yako publica solo los partidos, los niveles y las insignias; las familias y el entrenador suben fotos, y todos reaccionan.
 
@@ -720,12 +720,22 @@ Cada una lleva diseño aprobado en el lienzo, luego API y luego panel, un PR por
 - **Configuración:** `COMUNIDAD_EVIDENCIA_DIAS` (90) y `COMUNIDAD_EVIDENCIA_GRAVE_DIAS` (365), hasta que el abogado defina los plazos.
 - **Panel:** pestaña Fotos en el partido para la familia, el niño y la academia, subida, visor, permiso de fotos y la sección «Fotos denunciadas». Las piezas están en `components/fotos/`.
 
+### Entrega 3: familiares invitados (API hecha, falta el panel)
+
+- **Migración aditiva `0056_familiares_invitados`:** tabla `familiares_invitados`, con RLS, y la columna `invitado_id`, que admite nulo, en `reacciones` y `denuncias_foto`. Las dos reglas de «un solo autor» se cambian para contar también al invitado. No toca ninguna fila: ensayada con filas inventadas, quedaron iguales.
+- **`src/api/familiares-invitados.service.ts`** maneja el enlace, la sesión y los cupos. En cada pedido comprueba que nadie le haya quitado el acceso, que el niño siga activo y que quien lo invitó siga siendo su acudiente.
+- **El muro y las fotos** reconocen una cuarta cara, `invitado`: sus respuestas no llevan nombres ni identificadores de otros niños o de sus familias.
+- **Rutas de la familia:** `GET` y `POST /familia/hijos/:personaId/familiares`, `POST …/:invitadoId/enlace` y `DELETE …/:invitadoId`.
+- **Rutas de la academia:** `GET /equipos/:equipoId/muro/familiares` (la ve quien ve el equipo) y `POST /academias/:academiaId/ninos/:personaId/familiares/:invitadoId/quitar`, con motivo y el permiso `ninos_editar`.
+- **Rutas del familiar:** `POST /auth/familiar/vista` y `POST /auth/familiar` para entrar, y `/familiar/yo`, `/familiar/equipos/:equipoId/muro`, `/familiar/partidos/:partidoId/fotos`, `/familiar/fotos/:fotoId` y `/familiar/salir`. Su token no sirve en ninguna otra ruta. Un 401 trae `causa`: `retirado` o `vencido`.
+- **Privacidad:** salen al exportar los datos, se borran al anonimizar al niño y pasan a la ficha que queda al fusionar duplicados, junto con los acudientes del niño.
+
 ### Antes del piloto
 
 - Subir una foto real desde un celular y comprobar que se ve en el partido y en el muro: en producción todavía no se ha subido ninguna.
 - Confirmar que `YAKO_ADMIN_SECRETO` (16 caracteres o más) está definido en Dokploy.
 - Vincular a las familias de 2015 Azul: hoy ningún niño tiene un acudiente con cuenta.
-- Revisar con el abogado las autorizaciones, el texto nuevo de `/privacidad`, los niños del equipo rival en las fotos, los plazos de evidencia, el reporte a las autoridades y el Decreto 769 de 2026.
+- Revisar con el abogado las autorizaciones, el compromiso del familiar invitado con las fotos, el texto nuevo de `/privacidad`, los niños del equipo rival en las fotos, los plazos de evidencia, el reporte a las autoridades y el Decreto 769 de 2026.
 
 ## 4. Valores por definir (van en `parametros_facturacion`, no en el código)
 
