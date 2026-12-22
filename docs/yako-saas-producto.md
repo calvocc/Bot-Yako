@@ -1,7 +1,7 @@
 # Yako SaaS — Definición del producto
 
-> Documento de producto y negocio. Los valores exactos (precio por niño, días de gracia, reglas de organizadores) están **por definir y validar** con academias reales.
-> Relacionado con: `yako-saas-plan.md` (plan de trabajo técnico), `yako-ia-vision.md` (qué analiza la IA), `yako-satisfaccion-retencion.md` (satisfacción de padres y alerta de retiro), `yako-requerimientos.md` (bot actual).
+> Documento de producto y negocio. **Actualizado el 22 de diciembre de 2026** con el estado real construido en `main` y la incorporación del módulo **Comunidad** (`yako-comunidad.md`). Los valores exactos (precio por niño, días de gracia, reglas de organizadores) están **por definir y validar** con academias reales.
+> Relacionado con: [`yako-saas-plan.md`](yako-saas-plan.md) (plan de trabajo técnico), [`yako-comunidad.md`](yako-comunidad.md) (módulo Comunidad: muro privado del equipo, fotos, reacciones y familiares invitados), [`plan-torneos-saas.md`](plan-torneos-saas.md) (campeonatos), [`yako-satisfaccion-retencion.md`](yako-satisfaccion-retencion.md) (satisfacción de padres y alerta de retiro), [`yako-requerimientos.md`](yako-requerimientos.md) (bot actual) y `yako-ia-vision.md` (qué analiza la IA; fuera del repositorio).
 
 > **Regla de datos:** los datos que ya existen en producción (academia, equipos, jugadores, partidos, eventos, entrenamientos y asistencia del equipo con el que se probó el prototipo) **no se pierden ni se modifican**. Son datos reales que se usan para mostrarle Yako a las academias. Ver la sección 0 de `yako-saas-plan.md`.
 
@@ -9,7 +9,7 @@
 
 ## 1. En una frase
 
-**Yako es la plataforma para manejar una academia de fútbol infantil de punta a punta:** cobros, equipos, entrenadores, entrenamientos, partidos, campeonatos, análisis con IA y la relación con las familias, todo desde el celular.
+**Yako es la plataforma para manejar una academia de fútbol infantil de punta a punta:** cobros a familias, pagos a entrenadores, equipos, personal, entrenamientos, partidos, campeonatos, análisis con IA, motivación de los niños, comunidad privada por equipo y relación con las familias, todo desde el celular y la web.
 
 **Promesa:** *"Tu academia organizada, tus familias contentas y cada niño progresando, con datos."*
 
@@ -40,62 +40,69 @@ Todas las academias tienen acceso a **todos** los módulos, y todas las familias
 
 | # | Módulo | Estado | Qué hace |
 |---|---|---|---|
-| 1 | **Academia, equipos y entrenadores** | Base hecha, por ampliar | Academias, sedes, categorías y equipos; plantillas de jugadores; niños activos/inactivos; asignación de entrenadores; roles y permisos |
-| 2 | **Entrenamientos** | ✅ Hecho | Planificación de sesiones, asistencia de los niños |
-| 3 | **Partidos en vivo y estadísticas** | ✅ Hecho | Registro colaborativo en vivo, minuto automático, detección de duplicados, minutos jugados |
-| 4 | **Análisis con IA y consejos** | ✅ Hecho | Interpretación de datos, consejos de mejora por niño, equipo y academia |
-| 5 | **Reportes** | ✅ Hecho | PDF de equipo y jugador, resúmenes de partido y torneo |
-| 6 | **Cobros a las familias** | ⏳ Pendiente | Mensualidades, matrículas, uniformes y viajes; links de pago; descuento por pronto pago; recordatorios; cartera |
-| 7 | **Satisfacción de las familias y alerta de retiro** | 💡 En diseño | Medir qué tan contentos están los papás, detectar a tiempo las familias en riesgo de irse |
-| 8 | **Campeonatos** | 💡 Por construir | Crear y gestionar torneos desde el panel web y el bot: inscripciones con código, calendario, resultados en vivo, tablas, goleadores |
+| 1 | **Academia, equipos, personal y pagos al staff** | ✅ Hecho | Academias, sedes, categorías y equipos; niños activos/inactivos y duplicados; gestión de entrenadores y personal con matriz de permisos y equipos asignados; liquidación y pagos a entrenadores con comprobantes PDF |
+| 2 | **Entrenamientos** | ✅ Hecho | Planificación de sesiones con objetivos y ejercicios, recurrencia y asistencia de los niños (sugerencia de ejercicios con IA pendiente) |
+| 3 | **Partidos en vivo y estadísticas** | ✅ Hecho | Registro colaborativo en vivo, minuto automático, detección de duplicados, minutos jugados, creación de partidos en lenguaje natural con IA, nota por posición y Carta MVP |
+| 4 | **Análisis con IA y consejos** | ✅ Hecho | Interpretación de datos, consejos de mejora por niño, equipo y a nivel academia (con alias para menores) |
+| 5 | **Reportes** | ✅ Hecho | PDF de equipo, jugador y partido, resúmenes por campeonato y vista temporal para invitados de academia |
+| 6 | **Cobros a las familias y facturación Yako** | ✅ Base hecha (Wompi pendiente) | Mensualidades, cobros puntuales, becas, pronto pago, abonos, recordatorios, cartera, comprobantes y paz y salvo en PDF; facturación mes vencido de Yako a la academia. Pago manual operativo; links de pago con Wompi pendientes de cuenta verificada |
+| 7 | **Satisfacción de las familias y alerta de retiro** | ✅ Hecho | Motor híbrido de riesgo familiar (0–100), semáforo diario, avisos al director, preguntas cortas, voz del niño y encuesta de salida (envío por Telegram y panel; WhatsApp pendiente de cuenta Meta) |
+| 8 | **Campeonatos** | ✅ Hecho | Torneos paso a paso desde el panel y el bot: categorías, plantillas guardadas, calendario editable, inscripciones con código, planillas y aprobación, llaves en vivo, academias invitadas, organizadores aliados con créditos y página pública Ley 1581 |
+| 9 | **Niveles, insignias y Vista del jugador** | ✅ Hecho | 5 niveles por temporada con nombres de fútbol, puntos configurables por academia, insignias coleccionables, lista del equipo con privacidad y acceso propio del niño (`/jugador`) autorizado por su acudiente |
+| 10 | **Privacidad y Ley 1581** | ✅ Hecho (revisión legal pendiente) | `/privacidad`, `/terminos`, consentimientos granulares del acudiente, almacenamiento privado de fotos de menores en Cloudflare R2, exportación JSON y solicitudes Habeas Data con anonimización segura |
+| 11 | **Comunidad (red privada por equipo)** | 💡 Planeado (5 entregas) | Muro privado por equipo y por jugador alimentado por partidos, niveles e insignias; fotos por partido con autorización y denuncias; reacciones positivas sin conteo; familiares invitados (básico gratis y futuro plan premium); perfil que viaja con el niño |
 
-### 3.1 Academia, equipos y entrenadores
+### 3.1 Academia, equipos, personal y pagos al staff (hecho)
 - Estructura: Academia → sedes → categorías → equipos → jugadores.
-- **Niños activos e inactivos:** el administrador de la academia decide qué niños están activos. Los niños activos de cada período definen lo que paga la academia (ver sección 6).
-- **Fichas de entrenador:** equipos a cargo, horarios, asistencia del entrenador, y más adelante su indicador de satisfacción de familias y de retención de su equipo.
-- Panel del director: todos los equipos, sus resultados, asistencia, minutos, cobros y alertas en una sola vista.
-- Comunicados de la academia a todas las familias, a una categoría o a un equipo.
+- **Niños activos e inactivos:** el administrador decide qué niños están activos (con inactivación programada al cierre del mes, historial de cambios y detección/fusión de duplicados). Los niños activos de cada período definen lo que paga la academia (ver sección 6).
+- **Gestión de entrenadores y personal del staff:** ficha de personal por academia con matriz personalizable de permisos por módulo, perfiles rápidos (director, coordinador, entrenador, tesorero, etc.), asignación a todos o a equipos puntuales e invitación por enlace web o `/unirme`.
+- **Pagos a entrenadores y personal:** esquemas de pago (fijo, por actividad o mixto; mensual o quincenal), pre-liquidación automática a partir de entrenamientos y partidos cerrados, bonos y descuentos en borrador, aprobación, registro de desembolsos con comprobante PDF (`EGR-XXXX`), balance mensual ingresos vs. nómina y vista privada «Mis pagos» para cada entrenador.
+- Panel del director en Next.js (`yako-panel`): todos los equipos, resultados, asistencia, minutos, cobros, pagos a entrenadores, retención, campeonatos, alertas y comunicados (a toda la academia, sede, categoría o equipo), con ingreso sin contraseña vía Telegram y Passkeys (huella / Face ID).
 
 ### 3.2 Entrenamientos (hecho)
-- Sesiones planificadas con objetivos y ejercicios.
-- Asistencia por niño (solo niños activos), que alimenta el análisis y la alerta de retiro.
+- Sesiones planificadas con recurrencia, objetivos y ejercicios en bot y panel.
+- Asistencia por niño (solo niños activos), que alimenta las estadísticas, los niveles y la alerta de retiro.
 - Siguiente paso: que la IA sugiera ejercicios según lo que falló en los partidos (ver `yako-ia-vision.md`).
 
 ### 3.3 Partidos, análisis y reportes (hecho)
-Ver `yako-ia-vision.md`.
+- Registro colaborativo en vivo con reloj, minuto automático, deduplicación, modo post-partido, notas por posición y Carta MVP en PNG.
+- Creación de partidos en lenguaje natural con IA desde el bot (completa los datos provistos, pregunta solo lo que falta y confirma antes de guardar).
+- Análisis con IA por niño, por equipo y a nivel academia (cartera, retención, entrenadores y comparación de equipos, con alias para menores).
+- Reportes PDF por equipo, jugador, partido y campeonato, además de enlaces temporales de solo lectura para invitados de la academia.
 
-### 3.4 Cobros (pendiente)
+### 3.4 Cobros a las familias (hecho en pago manual; Wompi pendiente)
 - **Conceptos:** mensualidad, matrícula, uniforme, torneos, viajes, rifas y otros cobros puntuales.
 - **Cobro automático:** cada mes se genera la cuenta de cada familia con niño activo, con descuentos por hermanos, becas y planes especiales.
 - **Descuento por pronto pago, definido por cada academia:** la academia elige el **porcentaje de descuento** (por ejemplo 10%) y **hasta qué día del mes** aplica (por ejemplo, del día 1 al 5). Cada academia define sus propios valores, o no usa el descuento. Las condiciones se congelan al generar cada cuenta, y en la cuenta y la cartera queda registrado si la familia **pagó con pronto pago o después de la fecha**, y cuánto se le descontó.
 - **El valor de Yako puede ir incluido en la mensualidad** que la academia cobra a cada familia (ver sección 6).
-- **Pago fácil:** link de pago por PSE, Nequi, Daviplata o tarjeta mediante una pasarela local (Wompi, Mercado Pago, PayU). También se puede registrar a mano un pago en efectivo o una transferencia.
+- **Pago fácil:** hoy opera el registro manual (efectivo, transferencia, Nequi) con comprobante y paz y salvo en PDF; queda pendiente activar los links de pago en línea por PSE, Nequi, Daviplata o tarjeta con **Wompi** cuando haya cuenta verificada.
 - **Recordatorios amables y automáticos** antes y después del vencimiento (por ejemplo: "paga hasta el día 5 y ahorras $X").
-- **Cartera:** quién debe, cuánto y desde cuándo, con un reporte para el director.
-- **Comprobantes** y paz y salvo descargables.
+- **Cartera:** quién debe, cuánto y desde cuándo, indicador de "suele pagar tarde" y reporte para el director.
+- **Comprobantes** y paz y salvo descargables en PDF desde el bot y el panel.
 - **Conexión con retención:** un atraso en el pago es una de las señales de riesgo de retiro.
 
-### 3.5 Satisfacción de las familias y alerta de retiro (en diseño)
-Detalle completo en `yako-satisfaccion-retencion.md`. En resumen:
-- **Señales que ya tiene Yako:** asistencia, minutos jugados, pagos, apertura de reportes, convocatorias.
-- **Preguntas cortas en el chat:** 1 pregunta en momentos clave.
-- **La voz del niño:** "¿te divertiste hoy?" con emojis.
-- **Semáforo de riesgo por familia** con aviso al director y una acción sugerida.
+### 3.5 Satisfacción de las familias y alerta de retiro (hecho)
+Detalle completo en [`yako-satisfaccion-retencion.md`](yako-satisfaccion-retencion.md). En resumen:
+- **Señales que ya tiene Yako:** asistencia, minutos jugados, pagos, actividad en el portal de familias y convocatorias.
+- **Preguntas cortas de 1 toque:** en Telegram y en el portal de familias (`/familia`), respetando enfriamientos y límites.
+- **La voz del niño:** "¿te divertiste hoy?" con emojis tras entrenar.
+- **Semáforo de riesgo por familia** (0–100 en 4 pilares + overrides) con aviso diario al director, vista de Retención en el panel y seguimiento ("Hablé con la familia").
 - **Encuesta de salida** cuando un niño se retira.
+- *Pendiente de canal externo:* replicar el envío por WhatsApp cuando exista cuenta verificada en Meta.
 
-### 3.6 Campeonatos
-> **Redefinido y aprobado el 17 de diciembre de 2026.** El detalle está en `plan-torneos-saas.md`. Lo pesado (crear el torneo, categorías, formato, calendario, inscripciones, cobro y aprobar resultados) se hace en el panel web. Lo rápido y en la cancha (inscribirse con código, ver partidos agendados, cargar en vivo, consultar tablas, aprobar un resultado o mover un partido) se hace en el bot. Antes del código falta aprobar el diseño.
+### 3.6 Campeonatos (hecho)
+> **Construido y en producción (`plan-torneos-saas.md`, Fases 4A–4E + plantillas guardadas y avisos de invitaciones).** Lo pesado (crear el torneo, categorías, formato, calendario, inscripciones, cobro y aprobar resultados) se hace en el panel web. Lo rápido y en la cancha (inscribirse con código, ver partidos agendados, cargar en vivo, consultar tablas, aprobar un resultado o mover un partido) se hace en el bot.
 
 **Para el organizador:**
-- Crear un torneo con **varias categorías**. Cada categoría elige una plantilla (liga, grupos con eliminación o eliminación directa) y la ajusta por fases: grupos, clasificados, ida y vuelta, puntos, desempates, empates y tercer puesto.
+- Crear un torneo con **varias categorías**, incluso partiendo de una **plantilla guardada** propia. Cada categoría elige una plantilla (liga, grupos con eliminación o eliminación directa) y la ajusta por fases: grupos, clasificados, ida y vuelta, puntos, desempates, empates y tercer puesto.
 - Sumar **staff** (arma formatos, mueve partidos y aprueba) y **planilleros** por cancha.
-- **Aprobar cada resultado**: ninguno cuenta para la tabla ni para los goleadores sin aprobación del organizador o su staff, aunque los dos equipos coincidan.
-- Generación del calendario de partidos.
-- Cobro de la inscripción a los equipos.
-- Página pública del torneo: resultados, tabla de posiciones, goleadores, valla menos vencida y figura del partido.
+- **Aprobar cada resultado** (con cola de aprobación y ventana de reclamos de 48h): ninguno cuenta para la tabla ni para los goleadores sin aprobación del organizador o su staff, aunque los dos equipos coincidan.
+- Generación y edición del calendario de partidos (días de juego, hasta 2 fechas por día) y llaves en vivo con cierre automático de grupos, penales, gol de visitante y tercer puesto.
+- Cobro de la inscripción a los equipos con comprobante PDF de abonos.
+- Página pública del torneo sin login (`/torneos/[slug]`): resultados, tabla de posiciones, goleadores, valla menos vencida y figura del partido, respetando privacidad Ley 1581.
 
 **Para las academias: inscripción con código de torneo**
-- El organizador comparte un **código de torneo**.
+- El organizador comparte un **código de torneo** (y el panel avisa en Inicio, Campeonatos y menú cuando hay invitaciones pendientes por responder).
 - La academia (o el equipo) ingresa el código en Yako y queda inscrita.
 - El torneo **aparece como una opción** entre los torneos que está jugando ese equipo.
 - **Los partidos le aparecen ya agendados** con las fechas, horas y canchas que definió el organizador. El entrenador no tiene que crearlos.
@@ -104,11 +111,46 @@ Detalle completo en `yako-satisfaccion-retencion.md`. En resumen:
   - prueba completa de 30 días;
   - después, gratis mientras dure el torneo, solo con el equipo inscrito; el resto de Yako lo ven con datos de ejemplo y el botón "Activar Yako";
   - si activan, quedan como referidas del organizador.
-- Si el organizador cambia una fecha, el cambio llega automáticamente a los equipos inscritos.
+- Si el organizador cambia una fecha, el cambio llega automáticamente a los equipos inscritos y a las familias.
 
 **Valor estratégico:**
 - Cada torneo pone a Yako frente a decenas de academias.
 - El mismo código de torneo sirve para saber qué academias llegaron gracias a cada organizador (ver sección 7).
+
+### 3.7 Niveles, insignias y Vista del jugador (hecho)
+Detalle técnico en [`yako-saas-plan.md`](yako-saas-plan.md), secciones 3l y 3m.
+- **5 niveles por temporada con nombres de fútbol:** Promesa, Talento, Crack, Estrella y Leyenda. El director configura cuántos puntos suma cada actividad en la pantalla *Puntos y niveles*, priorizando constancia (asistencia, partidos jugados, juego limpio) con un tope para el rendimiento deportivo, de modo que un niño constante siempre puede llegar a Leyenda.
+- **Insignias coleccionables:** Primer gol, Hat-trick, Muro, Figura del partido, Racha de 10, Mes perfecto, Juego limpio, Debut en torneo y Campeón de copa.
+- **Lista del equipo con privacidad:** opcional por academia; cada familia decide si aparece el nombre de su hijo (`nombre_en_equipo`) y los padres nunca ven los puntos de otros niños.
+- **Vista propia del jugador (`/jugador`):** el niño entra desde su propio celular o tablet sin usar la cuenta de sus papás, mediante un enlace/QR de un solo uso autorizado por su acudiente (sesión de 90 días revocable al instante). Ve su ficha estilo Carta MVP, sus partidos, sus entrenamientos y su nivel, sin acceso a pagos, comunicados ni datos de adultos.
+
+### 3.8 Privacidad y Ley 1581 (hecho; pendiente revisión legal formal)
+- Páginas públicas `/privacidad` y `/terminos` (`v1`), consentimiento expreso de 1 toque en el onboarding del bot y comando `/privacidad`.
+- Autorizaciones granulares por menor (`autorizaciones_acudiente`), foto autorizada del menor almacenada en **Cloudflare R2 privado** (subida directa desde galería/cámara en el panel o desde `/editarjugador` en el bot, servida siempre detrás de validación de permisos).
+- Exportación de datos en JSON para familias y canal de solicitudes Habeas Data (`YKP-XXXXXX`, plazo de 15 días hábiles) con anonimización segura que preserva la integridad histórica de los partidos.
+
+### 3.9 Comunidad — red privada por equipo (planeado, 5 entregas)
+> **Definido y ajustado contra Yako el 22 de diciembre de 2026.** Detalle completo en [`yako-comunidad.md`](yako-comunidad.md) y hoja de entregas en [`yako-saas-plan.md`](yako-saas-plan.md), sección 3n.
+
+Una **red social privada por equipo**, en orden cronológico y sin nada público en internet, diseñada para celebrar el proceso de cada niño e involucrar a toda la familia sin fomentar comparaciones ni uso compulsivo.
+
+**Principios:**
+- **Yako publica automáticamente; las personas suben fotos y reaccionan.** No hay comentarios abiertos, chat, videos ni publicaciones escritas sueltas.
+- **Todo contenido sale de un partido o de un logro:** al cerrar un partido se publica el resultado en el muro del equipo y un resumen único por jugador (goles, asistencias, atajadas, recuperaciones y, al final en tono neutro, faltas, tarjetas y autogoles; nunca minutos, notas ni análisis con IA de otros niños). Cuando un niño sube de nivel (desde Talento) o gana una insignia, Yako crea como máximo una publicación diaria por niño.
+- **Correcciones sin duplicar:** si se reabre y corrige un partido, la misma publicación se actualiza conservando fotos y reacciones. El muro arranca con la historia de 2026 sin enviar avisos.
+- **Autorización por menor (Ley 1581):** nuevo tipo `muro_equipo` (registrable por la academia en la matrícula o por la familia al entrar; siempre manda la familia). Sin autorización, el niño no aparece con nombre ante otras familias y revocarla tiene efecto inmediato.
+- **Fotos por partido, autorización y denuncias (siempre juntas):** solo familias y entrenadores suben fotos, siempre ligadas a un partido en curso o cerrado, en Cloudflare R2 privado y borrando metadatos EXIF/GPS en el servidor. Requieren autorización separada `foto_comunidad` por cada niño marcado. Cualquier persona (incluido el niño y el invitado) puede denunciar una foto: se oculta al instante para todos hasta que la academia la restaura o retira, con regla de reincidencia (llamado de atención → 30 días sin subir → pérdida de permiso) y escalamiento en casos graves.
+- **Reacciones solo positivas y sin conteo visible:** 👏 ⚽ 💪 ❤️ (la familia sí ve quién reaccionó).
+- **Familiares invitados (versión básica gratis + futuro plan premium):** los papás comparten un enlace personal de un solo uso (máximo 6 invitados por jugador, con sesión propia revocable al instante, sin contar en la factura de la academia). El invitado ve el muro de su jugador y, del equipo, solo marcador y fotos (nunca resúmenes, niveles ni perfiles de compañeros). Más adelante se habilitará una **suscripción mensual premium pagada directamente a Yako** por el invitado (partido en vivo minuto a minuto, aviso inmediato de gol, álbum de temporada, resumen mensual y estadísticas si los papás lo autorizan), sin que pagar otorgue jamás acceso a otros niños.
+- **El perfil es de la familia (entrega 5):** si un niño cambia entre academias que usan Yako, su historial deportivo (y las fotos donde aparece solo) viaja con él enlazando sus fichas con permiso familiar, mientras pagos, asistencia y notas internas se quedan en cada academia.
+- **Notificaciones agrupadas:** un aviso por familia al cerrar partido, fotos nuevas agrupadas (máx. 1/día por partido) y resumen diario de reacciones en panel y Telegram (y WhatsApp cuando esté activo).
+
+**Entregas previstas** (cada una: diseño aprobado en lienzo → API → panel):
+1. Muro del equipo y del jugador, publicaciones automáticas (partidos, niveles, insignias), reacciones, autorización `muro_equipo` e historia de 2026.
+2. Fotos por partido, autorización `foto_comunidad` y denuncias.
+3. Familiares invitados (base con campo `plan` y medición; sin cobro aún).
+4. Notificaciones agrupadas.
+5. Perfil que viaja con el niño entre academias.
 
 ---
 
@@ -116,15 +158,16 @@ Detalle completo en `yako-satisfaccion-retencion.md`. En resumen:
 
 | | Software de gestión de clubes | Apps de estadísticas | **Yako** |
 |---|---|---|---|
-| Cobros y cartera en pesos | Algunos (muchos en dólares/euros) | No | **Sí, con PSE/Nequi** |
+| Cobros a familias y pagos a entrenadores en pesos | Algunos (muchos en dólares/euros) | No | **Sí, con PSE/Nequi y comprobantes PDF** |
 | Registro de partidos en vivo por varias personas | No | Pocas | **Sí** |
 | Minutos jugados y análisis con IA | No | Limitado | **Sí** |
 | Alerta temprana de retiro de niños | No | No | **Sí** |
 | Campeonatos con partidos ya agendados para cada equipo | Algunos | No | **Sí** |
+| Niveles, vista propia del niño y comunidad privada por equipo | No | No | **Sí** |
 | Todo incluido, se paga solo por los niños activos del mes | Rara vez | — | **Sí** |
-| Desde el chat del celular | No | No | **Sí** |
+| Desde el chat del celular y panel web | No | No | **Sí** |
 
-**El foso a largo plazo:** el historial de cada niño a lo largo de varias temporadas y el historial de pagos y satisfacción de cada familia. Mientras más tiempo usa Yako una academia, más difícil es cambiarse.
+**El foso a largo plazo:** el historial de cada niño a lo largo de varias temporadas (partidos, niveles, insignias, fotos autorizadas y comunidad familiar) junto con el historial de pagos y satisfacción de cada familia. Mientras más tiempo usan Yako las academias y las familias, más valioso es no perder esa memoria.
 
 ---
 
@@ -132,9 +175,11 @@ Detalle completo en `yako-satisfaccion-retencion.md`. En resumen:
 
 | Quién | Rol en el negocio |
 |---|---|
-| **Academias y escuelas de fútbol** | **Único cliente que paga una suscripción.** Una suscripción por academia, cobrada según los niños activos del período |
-| **Familias** | Usuarios. Tienen acceso completo a través de su academia; no le pagan nada a Yako directamente |
-| **Entrenadores** | Usuarios, gestionados por la academia |
+| **Academias y escuelas de fútbol** | **Cliente principal de suscripción.** Una suscripción por academia, cobrada mes vencido según los niños activos del período |
+| **Familias (acudientes)** | Usuarios. Tienen acceso completo a través de su academia (incluido el portal `/familia`, autorizaciones y Comunidad); no le pagan nada a Yako directamente |
+| **Niños / jugadores** | Usuarios con vista propia (`/jugador`) autorizada por su acudiente: ficha, partidos, entrenos, niveles y muro privado del equipo |
+| **Familiares invitados** | **Usuarios con potencial ingreso nuevo (B2C).** Invitados por los papás (hasta 6 por niño, no cuentan en la factura de la academia). Versión básica gratis; a futuro pueden pagar a Yako una suscripción mensual **premium** opcional (seguimiento en vivo, alertas de gol, álbum de temporada) sin afectar la privacidad de otros niños (`yako-comunidad.md` §6.2) |
+| **Entrenadores y staff** | Usuarios gestionados por la academia (con permisos por módulo, equipos asignados y vista privada «Mis pagos») |
 | **Organizadores de torneos** | **Aliados comerciales.** Pagan por torneo, o no pagan si ayudan a llevar academias a Yako (sección 7) |
 | **Equipos independientes** (un solo equipo, sin academia) | Entran como una academia de un solo equipo, con el mismo modelo de precio |
 
@@ -311,7 +356,7 @@ Variante más flexible:
 
 1. **Piloto propio:** el 2015 Azul y su academia como caso de éxito.
 2. **Organizadores de torneos como aliados** (sección 7): cada torneo pone a Yako frente a muchas academias, y el organizador tiene incentivo para venderlo.
-3. **Los papás como embajadores:** ya lo recomiendan. Pueden presentar Yako en su academia; la recompensa puede ir para la academia (por ejemplo, un mes sin costo).
+3. **Los papás y la comunidad familiar como embajadores:** ya recomiendan Yako. Con Comunidad y los enlaces a familiares invitados (abuelos, tíos, familia lejos), cada partido y cada subida de nivel multiplican la visibilidad orgánica y hacen que otras academias pregunten por Yako; la recompensa por referir una academia puede ir para la academia que recomienda (por ejemplo, un mes sin costo).
 4. **Venta directa:** demo de 15 minutos con un reporte real (anonimizado) y el panel de cobros, seguida del período de gracia.
 5. **Contenido:** el proyecto de redes de Jacob muestra el producto en acción.
 6. **Alianzas:** ligas, cajas de compensación, clubes profesionales con escuelas.
@@ -326,15 +371,19 @@ Variante más flexible:
 
 ## 9. Experiencia por usuario
 
-**Director / administrador:** panel con cartera, asistencia, satisfacción y alertas de retiro, resultados y minutos. Activa e inactiva niños y ve las inactivaciones programadas para el cierre del mes. Ve la factura estimada del período en curso, las facturas anteriores y el historial de cambios de estado de cada niño. Configura el descuento por pronto pago. Aprueba reportes y comunicados.
+**Director / administrador:** panel con cartera, asistencia, satisfacción y alertas de retiro, resultados, minutos, gestión de personal y pagos a entrenadores. Activa e inactiva niños y ve las inactivaciones programadas para el cierre del mes. Ve la factura estimada del período en curso, las facturas anteriores y el historial de cambios de estado de cada niño. Configura el descuento por pronto pago, los puntos de niveles y resuelve denuncias de fotos en Comunidad. Aprueba reportes y comunicados.
 
-**Entrenador:** ve solo a los niños activos. Planifica entrenamientos, toma asistencia, arma convocatorias, recibe los partidos de torneos ya agendados, registra partidos y recibe el análisis con IA y los ejercicios sugeridos.
+**Entrenador:** ve solo a los niños activos de sus equipos asignados. Planifica entrenamientos, toma asistencia, arma convocatorias, recibe los partidos de torneos ya agendados, registra partidos (o los crea escribiéndolos con IA), sube fotos del partido al muro del equipo, recibe el análisis con IA y consulta sus liquidaciones y comprobantes en «Mis pagos».
 
 **Papá que registra partidos:** entra con un código y registra eventos con botones.
 
-**Familia:** paga desde un link (con descuento si paga dentro del plazo de pronto pago), recibe recordatorios, ve solo la información de su hijo, responde preguntas cortas de satisfacción y recibe los reportes. Todo incluido en su mensualidad.
+**Familia (acudientes):** entra al portal web (`/familia`) y al bot; paga su mensualidad (con descuento si paga dentro del plazo de pronto pago), descarga comprobantes y paz y salvo, recibe recordatorios, gestiona autorizaciones Ley 1581 (acceso del hijo, foto, muro del equipo, fotos de comunidad), sigue el muro privado del equipo, sube fotos de partidos, reacciona, invita hasta 6 familiares, responde preguntas cortas de satisfacción y recibe los reportes. Todo incluido en su mensualidad.
 
-**Organizador de torneos:** desde el panel web y el bot crea el torneo, comparte el código, ve a los equipos inscritos, cobra la inscripción y publica resultados y tablas en vivo. Ve cuántas academias participantes usan Yako y cuánto le falta para que su torneo sea gratis.
+**Niño / jugador:** entra a `/jugador` con el enlace o QR que autoriza su acudiente. Ve su ficha estilo Carta MVP, sus partidos, sus entrenamientos y su nivel e insignias; en Comunidad ve el muro del equipo (compañeros autorizados), reacciona y puede denunciar una foto. Nunca ve pagos ni datos de adultos.
+
+**Familiar invitado (abuelos, tíos, familia lejos):** entra con un enlace personal de un solo uso enviado por los papás. Ve el muro de su jugador y, del equipo, solo el marcador y las fotos de cada partido; puede reaccionar y denunciar fotos. Nunca ve perfiles, estadísticas ni niveles de otros niños.
+
+**Organizador de torneos:** desde el panel web (`/o`) y el bot crea el torneo (incluso desde plantillas guardadas), comparte el código, ve a los equipos inscritos, cobra la inscripción con comprobante PDF, aprueba resultados y publica tablas y llaves en vivo. Ve cuántas academias participantes usan Yako y cuánto le falta para que su torneo sea gratis.
 
 ---
 
@@ -351,6 +400,7 @@ Variante más flexible:
 - **Retención de academias:** a 3, 6 y 12 meses.
 - **Organizadores:** academias nuevas traídas con cada código de torneo, torneos realizados, torneos gratis vs pagados.
 - **Satisfacción:** NPS de familias y de directores.
+- **Comunidad y retención semanal:** familias que entran cada semana (incluso sin partido), % de niños con autorización en el muro, partidos con al menos una foto, publicaciones con reacciones, familiares invitados activos por jugador (señal de demanda para el plan premium) y tiempo de respuesta a denuncias de fotos.
 
 ---
 
@@ -367,8 +417,9 @@ Variante más flexible:
 | Organizadores que no traen academias | Precio por torneo como respaldo; créditos acumulables como incentivo |
 | El alcance es grande (cobros + gestión + torneos + IA) | Construir por fases (sección 12); en la venta, resaltar cobros + reportes |
 | Nadie registra los partidos en vivo | Registro rápido con botones, varios registradores, modo post-partido |
-| Telegram es poco usado en Colombia | Evaluar WhatsApp Business o una web/PWA para familias |
-| Datos de menores y datos de pago | Ley 1581 de 2012 (habeas data): autorización de los papás, política de privacidad; pagos por pasarela certificada, Yako nunca guarda tarjetas. Validar con un abogado |
+| Telegram es poco usado en Colombia | Ya existe portal web para familias y niños con ingreso sin contraseña (Telegram + Passkeys); falta conectar WhatsApp Business cuando haya cuenta verificada en Meta |
+| Datos de menores y datos de pago | Ley 1581 de 2012 y Decreto 769 de 2026: autorizaciones granulares de los papás, política `/privacidad`, exportación y anonimización Habeas Data ya implementadas; pagos por pasarela certificada (Wompi), Yako nunca guarda tarjetas. Falta validación final con abogado |
+| Moderación y privacidad en Comunidad (fotos y datos de menores entre familias) | Red cerrada por equipo y orden cronológico sin algoritmo adictivo; autorizaciones separadas (`muro_equipo` y `foto_comunidad`) donde siempre manda la familia; fotos en R2 privado sin EXIF/GPS; denuncia con ocultamiento inmediato, regla de reincidencia y escalamiento en casos graves; invitados nunca ven datos de otros niños |
 | Medir satisfacción puede generar conflictos con entrenadores | Respuestas agregadas, mínimo de respuestas para mostrar datos, enfoque en mejorar y no en castigar |
 | Perder o alterar los datos reales del prototipo | Solo migraciones aditivas, respaldo y ensayo en copia antes de cada migración, academia del prototipo exenta (sección 0 de `yako-saas-plan.md`) |
 
@@ -376,13 +427,16 @@ Variante más flexible:
 
 ## 12. Hoja de ruta
 
-| Fase | Objetivo | Qué se construye |
-|---|---|---|
-| **0 — Hoy** | Validar con el equipo propio | Partidos en vivo, entrenamientos, análisis con IA, reportes |
-| **1 — Cobros y facturación** | Lo que más rápido justifica pagar | Niños activos/inactivos con inactivación al cierre del período, historial de cambios de estado, factura mensual mes vencido, solo lectura por no pago; cuentas por familia, descuento por pronto pago, link de pago, recordatorios, cartera |
-| **2 — Academia completa** | Gestión del día a día | Panel del director, entrenadores, sedes, comunicados. **El diseño del panel se aprueba en un artifact antes de escribir código** |
-| **3 — Retención** | El diferencial | Señales automáticas, preguntas cortas, semáforo de riesgo, encuesta de salida |
-| **4 — Campeonatos y aliados** | Crecimiento | Torneos gestionados desde el panel web y el bot, con código de inscripción, partidos agendados automáticamente, resultados en vivo, página pública, programa de organizadores aliados. **Se redefine y se aprueba (documento y diseño) antes de escribir código** |
+| Fase | Estado | Objetivo | Qué se construye |
+|---|---|---|---|
+| **0 — Prototipo** | ✅ Hecha | Validar con el equipo propio | Partidos en vivo, entrenamientos, análisis con IA, reportes |
+| **1 — Cobros y facturación** | ✅ Base hecha (Wompi pendiente) | Lo que más rápido justifica pagar | Niños activos/inactivos con inactivación al cierre del período, historial, duplicados, factura mensual mes vencido, solo lectura por no pago; cuentas por familia, pronto pago, abonos, comprobantes y paz y salvo en PDF, recordatorios, cartera (falta activar Wompi) |
+| **2 — Academia completa y portal web** | ✅ Hecha | Gestión del día a día | Panel web del director y portal de familias (`/familia`), ingreso sin contraseña (Telegram + Passkeys), sedes, comunicados, IA a nivel academia e invitados de academia |
+| **3 — Retención** | ✅ Hecha | El diferencial | Motor de riesgo familiar, preguntas cortas, voz del niño, semáforo de riesgo, encuesta de salida y panel de Retención (WhatsApp pendiente de cuenta Meta) |
+| **4 — Campeonatos y aliados** | ✅ Hecha | Crecimiento | Torneos desde panel y bot (Fases 4A–4E), plantillas guardadas, avisos de invitaciones, código de inscripción, calendario editable, aprobación de resultados, llaves en vivo, página pública Ley 1581 y organizadores aliados con créditos |
+| **5 — Operación avanzada, privacidad y motivación** | ✅ Hecha | Profundidad y compromiso del niño | Gestión de entrenadores y staff con permisos, pagos a entrenadores con pre-liquidación y PDFs, Ley 1581 completa, almacenamiento privado R2, creación de partidos con IA, Niveles e insignias configurables y Vista propia del jugador (`/jugador`) |
+| **6 — Comunidad (red privada por equipo)** | 💡 Planeada (5 entregas) | Hábito semanal y viralidad familiar | Muro automático por equipo y jugador (partidos, niveles e insignias) con reacciones, fotos por partido con autorización y denuncias, familiares invitados (base para futuro plan premium), notificaciones agrupadas y perfil que viaja con el niño (`yako-comunidad.md`) |
+| **Transversal pendiente** | ⏳ En curso / bloqueado por terceros | Cierre comercial | Canal WhatsApp (cuenta verificada en Meta), pagos en línea Wompi, correo transaccional (Resend), sugerencia de ejercicios con IA y revisión legal final con abogado |
 
 ---
 
