@@ -1,10 +1,11 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { DbService } from '../db/db.service';
 import {
   academiaPersonal,
   academiaPersonalEquipos,
   academias,
+  comunidadBloqueosGraves,
   equipos,
   jugadores,
   usuariosEquipos,
@@ -64,7 +65,17 @@ export class AccesoService {
 
   /** Las academias donde el usuario tiene acceso activo (por personal o rol directo). */
   async academiasDe(usuarioId: string): Promise<AccesoAcademia[]> {
-    const [filasPersonal, filasLegacy] = await Promise.all([
+    const [bloqueoGrave, filasPersonal, filasLegacy] = await Promise.all([
+      this.db.db
+        .select({ id: comunidadBloqueosGraves.id })
+        .from(comunidadBloqueosGraves)
+        .where(
+          and(
+            eq(comunidadBloqueosGraves.usuarioId, usuarioId),
+            isNull(comunidadBloqueosGraves.levantadoEn),
+          ),
+        )
+        .limit(1),
       this.db.db
         .select({
           personalId: academiaPersonal.id,
@@ -91,6 +102,9 @@ export class AccesoService {
         .innerJoin(academias, eq(academias.id, equipos.academiaId))
         .where(eq(usuariosEquipos.usuarioId, usuarioId)),
     ]);
+
+    // Un bloqueo grave activo corta acceso en todas las academias sin alterar fichas ajenas.
+    if (bloqueoGrave.length > 0) return [];
 
     const personalIdsActivos = filasPersonal
       .filter((p) => p.estado === 'activo')

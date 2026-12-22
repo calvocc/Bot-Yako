@@ -176,6 +176,7 @@ export const tipoAutorizacionAcudienteEnum = pgEnum('tipo_autorizacion_acudiente
   'nombre_en_equipo',
   'acceso_jugador',
   'muro_equipo',
+  'foto_comunidad',
 ]);
 
 /** Canal por el cual interactúa una familia con Yako (mensajería o panel web). */
@@ -276,3 +277,22 @@ export const tipoPublicacionEnum = pgEnum('tipo_publicacion', [
 
 /** Reacciones del muro, sin conteo: 👏 ⚽ 💪 ❤️. */
 export const tipoReaccionEnum = pgEnum('tipo_reaccion', ['aplauso', 'balon', 'fuerza', 'corazon']);
+
+/** Estado de visibilidad y moderación de una foto en Comunidad (Entrega 2). */
+export const estadoFotoEnum = pgEnum('estado_foto', ['visible', 'en_revision', 'retirada']);
+
+/** Estado de resolución de una denuncia sobre una foto de Comunidad. */
+export const estadoDenunciaFotoEnum = pgEnum('estado_denuncia', [
+  'pendiente',
+  'restaurada',
+  'retirada',
+]);
+
+/** Motivos estructurados para denunciar una foto en Comunidad. */
+export const motivoDenunciaFotoEnum = pgEnum('motivo_denuncia_foto', [
+  'inadecuada',
+  'mi_hijo_no_deberia_aparecer',
+  'ofensiva',
+  'caso_grave',
+  'otro',
+]);

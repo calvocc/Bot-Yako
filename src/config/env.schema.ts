@@ -148,6 +148,23 @@ export const envSchema = z
     R2_ACCESS_KEY_ID: z.string().min(1).optional(),
     R2_SECRET_ACCESS_KEY: z.string().min(1).optional(),
     R2_BUCKET: z.string().min(1).optional(),
+
+    /**
+     * Módulo Comunidad — días que se conserva oculta en R2 una foto retirada
+     * como evidencia antes de purgarla automáticamente (editable desde `.env`).
+     */
+    COMUNIDAD_EVIDENCIA_DIAS: z.coerce.number().int().positive().default(90),
+    /** Plazo de retención de evidencia para casos graves (reporte a autoridades). */
+    COMUNIDAD_EVIDENCIA_GRAVE_DIAS: z.coerce.number().int().positive().default(365),
+    /**
+     * Secreto del equipo interno de Yako para operar casos graves de Comunidad
+     * (descartar falsos reportes graves y levantar bloqueos). Sin él devuelve 404.
+     */
+    YAKO_ADMIN_SECRETO: z
+      .string()
+      .min(16, 'YAKO_ADMIN_SECRETO debe tener al menos 16 caracteres')
+      .max(256)
+      .optional(),
   })
   // Si alguien enciende WhatsApp, exigimos la config completa en el arranque
   // en vez de fallar en el primer mensaje entrante.

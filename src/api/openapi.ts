@@ -3096,6 +3096,278 @@ export function documentoOpenApi(): DocumentoOpenApi {
           responses: { '200': { description: 'Solicitud actualizada' } },
         },
       },
+      '/familia/autorizaciones/foto-comunidad': {
+        get: {
+          summary: 'Estado de autorización Ley 1581 para fotos en Comunidad (`foto_comunidad`)',
+          tags: ['Comunidad', 'Familia'],
+          security: SEGURIDAD_SESION,
+          responses: { '200': { description: 'Estado por hijo' } },
+        },
+        put: {
+          summary:
+            'Otorga o revoca `foto_comunidad`; al revocar se ocultan de inmediato las fotos donde aparezca marcado el menor',
+          tags: ['Comunidad', 'Familia'],
+          security: SEGURIDAD_SESION,
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['autorizado'],
+            properties: {
+              personaId: { type: 'string', format: 'uuid' },
+              autorizado: { type: 'boolean' },
+            },
+          }),
+          responses: { '200': { description: 'Estado actualizado' } },
+        },
+      },
+      '/partidos/{partidoId}/fotos': {
+        get: {
+          summary: 'Fotos visibles de un partido en Comunidad y metadatos de subida',
+          tags: ['Comunidad'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('partidoId')],
+          responses: { '200': { description: 'Fotos visibles del partido' } },
+        },
+        post: {
+          summary:
+            'Sube una foto ligada a un partido en curso o cerrado (JPG/PNG/WebP ≤ 5 MB, borra EXIF/GPS en servidor y exige `foto_comunidad`)',
+          tags: ['Comunidad'],
+          security: SEGURIDAD_SESION,
+          parameters: [
+            paramUuid('partidoId'),
+            {
+              name: 'personasIds',
+              in: 'query',
+              required: false,
+              schema: {
+                type: 'string',
+                description: 'UUIDs de menores marcados separados por coma',
+              },
+            },
+            {
+              name: 'jugadorId',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', format: 'uuid' },
+            },
+            {
+              name: 'sinNinos',
+              in: 'query',
+              required: false,
+              schema: {
+                type: 'boolean',
+                description:
+                  'Confirmación explícita de que no aparece ningún menor del equipo (obligatorio si personasIds viene vacío)',
+              },
+            },
+          ],
+          responses: {
+            '201': { description: 'Foto subida' },
+            '400': { description: 'Partido pendiente, imagen inválida o menor sin autorización' },
+            '403': { description: 'Rol sin permiso de subida o suspendido por reincidencia' },
+          },
+        },
+      },
+      '/comunidad/fotos/{fotoId}': {
+        get: {
+          summary:
+            'Entrega autenticada de los bytes de una foto visible de Comunidad desde R2 privado',
+          tags: ['Comunidad'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('fotoId')],
+          responses: {
+            '200': { description: 'Imagen binaria (JPG/PNG/WebP)' },
+            '404': { description: 'Foto no visible, denunciada o con autorización revocada' },
+          },
+        },
+      },
+      '/comunidad/fotos/{fotoId}/reaccion': {
+        put: {
+          summary: 'Pone, cambia o quita (`null`) la reacción de un adulto sobre una foto visible',
+          tags: ['Comunidad'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('fotoId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['tipo'],
+            properties: {
+              tipo: {
+                type: ['string', 'null'],
+                enum: ['aplauso', 'balon', 'fuerza', 'corazon', null],
+              },
+            },
+          }),
+          responses: { '200': { description: 'Reacción guardada' } },
+        },
+      },
+      '/comunidad/fotos/{fotoId}/denunciar': {
+        post: {
+          summary: 'Denuncia una foto de Comunidad y la oculta de inmediato para todos',
+          tags: ['Comunidad'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('fotoId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['motivo'],
+            properties: {
+              motivo: {
+                type: 'string',
+                enum: [
+                  'inadecuada',
+                  'mi_hijo_no_deberia_aparecer',
+                  'ofensiva',
+                  'caso_grave',
+                  'otro',
+                ],
+              },
+              detalle: { type: 'string', maxLength: 500 },
+            },
+          }),
+          responses: { '201': { description: 'Denuncia registrada y foto ocultada' } },
+        },
+      },
+      '/academias/{academiaId}/comunidad/denuncias': {
+        get: {
+          summary: 'Lista denuncias de fotos de Comunidad para moderación de la academia',
+          tags: ['Comunidad'],
+          security: SEGURIDAD_SESION,
+          parameters: [
+            paramUuid('academiaId'),
+            {
+              name: 'estado',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', enum: ['pendiente', 'restaurada', 'retirada'] },
+            },
+          ],
+          responses: { '200': { description: 'Denuncias de la academia' } },
+        },
+      },
+      '/academias/{academiaId}/comunidad/denuncias/{denunciaId}/foto': {
+        get: {
+          summary:
+            'Entrega la foto denunciada o evidencia retenida exclusivamente para la academia',
+          tags: ['Comunidad'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('denunciaId')],
+          responses: { '200': { description: 'Imagen binaria en revisión o evidencia' } },
+        },
+      },
+      '/academias/{academiaId}/comunidad/denuncias/{denunciaId}': {
+        patch: {
+          summary: 'Resuelve una denuncia de foto (restaurar, retirar o escalar caso grave)',
+          tags: ['Comunidad'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('denunciaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['accion'],
+            properties: {
+              accion: { type: 'string', enum: ['restaurar', 'retirar', 'escalar_caso_grave'] },
+              nota: { type: 'string', maxLength: 500 },
+            },
+          }),
+          responses: { '200': { description: 'Denuncia resuelta y reincidencia actualizada' } },
+        },
+      },
+      '/yako/comunidad/casos-graves': {
+        get: {
+          summary:
+            'Operación interna Yako: lista denuncias de caso grave y bloqueos activos (incluye `bloqueoId`)',
+          tags: ['Comunidad'],
+          responses: {
+            '200': { description: 'Listado de casos graves y bloqueos activos' },
+            '401': { description: 'Secreto interno de Yako inválido o ausente' },
+          },
+        },
+      },
+      '/yako/comunidad/denuncias/{denunciaId}/descartar-grave': {
+        post: {
+          summary:
+            'Operación interna Yako: descarta un reporte `caso_grave` erróneo y restaura la foto si no hay otras pendientes',
+          tags: ['Comunidad'],
+          parameters: [paramUuid('denunciaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            properties: {
+              nota: { type: 'string', maxLength: 500 },
+            },
+          }),
+          responses: { '200': { description: 'Caso grave descartado' } },
+        },
+      },
+      '/yako/comunidad/bloqueos/{bloqueoId}/levantar': {
+        post: {
+          summary:
+            'Operación interna Yako: levanta un bloqueo grave y restaura únicamente la ficha de personal suspendida por ese bloqueo',
+          tags: ['Comunidad'],
+          parameters: [paramUuid('bloqueoId')],
+          responses: { '200': { description: 'Bloqueo levantado' } },
+        },
+      },
+      '/jugador/partidos/{partidoId}/fotos': {
+        get: {
+          summary: 'Fotos visibles de un partido del equipo en la vista del jugador',
+          tags: ['Jugador', 'Comunidad'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('partidoId')],
+          responses: { '200': { description: 'Fotos visibles del partido' } },
+        },
+      },
+      '/jugador/fotos/{fotoId}': {
+        get: {
+          summary: 'Entrega autenticada de una foto visible de Comunidad para la vista del jugador',
+          tags: ['Jugador', 'Comunidad'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('fotoId')],
+          responses: { '200': { description: 'Imagen binaria' } },
+        },
+      },
+      '/jugador/fotos/{fotoId}/reaccion': {
+        put: {
+          summary: 'Pone, cambia o quita (`null`) la reacción del niño sobre una foto de su equipo',
+          tags: ['Jugador', 'Comunidad'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('fotoId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['tipo'],
+            properties: {
+              tipo: {
+                type: ['string', 'null'],
+                enum: ['aplauso', 'balon', 'fuerza', 'corazon', null],
+              },
+            },
+          }),
+          responses: { '200': { description: 'Reacción guardada' } },
+        },
+      },
+      '/jugador/fotos/{fotoId}/denunciar': {
+        post: {
+          summary:
+            'Denuncia una foto de su equipo desde la vista del jugador (se oculta al instante)',
+          tags: ['Jugador', 'Comunidad'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('fotoId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['motivo'],
+            properties: {
+              motivo: {
+                type: 'string',
+                enum: [
+                  'inadecuada',
+                  'mi_hijo_no_deberia_aparecer',
+                  'ofensiva',
+                  'caso_grave',
+                  'otro',
+                ],
+              },
+              detalle: { type: 'string', maxLength: 500 },
+            },
+          }),
+          responses: { '201': { description: 'Denuncia registrada y foto ocultada' } },
+        },
+      },
       '/openapi.json': {
         get: {
           summary: 'Documento OpenAPI 3.1 de la API del panel',

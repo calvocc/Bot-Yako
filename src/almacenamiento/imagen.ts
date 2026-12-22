@@ -72,6 +72,15 @@ export function construirClaveFotoMenor(
   return `fotos-menores/${academiaId}/${personaId}/${randomUUID()}.${extension}`;
 }
 
+/** Construye una clave única y aislada por academia y partido para fotos de Comunidad. */
+export function construirClaveFotoComunidad(
+  academiaId: string,
+  partidoId: string,
+  extension: FormatoImagenSoportado['extension'],
+): string {
+  return `comunidad/${academiaId}/partidos/${partidoId}/${randomUUID()}.${extension}`;
+}
+
 export function esFotoR2(valor: string | null | undefined): valor is string {
   return typeof valor === 'string' && valor.startsWith(PREFIJO_FOTO_R2);
 }

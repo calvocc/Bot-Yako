@@ -98,9 +98,13 @@ export class R2Service {
     }
   }
 
-  /** Elimina un objeto en R2 de forma best-effort (nunca bloquea revocatorias ni anonimización). */
-  async eliminar(clave: string): Promise<void> {
-    if (!this.cliente || !this.bucket) return;
+  /**
+   * Elimina un objeto en R2 de forma best-effort (nunca lanza excepciones).
+   * Devuelve `true` solo si R2 estaba activo y confirmó la eliminación, para
+   * que tareas como la purga diaria puedan reintentar si hubo fallo transitorio.
+   */
+  async eliminar(clave: string): Promise<boolean> {
+    if (!this.cliente || !this.bucket) return false;
 
     try {
       await this.cliente.send(
@@ -109,10 +113,12 @@ export class R2Service {
           Key: clave,
         }),
       );
+      return true;
     } catch (error) {
       this.logger.warn(
         `No se pudo eliminar objeto R2 ${clave}: ${error instanceof Error ? error.message : String(error)}`,
       );
+      return false;
     }
   }
 }

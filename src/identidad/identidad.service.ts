@@ -1,9 +1,9 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import type { MensajeEntrante } from '../channels/channel.types';
 import { CacheRapidaService } from '../core/cache/cache-rapida.service';
 import { DbService } from '../db/db.service';
-import { identidadesUsuario, usuarios } from '../db/schema';
+import { comunidadBloqueosGraves, identidadesUsuario, usuarios } from '../db/schema';
 
 const TTL_IDENTIDAD_SEGUNDOS = 15 * 60;
 
@@ -48,6 +48,21 @@ export class IdentidadService {
   /** Nombre en caché (0 ms), si ya se resolvió este usuario recientemente. */
   nombreEnCache(usuarioId: string): string | null {
     return this.cache?.leerLocal<string>(this.claveNombre(usuarioId)) ?? null;
+  }
+
+  /** Indica si el usuario tiene un bloqueo grave activo en Comunidad (bloquea el bot). */
+  async estaBloqueadoGrave(usuarioId: string): Promise<boolean> {
+    const [fila] = await this.db.db
+      .select({ id: comunidadBloqueosGraves.id })
+      .from(comunidadBloqueosGraves)
+      .where(
+        and(
+          eq(comunidadBloqueosGraves.usuarioId, usuarioId),
+          isNull(comunidadBloqueosGraves.levantadoEn),
+        ),
+      )
+      .limit(1);
+    return Boolean(fila);
   }
 
   /** Devuelve el id de usuario para este mensaje, creándolo si hace falta. */

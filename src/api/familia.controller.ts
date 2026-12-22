@@ -295,6 +295,33 @@ export class FamiliaController {
     return { hijos };
   }
 
+  /** Estado de autorización Ley 1581 para fotos en Comunidad (`foto_comunidad`). */
+  @Get('autorizaciones/foto-comunidad')
+  async estadoAutorizacionFotoComunidad(@Sesion() sesion: SesionActiva) {
+    return {
+      hijos: await this.autorizaciones.estadoParaUsuario(padre(sesion), 'foto_comunidad'),
+    };
+  }
+
+  /**
+   * Otorga o revoca `foto_comunidad`. Al revocar, las fotos donde aparezca
+   * marcado el menor se ocultan de inmediato en todas las vistas.
+   */
+  @Put('autorizaciones/foto-comunidad')
+  async actualizarAutorizacionFotoComunidad(
+    @Sesion() sesion: SesionActiva,
+    @Body() cuerpo: ActualizarAutorizacionFamiliaDto,
+  ) {
+    const hijos = await this.autorizaciones.actualizarParaUsuario({
+      usuarioId: padre(sesion),
+      personaId: cuerpo.personaId,
+      autorizado: cuerpo.autorizado,
+      canal: 'panel',
+      tipo: 'foto_comunidad',
+    });
+    return { hijos };
+  }
+
   @Get('preguntas')
   async preguntasPendientes(@Sesion() sesion: SesionActiva) {
     const res = await this.encuestas.pendientesParaUsuario(padre(sesion));
