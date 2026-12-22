@@ -1,7 +1,7 @@
 # Yako — Módulo Comunidad (red social de la academia)
 
 > Primera versión: diciembre de 2026. **Ajustada el 22 de diciembre de 2026** contra lo que Yako ya tiene construido, con las decisiones del usuario (sección 15).
-> Estado: entrega 1 en producción. Las demás, planeadas. Las entregas están en la sección 12 y en [`yako-saas-plan.md`](yako-saas-plan.md), sección 3n.
+> Estado: entregas 1 y 2 en producción. Las demás, planeadas. Las entregas están en la sección 12 y en [`yako-saas-plan.md`](yako-saas-plan.md), sección 3n.
 > Relacionado con: [`yako-saas-producto.md`](yako-saas-producto.md) y `yako-ia-vision.md` (este último no está en el repositorio).
 
 ---
@@ -118,7 +118,7 @@ El muro arranca con lo que ya está registrado, **sin enviar avisos**. Solo se c
 
 - **Toda foto pertenece a un partido.** No se puede subir una foto suelta.
 - Solo se permite en partidos en curso o cerrados.
-- **Siempre se muestra quién la subió** y cuándo.
+- **Siempre se muestra quién la subió** y cuándo. Ante otras familias y niños sale «Familia de Mateo S.»; el nombre del adulto solo lo ve el cuerpo técnico.
 - La foto queda en tres lugares:
   1. En el **partido**, donde se encuentran todas sus fotos.
   2. En el **muro del equipo**, dentro de la publicación del partido.
@@ -138,12 +138,13 @@ Perfil del equipo → Partidos → partido → pestaña **Fotos**. En la lista, 
 - La autorización de la foto de perfil que ya existe **no sirve para esto**: solo cubre la ficha privada.
 - Quien sube marca qué niños del equipo aparecen. Si alguno no tiene autorización, no se puede publicar.
 - Si una familia la quita después, las fotos donde su hijo está marcado se ocultan de inmediato.
+- **También hace falta la autorización del muro.** Con el muro apagado, los demás no ven las fotos del niño, pero él y su familia siguen viendo las suyas.
 - Se pide encuadrar al equipo propio: **los niños del equipo rival no han dado autorización**. Punto para revisar con el abogado.
-- **El servidor borra siempre los datos ocultos** de la foto (ubicación GPS y dispositivo). Hoy eso solo pasa cuando el navegador recomprime la imagen: una foto pequeña sube intacta.
+- **El servidor borra siempre los datos ocultos** de la foto (ubicación GPS y dispositivo). Lo hace la API al recibirla, sin depender del navegador.
 
 ### 4.4 Denuncias
 
-1. Cualquiera toca **Denunciar** y elige un motivo: inadecuada, mi hijo no debería aparecer, ofensiva, otro.
+1. Cualquiera toca **Denunciar** y elige un motivo: inadecuada, mi hijo no debería aparecer, ofensiva, caso grave, otro.
 2. La foto **se oculta de inmediato** para todos mientras se revisa.
 3. La academia recibe el aviso, con la foto, el motivo y quién la subió.
 4. Decide: restaurarla o retirarla.
@@ -152,7 +153,7 @@ Perfil del equipo → Partidos → partido → pestaña **Fotos**. En la lista, 
 - **Reincidencia:** primera vez, llamado de atención; segunda, 30 días sin subir fotos; tercera, pierde el permiso.
 - Quien subió la foto **no ve quién la denunció**; la academia sí.
 - La foto retirada se conserva oculta como evidencia por un tiempo definido, no se borra al instante.
-- **Caso grave** (contenido sexual o que ponga en riesgo a un menor): se bloquea la cuenta, se avisa a Yako y se reporta a las autoridades. No lo resuelve solo la academia.
+- **Caso grave** (contenido sexual o que ponga en riesgo a un menor): se bloquea la cuenta, se avisa a Yako y se reporta a las autoridades. No lo resuelve solo la academia: puede confirmarlo o retirar la foto sin bloquear, pero descartarlo o levantar el bloqueo solo lo hace Yako.
 
 ---
 
@@ -239,7 +240,7 @@ Revisado contra el esquema real (`src/db/schema/`). Rige la regla de la sección
 - Dos columnas que admiten nulo en `autorizaciones_acudiente`: `registrada_por` (quién de la academia la registró) y `firmada_por` (el acudiente que firmó en papel).
 - El «no» de la familia también se guarda, como un permiso ya revocado, para que la academia no lo pueda pisar.
 
-**Tablas nuevas** (las de la entrega 1 ya están, en la migración `0053_comunidad_muro`; las demás se cierran al construir cada entrega)
+**Tablas nuevas** (las de las entregas 1 y 2 ya están, en las migraciones `0053_comunidad_muro` y `0055_comunidad_fotos`; las demás se cierran al construir cada entrega)
 
 ```sql
 -- Entrega 1
@@ -279,7 +280,7 @@ create table reacciones (
   unique (publicacion_id, persona_id)
 );
 
--- Entrega 2
+-- Entrega 2 (resumen; lo exacto está en src/db/schema, junto con comunidad_bloqueos_graves)
 create type estado_foto     as enum ('visible', 'en_revision', 'retirada');
 create type estado_denuncia as enum ('pendiente', 'restaurada', 'retirada');
 
@@ -360,7 +361,7 @@ create table familiares_invitados (
 - Ley 1581 de 2012 y Decreto 769 de 2026 (entornos digitales para niños y adolescentes): privacidad por defecto, control parental, verificación de edad, canal de quejas y evitar diseños que generen uso compulsivo. **El contenido del decreto está por verificar con el abogado.**
 - El muro va en orden cronológico, sin algoritmo que busque retener.
 - **Para el abogado:** autorización para aparecer en el muro, incluidos faltas, tarjetas y autogoles de un menor a la vista de otras familias; si vale la que registra la academia en la matrícula; si se puede condicionar ver el muro a autorizar que el niño aparezca (la autorización debe ser libre); ingreso de los niños que ya está desarrollado; autorización de imagen; niños del equipo rival; acceso de invitados; tiempo de conservación de fotos retiradas y suscripción premium.
-- El texto de `/privacidad` del panel ya explica el muro (entrega 1). El de las fotos cambia en la entrega 2.
+- El texto de `/privacidad` del panel ya explica el muro (entrega 1). También el de las fotos y las denuncias (entrega 2).
 
 ---
 
@@ -437,4 +438,4 @@ Equipo 2015 Azul, 4 a 6 semanas.
 **Por confirmar**
 
 1. Qué se ve mientras un partido está reabierto (sección 3.3). Se define en el diseño de la entrega 1.
-2. Cuánto tiempo se conserva una foto retirada. Se define con el abogado.
+2. Cuánto tiempo se conserva una foto retirada. Mientras lo define el abogado son 90 días, y 365 en casos graves.
