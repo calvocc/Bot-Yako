@@ -44,6 +44,7 @@ import {
   calcularNivel,
   claveNivel,
   entrenamientosQueFaltan,
+  partidosQueFaltan,
   NIVELES,
   nombreNivel,
   puntosPosibles,
@@ -691,16 +692,28 @@ export class InsigniasService {
       minutos: Math.min(duracion.get(p.id) ?? 0, minutosReglamentarios(p)),
     }));
 
-    const faltantes = entrenamientosQueFaltan({
+    const fechasEntrenamiento = asistencia.map((a) => a.fecha);
+    const porJugar = partidosQueFaltan({
       hoy,
       fin,
       diasSemana,
-      fechasHechas: asistencia.map((a) => a.fecha),
+      fechasEntrenamiento,
+      fechasPartido: cerrados.map((p) => p.fecha),
+      programados: programados.length,
     });
+    // A un equipo que solo juega no se le suponen entrenamientos.
+    const faltantes =
+      porJugar === null
+        ? entrenamientosQueFaltan({ hoy, fin, diasSemana, fechasHechas: fechasEntrenamiento })
+        : [];
     // Un equipo que carga sin reloj nunca suma minutos: tampoco se le exigen.
     const usaReloj =
       cerrados.length === 0 || cerrados.filter((p) => p.minutos > 0).length * 2 >= cerrados.length;
-    const minutosFuturos = programados.map((p) => (usaReloj ? p.tiempos * p.minutos : 0));
+    const ultimo = [...datos.partidos].sort((a, b) => a.fecha.localeCompare(b.fecha)).at(-1);
+    const minutosFuturos = [
+      ...programados.map((p) => p.tiempos * p.minutos),
+      ...Array<number>(porJugar ?? 0).fill(ultimo ? minutosReglamentarios(ultimo) : 0),
+    ].map((minutos) => (usaReloj ? minutos : 0));
 
     const calcularFila = (
       jugador: (typeof activos)[number],

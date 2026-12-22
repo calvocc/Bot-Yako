@@ -527,18 +527,16 @@ El director decide cuánto suma cada cosa en su academia. Estos son los valores 
 
 ### Umbrales relativos
 
-Cada nivel pide un porcentaje de los **puntos posibles**: lo que sumaría un niño que no falta nunca, con rachas y meses perfectos, y que juega todos los partidos completos y sin tarjetas. Así una categoría que entrena 2 veces por semana no queda en desventaja frente a una que entrena 4.
+Cada nivel pide un porcentaje de los **puntos posibles**: lo que sumaría un niño que no falta nunca, con rachas y meses perfectos, que juega todos los partidos completos y sin tarjetas, y que llega al tope de las acciones. Así una categoría que entrena 2 veces por semana no queda en desventaja frente a una que entrena 4.
 
-| Nivel    | Umbral | Sin contar goles, equivale a ir a… |
-| -------- | ------ | ---------------------------------- |
-| Talento  | 15 %   | 1 de cada 4 entrenamientos         |
-| Crack    | 35 %   | la mitad                           |
-| Estrella | 55 %   | 7 de cada 10                       |
-| Leyenda  | 75 %   | casi 9 de cada 10                  |
+Los umbrales de Yako son Talento 15 %, Crack 35 %, Estrella 55 % y Leyenda 75 %.
 
+- **Las acciones entran en el máximo (desde la migración `0051`):** al máximo de los partidos se le suma lo que las acciones pueden aportar sobre ellos (con el tope en 30 %, 30/70). Los entrenamientos no aumentan las jugadas que se piden. Antes sumaban sin estar en el máximo, y en un equipo que solo jugaba partidos 8 de 19 niños ya eran Leyenda. A un equipo que solo juega, no faltar nunca le da el 70 % (Estrella con los umbrales de Yako); Leyenda pide también jugadas. Si ninguna acción da puntos, no se exigen.
+- **Los niveles guardados de 2026 se rehacen** con esta fórmula, por decisión del usuario: la migración `0051` los borra y se calculan de nuevo. Es la única excepción a «nadie baja»; partidos, eventos y jugadores no se tocan.
+- **Un equipo que solo juega** (sin reglas ni entrenamientos y con un mes de partidos) se mide con los partidos que faltan a su ritmo, no con entrenamientos supuestos.
 - **Por qué no 20 / 45 / 70 / 90 %:** el primer plan no contaba las rachas entre los puntos posibles. Al simularlo, con 70 % de asistencia ya se llegaba a Leyenda.
 - **Lo que falta del año** sale de las reglas de entrenamiento activas y los partidos programados. Sin reglas, o si el equipo entrena menos de lo que dicen, se usa el ritmo que lleva. Sin reglas y con menos de un mes de historia, 2 por semana.
-- **Quien entra a mitad de año** se mide desde su primer entrenamiento o partido, con un piso de 300 puntos posibles (a la escala de los valores de la academia) para que un par de entrenamientos en diciembre no den Leyenda.
+- **Quien entra a mitad de año** se mide desde su primer entrenamiento o partido, con un piso de 300 puntos sin contar las acciones (a la escala de los valores de la academia) para que un par de entrenamientos en diciembre no den Leyenda.
 - **Nadie baja** de un nivel ya ganado en la temporada, tampoco si cambia de equipo o se unen dos fichas suyas. Las insignias sueltas sí siguen a los datos: si se corrige un partido, se corrigen.
 - **Niño en dos equipos:** un nivel por equipo; su ficha muestra primero el más alto.
 - Los porcentajes se cambian por academia.

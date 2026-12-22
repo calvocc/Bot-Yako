@@ -1,5 +1,5 @@
 import { sumarDias } from '../partidos/fechas';
-import { contarRachas, mesesPerfectos, puntosCompromiso, puntosPartido } from './puntos';
+import { ACCIONES, contarRachas, mesesPerfectos, puntosCompromiso, puntosPartido } from './puntos';
 import { VALORES_YAKO, type Valores } from './valores';
 
 /**
@@ -58,7 +58,8 @@ export function minimoPosible(v: Valores): number {
 
 /**
  * Lo que sumaría un niño que no falta nunca, juega todos los partidos
- * completos y no ve tarjetas. Sin acciones ni notas: esas ayudan, no se exigen.
+ * completos, no ve tarjetas y llega en ellos al tope de las acciones. Sin las acciones
+ * en el máximo, quien juega siempre pasaba del 100 %.
  */
 export function puntosPosibles(
   fechasEntrenamiento: readonly string[],
@@ -74,7 +75,14 @@ export function puntosPosibles(
   );
   const partidos = minutosPorPartido.reduce((total, min) => total + puntosPartido(v, min, true), 0);
 
-  return Math.max(minimoPosible(v), compromiso + partidos);
+  const hayAcciones = v.nota > 0 || ACCIONES.some((accion) => v[accion] > 0);
+
+  // El tope, solo sobre los partidos: entrenar más no puede exigir más jugadas.
+  const acciones = hayAcciones
+    ? Math.round((partidos * v.topeAcciones) / (100 - v.topeAcciones))
+    : 0;
+
+  return Math.max(minimoPosible(v), compromiso + partidos) + acciones;
 }
 
 /** Entrenamientos por semana que se suponen cuando no hay regla ni historia. */
@@ -116,7 +124,31 @@ export function entrenamientosQueFaltan(entrada: {
   }
 }
 
-/** Entrenamientos por semana que lleva el equipo; `null` con menos de un mes de historia. */
+/**
+ * Partidos que faltan sin programar, al ritmo que lleva un equipo que no
+ * entrena. `null` si entrena, tiene regla o aún no hay un mes de partidos: ahí
+ * lo que falta del año sale de los entrenamientos.
+ */
+export function partidosQueFaltan(entrada: {
+  hoy: string;
+  fin: string;
+  diasSemana: readonly number[];
+  fechasEntrenamiento: readonly string[];
+  fechasPartido: readonly string[];
+  programados: number;
+}): number | null {
+  const { hoy, fin, diasSemana, fechasEntrenamiento, fechasPartido, programados } = entrada;
+  if (diasSemana.length > 0 || fechasEntrenamiento.length > 0) return null;
+
+  const ritmo = ritmoSemanal(hoy, fechasPartido);
+  if (ritmo === null) return null;
+
+  const semanas = Math.max(0, Date.parse(fin) - Date.parse(hoy)) / (7 * 24 * 60 * 60 * 1000);
+
+  return Math.max(0, Math.round(ritmo * semanas) - programados);
+}
+
+/** Veces por semana que entrena (o juega) el equipo; `null` con menos de un mes de historia. */
 function ritmoSemanal(hoy: string, fechas: readonly string[]): number | null {
   const [primera] = [...fechas].sort();
   if (!primera) return null;

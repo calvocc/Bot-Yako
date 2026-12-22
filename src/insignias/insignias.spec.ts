@@ -5,6 +5,7 @@ import {
   MINIMO_POSIBLE,
   minimoPosible,
   nombreNivel,
+  partidosQueFaltan,
   puntosPosibles,
   UMBRALES_POR_DEFECTO,
   umbralesValidos,
@@ -130,10 +131,50 @@ describe('niveles', () => {
     ['2 entrenamientos por semana', [2, 4]],
     ['4 entrenamientos por semana', [1, 2, 4, 5]],
   ])('la constancia manda igual con %s', (_nombre, dias) => {
-    expect(nivelCon(dias, 90, 20, sinGoles(18))).toBe(5);
-    expect(nivelCon(dias, 75, 20, sinGoles(15))).toBe(4);
-    expect(nivelCon(dias, 55, 20, sinGoles(11))).toBe(3);
-    expect(nivelCon(dias, 30, 20, sinGoles(6))).toBe(2);
+    // Con un par de jugadas por partido, que ya cuentan en el máximo.
+    const jugados = (n: number) => Array.from({ length: n }, () => partido({ rechazos: 2 }));
+
+    expect(nivelCon(dias, 90, 20, jugados(18))).toBe(5);
+    expect(nivelCon(dias, 75, 20, jugados(15))).toBe(4);
+    expect(nivelCon(dias, 55, 20, jugados(11))).toBe(3);
+    expect(nivelCon(dias, 30, 20, jugados(6))).toBe(2);
+  });
+
+  it('el máximo incluye las acciones: solo jugar siempre no da Leyenda', () => {
+    const conAcciones = Array.from({ length: 20 }, () => partido({ rechazos: 5 }));
+    const temporada = Array<number>(20).fill(60);
+    const nivel = (jugados: PartidoJugado[]) =>
+      calcularNivel(
+        calcularPuntos([], jugados, HOY_MES, Y).total,
+        puntosPosibles([], temporada, Y),
+        UMBRALES_POR_DEFECTO,
+      ).nivel;
+
+    // 20 partidos de 32 puntos son el 70 % del máximo.
+    expect(puntosPosibles([], temporada, Y)).toBe(Math.round(640 / 0.7));
+    expect(nivel(sinGoles(20))).toBe(4);
+    expect(nivel(conAcciones)).toBe(5);
+    expect(puntosPosibles([], temporada, { ...Y, topeAcciones: 0 })).toBe(640);
+  });
+
+  it('a quien solo juega se le proyectan partidos, no entrenamientos', () => {
+    const base = {
+      hoy: '2026-06-30',
+      fin: '2026-12-31',
+      diasSemana: [],
+      fechasEntrenamiento: [],
+      fechasPartido: fechasDe([6], '2026-03-01').filter((f) => f <= '2026-06-30'),
+      programados: 2,
+    };
+    const faltan = partidosQueFaltan(base) ?? 0;
+
+    expect(faltan).toBeGreaterThanOrEqual(22);
+    expect(faltan).toBeLessThanOrEqual(26);
+    expect(partidosQueFaltan({ ...base, programados: 99 })).toBe(0);
+    expect(partidosQueFaltan({ ...base, hoy: '2027-01-05' })).toBe(0);
+    expect(partidosQueFaltan({ ...base, diasSemana: [2] })).toBeNull();
+    expect(partidosQueFaltan({ ...base, fechasEntrenamiento: ['2026-04-01'] })).toBeNull();
+    expect(partidosQueFaltan({ ...base, fechasPartido: ['2026-06-27'] })).toBeNull();
   });
 
   it('un goleador que va a la mitad no pasa de Crack', () => {
