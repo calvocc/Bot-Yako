@@ -13,6 +13,7 @@ import { DbModule } from '../src/db/db.module';
 import { DbService } from '../src/db/db.service';
 import {
   acudientesContacto,
+  configuracionInsignias,
   entrenamientoPresentes,
   entrenamientos,
   insigniasLogros,
@@ -26,6 +27,7 @@ import { EventosService } from '../src/eventos/eventos.service';
 import { IdentidadModule } from '../src/identidad/identidad.module';
 import { MembresiasService } from '../src/identidad/membresias.service';
 import { InsigniasService } from '../src/insignias/insignias.service';
+import { VALORES_YAKO } from '../src/insignias/valores';
 import { JugadoresService } from '../src/jugadores/jugadores.service';
 import { hoyLocal, sumarDias } from '../src/partidos/fechas';
 import { PartidosService } from '../src/partidos/partidos.service';
@@ -188,7 +190,7 @@ describe('Niveles e insignias (e2e)', () => {
     await app?.close();
   });
 
-  it('con 90 % de asistencia y sin goles llega a Diamante; recalcular no duplica', async () => {
+  it('con 90 % de asistencia y sin goles llega a Leyenda; recalcular no duplica', async () => {
     // Todo 2025: Tomás falta 1 de cada 10; Mateo solo va al último tercio del año.
     await entrenar('2025-01-04', 100, (i) => [
       ...(i % 10 === 9 ? [] : [constante]),
@@ -237,7 +239,7 @@ describe('Niveles e insignias (e2e)', () => {
     const cierre = await partidosSvc.cerrar(partido.id, adminId, { propio: 3, rival: 0 });
     expect(cierre).toMatchObject({ tipo: 'cerrado' });
     expect(cierre.tipo === 'cerrado' && cierre.avisos).toEqual([
-      expect.stringMatching(/^🏅 Subió de nivel: Mateo Suárez \((Oro|Platino)\)$/),
+      expect.stringMatching(/^🏅 Subió de nivel: Mateo Suárez \((Crack|Estrella)\)$/),
     ]);
     expect(await insignias.recalcularEquipo(equipoId, PASADA)).toEqual([]);
 
@@ -334,8 +336,136 @@ describe('Niveles e insignias (e2e)', () => {
       configuracion: {
         rankingActivo: true,
         umbrales: { plata: 15, oro: 35, platino: 55, diamante: 75 },
+        puntos: VALORES_YAKO,
       },
     });
+  });
+
+  it('los puntos: solo el director los cambia y los prueba, y probar no guarda', async () => {
+    const ruta = `/academias/${academiaId}/insignias/config`;
+    const simular = (token: string, cuerpo: object) =>
+      request(servidor())
+        .post(`/api/v1${ruta}/simular`)
+        .set('Authorization', `Bearer ${token}`)
+        .send(cuerpo);
+    const guardado = async () =>
+      (
+        await db.db
+          .select({ puntos: configuracionInsignias.puntos })
+          .from(configuracionInsignias)
+          .where(eq(configuracionInsignias.academiaId, academiaId))
+      )[0].puntos;
+    const puntos = { ...VALORES_YAKO, rechazo: 9, nota: 5 };
+
+    await enviar('patch', ruta, tokenProfe, { puntos }).expect(403);
+    await simular(tokenProfe, { puntos }).expect(403);
+    await simular(tokenPadre, { puntos }).expect(403);
+    await enviar('patch', ruta, tokenAdmin, { puntos: { rechazo: 9 } }).expect(400);
+    await enviar('patch', ruta, tokenAdmin, { puntos: { ...puntos, gol: 500 } }).expect(400);
+    await simular(tokenAdmin, { puntos: { ...puntos, inventado: 1 } }).expect(400);
+
+    await simular(tokenAdmin, { puntos }).expect(200);
+    expect(await guardado()).toBeNull();
+
+    const r = await enviar('patch', ruta, tokenAdmin, { puntos }).expect(200);
+    expect(r.body).toMatchObject({ configuracion: { puntos } });
+    expect(await guardado()).toEqual(puntos);
+    // Cambiar otra cosa no toca los puntos, y otra academia sigue con los suyos.
+    await enviar('patch', ruta, tokenAdmin, { rankingActivo: true }).expect(200);
+    expect((await insignias.configuracion(academiaId)).puntos).toEqual(puntos);
+    const otra = await app.get(AcademiasService).crear('Academia Vecina INS');
+    expect((await insignias.configuracion(otra.id)).puntos).toEqual(VALORES_YAKO);
+    await db.db.execute(sql`delete from academias where id = ${otra.id}`);
+
+    // Volver a los de Yako no deja una copia guardada.
+    await enviar('patch', ruta, tokenAdmin, { puntos: VALORES_YAKO }).expect(200);
+    expect(await guardado()).toBeNull();
+  });
+
+  it('las acciones de defensa suman, y simular dice cuántos suben sin bajar a nadie', async () => {
+    const jugadoresSvc = app.get(JugadoresService);
+    const partidosSvc = app.get(PartidosService);
+    const defensas = await app
+      .get(EquiposService)
+      .crear(academiaId, 'Sub-9', { cantidadTiempos: 2, minutosPorTiempo: 25 }, adminId);
+    const defensa = await jugadoresSvc.crear(defensas.id, 'Emilio Gómez', 4);
+    const partido = await partidosSvc.crear({
+      equipoId: defensas.id,
+      rival: 'Pumas',
+      fecha: '2025-12-14',
+      formato: { cantidadTiempos: 2, minutosPorTiempo: 25 },
+      creadoPor: adminId,
+    });
+    await app.get(TiemposService).iniciarEnVivo(partido.id, adminId, [defensa.id]);
+    for (const tipo of ['recuperacion', 'rechazo', 'rechazo'] as const) {
+      await app.get(EventosService).registrar({
+        partidoId: partido.id,
+        tipo,
+        equipoOrigen: 'propio',
+        jugadorId: defensa.id,
+        reportadoPor: adminId,
+        forzar: true,
+      });
+    }
+    await partidosSvc.cerrar(partido.id, adminId, { propio: 0, rival: 4 });
+    const suyos = async () => {
+      const r = await insignias.nivelesParaStaff(defensas.id, FIN_PASADA);
+      return r.filas[0].progreso;
+    };
+
+    expect((await suyos())?.puntos.acciones).toMatchObject({ recuperacion: 1, rechazo: 2 });
+    expect((await suyos())?.puntos.rendimiento).toBeGreaterThan(0);
+
+    const generoso = { ...VALORES_YAKO, rechazo: 100, topeAcciones: 60 };
+    const igual = await insignias.simular(academiaId, {}, FIN_PASADA);
+    expect(igual.suben).toBe(0);
+    expect(igual.niveles.map((n) => n.nuevo)).toEqual(igual.niveles.map((n) => n.hoy));
+    expect(igual.niveles.reduce((t, n) => t + n.hoy, 0)).toBe(igual.ninos);
+
+    const antes = await suyos();
+    const nadie = await insignias.simular(
+      academiaId,
+      { umbrales: { plata: 97, oro: 98, platino: 99, diamante: 100 } },
+      FIN_PASADA,
+    );
+    expect(nadie.niveles).toEqual(igual.niveles);
+    const sim = await insignias.simular(
+      academiaId,
+      { puntos: generoso, umbrales: { plata: 1, oro: 2, platino: 3, diamante: 4 } },
+      FIN_PASADA,
+    );
+    expect(sim.suben).toBeGreaterThan(0);
+    expect(await suyos()).toEqual(antes);
+  });
+
+  it('cambiar los puntos guarda primero lo ganado: nadie baja', async () => {
+    const hoy = hoyLocal();
+    const temporada = Number(hoy.slice(0, 4));
+    const equipo = await app
+      .get(EquiposService)
+      .crear(academiaId, 'Sub-7', { cantidadTiempos: 2, minutosPorTiempo: 20 }, adminId);
+    const nino = await app.get(JugadoresService).crear(equipo.id, 'Luis Peña', 3);
+    await entrenar(`${temporada}-01-01`, 1, () => [nino.id], equipo.id);
+    await db.db.insert(insigniasNiveles).values({ jugadorId: nino.id, temporada, nivel: 1 });
+    const ruta = `/academias/${academiaId}/insignias/config`;
+    // Umbrales al mínimo: con un entrenamiento ya tiene un nivel sin guardar.
+    await enviar('patch', ruta, tokenAdmin, {
+      umbrales: { plata: 1, oro: 98, platino: 99, diamante: 100 },
+    }).expect(200);
+    const nivel = async () =>
+      (await insignias.nivelesParaStaff(equipo.id)).filas[0].progreso?.numero ?? 0;
+    const antes = await nivel();
+
+    await enviar('patch', ruta, tokenAdmin, {
+      puntos: { ...VALORES_YAKO, entrenamiento: 0, racha: 0, mesPerfecto: 0, jugar: 100 },
+    }).expect(200);
+    expect(await nivel()).toBe(antes);
+    expect(Math.max(...(await nivelesDe(nino.id)))).toBe(antes);
+
+    await enviar('patch', ruta, tokenAdmin, {
+      puntos: VALORES_YAKO,
+      umbrales: { plata: 15, oro: 35, platino: 55, diamante: 75 },
+    }).expect(200);
   });
 
   it('en enero cuenta el mes perfecto de diciembre, y cambiar de equipo no baja', async () => {
@@ -407,7 +537,7 @@ describe('Niveles e insignias (e2e)', () => {
     expect(filas.find((f) => f.jugadorId === suplente.id)?.progreso).toBeNull();
   });
 
-  it('guardar la asistencia de hoy arranca la temporada en Bronce, con historial', async () => {
+  it('guardar la asistencia de hoy arranca la temporada en Promesa, con historial', async () => {
     const svc = app.get(EntrenamientosService);
     const hoy = await svc.crearPuntual(equipoId, hoyLocal(), adminId);
     await svc.guardarPresentes(hoy.id, adminId, [constante, goleador]);

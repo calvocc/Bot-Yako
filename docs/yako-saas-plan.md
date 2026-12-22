@@ -465,6 +465,8 @@ Cerrado el 17–18 de diciembre de 2026 con migraciones 100% aditivas (`0038` a 
 ## 3l. Niveles e insignias para jugadores
 
 > **Estado (22 de diciembre de 2026):** Parte 0 (diseño) aprobada, Parte 1 (API) hecha, Parte 2 (panel) hecha. En producción con `Bot-Yako#118` y `yako-panel#35`.
+>
+> **Puntos configurables (22 de diciembre de 2026):** diseño aprobado y API hecha (migración aditiva `0050_insignias_puntos`); falta el panel. Los niveles pasan a llamarse Promesa, Talento, Crack, Estrella y Leyenda, con escudos nuevos.
 
 ### Contexto y decisiones
 
@@ -473,7 +475,7 @@ Son niveles ganables, al estilo de los rangos de vendedores (plata, oro, platino
 - Sube de nivel **solo el niño**: la familia no suma puntos directos.
 - El rendimiento deportivo cuenta, **con tope**, para que la constancia pese más que el talento.
 - Hay **ranking del equipo**, con privacidad: ver más abajo.
-- El nivel va **por temporada**. Cada temporada se arranca de cero y el nivel final queda en el historial («Oro 2026»).
+- El nivel va **por temporada**. Cada temporada se arranca de cero y el nivel final queda en el historial («Crack 2026»).
 
 **No hay que capturar nada nuevo.** Todo lo que se mide ya se registra:
 
@@ -483,32 +485,40 @@ Son niveles ganables, al estilo de los rangos de vendedores (plata, oro, platino
 - nota del partido (`src/eventos/puntaje.ts`) y figura del partido (carta MVP);
 - partidos de torneo.
 
-Los padres ven en el panel el nivel de su hijo y lo que le falta para subir. Cuando WhatsApp esté conectado, reciben el aviso «subiste a Oro».
+Los padres ven en el panel el nivel de su hijo y lo que le falta para subir. Cuando WhatsApp esté conectado, reciben el aviso «subiste a Crack».
 
 ### Los 5 niveles
 
-**Bronce → Plata → Oro → Platino → Diamante.**
+**Promesa → Talento → Crack → Estrella → Leyenda.**
 
-- Todos empiezan en Bronce al primer entrenamiento de la temporada.
+- En la base y en la API las claves siguen siendo `bronce`, `plata`, `oro`, `platino` y `diamante`: solo cambia el texto que se lee.
+- Todos empiezan en Promesa al primer entrenamiento de la temporada.
 - La temporada es el año calendario (`temporadaActual()` en `src/estadisticas/estadisticas.service.ts`).
 
 ### Puntos de la temporada
 
-| Bolsa                                  | Qué suma                                                      | Puntos   |
-| -------------------------------------- | ------------------------------------------------------------- | -------- |
-| **Compromiso** (sin tope)              | Asistencia a un entrenamiento                                 | +10      |
-|                                        | Racha: cada 4 entrenamientos seguidos sin faltar              | +20      |
-|                                        | Mes con asistencia perfecta                                   | +30      |
-| **Partido** (sin tope)                 | Convocado y jugó                                              | +15      |
-|                                        | Cada 10 minutos jugados                                       | +2       |
-|                                        | Partido sin tarjetas (juego limpio)                           | +5       |
-| **Rendimiento** (tope: 30 % del total) | Nota del partido de `puntaje.ts`: (nota − 6) × 5 si pasa de 6 | variable |
-|                                        | Gol o asistencia                                              | +3       |
-|                                        | Penal atajado o valla invicta (arquero)                       | +5       |
-|                                        | Figura del partido                                            | +10      |
+El director decide cuánto suma cada cosa en su academia. Estos son los valores de Yako, con los que arranca:
 
-- Una tarjeta roja resta 10 del total. Nunca descuenta de la asistencia, y el total nunca baja de 0.
-- Tope de la bolsa de Rendimiento: `min(rendimiento, 0,43 × (compromiso + partido))`. Así el rendimiento nunca pasa del 30 % del total.
+| Grupo          | Qué suma                                                  | Puntos        |
+| -------------- | --------------------------------------------------------- | ------------- |
+| **Compromiso** | Entrenamiento / cada 4 seguidos sin faltar / mes perfecto | 10 / 20 / 30  |
+| **Partidos**   | Jugar / cada 10 minutos / sin tarjetas                    | 15 / 2 / 5    |
+| **Arco**       | Atajada / penal atajado / salida o centro cortado         | 2 / 8 / 3     |
+| **Defensa**    | Recuperación / rechazo / bloqueo / valla invicta          | 4 / 3 / 4 / 5 |
+| **Mediocampo** | Asistencia / regate / pase                                | 5 / 2 / 1     |
+| **Ataque**     | Gol / tiro al arco                                        | 5 / 1         |
+| **Todos**      | Figura del partido / cada punto de nota sobre 6           | 10 / 0        |
+| **Restan**     | Roja / amarilla                                           | 10 / 0        |
+
+- **Por qué cambió:** antes las acciones de defensa y mediocampo solo contaban dentro de la nota, donde pesaban poco y los goles recibidos las borraban. Los atacantes y los arqueros tenían ventaja.
+- **Una acción vale lo mismo para todos los niños.** Los grupos solo ordenan la pantalla: la recuperación de un delantero vale igual que la de un defensa.
+- **La nota arranca en 0** porque ya incluye esas mismas acciones: con las dos se contaría doble. El director puede activarla.
+- **Tope:** las acciones no pasan del 30 % del total (el director elige de 0 a 60 %), para que la constancia pese más que el talento.
+- **Valla invicta:** sin goles en contra mientras jugó, y al menos medio partido.
+- Faltas, tiros afuera y autogoles no suman ni restan. El total nunca baja de 0.
+- **Límites:** enteros de 0 a 100, y entrenar o jugar tiene que dar puntos. Se guardan en `configuracion_insignias.puntos`; vacío significa los valores de Yako (`src/insignias/valores.ts`).
+- **Cambiar los valores no baja a nadie:** antes de guardar se registra lo ganado con los anteriores. El director puede simular cuántos niños quedarían en cada nivel sin guardar nada.
+- La nota del partido, la figura y `/stats` no cambian.
 
 - Un entrenamiento sin ningún presente es una lista sin tomar: no cuenta ni corta rachas.
 - El mes perfecto pide al menos 4 entrenamientos y se gana cuando el mes termina.
@@ -521,14 +531,14 @@ Cada nivel pide un porcentaje de los **puntos posibles**: lo que sumaría un ni�
 
 | Nivel    | Umbral | Sin contar goles, equivale a ir a… |
 | -------- | ------ | ---------------------------------- |
-| Plata    | 15 %   | 1 de cada 4 entrenamientos         |
-| Oro      | 35 %   | la mitad                           |
-| Platino  | 55 %   | 7 de cada 10                       |
-| Diamante | 75 %   | casi 9 de cada 10                  |
+| Talento  | 15 %   | 1 de cada 4 entrenamientos         |
+| Crack    | 35 %   | la mitad                           |
+| Estrella | 55 %   | 7 de cada 10                       |
+| Leyenda  | 75 %   | casi 9 de cada 10                  |
 
-- **Por qué no 20 / 45 / 70 / 90 %:** el primer plan no contaba las rachas entre los puntos posibles. Al simularlo, con 70 % de asistencia ya se llegaba a Diamante.
+- **Por qué no 20 / 45 / 70 / 90 %:** el primer plan no contaba las rachas entre los puntos posibles. Al simularlo, con 70 % de asistencia ya se llegaba a Leyenda.
 - **Lo que falta del año** sale de las reglas de entrenamiento activas y los partidos programados. Sin reglas, o si el equipo entrena menos de lo que dicen, se usa el ritmo que lleva. Sin reglas y con menos de un mes de historia, 2 por semana.
-- **Quien entra a mitad de año** se mide desde su primer entrenamiento o partido, con un piso de 300 puntos posibles para que un par de entrenamientos en diciembre no den Diamante.
+- **Quien entra a mitad de año** se mide desde su primer entrenamiento o partido, con un piso de 300 puntos posibles (a la escala de los valores de la academia) para que un par de entrenamientos en diciembre no den Leyenda.
 - **Nadie baja** de un nivel ya ganado en la temporada, tampoco si cambia de equipo o se unen dos fichas suyas. Las insignias sueltas sí siguen a los datos: si se corrige un partido, se corrigen.
 - **Niño en dos equipos:** un nivel por equipo; su ficha muestra primero el más alto.
 - Los porcentajes se cambian por academia.
@@ -555,7 +565,7 @@ Aplican la regla de padres (cada familia ve solo los datos de su hijo y los del 
 ### Parte 0: diseño en el lienzo (aprobación antes del código)
 
 1. **`PHijo`, la ficha del hijo para padres (celular y escritorio):**
-   - tarjeta de nivel con la insignia, la barra «te faltan N puntos para Platino» y el desglose de las 3 bolsas;
+   - tarjeta de nivel con la insignia, la barra «te faltan N puntos para Estrella» y el desglose de las 3 bolsas;
    - insignias ganadas, y las que faltan en gris;
    - historial de temporadas.
 2. **Ranking del equipo:** una pestaña para padres y otra en `Equipos` para el staff, con puntos.
@@ -594,7 +604,7 @@ Aplican la regla de padres (cada familia ve solo los datos de su hijo y los del 
    - cambio de temporada;
    - una roja nunca deja los puntos en negativo.
 2. **E2E:**
-   - un niño con 90 % de asistencia llega a Diamante sin goles;
+   - un niño con 90 % de asistencia llega a Leyenda sin goles;
    - un goleador que falta mucho no pasa de Oro;
    - un padre no ve los puntos de otro niño;
    - el ranking oculta los nombres sin autorización;

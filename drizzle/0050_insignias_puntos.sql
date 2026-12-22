@@ -1,0 +1,1 @@
+ALTER TABLE "configuracion_insignias" ADD COLUMN "puntos" jsonb;

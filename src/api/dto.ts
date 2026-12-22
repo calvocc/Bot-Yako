@@ -5,6 +5,7 @@ import {
   IsBoolean,
   IsIn,
   IsInt,
+  IsObject,
   IsOptional,
   IsString,
   IsUUID,
@@ -482,6 +483,11 @@ export class ConfigurarInsigniasDto {
   @ValidateNested()
   @Type(() => UmbralesInsigniasDto)
   umbrales?: UmbralesInsigniasDto;
+
+  /** Lo valida `valoresSchema` en el servicio. */
+  @IsOptional()
+  @IsObject()
+  puntos?: Record<string, unknown>;
 }
 
 export class ResponderPreguntaFamiliaDto {

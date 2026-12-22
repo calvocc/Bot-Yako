@@ -3,6 +3,8 @@ import {
   calcularNivel,
   entrenamientosQueFaltan,
   MINIMO_POSIBLE,
+  minimoPosible,
+  nombreNivel,
   puntosPosibles,
   UMBRALES_POR_DEFECTO,
   umbralesValidos,
@@ -15,6 +17,7 @@ import {
   type EntrenamientoJugador,
   type PartidoJugado,
 } from './puntos';
+import { leerValores, mismosValores, VALORES_YAKO, valoresSchema, type Valores } from './valores';
 
 const HOY_MES = '2026-13';
 
@@ -41,6 +44,13 @@ const partido = (datos: Partial<PartidoJugado> = {}): PartidoJugado => ({
   asistencias: 0,
   atajadas: 0,
   penalesAtajados: 0,
+  salidasCentro: 0,
+  recuperaciones: 0,
+  rechazos: 0,
+  bloqueos: 0,
+  regates: 0,
+  pases: 0,
+  tirosAlArco: 0,
   amarillas: 0,
   rojas: 0,
   vallaInvicta: false,
@@ -49,6 +59,8 @@ const partido = (datos: Partial<PartidoJugado> = {}): PartidoJugado => ({
   ...datos,
 });
 
+const Y = VALORES_YAKO;
+
 const nivelCon = (
   dias: number[],
   asistencia: number,
@@ -56,8 +68,8 @@ const nivelCon = (
   jugados: PartidoJugado[],
 ) => {
   const fechas = fechasDe(dias);
-  const puntos = calcularPuntos(asistiendo(fechas, asistencia), jugados, HOY_MES);
-  const posibles = puntosPosibles(fechas, Array<number>(totalPartidos).fill(60));
+  const puntos = calcularPuntos(asistiendo(fechas, asistencia), jugados, HOY_MES, Y);
+  const posibles = puntosPosibles(fechas, Array<number>(totalPartidos).fill(60), Y);
 
   return calcularNivel(puntos.total, posibles, UMBRALES_POR_DEFECTO).nivel;
 };
@@ -68,7 +80,7 @@ describe('puntos de la temporada', () => {
       fecha: `2026-03-${d}`,
       presente: true,
     }));
-    const puntos = calcularPuntos(marzo, [], '2026-04');
+    const puntos = calcularPuntos(marzo, [], '2026-04', Y);
 
     expect(puntos.compromiso).toBe(5 * 10 + 20 + 30);
     expect(puntos.mesesPerfectos).toEqual(['2026-03']);
@@ -90,6 +102,7 @@ describe('puntos de la temporada', () => {
       [],
       [partido({ nota: 10, goles: 6, asistencias: 4, figura: true })],
       HOY_MES,
+      Y,
     );
 
     expect(puntos.partido).toBe(32);
@@ -98,14 +111,14 @@ describe('puntos de la temporada', () => {
   });
 
   it('sin reloj no hay puntos por minutos', () => {
-    expect(calcularPuntos([], [partido({ minutos: 0 })], HOY_MES).partido).toBe(20);
+    expect(calcularPuntos([], [partido({ minutos: 0 })], HOY_MES, Y).partido).toBe(20);
   });
 
   it('una roja resta 10, pierde el juego limpio y el total nunca es negativo', () => {
-    const conRoja = calcularPuntos([], [partido({ minutos: 0, rojas: 1 })], HOY_MES);
+    const conRoja = calcularPuntos([], [partido({ minutos: 0, rojas: 1 })], HOY_MES, Y);
     expect(conRoja).toMatchObject({ partido: 15, descuento: 10, total: 5 });
 
-    const varias = calcularPuntos([], [partido({ minutos: 0, rojas: 3 })], HOY_MES);
+    const varias = calcularPuntos([], [partido({ minutos: 0, rojas: 3 })], HOY_MES, Y);
     expect(varias.total).toBe(0);
   });
 });
@@ -123,7 +136,7 @@ describe('niveles', () => {
     expect(nivelCon(dias, 30, 20, sinGoles(6))).toBe(2);
   });
 
-  it('un goleador que va a la mitad no pasa de Oro', () => {
+  it('un goleador que va a la mitad no pasa de Crack', () => {
     const crack = Array.from({ length: 15 }, () =>
       partido({ nota: 9.5, goles: 3, asistencias: 1, figura: true }),
     );
@@ -133,15 +146,15 @@ describe('niveles', () => {
 
   it('quien entra a mitad de año se mide desde que llegó', () => {
     const fechas = fechasDe([2, 4], '2026-07-01');
-    const puntos = calcularPuntos(asistiendo(fechas, 95), [], HOY_MES);
+    const puntos = calcularPuntos(asistiendo(fechas, 95), [], HOY_MES, Y);
 
     expect(
-      calcularNivel(puntos.total, puntosPosibles(fechas, []), UMBRALES_POR_DEFECTO).nivel,
+      calcularNivel(puntos.total, puntosPosibles(fechas, [], Y), UMBRALES_POR_DEFECTO).nivel,
     ).toBe(5);
   });
 
-  it('un par de entrenamientos al final del año no dan Diamante', () => {
-    expect(puntosPosibles(['2026-12-29', '2026-12-31'], [])).toBe(MINIMO_POSIBLE);
+  it('un par de entrenamientos al final del año no dan Leyenda', () => {
+    expect(puntosPosibles(['2026-12-29', '2026-12-31'], [], Y)).toBe(MINIMO_POSIBLE);
     expect(calcularNivel(20, MINIMO_POSIBLE, UMBRALES_POR_DEFECTO).nivel).toBe(1);
   });
 
@@ -200,6 +213,140 @@ describe('niveles', () => {
         fechasHechas: [],
       }),
     ).toEqual([]);
+  });
+});
+
+describe('valores de la academia', () => {
+  const con = (cambios: Partial<Valores>): Valores => ({ ...VALORES_YAKO, ...cambios });
+  /** Entrenamientos de sobra para que el tope no estorbe. */
+  const entrenos = asistiendo(fechasDe([2, 4]), 100);
+  const rinde = (p: Partial<PartidoJugado>, v: Valores = Y) =>
+    calcularPuntos(entrenos, [partido(p)], HOY_MES, v).rendimiento;
+
+  it('las acciones de cada línea dan puntos, y la nota no las repite ni las borra', () => {
+    // Su equipo recibió goles: nota baja y sin valla, pero lo que hizo cuenta.
+    expect(rinde({ nota: 5.2, recuperaciones: 3, rechazos: 4, bloqueos: 1 })).toBe(28);
+    expect(rinde({ nota: 9, goles: 2, tirosAlArco: 3 })).toBe(13);
+    expect(rinde({ asistencias: 1, regates: 2, pases: 6 })).toBe(15);
+    expect(rinde({ atajadas: 5, penalesAtajados: 1, salidasCentro: 1 })).toBe(21);
+    expect(rinde({ vallaInvicta: true, figura: true })).toBe(15);
+  });
+
+  it('con los valores de antes da exactamente el cálculo de antes', () => {
+    const accionesEnCero = { atajada: 0, salidaCentro: 0, recuperacion: 0, rechazo: 0, bloqueo: 0 };
+    const antes = con({
+      ...accionesEnCero,
+      regate: 0,
+      pase: 0,
+      tiroAlArco: 0,
+      gol: 3,
+      asistencia: 3,
+      penalAtajado: 5,
+      nota: 5,
+    });
+    const jugado = {
+      nota: 7.3,
+      goles: 2,
+      asistencias: 1,
+      penalesAtajados: 1,
+      vallaInvicta: true,
+      figura: true,
+      rechazos: 6,
+      pases: 9,
+    };
+
+    // (7,3 − 6) × 5 + 3 × 3 + 5 + 5 + 10
+    expect(rinde(jugado, antes)).toBe(36);
+  });
+
+  it('en 0 deja de contar, y la nota se puede activar', () => {
+    expect(rinde({ rechazos: 4 }, con({ rechazo: 0 }))).toBe(0);
+    expect(rinde({ nota: 7.5 }, con({ nota: 5 }))).toBe(8);
+    expect(rinde({ nota: 4 }, con({ nota: 5 }))).toBe(0);
+  });
+
+  it('cuenta las acciones aunque no den puntos', () => {
+    const { acciones } = calcularPuntos(
+      [],
+      [partido({ pases: 2, goles: 1 }), partido({ pases: 3 })],
+      HOY_MES,
+      con({ pase: 0 }),
+    );
+    expect(acciones).toMatchObject({ pase: 5, gol: 1, rechazo: 0 });
+  });
+
+  it('el tope es el porcentaje del total que diga la academia', () => {
+    const muchos = [partido({ minutos: 0, goles: 99 })];
+    const total = (topeAcciones: number) =>
+      calcularPuntos([], muchos, HOY_MES, con({ topeAcciones }));
+
+    expect(total(0)).toMatchObject({ partido: 20, rendimiento: 0 });
+    expect(total(50)).toMatchObject({ rendimiento: 20, total: 40 });
+    expect(total(60)).toMatchObject({ rendimiento: 30, total: 50 });
+  });
+
+  it('las amarillas restan si la academia quiere', () => {
+    const p = [partido({ minutos: 0, amarillas: 2 })];
+    expect(calcularPuntos([], p, HOY_MES, Y).descuento).toBe(0);
+    expect(calcularPuntos([], p, HOY_MES, con({ amarilla: 3 })).descuento).toBe(6);
+  });
+
+  it('subir todo a la misma escala no regala ni quita niveles', () => {
+    const doble = Object.fromEntries(
+      Object.entries(Y).map(([k, v]) => [k, k === 'topeAcciones' ? v : v * 2]),
+    ) as Valores;
+    const fechas = fechasDe([2, 4]);
+    const nivel = (v: Valores) =>
+      calcularNivel(
+        calcularPuntos(asistiendo(fechas, 60), [partido({ rechazos: 2 })], HOY_MES, v).total,
+        puntosPosibles(fechas, [60, 60], v),
+        UMBRALES_POR_DEFECTO,
+      ).nivel;
+
+    expect(minimoPosible(Y)).toBe(MINIMO_POSIBLE);
+    expect(minimoPosible(doble)).toBe(2 * MINIMO_POSIBLE);
+    expect(nivel(doble)).toBe(nivel(Y));
+  });
+
+  it('con valores mínimos el avance sigue siendo un número', () => {
+    const casiNada = Object.fromEntries(
+      Object.keys(Y).map((k) => [k, k === 'jugar' ? 1 : 0]),
+    ) as Valores;
+    const posibles = puntosPosibles([], [], casiNada);
+
+    for (const ganado of [1, 2, 3, 4]) {
+      const { avance, faltan } = calcularNivel(0, posibles, UMBRALES_POR_DEFECTO, ganado);
+      expect(avance).toBe(0);
+      expect(faltan).toBeGreaterThanOrEqual(0);
+    }
+  });
+
+  it('valida los valores y completa lo que falte con los de Yako', () => {
+    const valido = (v: unknown) => valoresSchema.safeParse(v).success;
+
+    expect(valido(Y)).toBe(true);
+    expect(valido(con({ gol: 101 }))).toBe(false);
+    expect(valido(con({ gol: 1.5 }))).toBe(false);
+    expect(valido(con({ topeAcciones: 61 }))).toBe(false);
+    expect(valido(con({ entrenamiento: 0, jugar: 0 }))).toBe(false);
+    expect(valido({ ...Y, gool: 3 })).toBe(false);
+    expect(valido({ gol: 3 })).toBe(false);
+
+    expect(leerValores(null)).toEqual(Y);
+    expect(leerValores({ gol: 9 })).toEqual(con({ gol: 9 }));
+    expect(leerValores({ gol: 'x' })).toEqual(Y);
+    expect(mismosValores(Y, con({}))).toBe(true);
+    expect(mismosValores(Y, con({ pase: 2 }))).toBe(false);
+  });
+
+  it('los nombres de los niveles', () => {
+    expect([1, 2, 3, 4, 5].map(nombreNivel)).toEqual([
+      'Promesa',
+      'Talento',
+      'Crack',
+      'Estrella',
+      'Leyenda',
+    ]);
   });
 });
 

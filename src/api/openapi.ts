@@ -2,6 +2,8 @@
  * Especificación OpenAPI 3.1 de la API del panel web (`/api/v1`), consumida
  * para generar el cliente tipado en Next.js (`openapi-typescript` u otro).
  */
+import { TOPE_MAXIMO, VALORES_YAKO } from '../insignias/valores';
+
 export interface OperacionOpenApi {
   summary: string;
   tags: string[];
@@ -49,6 +51,42 @@ const jsonBody = (schema: Record<string, unknown>) => ({
   required: true,
   content: { 'application/json': { schema } },
 });
+
+/** Ajustes de niveles; todo es opcional. */
+const CONFIG_INSIGNIAS = {
+  type: 'object',
+  properties: {
+    rankingActivo: { type: 'boolean' },
+    umbrales: {
+      type: 'object',
+      description: 'Porcentajes de los puntos posibles, en orden creciente',
+      required: ['plata', 'oro', 'platino', 'diamante'],
+      properties: {
+        plata: { type: 'integer', minimum: 1, maximum: 100 },
+        oro: { type: 'integer', minimum: 1, maximum: 100 },
+        platino: { type: 'integer', minimum: 1, maximum: 100 },
+        diamante: { type: 'integer', minimum: 1, maximum: 100 },
+      },
+    },
+    puntos: {
+      type: 'object',
+      description:
+        'Puntos de cada cosa (0 a 100) y `topeAcciones` (0 a 60 %). Van todos los valores',
+      required: Object.keys(VALORES_YAKO),
+      properties: Object.fromEntries(
+        Object.entries(VALORES_YAKO).map(([clave, valor]) => [
+          clave,
+          {
+            type: 'integer',
+            minimum: 0,
+            maximum: clave === 'topeAcciones' ? TOPE_MAXIMO : 100,
+            example: valor,
+          },
+        ]),
+      ),
+    },
+  },
+};
 
 /** Disponibilidad de una cancha: `[{ dia, desde, hasta }]`. */
 const FRANJAS = {
@@ -1068,35 +1106,29 @@ export function documentoOpenApi(): DocumentoOpenApi {
       },
       '/academias/{academiaId}/insignias/config': {
         get: {
-          summary: 'Umbrales de los niveles y si las familias ven la lista del equipo',
+          summary: 'Cuánto suma cada cosa, umbrales de los niveles y si las familias ven la lista',
           tags: ['Insignias'],
           security: SEGURIDAD_SESION,
           parameters: [paramUuid('academiaId')],
           responses: { '200': { description: 'Configuración de insignias' } },
         },
         patch: {
-          summary: 'Cambia los umbrales o la lista de las familias (solo director)',
+          summary: 'Cambia los puntos, los umbrales o la lista de las familias (solo director)',
           tags: ['Insignias'],
           security: SEGURIDAD_SESION,
           parameters: [paramUuid('academiaId')],
-          requestBody: jsonBody({
-            type: 'object',
-            properties: {
-              rankingActivo: { type: 'boolean' },
-              umbrales: {
-                type: 'object',
-                description: 'Porcentajes de los puntos posibles, en orden creciente',
-                required: ['plata', 'oro', 'platino', 'diamante'],
-                properties: {
-                  plata: { type: 'integer', minimum: 1, maximum: 100 },
-                  oro: { type: 'integer', minimum: 1, maximum: 100 },
-                  platino: { type: 'integer', minimum: 1, maximum: 100 },
-                  diamante: { type: 'integer', minimum: 1, maximum: 100 },
-                },
-              },
-            },
-          }),
+          requestBody: jsonBody(CONFIG_INSIGNIAS),
           responses: { '200': { description: 'Configuración actualizada' } },
+        },
+      },
+      '/academias/{academiaId}/insignias/config/simular': {
+        post: {
+          summary: 'Cuántos niños quedarían en cada nivel con esos ajustes, sin guardar',
+          tags: ['Insignias'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          requestBody: jsonBody(CONFIG_INSIGNIAS),
+          responses: { '200': { description: 'Niños por nivel, hoy y con los cambios' } },
         },
       },
       '/familia/hijos/{personaId}/foto': {

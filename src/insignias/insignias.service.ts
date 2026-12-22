@@ -33,7 +33,7 @@ import {
 } from '../db/schema';
 import { EntrenamientosService } from '../entrenamientos/entrenamientos.service';
 import { AmbitoService, type DatosAmbito } from '../estadisticas/ambito';
-import { esDestacable, type NotaJugador } from '../eventos/puntaje';
+import { esDestacable, RATIO_MINIMO_VALLA_INVICTA, type NotaJugador } from '../eventos/puntaje';
 import { hoyLocal } from '../partidos/fechas';
 import type { Partido } from '../partidos/partido.mapper';
 import { AutorizacionesService } from '../retencion/autorizaciones.service';
@@ -44,6 +44,7 @@ import {
   calcularNivel,
   claveNivel,
   entrenamientosQueFaltan,
+  NIVELES,
   nombreNivel,
   puntosPosibles,
   UMBRALES_POR_DEFECTO,
@@ -59,11 +60,35 @@ import {
   type PartidoJugado,
   type PuntosTemporada,
 } from './puntos';
+import {
+  leerValores,
+  mismosValores,
+  TOPE_MAXIMO,
+  VALORES_YAKO,
+  valoresSchema,
+  type Valores,
+} from './valores';
 
 export interface ConfiguracionInsignias {
   /** Si las familias ven la lista de niveles del equipo. */
   rankingActivo: boolean;
   umbrales: Umbrales;
+  /** Cuánto suma cada cosa. */
+  puntos: Valores;
+}
+
+/** Lo que manda el panel; `puntos` llega sin validar. */
+export interface CambiosInsignias {
+  rankingActivo?: boolean;
+  umbrales?: Umbrales;
+  puntos?: unknown;
+}
+
+/** Cuántos niños hay en cada nivel hoy y cuántos habría con los cambios. */
+export interface SimulacionInsignias {
+  ninos: number;
+  suben: number;
+  niveles: { numero: number; hoy: number; nuevo: number }[];
 }
 
 export interface NivelVista {
@@ -86,6 +111,8 @@ export interface InsigniasEnEquipo extends NivelVista {
 
 export interface InsigniasJugador {
   temporada: number;
+  /** Cuánto suma cada cosa en su academia. */
+  valores: Valores;
   /** Uno por equipo, el mejor nivel primero. Vacío si aún no entrena ni juega. */
   equipos: InsigniasEnEquipo[];
   historial: { temporada: number; nivel: Nivel; numero: number }[];
@@ -119,6 +146,9 @@ interface EquipoCalculado {
   /** El nivel más alto que cada jugador ya había ganado en la temporada. */
   ganado: ReadonlyMap<string, number>;
 }
+
+/** Lo leído de un equipo, listo para calcular con cualquier configuración. */
+type CalcularCon = (config: ConfiguracionInsignias) => EquipoCalculado;
 
 interface FilaCalculada {
   jugadorId: string;
@@ -154,7 +184,13 @@ export class InsigniasService {
       .where(eq(configuracionInsignias.academiaId, academiaId))
       .limit(1);
 
-    if (!fila) return { rankingActivo: true, umbrales: { ...UMBRALES_POR_DEFECTO } };
+    if (!fila) {
+      return {
+        rankingActivo: true,
+        umbrales: { ...UMBRALES_POR_DEFECTO },
+        puntos: { ...VALORES_YAKO },
+      };
+    }
 
     return {
       rankingActivo: fila.rankingActivo,
@@ -164,31 +200,27 @@ export class InsigniasService {
         platino: fila.pctPlatino,
         diamante: fila.pctDiamante,
       },
+      puntos: leerValores(fila.puntos),
     };
   }
 
   async actualizarConfiguracion(
     academiaId: string,
-    entrada: { rankingActivo?: boolean; umbrales?: Umbrales },
+    entrada: CambiosInsignias,
     usuarioId: string,
   ): Promise<ConfiguracionInsignias> {
     const actual = await this.configuracion(academiaId);
-    const siguiente: ConfiguracionInsignias = {
-      rankingActivo: entrada.rankingActivo ?? actual.rankingActivo,
-      umbrales: entrada.umbrales ?? actual.umbrales,
-    };
+    const siguiente = aplicarCambios(actual, entrada);
 
-    if (!umbralesValidos(siguiente.umbrales)) {
-      throw new BadRequestException('Cada nivel debe pedir más que el anterior, entre 1 y 100 %');
-    }
-
-    // Antes de subir un umbral se guarda lo ganado con los de hoy: así no le
-    // quita a nadie un nivel que todavía no se había registrado. Con los
-    // nuevos no hay que recalcular: el nivel sale al leer.
+    // Antes de subir un umbral o cambiar los puntos se guarda lo ganado con los
+    // de hoy: así no le quita a nadie un nivel que todavía no se había
+    // registrado. Con los nuevos no hay que recalcular: el nivel sale al leer.
     const sube = (Object.keys(actual.umbrales) as (keyof Umbrales)[]).some(
       (nivel) => siguiente.umbrales[nivel] > actual.umbrales[nivel],
     );
-    if (sube) await this.guardarLoGanado(academiaId);
+    if (sube || !mismosValores(siguiente.puntos, actual.puntos)) {
+      await this.guardarLoGanado(academiaId);
+    }
 
     const valores = {
       rankingActivo: siguiente.rankingActivo,
@@ -196,6 +228,8 @@ export class InsigniasService {
       pctOro: siguiente.umbrales.oro,
       pctPlatino: siguiente.umbrales.platino,
       pctDiamante: siguiente.umbrales.diamante,
+      // Con los de Yako no se guarda nada: si mejoran, la academia los recibe.
+      puntos: mismosValores(siguiente.puntos, VALORES_YAKO) ? null : siguiente.puntos,
       actualizadoPor: usuarioId,
       actualizadoEn: new Date(),
     };
@@ -206,6 +240,52 @@ export class InsigniasService {
       .onConflictDoUpdate({ target: configuracionInsignias.academiaId, set: valores });
 
     return siguiente;
+  }
+
+  /**
+   * Cómo quedarían los niños de la academia con esos cambios, sin guardar
+   * nada. Quien juega en varios equipos cuenta una vez, con su mejor nivel.
+   */
+  async simular(
+    academiaId: string,
+    entrada: CambiosInsignias,
+    hoy: string = hoyLocal(),
+  ): Promise<SimulacionInsignias> {
+    const actual = await this.configuracion(academiaId);
+    const siguiente = aplicarCambios(actual, entrada);
+    const temporada = Number(hoy.slice(0, 4));
+    const mejores = new Map<string, { hoy: number; nuevo: number }>();
+
+    for (const equipoId of await this.equiposConActividad(temporada, academiaId)) {
+      const calcular = await this.prepararEquipo(equipoId, temporada, hoy);
+      const nuevos = new Map(
+        calcular(siguiente).filas.map((f) => [f.jugadorId, f.calculo?.avance.nivel ?? 0]),
+      );
+
+      for (const fila of calcular(actual).filas) {
+        if (!fila.calculo) continue;
+        const clave = fila.personaId ?? fila.jugadorId;
+        const antes = mejores.get(clave) ?? { hoy: 0, nuevo: 0 };
+        const nivel = fila.calculo.avance.nivel;
+        mejores.set(clave, {
+          hoy: Math.max(antes.hoy, nivel),
+          // Al guardar nadie baja del nivel que tiene hoy.
+          nuevo: Math.max(antes.nuevo, nivel, nuevos.get(fila.jugadorId) ?? 0),
+        });
+      }
+    }
+
+    const ninos = [...mejores.values()];
+
+    return {
+      ninos: ninos.length,
+      suben: ninos.filter((n) => n.nuevo > n.hoy).length,
+      niveles: NIVELES.map((_, i) => ({
+        numero: i + 1,
+        hoy: ninos.filter((n) => n.hoy === i + 1).length,
+        nuevo: ninos.filter((n) => n.nuevo === i + 1).length,
+      })),
+    };
   }
 
   /** Nivel, puntos, insignias e historial de un niño en sus equipos activos. */
@@ -226,7 +306,9 @@ export class InsigniasService {
       .innerJoin(equipos, eq(equipos.id, jugadores.equipoId))
       .where(and(eq(jugadores.personaId, personaId), eq(equipos.academiaId, academiaId)));
 
-    if (fichas.length === 0) return { temporada, equipos: [], historial: [] };
+    const { puntos: valores } = await this.configuracion(academiaId);
+
+    if (fichas.length === 0) return { temporada, valores, equipos: [], historial: [] };
 
     const porEquipo: InsigniasEnEquipo[] = [];
 
@@ -263,6 +345,7 @@ export class InsigniasService {
 
     return {
       temporada,
+      valores,
       equipos: porEquipo.sort((a, b) => b.numero - a.numero || b.avance - a.avance),
       historial: historial.map((h) => ({
         temporada: h.temporada,
@@ -276,12 +359,16 @@ export class InsigniasService {
   async nivelesParaStaff(
     equipoId: string,
     hoy: string = hoyLocal(),
-  ): Promise<{ temporada: number; filas: FilaNivelesStaff[] }> {
+  ): Promise<{ temporada: number; valores: Valores; filas: FilaNivelesStaff[] }> {
     const temporada = Number(hoy.slice(0, 4));
-    const { filas } = await this.leerEquipo(equipoId, temporada, hoy);
+    const [{ filas }, { puntos: valores }] = await Promise.all([
+      this.leerEquipo(equipoId, temporada, hoy),
+      this.academiaDe(equipoId).then((academiaId) => this.configuracion(academiaId)),
+    ]);
 
     return {
       temporada,
+      valores,
       filas: filas.map(({ calculo, ...fila }) => ({
         ...fila,
         progreso: calculo && {
@@ -559,28 +646,39 @@ export class InsigniasService {
     temporada: number,
     hoy: string,
   ): Promise<EquipoCalculado> {
+    const [config, calcular] = await Promise.all([
+      this.academiaDe(equipoId).then((academiaId) => this.configuracion(academiaId)),
+      this.prepararEquipo(equipoId, temporada, hoy),
+    ]);
+
+    return calcular(config);
+  }
+
+  /** Lee el equipo una sola vez y devuelve cómo calcularlo con una configuración. */
+  private async prepararEquipo(
+    equipoId: string,
+    temporada: number,
+    hoy: string,
+  ): Promise<CalcularCon> {
     const fin = `${temporada}-12-31`;
-    const academiaId = await this.academiaDe(equipoId);
-    const [config, datos, asistencia, diasSemana, programados, deTorneo, guardados] =
-      await Promise.all([
-        this.configuracion(academiaId),
-        this.ambitos.datosDe(equipoId, temporada, { tipo: 'temporada' }),
-        this.entrenamientosSvc.asistenciaPorFecha(equipoId, temporada, hoy),
-        this.entrenamientosSvc.diasRecurrentes(equipoId),
-        this.db.db
-          .select({ tiempos: partidos.cantidadTiempos, minutos: partidos.minutosPorTiempo })
-          .from(partidos)
-          .where(
-            and(
-              eq(partidos.equipoId, equipoId),
-              ne(partidos.estado, 'cerrado'),
-              gte(partidos.fecha, hoy),
-              lte(partidos.fecha, fin),
-            ),
+    const [datos, asistencia, diasSemana, programados, deTorneo, guardados] = await Promise.all([
+      this.ambitos.datosDe(equipoId, temporada, { tipo: 'temporada' }),
+      this.entrenamientosSvc.asistenciaPorFecha(equipoId, temporada, hoy),
+      this.entrenamientosSvc.diasRecurrentes(equipoId),
+      this.db.db
+        .select({ tiempos: partidos.cantidadTiempos, minutos: partidos.minutosPorTiempo })
+        .from(partidos)
+        .where(
+          and(
+            eq(partidos.equipoId, equipoId),
+            ne(partidos.estado, 'cerrado'),
+            gte(partidos.fecha, hoy),
+            lte(partidos.fecha, fin),
           ),
-        this.partidosDeTorneo(equipoId, temporada),
-        this.nivelesGuardados(equipoId, temporada),
-      ]);
+        ),
+      this.partidosDeTorneo(equipoId, temporada),
+      this.nivelesGuardados(equipoId, temporada),
+    ]);
 
     const ganado = new Map(guardados.map((g) => [g.jugadorId, g.nivel ?? 1]));
     const copas = await this.copasGanadas(equipoId, temporada);
@@ -604,7 +702,10 @@ export class InsigniasService {
       cerrados.length === 0 || cerrados.filter((p) => p.minutos > 0).length * 2 >= cerrados.length;
     const minutosFuturos = programados.map((p) => (usaReloj ? p.tiempos * p.minutos : 0));
 
-    const filas = activos.map((jugador): FilaCalculada => {
+    const calcularFila = (
+      jugador: (typeof activos)[number],
+      config: ConfiguracionInsignias,
+    ): FilaCalculada => {
       const base = {
         jugadorId: jugador.id,
         personaId: personaDe.get(jugador.id) ?? null,
@@ -624,10 +725,11 @@ export class InsigniasService {
         .filter((a) => a.fecha >= primera)
         .map((a) => ({ fecha: a.fecha, presente: a.presentes.has(jugador.id) }));
       const mesEnCurso = hoy.slice(0, 7);
-      const puntos = calcularPuntos(suyos, jugados, mesEnCurso);
+      const puntos = calcularPuntos(suyos, jugados, mesEnCurso, config.puntos);
       const posibles = puntosPosibles(
         [...suyos.map((e) => e.fecha), ...faltantes],
         [...cerrados.filter((p) => p.fecha >= primera).map((p) => p.minutos), ...minutosFuturos],
+        config.puntos,
       );
       const torneosJugados = new Set(
         jugados.flatMap((p) => deTorneo.get(p.partidoId)?.categoriaId ?? []),
@@ -650,13 +752,13 @@ export class InsigniasService {
           }),
         },
       };
-    });
+    };
 
-    return {
-      filas: filas.sort(compararFilas),
+    return (config) => ({
+      filas: activos.map((jugador) => calcularFila(jugador, config)).sort(compararFilas),
       yaCalculado: guardados.some((g) => g.propio),
       ganado,
-    };
+    });
   }
 
   /**
@@ -792,7 +894,34 @@ export class InsigniasService {
   }
 }
 
-/** "Subieron de nivel: Tomás Herrera (Diamante), Sara Ruiz (Oro)". */
+/** Valida lo que llega y lo pone sobre lo que ya tiene la academia. */
+function aplicarCambios(
+  actual: ConfiguracionInsignias,
+  entrada: CambiosInsignias,
+): ConfiguracionInsignias {
+  const umbrales = entrada.umbrales ?? actual.umbrales;
+
+  if (!umbralesValidos(umbrales)) {
+    throw new BadRequestException('Cada nivel debe pedir más que el anterior, entre 1 y 100 %');
+  }
+
+  const puntos = valoresSchema.safeParse(entrada.puntos ?? actual.puntos);
+
+  if (!puntos.success) {
+    throw new BadRequestException(
+      `Cada valor va de 0 a 100 y el tope de las acciones de 0 a ${TOPE_MAXIMO} %. ` +
+        'Entrenar o jugar un partido tiene que dar puntos',
+    );
+  }
+
+  return {
+    rankingActivo: entrada.rankingActivo ?? actual.rankingActivo,
+    umbrales,
+    puntos: puntos.data,
+  };
+}
+
+/** "Subieron de nivel: Tomás Herrera (Leyenda), Sara Ruiz (Crack)". */
 export function describirSubidas(subidas: readonly SubidaNivel[]): string | null {
   if (subidas.length === 0) return null;
 
@@ -880,9 +1009,19 @@ function partidosPorJugador(
         asistencias: nota.asistencias,
         atajadas: nota.atajadas,
         penalesAtajados: nota.penalesAtajados,
+        salidasCentro: nota.salidasCentro,
+        recuperaciones: nota.recuperaciones,
+        rechazos: nota.rechazos,
+        bloqueos: nota.bloqueos,
+        regates: nota.regates,
+        pases: nota.pases,
+        tirosAlArco: nota.tirosAlArco,
         amarillas: nota.amarillas,
         rojas: nota.rojas,
-        vallaInvicta: rendimiento.golesRecibidos.get(nota.jugadorId) === 0,
+        vallaInvicta:
+          rendimiento.golesRecibidos.get(nota.jugadorId) === 0 &&
+          (rendimiento.minutos.get(nota.jugadorId) ?? 0) >=
+            rendimiento.minutoFinal * RATIO_MINIMO_VALLA_INVICTA,
         figura: nota.jugadorId === figura,
         deTorneo: partido.competenciaId !== null || deTorneo.has(partido.id),
       });
