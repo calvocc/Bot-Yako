@@ -170,6 +170,18 @@ describe('documentoOpenApi', () => {
       '/familia/privacidad/solicitudes',
       '/academias/{academiaId}/privacidad/solicitudes',
       '/academias/{academiaId}/privacidad/solicitudes/{solicitudId}',
+      '/familia/autorizaciones/foto-comunidad',
+      '/partidos/{partidoId}/fotos',
+      '/comunidad/fotos/{fotoId}',
+      '/comunidad/fotos/{fotoId}/reaccion',
+      '/comunidad/fotos/{fotoId}/denunciar',
+      '/academias/{academiaId}/comunidad/denuncias',
+      '/academias/{academiaId}/comunidad/denuncias/{denunciaId}/foto',
+      '/academias/{academiaId}/comunidad/denuncias/{denunciaId}',
+      '/jugador/partidos/{partidoId}/fotos',
+      '/jugador/fotos/{fotoId}',
+      '/jugador/fotos/{fotoId}/reaccion',
+      '/jugador/fotos/{fotoId}/denunciar',
       '/openapi.json',
     ];
 

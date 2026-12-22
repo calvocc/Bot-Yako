@@ -386,6 +386,13 @@
       "when": 1797969747217,
       "tag": "0054_rls_faltantes",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1797970445788,
+      "tag": "0055_comunidad_fotos",
+      "breakpoints": true
     }
   ]
 }

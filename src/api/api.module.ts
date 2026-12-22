@@ -34,6 +34,11 @@ import { AccesoService } from './acceso.service';
 import { AccesosJugadorService } from './accesos-jugador.service';
 import { AutenticadoGuard } from './autenticado.guard';
 import { CobrosApiController } from './cobros.controller';
+import {
+  ComunidadDenunciasController,
+  ComunidadFotosController,
+  ComunidadPartidosFotosController,
+} from './comunidad-fotos.controller';
 import { ComunicadosService } from './comunicados.service';
 import { FacturacionApiController } from './facturacion.controller';
 import { FamiliaController } from './familia.controller';
@@ -117,6 +122,9 @@ import { YoController } from './yo.controller';
     PersonalPublicoController,
     PagosPersonalController,
     PrivacidadController,
+    ComunidadPartidosFotosController,
+    ComunidadFotosController,
+    ComunidadDenunciasController,
     OpenApiController,
   ],
   providers: [

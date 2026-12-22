@@ -8,13 +8,16 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Put,
   Query,
   Res,
   UseGuards,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import { ComunidadFotosService } from '../comunidad/comunidad-fotos.service';
 import { AccesosJugadorService, type JugadorActivo } from './accesos-jugador.service';
-import { EnlaceJugadorDto, TemporadaQuery } from './dto';
+import { DenunciarFotoDto } from './comunidad-fotos.dto';
+import { EnlaceJugadorDto, ReaccionDto, TemporadaQuery } from './dto';
 import { enviarFoto } from './fotos.controller';
 import { Jugador, JugadorGuard } from './jugador.guard';
 import { JugadorService } from './jugador.service';
@@ -48,6 +51,7 @@ export class JugadorController {
   constructor(
     private readonly jugador: JugadorService,
     private readonly accesos: AccesosJugadorService,
+    private readonly comunidadFotos: ComunidadFotosService,
   ) {}
 
   @Get('yo')
@@ -86,6 +90,52 @@ export class JugadorController {
   @Get('foto')
   async foto(@Jugador() jugador: JugadorActivo, @Res() respuesta: Response): Promise<void> {
     enviarFoto(respuesta, await this.jugador.foto(jugador.personaId));
+  }
+
+  /** Fotos visibles de un partido del equipo del niño (Comunidad — Entrega 2). */
+  @Get('partidos/:partidoId/fotos')
+  fotosPartido(
+    @Jugador() jugador: JugadorActivo,
+    @Param('partidoId', new ParseUUIDPipe()) partidoId: string,
+  ) {
+    return this.comunidadFotos.listarFotosDePartidoParaJugador(jugador.personaId, partidoId);
+  }
+
+  /** Entrega autenticada de una foto de Comunidad del equipo del niño. */
+  @Get('fotos/:fotoId')
+  async fotoComunidad(
+    @Jugador() jugador: JugadorActivo,
+    @Param('fotoId', new ParseUUIDPipe()) fotoId: string,
+    @Res() respuesta: Response,
+  ): Promise<void> {
+    enviarFoto(
+      respuesta,
+      await this.comunidadFotos.obtenerBinarioFotoParaJugador(jugador.personaId, fotoId),
+    );
+  }
+
+  /** Reacciona o quita la reacción del niño sobre una foto visible de su equipo. */
+  @Put('fotos/:fotoId/reaccion')
+  reaccionarFoto(
+    @Jugador() jugador: JugadorActivo,
+    @Param('fotoId', new ParseUUIDPipe()) fotoId: string,
+    @Body() cuerpo: ReaccionDto,
+  ) {
+    return this.comunidadFotos.reaccionarFotoJugador(jugador.personaId, fotoId, cuerpo.tipo);
+  }
+
+  /** Permite al niño denunciar una foto de su equipo; se oculta de inmediato. */
+  @Post('fotos/:fotoId/denunciar')
+  @HttpCode(HttpStatus.CREATED)
+  denunciarFoto(
+    @Jugador() jugador: JugadorActivo,
+    @Param('fotoId', new ParseUUIDPipe()) fotoId: string,
+    @Body() cuerpo: DenunciarFotoDto,
+  ) {
+    return this.comunidadFotos.denunciarFotoJugador(jugador.personaId, fotoId, {
+      motivo: cuerpo.motivo,
+      detalle: cuerpo.detalle,
+    });
   }
 
   @Post('salir')

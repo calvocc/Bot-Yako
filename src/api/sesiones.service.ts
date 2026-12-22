@@ -1,7 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable } from '@nestjs/common';
 import { and, eq, gt, isNull } from 'drizzle-orm';
 import { DbService } from '../db/db.service';
-import { sesiones } from '../db/schema';
+import { comunidadBloqueosGraves, sesiones } from '../db/schema';
 import { type Cara, debeRenovar, generarToken, hashToken, vencimiento } from './sesion';
 
 export interface SesionActiva {
@@ -32,6 +32,12 @@ export class SesionesService {
     ahora: Date = new Date(),
     invitado?: { equipoId: string; invitadoId: string; venceEn: Date },
   ): Promise<{ token: string; sesion: SesionActiva }> {
+    if (!invitado && (await this.tieneBloqueoGrave(usuarioId))) {
+      throw new ForbiddenException(
+        'Esta cuenta se encuentra bloqueada preventivamente por un reporte grave pendiente de revisión por Yako',
+      );
+    }
+
     const token = generarToken();
     const [fila] = await this.db.db
       .insert(sesiones)
@@ -81,6 +87,10 @@ export class SesionesService {
 
     if (!fila) return null;
 
+    if (!fila.equipoInvitadoId && (await this.tieneBloqueoGrave(fila.usuarioId))) {
+      return null;
+    }
+
     const { ultimoUsoEn, ...sesion } = fila;
 
     // Las sesiones de invitado temporal tienen vencimiento fijo (no se renuevan).
@@ -108,5 +118,27 @@ export class SesionesService {
       .update(sesiones)
       .set({ revocadaEn: ahora })
       .where(and(eq(sesiones.id, sesionId), isNull(sesiones.revocadaEn)));
+  }
+
+  /** Revoca de inmediato todas las sesiones activas de un usuario (ej. bloqueo por caso grave). */
+  async revocarTodasDeUsuario(usuarioId: string, ahora: Date = new Date()): Promise<void> {
+    await this.db.db
+      .update(sesiones)
+      .set({ revocadaEn: ahora })
+      .where(and(eq(sesiones.usuarioId, usuarioId), isNull(sesiones.revocadaEn)));
+  }
+
+  async tieneBloqueoGrave(usuarioId: string): Promise<boolean> {
+    const [fila] = await this.db.db
+      .select({ id: comunidadBloqueosGraves.id })
+      .from(comunidadBloqueosGraves)
+      .where(
+        and(
+          eq(comunidadBloqueosGraves.usuarioId, usuarioId),
+          isNull(comunidadBloqueosGraves.levantadoEn),
+        ),
+      )
+      .limit(1);
+    return Boolean(fila);
   }
 }

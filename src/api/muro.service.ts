@@ -1,5 +1,9 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { and, asc, eq, inArray, isNotNull, isNull, or, type SQL, sql } from 'drizzle-orm';
+import {
+  ComunidadFotosService,
+  type FotoComunidadVista,
+} from '../comunidad/comunidad-fotos.service';
 import {
   EVENTO_VISIBLE,
   PublicacionesService,
@@ -77,6 +81,8 @@ export interface PublicacionMuro {
   miReaccion: TipoReaccion | null;
   /** Solo para la familia del niño, y nunca una cuenta. */
   reaccionaron: { nombre: string; tipo: TipoReaccion }[] | null;
+  /** Fotos visibles del partido (en `partido`) o del hijo en ese partido (en `jugador_partido`). */
+  fotos: FotoComunidadVista[];
 }
 
 interface Ficha extends JugadorMuro {
@@ -114,6 +120,7 @@ export class MuroService {
     private readonly publicaciones: PublicacionesService,
     private readonly partidosPanel: PartidosPanelService,
     private readonly autorizaciones: AutorizacionesService,
+    @Optional() private readonly fotosComunidad?: ComunidadFotosService,
   ) {}
 
   /** El muro del equipo; sin autorización, solo lo del propio niño. */
@@ -383,7 +390,7 @@ export class MuroService {
     const propias = new Set(
       [...ctx.fichas.values()].filter((f) => f.esPropio).map((f) => f.jugadorId),
     );
-    const [partidos, hechos, ganado, mias, reaccionaron] = await Promise.all([
+    const [partidos, hechos, ganado, mias, reaccionaron, fotosPorPartido] = await Promise.all([
       this.partidosPanel.porIds(ctx.equipo.id, partidoIds),
       this.hechosDe(partidoIds),
       this.ganadoEn(filas.filter((f) => f.tipo === 'jugador_logros')),
@@ -395,6 +402,16 @@ export class MuroService {
             filas.filter((f) => f.jugadorId !== null && propias.has(f.jugadorId)),
           )
         : null,
+      this.fotosComunidad && partidoIds.length > 0
+        ? this.fotosComunidad.listarFotosVisiblesPorPartidos(
+            ctx.equipo.academiaId,
+            partidoIds,
+            ctx.mirada.cara === 'jugador' ? '/api/jugador/fotos' : '/api/v1/comunidad/fotos',
+            ctx.mirada.cara === 'jugador'
+              ? { cara: 'jugador', personaId: ctx.mirada.personaId }
+              : { cara: ctx.mirada.cara, usuarioId: ctx.mirada.usuarioId },
+          )
+        : Promise.resolve(new Map<string, FotoComunidadVista[]>()),
     ]);
     const porId = new Map(partidos.map((p) => [p.id, p]));
 
@@ -435,6 +452,14 @@ export class MuroService {
             reaccionaron && fila.jugadorId && propias.has(fila.jugadorId)
               ? (reaccionaron.get(fila.id) ?? [])
               : null,
+          fotos:
+            fila.tipo === 'partido' && fila.partidoId
+              ? (fotosPorPartido.get(fila.partidoId) ?? [])
+              : fila.tipo === 'jugador_partido' && fila.partidoId && fila.jugadorId
+                ? (fotosPorPartido.get(fila.partidoId) ?? []).filter(
+                    (f) => f.jugadorId === fila.jugadorId,
+                  )
+                : [],
         },
       ];
     });
@@ -528,7 +553,11 @@ export class MuroService {
         ),
       );
 
-    return new Map(mias.map((r) => [r.publicacionId, r.tipo]));
+    return new Map(
+      mias.flatMap((r): [string, TipoReaccion][] =>
+        r.publicacionId ? [[r.publicacionId, r.tipo]] : [],
+      ),
+    );
   }
 
   /**
@@ -571,7 +600,7 @@ export class MuroService {
     );
 
     for (const r of todas) {
-      if (r.usuarioId === usuarioId) continue;
+      if (!r.publicacionId || r.usuarioId === usuarioId) continue;
       let nombre: string | null | undefined;
       if (r.personaId) nombre = ninos.get(r.personaId);
       else if (r.usuarioId) {

@@ -17,10 +17,13 @@ import {
   acudientesContacto,
   autorizacionesAcudiente,
   cuentasCobro,
+  denunciasFoto,
   encuestasSalida,
   entrenamientoPresentes,
   entrenamientos,
   equipos,
+  fotoPersonas,
+  fotos,
   identidadesUsuario,
   insigniasLogros,
   insigniasNiveles,
@@ -152,6 +155,28 @@ export interface ExportacionDatosFamilia {
       canalRespuesta: string;
       respondidaEn: string;
     }[];
+    fotosComunidad: {
+      fotoId: string;
+      partidoId: string;
+      estado: string;
+      creadoEn: string;
+    }[];
+    denunciasFoto: {
+      motivo: string;
+      estado: string;
+      creadoEn: string;
+    }[];
+  }[];
+  fotosComunidadSubidas: {
+    fotoId: string;
+    partidoId: string;
+    estado: string;
+    creadoEn: string;
+  }[];
+  denunciasFotoRealizadas: {
+    motivo: string;
+    estado: string;
+    creadoEn: string;
   }[];
   solicitudesPrivacidad: SolicitudPrivacidadVista[];
 }
@@ -184,19 +209,39 @@ export class PrivacidadService {
 
     if (!usuarioRow) throw new NotFoundException('Usuario no encontrado');
 
-    const [canales, hijosBase, solicitudes, misReacciones] = await Promise.all([
-      this.db.db
-        .select({ canal: identidadesUsuario.canal, creadoEn: identidadesUsuario.creadoEn })
-        .from(identidadesUsuario)
-        .where(eq(identidadesUsuario.usuarioId, usuarioId)),
-      this.autorizaciones.hijosDelUsuario(usuarioId),
-      this.listarSolicitudesUsuario(usuarioId),
-      this.db.db
-        .select({ tipo: reacciones.tipo, creadoEn: reacciones.creadoEn })
-        .from(reacciones)
-        .where(eq(reacciones.usuarioId, usuarioId))
-        .orderBy(desc(reacciones.creadoEn)),
-    ]);
+    const [canales, hijosBase, solicitudes, misReacciones, fotosSubidasUsuario, denunciasUsuario] =
+      await Promise.all([
+        this.db.db
+          .select({ canal: identidadesUsuario.canal, creadoEn: identidadesUsuario.creadoEn })
+          .from(identidadesUsuario)
+          .where(eq(identidadesUsuario.usuarioId, usuarioId)),
+        this.autorizaciones.hijosDelUsuario(usuarioId),
+        this.listarSolicitudesUsuario(usuarioId),
+        this.db.db
+          .select({ tipo: reacciones.tipo, creadoEn: reacciones.creadoEn })
+          .from(reacciones)
+          .where(eq(reacciones.usuarioId, usuarioId))
+          .orderBy(desc(reacciones.creadoEn)),
+        this.db.db
+          .select({
+            id: fotos.id,
+            partidoId: fotos.partidoId,
+            estado: fotos.estado,
+            creadoEn: fotos.creadoEn,
+          })
+          .from(fotos)
+          .where(eq(fotos.subidaPor, usuarioId))
+          .orderBy(desc(fotos.creadoEn)),
+        this.db.db
+          .select({
+            motivo: denunciasFoto.motivo,
+            estado: denunciasFoto.estado,
+            creadoEn: denunciasFoto.creadoEn,
+          })
+          .from(denunciasFoto)
+          .where(eq(denunciasFoto.usuarioId, usuarioId))
+          .orderBy(desc(denunciasFoto.creadoEn)),
+      ]);
 
     const personaIds = hijosBase.map((h) => h.personaId);
     const [
@@ -209,6 +254,8 @@ export class PrivacidadService {
       accesosRows,
       publicacionesRows,
       reaccionesRows,
+      fotosHijosRows,
+      denunciasHijosRows,
     ] =
       personaIds.length > 0
         ? await Promise.all([
@@ -317,8 +364,30 @@ export class PrivacidadService {
               .from(reacciones)
               .where(inArray(reacciones.personaId, personaIds))
               .orderBy(desc(reacciones.creadoEn)),
+            this.db.db
+              .select({
+                personaId: fotoPersonas.personaId,
+                fotoId: fotos.id,
+                partidoId: fotos.partidoId,
+                estado: fotos.estado,
+                creadoEn: fotos.creadoEn,
+              })
+              .from(fotoPersonas)
+              .innerJoin(fotos, eq(fotos.id, fotoPersonas.fotoId))
+              .where(inArray(fotoPersonas.personaId, personaIds))
+              .orderBy(desc(fotos.creadoEn)),
+            this.db.db
+              .select({
+                personaId: denunciasFoto.personaId,
+                motivo: denunciasFoto.motivo,
+                estado: denunciasFoto.estado,
+                creadoEn: denunciasFoto.creadoEn,
+              })
+              .from(denunciasFoto)
+              .where(inArray(denunciasFoto.personaId, personaIds))
+              .orderBy(desc(denunciasFoto.creadoEn)),
           ])
-        : [[], [], [], [], [], [], [], [], []];
+        : [[], [], [], [], [], [], [], [], [], [], []];
 
     const jugadorIds = jugadoresRows.map((j) => j.jugadorId);
     const presentesRows =
@@ -456,8 +525,34 @@ export class PrivacidadService {
               canalRespuesta: r.canalRespuesta,
               respondidaEn: r.respondidaEn.toISOString(),
             })),
+          fotosComunidad: fotosHijosRows
+            .filter((f) => f.personaId === h.personaId)
+            .map((f) => ({
+              fotoId: f.fotoId,
+              partidoId: f.partidoId,
+              estado: f.estado,
+              creadoEn: f.creadoEn.toISOString(),
+            })),
+          denunciasFoto: denunciasHijosRows
+            .filter((d) => d.personaId === h.personaId)
+            .map((d) => ({
+              motivo: d.motivo,
+              estado: d.estado,
+              creadoEn: d.creadoEn.toISOString(),
+            })),
         };
       }),
+      fotosComunidadSubidas: fotosSubidasUsuario.map((f) => ({
+        fotoId: f.id,
+        partidoId: f.partidoId,
+        estado: f.estado,
+        creadoEn: f.creadoEn.toISOString(),
+      })),
+      denunciasFotoRealizadas: denunciasUsuario.map((d) => ({
+        motivo: d.motivo,
+        estado: d.estado,
+        creadoEn: d.creadoEn.toISOString(),
+      })),
       solicitudesPrivacidad: solicitudes,
     };
   }
@@ -671,7 +766,7 @@ export class PrivacidadService {
     }
 
     const ahora = new Date();
-    let claveFotoR2AEliminar: string | null = null;
+    const clavesR2AEliminar: string[] = [];
     const [actualizada] = await this.db.db.transaction(async (tx) => {
       if (debeAnonimizar && actual.personaId) {
         const pid = actual.personaId;
@@ -681,7 +776,8 @@ export class PrivacidadService {
           .from(personas)
           .where(and(eq(personas.id, pid), eq(personas.academiaId, entrada.academiaId)))
           .limit(1);
-        claveFotoR2AEliminar = extraerClaveR2(personaActual?.fotoUrl);
+        const clavePerfil = extraerClaveR2(personaActual?.fotoUrl);
+        if (clavePerfil) clavesR2AEliminar.push(clavePerfil);
 
         await tx
           .update(personas)
@@ -720,6 +816,74 @@ export class PrivacidadService {
         await tx.delete(acudientesContacto).where(eq(acudientesContacto.personaId, pid));
         await tx.delete(accesosJugador).where(eq(accesosJugador.personaId, pid));
         await tx.delete(reacciones).where(eq(reacciones.personaId, pid));
+
+        // Comunidad (Entrega 2): desmarcar al menor de fotos y retirar fotos individuales sin caso grave.
+        const fotosConElMenor = await tx
+          .select({ fotoId: fotoPersonas.fotoId })
+          .from(fotoPersonas)
+          .where(eq(fotoPersonas.personaId, pid));
+        const fotosMarcadasIds = fotosConElMenor.map((f) => f.fotoId);
+
+        await tx.delete(fotoPersonas).where(eq(fotoPersonas.personaId, pid));
+        await tx
+          .update(denunciasFoto)
+          .set({ personaId: null })
+          .where(eq(denunciasFoto.personaId, pid));
+
+        if (fichasJugador.length > 0 || fotosMarcadasIds.length > 0) {
+          const jids = fichasJugador.map((j) => j.id);
+          const candidatas = await tx
+            .select({ id: fotos.id, claveR2: fotos.claveR2, jugadorId: fotos.jugadorId })
+            .from(fotos)
+            .where(
+              and(
+                eq(fotos.academiaId, entrada.academiaId),
+                jids.length > 0 && fotosMarcadasIds.length > 0
+                  ? inArray(fotos.id, [
+                      ...fotosMarcadasIds,
+                      ...(
+                        await tx
+                          .select({ id: fotos.id })
+                          .from(fotos)
+                          .where(inArray(fotos.jugadorId, jids))
+                      ).map((x) => x.id),
+                    ])
+                  : jids.length > 0
+                    ? inArray(fotos.jugadorId, jids)
+                    : inArray(fotos.id, fotosMarcadasIds),
+              ),
+            );
+
+          if (candidatas.length > 0) {
+            const candIds = candidatas.map((c) => c.id);
+            const [otrosMarcados, casosGraves] = await Promise.all([
+              tx
+                .select({ fotoId: fotoPersonas.fotoId })
+                .from(fotoPersonas)
+                .where(inArray(fotoPersonas.fotoId, candIds)),
+              tx
+                .select({ fotoId: denunciasFoto.fotoId })
+                .from(denunciasFoto)
+                .where(
+                  and(inArray(denunciasFoto.fotoId, candIds), eq(denunciasFoto.esCasoGrave, true)),
+                ),
+            ]);
+            const conOtros = new Set(otrosMarcados.map((o) => o.fotoId));
+            const protegidasPorCasoGrave = new Set(casosGraves.map((g) => g.fotoId));
+
+            const idsAEliminar: string[] = [];
+            for (const c of candidatas) {
+              if (protegidasPorCasoGrave.has(c.id)) continue;
+              if (!conOtros.has(c.id)) {
+                idsAEliminar.push(c.id);
+                clavesR2AEliminar.push(c.claveR2);
+              }
+            }
+            if (idsAEliminar.length > 0) {
+              await tx.delete(fotos).where(inArray(fotos.id, idsAEliminar));
+            }
+          }
+        }
         await tx
           .update(autorizacionesAcudiente)
           .set({ firmadaPor: null })
@@ -772,8 +936,8 @@ export class PrivacidadService {
         .returning();
     });
 
-    if (claveFotoR2AEliminar) {
-      await this.r2?.eliminar(claveFotoR2AEliminar);
+    for (const clave of clavesR2AEliminar) {
+      await this.r2?.eliminar(clave);
     }
 
     const [vista] = await this.enriquecerSolicitudes([actualizada]);

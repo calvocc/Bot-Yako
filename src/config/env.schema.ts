@@ -148,6 +148,13 @@ export const envSchema = z
     R2_ACCESS_KEY_ID: z.string().min(1).optional(),
     R2_SECRET_ACCESS_KEY: z.string().min(1).optional(),
     R2_BUCKET: z.string().min(1).optional(),
+
+    /**
+     * Módulo Comunidad — días que se conserva oculta en R2 una foto retirada
+     * como evidencia antes de poder purgarse (editable desde `.env` cuando el
+     * abogado defina el plazo legal definitivo).
+     */
+    COMUNIDAD_EVIDENCIA_DIAS: z.coerce.number().int().positive().default(90),
   })
   // Si alguien enciende WhatsApp, exigimos la config completa en el arranque
   // en vez de fallar en el primer mensaje entrante.
