@@ -358,6 +358,13 @@
       "when": 1797947442052,
       "tag": "0050_insignias_puntos",
       "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1797950313752,
+      "tag": "0051_insignias_niveles_2026",
+      "breakpoints": true
     }
   ]
 }
