@@ -3,6 +3,7 @@ import { AlmacenamientoModule } from './almacenamiento/almacenamiento.module';
 import { ApiModule } from './api/api.module';
 import { TelegramModule } from './channels/telegram/telegram.module';
 import { CobrosModule } from './cobros.module';
+import { ComunidadModule } from './comunidad/comunidad.module';
 import { ConfigModule } from './config/config.module';
 import { ConversacionModule } from './conversacion/conversacion.module';
 import { EventosDominioModule } from './core/eventos-dominio/eventos-dominio.module';
@@ -38,6 +39,7 @@ import { RetencionModule } from './retencion.module';
     CobrosModule,
     RetencionModule,
     InsigniasModule,
+    ComunidadModule,
     ApiModule,
     // Va último a propósito: al arrancar publica el menú de comandos, y para
     // entonces los demás módulos ya registraron los suyos.

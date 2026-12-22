@@ -1,7 +1,13 @@
-import { Injectable, NotFoundException, Optional } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { extraerClaveR2, R2Service } from '../almacenamiento';
-import { DbService } from '../db/db.service';
+import { DbService, type EjecutorDb } from '../db/db.service';
 import {
   academias,
   accesosJugador,
@@ -13,6 +19,7 @@ import {
   tipoAutorizacionAcudienteEnum,
   usuariosJugadores,
 } from '../db/schema';
+import { hoyLocal } from '../partidos/fechas';
 import type { CanalInteraccionFamilia } from './reglas-preguntas';
 
 export const TIPOS_AUTORIZACION = tipoAutorizacionAcudienteEnum.enumValues;
@@ -30,6 +37,16 @@ export interface EstadoAutorizacionHijo {
   canal: CanalInteraccionFamilia | null;
   versionTexto: string | null;
 }
+
+/** `rechazada`: la familia dijo que no, o la quitó. Manda sobre la academia. */
+export interface AutorizacionMuro {
+  estado: 'autorizada' | 'falta' | 'rechazada';
+  /** Quién la dio; solo en las autorizadas. */
+  origen: 'familia' | 'academia' | null;
+  desde: string | null;
+}
+
+const MURO_SIN_RESPUESTA: AutorizacionMuro = { estado: 'falta', origen: null, desde: null };
 
 /**
  * Gestión de autorizaciones explícitas de los acudientes (Ley 1581 de 2012).
@@ -155,7 +172,9 @@ export class AutorizacionesService {
 
     const ahora = new Date();
     for (const h of objetivos) {
-      if (entrada.autorizado) {
+      if (tipo === 'muro_equipo') {
+        await this.decidirMuro({ ...entrada, ...h }, ahora);
+      } else if (entrada.autorizado) {
         const yaVigente = await this.tieneAutorizacionVigente(h.academiaId, h.personaId, tipo);
         if (!yaVigente) {
           await this.db.db.insert(autorizacionesAcudiente).values({
@@ -209,6 +228,154 @@ export class AutorizacionesService {
     }
 
     return this.estadoParaUsuario(entrada.usuarioId, tipo);
+  }
+
+  /** Si cada niño aparece en el muro de su equipo, falta preguntarle o la familia dijo que no. */
+  async estadoMuro(
+    academiaId: string,
+    personaIds: readonly string[],
+    db: EjecutorDb = this.db.db,
+  ): Promise<Map<string, AutorizacionMuro>> {
+    const estados = new Map(personaIds.map((id) => [id, MURO_SIN_RESPUESTA]));
+    if (personaIds.length === 0) return estados;
+
+    const filas = await db
+      .select({
+        personaId: autorizacionesAcudiente.personaId,
+        otorgada: autorizacionesAcudiente.otorgada,
+        otorgadaEn: autorizacionesAcudiente.otorgadaEn,
+        revocadaEn: autorizacionesAcudiente.revocadaEn,
+        registradaPor: autorizacionesAcudiente.registradaPor,
+        firmadaPor: autorizacionesAcudiente.firmadaPor,
+      })
+      .from(autorizacionesAcudiente)
+      .where(
+        and(
+          eq(autorizacionesAcudiente.academiaId, academiaId),
+          inArray(autorizacionesAcudiente.personaId, [...personaIds]),
+          eq(autorizacionesAcudiente.tipo, 'muro_equipo'),
+        ),
+      );
+
+    for (const f of filas) {
+      const actual = estados.get(f.personaId) ?? MURO_SIN_RESPUESTA;
+      if (f.otorgada && !f.revocadaEn) {
+        estados.set(f.personaId, {
+          estado: 'autorizada',
+          origen: f.registradaPor || f.firmadaPor ? 'academia' : 'familia',
+          desde: f.otorgadaEn.toISOString(),
+        });
+      } else if (actual.estado !== 'autorizada') {
+        const desde = (f.revocadaEn ?? f.otorgadaEn).toISOString();
+        if (!actual.desde || desde > actual.desde) {
+          estados.set(f.personaId, { estado: 'rechazada', origen: null, desde });
+        }
+      }
+    }
+
+    return estados;
+  }
+
+  /**
+   * La academia registra la autorización que el acudiente firmó en papel. No
+   * pasa por encima de la familia: si dijo que no, solo ella la puede dar.
+   */
+  async registrarMuroFirmado(entrada: {
+    academiaId: string;
+    personaId: string;
+    registradaPor: string;
+    firmadaPor: string;
+    /** `yyyy-mm-dd`. */
+    fechaFirma: string;
+  }): Promise<AutorizacionMuro> {
+    const { academiaId, personaId } = entrada;
+    const firmada = new Date(`${entrada.fechaFirma}T12:00:00-05:00`);
+    // Un 31 de febrero se corre al 3 de marzo: no es la fecha que escribió.
+    if (Number.isNaN(firmada.getTime()) || hoyLocal(firmada) !== entrada.fechaFirma) {
+      throw new BadRequestException('Esa fecha no existe');
+    }
+    if (entrada.fechaFirma > hoyLocal()) {
+      throw new BadRequestException('La fecha en que firmó no puede ser futura');
+    }
+
+    return this.db.db.transaction(async (tx) => {
+      await this.bloquearNino(tx, academiaId, personaId);
+      const previo = (await this.estadoMuro(academiaId, [personaId], tx)).get(personaId);
+      if (previo?.estado === 'rechazada') {
+        throw new ConflictException('La familia dijo que no. Solo ella puede autorizarlo');
+      }
+      if (previo?.estado === 'autorizada') return previo;
+
+      await tx.insert(autorizacionesAcudiente).values({
+        academiaId,
+        personaId,
+        tipo: 'muro_equipo',
+        otorgada: true,
+        canal: 'panel',
+        versionTexto: VERSION_TEXTO_LEY_1581,
+        otorgadaEn: firmada,
+        registradaPor: entrada.registradaPor,
+        firmadaPor: entrada.firmadaPor,
+      });
+
+      return (
+        (await this.estadoMuro(academiaId, [personaId], tx)).get(personaId) ?? MURO_SIN_RESPUESTA
+      );
+    });
+  }
+
+  /** El sí o el no de la familia. El no también se guarda, para que la academia no lo pise. */
+  private async decidirMuro(
+    d: {
+      academiaId: string;
+      personaId: string;
+      usuarioId: string;
+      autorizado: boolean;
+      canal: CanalInteraccionFamilia;
+    },
+    ahora: Date,
+  ): Promise<void> {
+    await this.db.db.transaction(async (tx) => {
+      await this.bloquearNino(tx, d.academiaId, d.personaId);
+      const previo = (await this.estadoMuro(d.academiaId, [d.personaId], tx)).get(d.personaId);
+      if (previo?.estado === (d.autorizado ? 'autorizada' : 'rechazada')) return;
+
+      await tx
+        .update(autorizacionesAcudiente)
+        .set({ revocadaEn: ahora })
+        .where(
+          and(
+            eq(autorizacionesAcudiente.academiaId, d.academiaId),
+            eq(autorizacionesAcudiente.personaId, d.personaId),
+            eq(autorizacionesAcudiente.tipo, 'muro_equipo'),
+            isNull(autorizacionesAcudiente.revocadaEn),
+          ),
+        );
+      await tx.insert(autorizacionesAcudiente).values({
+        academiaId: d.academiaId,
+        personaId: d.personaId,
+        usuarioId: d.usuarioId,
+        tipo: 'muro_equipo',
+        otorgada: d.autorizado,
+        canal: d.canal,
+        versionTexto: VERSION_TEXTO_LEY_1581,
+        otorgadaEn: ahora,
+        // Un no nunca queda como permiso vigente.
+        revocadaEn: d.autorizado ? null : ahora,
+      });
+    });
+  }
+
+  /** Dos personas decidiendo a la vez sobre el mismo niño van en fila. */
+  private async bloquearNino(tx: EjecutorDb, academiaId: string, personaId: string) {
+    const [nino] = await tx
+      .select({ id: personas.id })
+      .from(personas)
+      .where(and(eq(personas.id, personaId), eq(personas.academiaId, academiaId)))
+      .for('update')
+      .limit(1);
+
+    if (!nino) throw new NotFoundException('Niño no encontrado');
   }
 
   /** Resuelve los hijos vinculados a un usuario por `usuarios_jugadores` o `acudientes_contacto`. */

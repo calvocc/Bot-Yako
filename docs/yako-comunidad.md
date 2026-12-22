@@ -1,8 +1,7 @@
 # Yako — Módulo Comunidad (red social de la academia)
 
 > Primera versión: diciembre de 2026. **Ajustada el 22 de diciembre de 2026** contra lo que Yako ya tiene construido, con las decisiones del usuario (sección 15).
-> Estado: planeado, sin construir. Las entregas están en la sección 12 y en [`yako-saas-plan.md`](yako-saas-plan.md), sección 3n.
-> Lo marcado con 🔶 es una propuesta que falta confirmar.
+> Estado: entrega 1 en construcción (diseño aprobado, API hecha, falta el panel). Las demás, planeadas. Las entregas están en la sección 12 y en [`yako-saas-plan.md`](yako-saas-plan.md), sección 3n.
 > Relacionado con: [`yako-saas-producto.md`](yako-saas-producto.md) y `yako-ia-vision.md` (este último no está en el repositorio).
 
 ---
@@ -49,6 +48,8 @@ Son datos de menores, así que hace falta autorización del acudiente (Ley 1581)
 - **Sin autorización**, el partido sale sin ese niño: sus goles aparecen como «Gol del equipo» y no se publican sus niveles ni insignias. Su familia, él mismo y el cuerpo técnico sí ven lo suyo.
 - **Quien no aparece, tampoco ve a los demás.** Sin autorización, la familia y el niño no ven el muro del equipo: solo lo propio, con el marcador de sus partidos. Aplica igual si todavía falta la autorización o si la familia dijo que no. Va por niño y por equipo: quien tiene dos hijos puede ver el muro de uno y no el del otro. El cuerpo técnico y la academia no cambian.
 - Darla o quitarla tiene efecto inmediato en todo el muro, en los dos sentidos. La API es la que lo impide, no solo la pantalla.
+- **Un niño que ya no está en el equipo o está inactivo deja de salir** ante las demás familias, aunque haya autorizado: su familia ya no tendría dónde quitarlo.
+- **Un acceso de invitado temporal** (el enlace de 1 a 7 días para ver un equipo) no entra al muro.
 - Las fotos llevan otra autorización aparte (sección 4.3).
 
 ---
@@ -85,7 +86,7 @@ Los minutos jugados, la nota y el análisis con IA quedan solo para la familia d
 - Si después de la corrección un jugador ya no tiene nada que mostrar, su publicación se oculta.
 - Si vuelve a tener eventos, reaparece la misma publicación.
 - Una corrección no envía otra notificación.
-- 🔶 Mientras el partido está reabierto, la publicación dice «En corrección» y no muestra los resúmenes.
+- Mientras el partido está reabierto, la publicación dice «En corrección» y no muestra el marcador ni los resúmenes.
 
 ### 3.4 Niveles e insignias
 
@@ -234,10 +235,11 @@ Revisado contra el esquema real (`src/db/schema/`). Rige la regla de la sección
 
 **Se agrega a lo existente**
 
-- Dos tipos en `tipo_autorizacion_acudiente`: `muro_equipo` y `foto_comunidad`. La tabla `autorizaciones_acudiente` ya guarda versión del texto, fecha y revocación, así que no se crea otra.
-- Una columna que admite nulo, `autorizaciones_acudiente.registrada_por`, para saber si la registró alguien de la academia.
+- Dos tipos en `tipo_autorizacion_acudiente`: `muro_equipo` (entrega 1) y `foto_comunidad` (entrega 2). La tabla `autorizaciones_acudiente` ya guarda versión del texto, fecha y revocación, así que no se crea otra.
+- Dos columnas que admiten nulo en `autorizaciones_acudiente`: `registrada_por` (quién de la academia la registró) y `firmada_por` (el acudiente que firmó en papel).
+- El «no» de la familia también se guarda, como un permiso ya revocado, para que la academia no lo pueda pisar.
 
-**Tablas nuevas** (propuesta; se cierra al construir cada entrega)
+**Tablas nuevas** (las de la entrega 1 ya están, en la migración `0053_comunidad_muro`; las demás se cierran al construir cada entrega)
 
 ```sql
 -- Entrega 1
@@ -340,8 +342,12 @@ create table familiares_invitados (
 1. El partido pasa a `cerrado` y avisa por `EventosDominio.alCerrarPartido`, como ya hacen los niveles y las encuestas. Comunidad va **después** de calcular los niveles.
 2. Crea las publicaciones que falten con `insert ... on conflict do nothing` sobre los índices únicos, o vuelve a mostrar las que estaban ocultas.
 3. Oculta las de jugadores que ya no tienen nada que mostrar.
-4. Notifica solo si la publicación del partido es nueva.
+4. Notifica solo si la publicación del partido es nueva (entrega 4: la entrega 1 no avisa).
 5. **La tarea diaria repasa y crea lo que falte.** Yako no tiene cola de trabajos, y un fallo al cerrar solo queda en el registro. De ahí salen también las insignias que se ganan entrenando.
+
+**La historia de 2026** la crea la tarea diaria, o la primera persona que abre el muro de un equipo. No hace falta correr nada a mano.
+
+**Quién reaccionó** lo ve solo la familia del niño. Sale el nombre del cuerpo técnico, «Familia de Mateo S.» (nunca el nombre del adulto) y el nombre corto de los compañeros. Quien deja de aparecer en el muro también sale de esa lista.
 
 **Seguridad:** las fotos van en el almacenamiento privado (R2) que ya se usa, y se entregan a través de la API, que revisa el permiso en cada consulta, no solo en la pantalla.
 

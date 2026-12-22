@@ -40,7 +40,7 @@ export class JugadorAuthController {
 
 /**
  * La vista del jugador (`/api/v1/jugador/*`): el niño ve solo lo suyo y no
- * escribe nada. Ninguna ruta recibe a quién mirar: sale de su sesión.
+ * escribe nada; el muro del equipo va aparte, en `MuroJugadorController`. Ninguna ruta recibe a quién mirar: sale de su sesión.
  */
 @Controller('api/v1/jugador')
 @UseGuards(JugadorGuard)

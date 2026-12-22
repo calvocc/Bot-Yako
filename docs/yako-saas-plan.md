@@ -81,11 +81,11 @@ El diseño está publicado en un artifact (lienzo de diseño): https://claude.ai
 2. **Wompi (pagos en línea):** pago en línea de la factura de Yako (cuenta de Yako), mensualidades de familias (cuenta de cada academia) e inscripciones de torneos. Se activa cuando haya cuenta verificada.
 3. **Correo transaccional:** la subida directa de fotos de menores a Cloudflare R2 privado ya está (`Bot-Yako#115`, `yako-panel#33`).
    - **Correo (ej. Resend):** envío automático de invitaciones a torneos y personal por email (hoy se comparten por enlace / WhatsApp).
-4. **Producción y la regla de la sección 0:** sacar un `pg_dump` completo (guardado fuera de Dokploy y Supabase, con prueba de restauración y verificación de huella) antes de aplicar las migraciones nuevas en producción (la última es `0052_accesos_jugador.sql`).
+4. **Producción y la regla de la sección 0:** sacar un `pg_dump` completo (guardado fuera de Dokploy y Supabase, con prueba de restauración y verificación de huella) antes de aplicar las migraciones nuevas en producción (la última es `0053_comunidad_muro.sql`).
 5. **Mejoras de IA en entrenamientos (sin dependencias externas):** la creación de partidos escribiéndolos en el bot ya está (`docs/yako-flujo-conversacion.md`, sección 3).
    - **Sugerencia de ejercicios con IA** para sesiones de entrenamiento.
 6. **Revisión legal final y valores definitivos de negocio:** todo el producto Ley 1581 ya quedó implementado (`Bot-Yako#109` y `yako-panel#27`); solo falta la validación formal con abogado de los textos `v1` de `/privacidad` y `/terminos`, y fijar los valores definitivos de la sección 4 (`parametros_facturacion` y `.env` de organizadores aliados).
-7. **Comunidad, el muro del equipo:** planeada en 5 entregas (sección 3n). Sigue el diseño de la entrega 1.
+7. **Comunidad, el muro del equipo:** planeada en 5 entregas (sección 3n). La API de la entrega 1 está hecha; sigue su panel.
 
 ## 0. Regla obligatoria: los datos existentes no se pierden ni se modifican
 
@@ -628,8 +628,8 @@ El niño entra a ver su proceso sin usar la cuenta de sus papás. Los niveles se
 - **El acceso lo da su acudiente** desde la ficha del hijo, con autorización expresa (Ley 1581), y lo quita cuando quiera.
 - **Ve la nota** de cada partido, igual que la familia.
 - **Solo ve lo suyo:** ni la lista de niveles del equipo ni los nombres de sus compañeros.
-- **Solo mira:** no escribe nada en Yako.
-- **Lo que cambia con Comunidad (planeado, sección 3n):** en el muro verá a los compañeros autorizados y podrá reaccionar y denunciar fotos. El resto de su vista sigue igual.
+- **Solo mira:** no escribe nada en Yako, salvo su reacción en el muro.
+- **Lo que cambia con Comunidad (sección 3n):** en el muro verá a los compañeros autorizados y podrá reaccionar y denunciar fotos. El resto de su vista sigue igual.
 
 ### Qué ve y qué no
 
@@ -665,7 +665,7 @@ El acceso se corta al instante si el acudiente lo quita, si el niño se retira o
 
 ## 3n. Comunidad: el muro del equipo
 
-> **Estado (22 de diciembre de 2026):** planeada y sin construir. Sigue el diseño de la entrega 1. El detalle está en [`docs/yako-comunidad.md`](yako-comunidad.md).
+> **Estado (22 de diciembre de 2026):** entrega 1 con diseño aprobado y API hecha; falta el panel. Las demás, planeadas. El detalle está en [`docs/yako-comunidad.md`](yako-comunidad.md).
 
 Una red privada por equipo. Yako publica solo los partidos, los niveles y las insignias; las familias y el entrenador suben fotos, y todos reaccionan.
 
@@ -686,6 +686,16 @@ Cada una lleva diseño aprobado en el lienzo, luego API y luego panel, un PR por
 3. **Familiares invitados.**
 4. **Avisos agrupados**, en el panel y por Telegram. Por WhatsApp cuando esté conectado.
 5. **El perfil viaja con el niño** entre academias: enlaza las dos fichas con permiso de la familia, sin mover datos.
+
+### Entrega 1: API (hecha)
+
+- **Migración aditiva `0053_comunidad_muro`:** tablas `publicaciones` y `reacciones`, con RLS, el tipo de autorización `muro_equipo` y las columnas `registrada_por` y `firmada_por`, que admiten nulo. No toca ninguna fila existente. Ensayada con datos inventados: las 89 tablas quedaron con la misma huella después de migrar y después de crear la historia.
+- **`src/comunidad/`** crea las publicaciones al cerrar un partido y en la tarea diaria, después de los niveles. Solo escribe en `publicaciones`, y repetirlo no duplica nada.
+- **`src/api/muro.service.ts`** aplica en cada lectura quién ve a quién. La autorización tiene efecto inmediato en los dos sentidos.
+- **Rutas de la familia:** `GET /familia/hijos/:personaId/equipos/:equipoId/muro`, `…/partidos/:partidoId`, `…/jugadores/:jugadorId`, `PUT …/publicaciones/:publicacionId/reaccion` y `PUT /familia/hijos/:personaId/muro/autorizacion`.
+- **Rutas del niño:** las mismas de lectura y reacción, en `/jugador/equipos/:equipoId/muro`.
+- **Rutas del cuerpo técnico y la academia:** las mismas en `/equipos/:equipoId/muro`, más `GET …/autorizaciones` y `POST /academias/:academiaId/ninos/:personaId/muro/autorizacion`.
+- **Privacidad:** exportar los datos trae las publicaciones y las reacciones, y anonimizar las borra.
 
 ### Antes del piloto
 

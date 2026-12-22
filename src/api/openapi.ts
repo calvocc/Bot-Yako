@@ -52,6 +52,21 @@ const jsonBody = (schema: Record<string, unknown>) => ({
   content: { 'application/json': { schema } },
 });
 
+const ANTES_DE = {
+  name: 'antesDe',
+  in: 'query' as const,
+  required: false,
+  schema: { type: 'string', format: 'uuid' },
+};
+
+const REACCION = jsonBody({
+  type: 'object',
+  required: ['tipo'],
+  properties: {
+    tipo: { enum: ['aplauso', 'balon', 'fuerza', 'corazon', null] },
+  },
+});
+
 const SEGURIDAD_JUGADOR: Array<Record<string, string[]>> = [{ jugadorAuth: [] }];
 
 const ENLACE_JUGADOR = jsonBody({
@@ -1099,6 +1114,73 @@ export function documentoOpenApi(): DocumentoOpenApi {
           responses: { '200': { description: 'Permiso actualizado' } },
         },
       },
+      '/familia/hijos/{personaId}/equipos/{equipoId}/muro': {
+        get: {
+          summary: 'El muro del equipo, para la familia',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('personaId'), paramUuid('equipoId'), ANTES_DE],
+          responses: {
+            '200': {
+              description:
+                'Publicaciones de la más reciente a la más vieja, con `siguiente` para pedir más',
+            },
+          },
+        },
+      },
+      '/familia/hijos/{personaId}/equipos/{equipoId}/muro/partidos/{partidoId}': {
+        get: {
+          summary: 'Lo que hizo cada niño en un partido, para la familia',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('personaId'), paramUuid('equipoId'), paramUuid('partidoId')],
+          responses: {
+            '200': {
+              description:
+                'El partido y un resumen por niño; en corrección no trae marcador ni resúmenes',
+            },
+          },
+        },
+      },
+      '/familia/hijos/{personaId}/equipos/{equipoId}/muro/jugadores/{jugadorId}': {
+        get: {
+          summary: 'El muro de un niño, para la familia',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          parameters: [
+            paramUuid('personaId'),
+            paramUuid('equipoId'),
+            paramUuid('jugadorId'),
+            ANTES_DE,
+          ],
+          responses: { '200': { description: 'Sus publicaciones; 404 si no se puede ver' } },
+        },
+      },
+      '/familia/hijos/{personaId}/equipos/{equipoId}/muro/publicaciones/{publicacionId}/reaccion': {
+        put: {
+          summary: 'Pone, cambia o quita la reacción a una publicación',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('personaId'), paramUuid('equipoId'), paramUuid('publicacionId')],
+          requestBody: REACCION,
+          responses: { '200': { description: 'La reacción de quien mira' } },
+        },
+      },
+      '/familia/hijos/{personaId}/muro/autorizacion': {
+        put: {
+          summary:
+            'La familia decide si su hijo aparece en el muro; si no, tampoco ven a los demás',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('personaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['autorizado'],
+            properties: { autorizado: { type: 'boolean' } },
+          }),
+          responses: { '200': { description: 'Estado de la autorización' } },
+        },
+      },
       '/familia/hijos/{personaId}/acceso-jugador': {
         get: {
           summary: 'Si el hijo puede entrar a su propia vista y sus aparatos conectados',
@@ -1213,6 +1295,53 @@ export function documentoOpenApi(): DocumentoOpenApi {
           responses: { '200': { description: 'Datos del niño de la sesión' } },
         },
       },
+      '/jugador/equipos/{equipoId}/muro': {
+        get: {
+          summary: 'El muro del equipo, para el niño',
+          tags: ['Jugador'],
+          security: SEGURIDAD_JUGADOR,
+          parameters: [paramUuid('equipoId'), ANTES_DE],
+          responses: {
+            '200': {
+              description:
+                'Publicaciones de la más reciente a la más vieja, con `siguiente` para pedir más',
+            },
+          },
+        },
+      },
+      '/jugador/equipos/{equipoId}/muro/partidos/{partidoId}': {
+        get: {
+          summary: 'Lo que hizo cada niño en un partido, para el niño',
+          tags: ['Jugador'],
+          security: SEGURIDAD_JUGADOR,
+          parameters: [paramUuid('equipoId'), paramUuid('partidoId')],
+          responses: {
+            '200': {
+              description:
+                'El partido y un resumen por niño; en corrección no trae marcador ni resúmenes',
+            },
+          },
+        },
+      },
+      '/jugador/equipos/{equipoId}/muro/jugadores/{jugadorId}': {
+        get: {
+          summary: 'El muro de un niño, para el niño',
+          tags: ['Jugador'],
+          security: SEGURIDAD_JUGADOR,
+          parameters: [paramUuid('equipoId'), paramUuid('jugadorId'), ANTES_DE],
+          responses: { '200': { description: 'Sus publicaciones; 404 si no se puede ver' } },
+        },
+      },
+      '/jugador/equipos/{equipoId}/muro/publicaciones/{publicacionId}/reaccion': {
+        put: {
+          summary: 'Pone, cambia o quita la reacción a una publicación',
+          tags: ['Jugador'],
+          security: SEGURIDAD_JUGADOR,
+          parameters: [paramUuid('equipoId'), paramUuid('publicacionId')],
+          requestBody: REACCION,
+          responses: { '200': { description: 'La reacción de quien mira' } },
+        },
+      },
       '/jugador/foto': {
         get: {
           summary: 'La foto del niño',
@@ -1236,6 +1365,83 @@ export function documentoOpenApi(): DocumentoOpenApi {
           security: SEGURIDAD_SESION,
           parameters: [paramUuid('equipoId')],
           responses: { '200': { description: 'Jugadores del nivel más alto al más bajo' } },
+        },
+      },
+      '/equipos/{equipoId}/muro': {
+        get: {
+          summary: 'El muro del equipo, para el cuerpo técnico',
+          tags: ['Muro'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('equipoId'), ANTES_DE],
+          responses: {
+            '200': {
+              description:
+                'Publicaciones de la más reciente a la más vieja, con `siguiente` para pedir más',
+            },
+          },
+        },
+      },
+      '/equipos/{equipoId}/muro/partidos/{partidoId}': {
+        get: {
+          summary: 'Lo que hizo cada niño en un partido, para el cuerpo técnico',
+          tags: ['Muro'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('equipoId'), paramUuid('partidoId')],
+          responses: {
+            '200': {
+              description:
+                'El partido y un resumen por niño; en corrección no trae marcador ni resúmenes',
+            },
+          },
+        },
+      },
+      '/equipos/{equipoId}/muro/jugadores/{jugadorId}': {
+        get: {
+          summary: 'El muro de un niño, para el cuerpo técnico',
+          tags: ['Muro'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('equipoId'), paramUuid('jugadorId'), ANTES_DE],
+          responses: { '200': { description: 'Sus publicaciones; 404 si no se puede ver' } },
+        },
+      },
+      '/equipos/{equipoId}/muro/publicaciones/{publicacionId}/reaccion': {
+        put: {
+          summary: 'Pone, cambia o quita la reacción a una publicación',
+          tags: ['Muro'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('equipoId'), paramUuid('publicacionId')],
+          requestBody: REACCION,
+          responses: { '200': { description: 'La reacción de quien mira' } },
+        },
+      },
+      '/equipos/{equipoId}/muro/autorizaciones': {
+        get: {
+          summary: 'Quién aparece en el muro, quién falta y quién dijo que no',
+          tags: ['Muro'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('equipoId')],
+          responses: { '200': { description: 'Un renglón por niño activo del equipo' } },
+        },
+      },
+      '/academias/{academiaId}/ninos/{personaId}/muro/autorizacion': {
+        post: {
+          summary: 'Registra la autorización que el acudiente firmó en la matrícula',
+          tags: ['Muro'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('personaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['firmadaPor', 'fechaFirma', 'confirmado'],
+            properties: {
+              firmadaPor: { type: 'string', minLength: 3, maxLength: 120 },
+              fechaFirma: { type: 'string', format: 'date' },
+              confirmado: { type: 'boolean', const: true },
+            },
+          }),
+          responses: {
+            '200': { description: 'Estado de la autorización' },
+            '409': { description: 'La familia dijo que no' },
+          },
         },
       },
       '/academias/{academiaId}/ninos/{personaId}/insignias': {

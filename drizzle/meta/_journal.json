@@ -372,6 +372,13 @@
       "when": 1797954412875,
       "tag": "0052_accesos_jugador",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1797962825306,
+      "tag": "0053_comunidad_muro",
+      "breakpoints": true
     }
   ]
 }

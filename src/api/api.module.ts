@@ -6,6 +6,7 @@ import { PasskeysService } from '../auth/passkeys.service';
 import { CobrosModule } from '../cobros.module';
 import { CobrosService } from '../cobros/cobros.service';
 import { ComprobantesService } from '../cobros/comprobantes.service';
+import { ComunidadModule } from '../comunidad/comunidad.module';
 import { ConversacionModule } from '../conversacion/conversacion.module';
 import { FlowRegistry } from '../conversacion/flow-registry.service';
 import { Router } from '../conversacion/router.service';
@@ -46,6 +47,12 @@ import { InvitadosService } from './invitados.service';
 import { JugadorAuthController, JugadorController } from './jugador.controller';
 import { JugadorGuard } from './jugador.guard';
 import { JugadorService } from './jugador.service';
+import {
+  MuroFamiliaController,
+  MuroJugadorController,
+  MuroStaffController,
+} from './muro.controller';
+import { MuroService } from './muro.service';
 import { OpenApiController } from './openapi.controller';
 import { OrganizadoresController } from './organizadores.controller';
 import { PagosPersonalController } from './pagos-personal.controller';
@@ -79,6 +86,7 @@ import { YoController } from './yo.controller';
     IaModule,
     RetencionModule,
     InsigniasModule,
+    ComunidadModule,
     TorneosModule,
     PersonalModule,
     PartidosModule,
@@ -98,6 +106,9 @@ import { YoController } from './yo.controller';
     InvitadosAuthController,
     JugadorAuthController,
     JugadorController,
+    MuroFamiliaController,
+    MuroStaffController,
+    MuroJugadorController,
     TorneosController,
     TorneoInvitacionController,
     TorneoPublicoController,
@@ -124,6 +135,7 @@ import { YoController } from './yo.controller';
     AccesosJugadorService,
     JugadorService,
     JugadorGuard,
+    MuroService,
   ],
   exports: [SesionesService, InvitadosService, AuthService, PasskeysService],
 })

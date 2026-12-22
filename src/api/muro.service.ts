@@ -1,0 +1,703 @@
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { and, asc, eq, inArray, isNotNull, isNull, or, type SQL, sql } from 'drizzle-orm';
+import {
+  EVENTO_VISIBLE,
+  PublicacionesService,
+  SUBIDAS_DE_NIVEL,
+} from '../comunidad/publicaciones.service';
+import { resumirHechos, textoDeGol } from '../comunidad/resumen';
+import { DbService } from '../db/db.service';
+import {
+  academiaPersonal,
+  acudientesContacto,
+  equipos,
+  jugadores,
+  personas,
+  publicaciones,
+  reacciones,
+  usuarios,
+  usuariosEquipos,
+  usuariosJugadores,
+} from '../db/schema';
+import type { TipoEvento } from '../eventos/evento.tipos';
+import { claveNivel, type Nivel } from '../insignias/niveles';
+import { nombreCortoEnEquipo } from '../insignias/nombres';
+import { type AutorizacionMuro, AutorizacionesService } from '../retencion/autorizaciones.service';
+import type { TipoReaccion } from './dto';
+import type { PartidoPanel, ResultadoPartido } from './partidos-panel';
+import { PartidosPanelService } from './partidos-panel.service';
+
+export const PUBLICACIONES_POR_PAGINA = 10;
+
+/** Quién mira el muro. Quien llama ya comprobó que el equipo es suyo. */
+export type Mirada =
+  | { cara: 'staff'; usuarioId: string }
+  | { cara: 'familia'; usuarioId: string; personaId: string }
+  | { cara: 'jugador'; personaId: string };
+
+export interface JugadorMuro {
+  jugadorId: string;
+  /** "Tomás H.". */
+  nombre: string;
+  dorsal: number | null;
+  /** El hijo de quien mira, o el propio niño. */
+  esPropio: boolean;
+  /** `false`: las demás familias no lo ven. */
+  aparece: boolean;
+}
+
+export interface PartidoMuro {
+  id: string;
+  fecha: string;
+  rival: string;
+  /** El torneo o la competencia; `null` = amistoso. */
+  competencia: string | null;
+  /** Reabierto para corregirlo: sin marcador ni resúmenes hasta que se cierre. */
+  enCorreccion: boolean;
+  marcadorPropio: number | null;
+  marcadorRival: number | null;
+  resultado: ResultadoPartido | null;
+}
+
+export interface PublicacionMuro {
+  id: string;
+  tipo: 'partido' | 'jugador_partido' | 'jugador_logros';
+  fecha: string;
+  partido: PartidoMuro | null;
+  /** Solo los goles a favor; quien no se puede ver sale como "Gol del equipo". */
+  goles: { minuto: number | null; texto: string }[];
+  /** Lo del propio niño en ese partido, dentro de la tarjeta del equipo. */
+  propio: string[] | null;
+  jugador: JugadorMuro | null;
+  /** "1 gol", "4 recuperaciones", "1 amarilla". */
+  resumen: string[];
+  nivel: { nivel: Nivel; numero: number } | null;
+  logros: string[];
+  miReaccion: TipoReaccion | null;
+  /** Solo para la familia del niño, y nunca una cuenta. */
+  reaccionaron: { nombre: string; tipo: TipoReaccion }[] | null;
+}
+
+interface Ficha extends JugadorMuro {
+  personaId: string | null;
+  nombreCompleto: string;
+  activo: boolean;
+  autorizacion: AutorizacionMuro;
+}
+
+interface Contexto {
+  equipo: { id: string; nombre: string; academiaId: string };
+  mirada: Mirada;
+  fichas: Map<string, Ficha>;
+  /** De quién se puede decir el nombre. */
+  nombres: Map<string, string>;
+  /** `false`: el hijo no aparece, así que solo se ve lo suyo. */
+  abierto: boolean;
+}
+
+type FilaPublicacion = typeof publicaciones.$inferSelect;
+type Conteos = Partial<Record<TipoEvento, number>>;
+
+const SIN_RESPUESTA: AutorizacionMuro = { estado: 'falta', origen: null, desde: null };
+
+/**
+ * El muro del equipo (docs/yako-comunidad.md). Las reglas de quién ve a quién
+ * se aplican acá, en cada lectura: un niño sin autorización no sale con nombre
+ * ante otras familias, y él y la suya tampoco ven a los demás. Nunca lleva
+ * minutos, notas, puntos ni cuántas reacciones hay.
+ */
+@Injectable()
+export class MuroService {
+  constructor(
+    private readonly db: DbService,
+    private readonly publicaciones: PublicacionesService,
+    private readonly partidosPanel: PartidosPanelService,
+    private readonly autorizaciones: AutorizacionesService,
+  ) {}
+
+  /** El muro del equipo; sin autorización, solo lo del propio niño. */
+  async deEquipo(equipoId: string, mirada: Mirada, antesDe?: string) {
+    const ctx = await this.contexto(equipoId, mirada);
+    await this.publicaciones.asegurarHistoria(equipoId);
+    const visibles = [...ctx.nombres.keys()];
+    const pagina = await this.pagina(
+      ctx,
+      ctx.abierto
+        ? or(
+            eq(publicaciones.tipo, 'partido'),
+            and(
+              eq(publicaciones.tipo, 'jugador_logros'),
+              inArray(publicaciones.jugadorId, visibles),
+            ),
+          )
+        : inArray(publicaciones.jugadorId, visibles),
+      antesDe,
+    );
+    const vacio = pagina.publicaciones.length === 0 && !antesDe;
+
+    return {
+      ...this.encabezado(ctx),
+      ...pagina,
+      // El muro vacío dice cuál es el próximo partido.
+      proximoPartido: vacio ? (await this.partidosPanel.deHijo([equipoId])).proximo : null,
+    };
+  }
+
+  /** Un partido con lo que hizo cada niño que se puede ver, el propio primero. */
+  async partido(equipoId: string, partidoId: string, mirada: Mirada) {
+    const ctx = await this.contexto(equipoId, mirada);
+    const filas = await this.db.db
+      .select()
+      .from(publicaciones)
+      .where(
+        and(
+          eq(publicaciones.equipoId, equipoId),
+          eq(publicaciones.partidoId, partidoId),
+          isNull(publicaciones.ocultaEn),
+        ),
+      );
+    const armadas = await this.armar(
+      ctx,
+      filas.filter((f) => this.seVe(ctx, f)),
+    );
+    const publicacion = armadas.find((p) => p.tipo === 'partido');
+    if (!publicacion) throw new NotFoundException('Partido no encontrado');
+
+    const alFinal = Number.MAX_SAFE_INTEGER;
+    return {
+      ...this.encabezado(ctx),
+      publicacion,
+      resumenes: publicacion.partido?.enCorreccion
+        ? []
+        : armadas
+            .flatMap((p) => (p.jugador ? [{ ...p, jugador: p.jugador }] : []))
+            .sort(
+              ({ jugador: a }, { jugador: b }) =>
+                Number(b.esPropio) - Number(a.esPropio) ||
+                (a.dorsal ?? alFinal) - (b.dorsal ?? alFinal) ||
+                a.nombre.localeCompare(b.nombre, 'es'),
+            ),
+    };
+  }
+
+  /** El muro de un niño. Si no se puede ver, 404: ni siquiera se dice que existe. */
+  async deJugador(equipoId: string, jugadorId: string, mirada: Mirada, antesDe?: string) {
+    const ctx = await this.contexto(equipoId, mirada);
+    const ficha = ctx.fichas.get(jugadorId);
+    if (!ficha || !ctx.nombres.has(jugadorId)) throw new NotFoundException('Niño no encontrado');
+    await this.publicaciones.asegurarHistoria(equipoId);
+
+    return {
+      ...this.encabezado(ctx),
+      jugador: vistaJugador(ficha),
+      ...(await this.pagina(ctx, eq(publicaciones.jugadorId, jugadorId), antesDe)),
+    };
+  }
+
+  /** Pone, cambia o quita (`null`) la reacción de quien mira. */
+  async reaccionar(
+    equipoId: string,
+    publicacionId: string,
+    tipo: TipoReaccion | null,
+    mirada: Mirada,
+  ): Promise<{ miReaccion: TipoReaccion | null }> {
+    const ctx = await this.contexto(equipoId, mirada);
+    const [fila] = await this.db.db
+      .select()
+      .from(publicaciones)
+      .where(
+        and(
+          eq(publicaciones.id, publicacionId),
+          eq(publicaciones.equipoId, equipoId),
+          isNull(publicaciones.ocultaEn),
+        ),
+      )
+      .limit(1);
+    const permitida = fila && (fila.tipo === 'partido' ? ctx.abierto : this.seVe(ctx, fila));
+    if (!permitida) throw new NotFoundException('Publicación no encontrada');
+
+    const esNino = mirada.cara === 'jugador';
+    if (tipo === null) {
+      await this.db.db
+        .delete(reacciones)
+        .where(and(eq(reacciones.publicacionId, publicacionId), reaccionDe(mirada)));
+    } else {
+      await this.db.db
+        .insert(reacciones)
+        .values({
+          publicacionId,
+          tipo,
+          ...(esNino ? { personaId: mirada.personaId } : { usuarioId: mirada.usuarioId }),
+        })
+        .onConflictDoUpdate({
+          target: [reacciones.publicacionId, esNino ? reacciones.personaId : reacciones.usuarioId],
+          set: { tipo },
+        });
+    }
+
+    return { miReaccion: tipo };
+  }
+
+  /** Para la academia: quién aparece, quién falta y quién dijo que no. */
+  async autorizacionesDe(equipoId: string, usuarioId: string) {
+    const ctx = await this.contexto(equipoId, { cara: 'staff', usuarioId });
+
+    return {
+      equipo: { id: ctx.equipo.id, nombre: ctx.equipo.nombre },
+      conteo: contar(ctx),
+      ninos: activas(ctx)
+        .map((f) => ({
+          personaId: f.personaId,
+          jugadorId: f.jugadorId,
+          nombre: f.nombreCompleto,
+          dorsal: f.dorsal,
+          ...f.autorizacion,
+        }))
+        .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')),
+    };
+  }
+
+  private encabezado(ctx: Contexto) {
+    const propia = [...ctx.fichas.values()].find((f) => f.esPropio && f.activo);
+
+    return {
+      equipo: { id: ctx.equipo.id, nombre: ctx.equipo.nombre },
+      abierto: ctx.abierto,
+      /** El hijo de quien mira, o el propio niño. */
+      propio: propia ? vistaJugador(propia) : null,
+      autorizacion: ctx.mirada.cara === 'familia' ? (propia?.autorizacion ?? null) : null,
+      autorizaciones: ctx.mirada.cara === 'staff' ? contar(ctx) : null,
+    };
+  }
+
+  private async contexto(equipoId: string, mirada: Mirada): Promise<Contexto> {
+    const [equipo] = await this.db.db
+      .select({ id: equipos.id, nombre: equipos.nombre, academiaId: equipos.academiaId })
+      .from(equipos)
+      .where(eq(equipos.id, equipoId))
+      .limit(1);
+    if (!equipo) throw new NotFoundException('Equipo no encontrado');
+
+    const filas = await this.db.db
+      .select({
+        jugadorId: jugadores.id,
+        personaId: jugadores.personaId,
+        nombre: jugadores.nombre,
+        dorsal: jugadores.dorsal,
+        activo: jugadores.activo,
+        estado: personas.estado,
+      })
+      .from(jugadores)
+      .leftJoin(personas, eq(personas.id, jugadores.personaId))
+      .where(eq(jugadores.equipoId, equipoId));
+    const estados = await this.autorizaciones.estadoMuro(
+      equipo.academiaId,
+      filas.flatMap((f) => f.personaId ?? []),
+    );
+    const propiaId = mirada.cara === 'staff' ? null : mirada.personaId;
+    const fichas = new Map(
+      filas.map((f): [string, Ficha] => {
+        const autorizacion = (f.personaId && estados.get(f.personaId)) || SIN_RESPUESTA;
+        // Quien ya no está en el equipo deja de salir: su familia no tendría dónde quitarlo.
+        const activo = f.activo && f.estado === 'activo';
+
+        return [
+          f.jugadorId,
+          {
+            jugadorId: f.jugadorId,
+            personaId: f.personaId,
+            nombre: nombreCortoEnEquipo(f.nombre),
+            nombreCompleto: f.nombre,
+            dorsal: f.dorsal,
+            esPropio: propiaId !== null && f.personaId === propiaId,
+            aparece: activo && autorizacion.estado === 'autorizada',
+            activo,
+            autorizacion,
+          },
+        ];
+      }),
+    );
+    const todas = [...fichas.values()];
+    const abierto = mirada.cara === 'staff' || todas.some((f) => f.esPropio && f.aparece);
+
+    return {
+      equipo,
+      mirada,
+      fichas,
+      abierto,
+      nombres: new Map(
+        todas
+          .filter((f) => mirada.cara === 'staff' || f.esPropio || (abierto && f.aparece))
+          .map((f) => [f.jugadorId, f.nombre]),
+      ),
+    };
+  }
+
+  /** El partido se ve siempre (con su marcador); lo de un niño, según las reglas. */
+  private seVe(ctx: Contexto, fila: FilaPublicacion): boolean {
+    return fila.jugadorId === null || ctx.nombres.has(fila.jugadorId);
+  }
+
+  private async pagina(ctx: Contexto, filtro: SQL | undefined, antesDe?: string) {
+    const filas = await this.db.db
+      .select()
+      .from(publicaciones)
+      .where(
+        and(
+          eq(publicaciones.equipoId, ctx.equipo.id),
+          isNull(publicaciones.ocultaEn),
+          filtro,
+          antesDe
+            ? sql`(${publicaciones.fecha}, ${publicaciones.creadoEn}, ${publicaciones.id}) < (
+                select a.fecha, a.creado_en, a.id from publicaciones a where a.id = ${antesDe})`
+            : undefined,
+        ),
+      )
+      .orderBy(
+        sql`${publicaciones.fecha} desc, ${publicaciones.creadoEn} desc, ${publicaciones.id} desc`,
+      )
+      .limit(PUBLICACIONES_POR_PAGINA + 1);
+    const pagina = filas.slice(0, PUBLICACIONES_POR_PAGINA);
+
+    return {
+      publicaciones: await this.armar(ctx, pagina),
+      /** Se manda en `antesDe` para ver las anteriores; `null` si no hay más. */
+      siguiente: filas.length > pagina.length ? (pagina.at(-1)?.id ?? null) : null,
+    };
+  }
+
+  /** Lee el contenido de cada publicación y deja afuera la que ya no tenga nada. */
+  private async armar(
+    ctx: Contexto,
+    filas: readonly FilaPublicacion[],
+  ): Promise<PublicacionMuro[]> {
+    if (filas.length === 0) return [];
+    const partidoIds = [...new Set(filas.flatMap((f) => f.partidoId ?? []))];
+    const propias = new Set(
+      [...ctx.fichas.values()].filter((f) => f.esPropio).map((f) => f.jugadorId),
+    );
+    const [partidos, hechos, ganado, mias, reaccionaron] = await Promise.all([
+      this.partidosPanel.porIds(ctx.equipo.id, partidoIds),
+      this.hechosDe(partidoIds),
+      this.ganadoEn(filas.filter((f) => f.tipo === 'jugador_logros')),
+      this.misReacciones(ctx.mirada, filas),
+      ctx.mirada.cara === 'familia' && ctx.abierto
+        ? this.quienesReaccionaron(
+            ctx,
+            ctx.mirada.usuarioId,
+            filas.filter((f) => f.jugadorId !== null && propias.has(f.jugadorId)),
+          )
+        : null,
+    ]);
+    const porId = new Map(partidos.map((p) => [p.id, p]));
+
+    return filas.flatMap((fila): PublicacionMuro[] => {
+      const panel = fila.partidoId ? porId.get(fila.partidoId) : undefined;
+      if (fila.partidoId && !panel) return [];
+      const partido = panel ? vistaPartido(panel) : null;
+      const ficha = fila.jugadorId ? ctx.fichas.get(fila.jugadorId) : undefined;
+      const { goles, conteos } = hechos.get(fila.partidoId ?? '') ?? SIN_HECHOS;
+      const cerrado = partido !== null && !partido.enCorreccion;
+      const resumen = ficha && cerrado ? resumirHechos(conteos.get(ficha.jugadorId)) : [];
+      const { nivel, logros } = ganado.get(fila.id) ?? { nivel: null, logros: [] };
+      const propio =
+        fila.tipo === 'partido' && cerrado
+          ? [...propias].flatMap((id) => resumirHechos(conteos.get(id)))
+          : [];
+
+      if (fila.tipo === 'jugador_partido' && cerrado && resumen.length === 0) return [];
+      if (fila.tipo === 'jugador_logros' && !nivel && logros.length === 0) return [];
+
+      return [
+        {
+          id: fila.id,
+          tipo: fila.tipo,
+          fecha: fila.fecha,
+          partido,
+          goles:
+            fila.tipo === 'partido' && cerrado
+              ? goles.map((g) => ({ minuto: g.minuto, texto: textoDeGol(g, ctx.nombres) }))
+              : [],
+          propio: propio.length > 0 ? propio : null,
+          jugador: ficha ? vistaJugador(ficha) : null,
+          resumen,
+          nivel,
+          logros,
+          miReaccion: mias.get(fila.id) ?? null,
+          reaccionaron:
+            reaccionaron && fila.jugadorId && propias.has(fila.jugadorId)
+              ? (reaccionaron.get(fila.id) ?? [])
+              : null,
+        },
+      ];
+    });
+  }
+
+  private async hechosDe(partidoIds: readonly string[]): Promise<Map<string, HechosPartido>> {
+    const porPartido = new Map<string, HechosPartido>();
+    if (partidoIds.length === 0) return porPartido;
+    const de = (id: string): HechosPartido => {
+      const previo = porPartido.get(id) ?? { goles: [], conteos: new Map<string, Conteos>() };
+      porPartido.set(id, previo);
+      return previo;
+    };
+    const ids = lista(partidoIds);
+    const [conteos, goles] = await Promise.all([
+      this.db.db.execute<{
+        partido_id: string;
+        jugador_id: string;
+        tipo: TipoEvento;
+        total: number;
+      }>(sql`
+        select e.partido_id, e.jugador_id, e.tipo, count(*)::int as total
+        from eventos e
+        where e.partido_id in (${ids}) and ${EVENTO_VISIBLE}
+        group by e.partido_id, e.jugador_id, e.tipo
+      `),
+      this.db.db.execute<{
+        partido_id: string;
+        jugador_id: string | null;
+        tipo: TipoEvento;
+        minuto: number | null;
+      }>(sql`
+        select e.partido_id, e.jugador_id, e.tipo, e.minuto_calculado as minuto
+        from eventos e
+        where e.partido_id in (${ids}) and e.eliminado_en is null and (
+          (e.equipo_origen = 'propio' and e.tipo in ('gol', 'gol_penal', 'gol_tiro_libre'))
+          or (e.equipo_origen = 'rival' and e.tipo = 'autogol'))
+        order by e.tiempo nulls last, e.minuto_calculado nulls last, e.creado_en
+      `),
+    ]);
+
+    for (const c of conteos) {
+      const { conteos: deTodos } = de(c.partido_id);
+      deTodos.set(c.jugador_id, { ...deTodos.get(c.jugador_id), [c.tipo]: c.total });
+    }
+    for (const g of goles) {
+      de(g.partido_id).goles.push({ tipo: g.tipo, jugadorId: g.jugador_id, minuto: g.minuto });
+    }
+
+    return porPartido;
+  }
+
+  /** El nivel más alto y las insignias que ganó ese día. */
+  private async ganadoEn(filas: readonly FilaPublicacion[]) {
+    const ganado = new Map<string, { nivel: PublicacionMuro['nivel']; logros: string[] }>();
+    if (filas.length === 0) return ganado;
+    const leidas = await this.db.db.execute<{
+      id: string;
+      nivel: number | null;
+      logros: string[];
+    }>(sql`
+      select pu.id,
+        (select max(s.nivel)::int from ${SUBIDAS_DE_NIVEL} s
+          where s.jugador_id = pu.jugador_id and s.fecha = pu.fecha) as nivel,
+        coalesce((select array_agg(l.logro order by l.logro) from insignias_logros l
+          where l.jugador_id = pu.jugador_id and l.fecha = pu.fecha), '{}') as logros
+      from publicaciones pu where pu.id in (${lista(filas.map((f) => f.id))})
+    `);
+
+    for (const f of leidas) {
+      ganado.set(f.id, {
+        nivel: f.nivel ? { nivel: claveNivel(f.nivel), numero: f.nivel } : null,
+        logros: f.logros,
+      });
+    }
+
+    return ganado;
+  }
+
+  private async misReacciones(mirada: Mirada, filas: readonly FilaPublicacion[]) {
+    const mias = await this.db.db
+      .select({ publicacionId: reacciones.publicacionId, tipo: reacciones.tipo })
+      .from(reacciones)
+      .where(
+        and(
+          inArray(
+            reacciones.publicacionId,
+            filas.map((f) => f.id),
+          ),
+          reaccionDe(mirada),
+        ),
+      );
+
+    return new Map(mias.map((r) => [r.publicacionId, r.tipo]));
+  }
+
+  /**
+   * Quién reaccionó a lo de su hijo. Solo salen el cuerpo técnico y las
+   * familias y los niños que siguen apareciendo en el muro.
+   */
+  private async quienesReaccionaron(
+    ctx: Contexto,
+    usuarioId: string,
+    filas: readonly FilaPublicacion[],
+  ) {
+    const porPublicacion = new Map<string, { nombre: string; tipo: TipoReaccion }[]>();
+    if (filas.length === 0) return porPublicacion;
+    const todas = await this.db.db
+      .select({
+        publicacionId: reacciones.publicacionId,
+        usuarioId: reacciones.usuarioId,
+        personaId: reacciones.personaId,
+        tipo: reacciones.tipo,
+        nombre: usuarios.nombre,
+      })
+      .from(reacciones)
+      .leftJoin(usuarios, eq(usuarios.id, reacciones.usuarioId))
+      .where(
+        inArray(
+          reacciones.publicacionId,
+          filas.map((f) => f.id),
+        ),
+      )
+      .orderBy(asc(reacciones.creadoEn));
+    const adultos = [...new Set(todas.flatMap((r) => r.usuarioId ?? []))];
+    const [staff, familias] = await Promise.all([
+      this.cuerpoTecnico(ctx.equipo.academiaId, adultos),
+      this.familiasDe(ctx, adultos),
+    ]);
+    const ninos = new Map(
+      [...ctx.fichas.values()].flatMap((f): [string, string][] =>
+        f.personaId && ctx.nombres.has(f.jugadorId) ? [[f.personaId, f.nombre]] : [],
+      ),
+    );
+
+    for (const r of todas) {
+      if (r.usuarioId === usuarioId) continue;
+      let nombre: string | null | undefined;
+      if (r.personaId) nombre = ninos.get(r.personaId);
+      else if (r.usuarioId) {
+        nombre = staff.has(r.usuarioId) ? r.nombre : familias.get(r.usuarioId);
+      }
+      if (!nombre) continue;
+      const previas = porPublicacion.get(r.publicacionId) ?? [];
+      porPublicacion.set(r.publicacionId, [...previas, { nombre, tipo: r.tipo }]);
+    }
+
+    return porPublicacion;
+  }
+
+  private async cuerpoTecnico(
+    academiaId: string,
+    usuarioIds: readonly string[],
+  ): Promise<Set<string>> {
+    if (usuarioIds.length === 0) return new Set();
+    const [conFicha, porEquipo] = await Promise.all([
+      this.db.db
+        .select({ id: academiaPersonal.usuarioId, estado: academiaPersonal.estado })
+        .from(academiaPersonal)
+        .where(
+          and(
+            eq(academiaPersonal.academiaId, academiaId),
+            inArray(academiaPersonal.usuarioId, [...usuarioIds]),
+          ),
+        ),
+      this.db.db
+        .selectDistinct({ id: usuariosEquipos.usuarioId })
+        .from(usuariosEquipos)
+        .innerJoin(equipos, eq(equipos.id, usuariosEquipos.equipoId))
+        .where(
+          and(
+            eq(equipos.academiaId, academiaId),
+            inArray(usuariosEquipos.usuarioId, [...usuarioIds]),
+          ),
+        ),
+    ]);
+    // Como en `AccesoService.academiasDe`: si tiene ficha, manda la ficha.
+    const sinAcceso = new Set(conFicha.filter((f) => f.estado !== 'activo').map((f) => f.id));
+
+    return new Set(
+      [...conFicha, ...porEquipo].flatMap((f) => (f.id && !sinAcceso.has(f.id) ? [f.id] : [])),
+    );
+  }
+
+  /** "Familia de Mateo S.": dice de quién es, sin dar el nombre del adulto. */
+  private async familiasDe(
+    ctx: Contexto,
+    usuarioIds: readonly string[],
+  ): Promise<Map<string, string>> {
+    if (usuarioIds.length === 0 || ctx.nombres.size === 0) return new Map();
+    const visibles = [...ctx.nombres.keys()];
+    const [porFicha, porContacto] = await Promise.all([
+      this.db.db
+        .select({ usuarioId: usuariosJugadores.usuarioId, jugadorId: usuariosJugadores.jugadorId })
+        .from(usuariosJugadores)
+        .where(
+          and(
+            inArray(usuariosJugadores.usuarioId, [...usuarioIds]),
+            inArray(usuariosJugadores.jugadorId, visibles),
+          ),
+        ),
+      this.db.db
+        .select({ usuarioId: acudientesContacto.usuarioId, jugadorId: jugadores.id })
+        .from(acudientesContacto)
+        .innerJoin(jugadores, eq(jugadores.personaId, acudientesContacto.personaId))
+        .where(
+          and(
+            isNotNull(acudientesContacto.usuarioId),
+            inArray(acudientesContacto.usuarioId, [...usuarioIds]),
+            inArray(jugadores.id, visibles),
+          ),
+        ),
+    ]);
+
+    return new Map(
+      [...porFicha, ...porContacto].flatMap((v): [string, string][] => {
+        const nombre = ctx.nombres.get(v.jugadorId);
+        return v.usuarioId && nombre ? [[v.usuarioId, `Familia de ${nombre}`]] : [];
+      }),
+    );
+  }
+}
+
+interface HechosPartido {
+  goles: { tipo: TipoEvento; jugadorId: string | null; minuto: number | null }[];
+  conteos: Map<string, Conteos>;
+}
+
+const SIN_HECHOS: HechosPartido = { goles: [], conteos: new Map() };
+
+const lista = (ids: readonly string[]): SQL =>
+  sql.join(
+    ids.map((id) => sql`${id}::uuid`),
+    sql`, `,
+  );
+
+const reaccionDe = (mirada: Mirada): SQL =>
+  mirada.cara === 'jugador'
+    ? eq(reacciones.personaId, mirada.personaId)
+    : eq(reacciones.usuarioId, mirada.usuarioId);
+
+function vistaJugador({ jugadorId, nombre, dorsal, esPropio, aparece }: Ficha): JugadorMuro {
+  return { jugadorId, nombre, dorsal, esPropio, aparece };
+}
+
+function vistaPartido(p: PartidoPanel): PartidoMuro {
+  const enCorreccion = p.estado !== 'cerrado';
+
+  return {
+    id: p.id,
+    fecha: p.fecha,
+    rival: p.rival,
+    competencia: p.torneo?.nombre ?? p.competencia?.nombre ?? null,
+    enCorreccion,
+    marcadorPropio: enCorreccion ? null : p.marcadorPropio,
+    marcadorRival: enCorreccion ? null : p.marcadorRival,
+    resultado: enCorreccion ? null : p.resultado,
+  };
+}
+
+const activas = (ctx: Contexto): Ficha[] => [...ctx.fichas.values()].filter((f) => f.activo);
+
+function contar(ctx: Contexto) {
+  const con = (estado: AutorizacionMuro['estado']) =>
+    activas(ctx).filter((f) => f.autorizacion.estado === estado).length;
+
+  return {
+    total: activas(ctx).length,
+    aparecen: con('autorizada'),
+    faltan: con('falta'),
+    rechazadas: con('rechazada'),
+  };
+}
