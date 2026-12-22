@@ -1,7 +1,7 @@
 # Yako — Módulo Comunidad (red social de la academia)
 
 > Primera versión: diciembre de 2026. **Ajustada el 22 de diciembre de 2026** contra lo que Yako ya tiene construido, con las decisiones del usuario (sección 15).
-> Estado: entrega 1 en construcción (diseño aprobado, API hecha, falta el panel). Las demás, planeadas. Las entregas están en la sección 12 y en [`yako-saas-plan.md`](yako-saas-plan.md), sección 3n.
+> Estado: entrega 1 en producción. Las demás, planeadas. Las entregas están en la sección 12 y en [`yako-saas-plan.md`](yako-saas-plan.md), sección 3n.
 > Relacionado con: [`yako-saas-producto.md`](yako-saas-producto.md) y `yako-ia-vision.md` (este último no está en el repositorio).
 
 ---
@@ -360,7 +360,7 @@ create table familiares_invitados (
 - Ley 1581 de 2012 y Decreto 769 de 2026 (entornos digitales para niños y adolescentes): privacidad por defecto, control parental, verificación de edad, canal de quejas y evitar diseños que generen uso compulsivo. **El contenido del decreto está por verificar con el abogado.**
 - El muro va en orden cronológico, sin algoritmo que busque retener.
 - **Para el abogado:** autorización para aparecer en el muro, incluidos faltas, tarjetas y autogoles de un menor a la vista de otras familias; si vale la que registra la academia en la matrícula; si se puede condicionar ver el muro a autorizar que el niño aparezca (la autorización debe ser libre); ingreso de los niños que ya está desarrollado; autorización de imagen; niños del equipo rival; acceso de invitados; tiempo de conservación de fotos retiradas y suscripción premium.
-- El texto de `/privacidad` del panel dice hoy que el niño no ve datos de otros niños. **Hay que cambiarlo en la entrega 1**, y el de las fotos en la entrega 2.
+- El texto de `/privacidad` del panel ya explica el muro (entrega 1). El de las fotos cambia en la entrega 2.
 
 ---
 
