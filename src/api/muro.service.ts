@@ -134,8 +134,7 @@ export class MuroService {
 
   /** El muro del equipo; sin autorización, solo lo del propio niño. */
   async deEquipo(equipoId: string, mirada: Mirada, antesDe?: string) {
-    const ctx = await this.contexto(equipoId, mirada);
-    await this.publicaciones.asegurarHistoria(equipoId);
+    const ctx = await this.conHistoria(equipoId, mirada);
     const visibles = [...ctx.nombres.keys()];
     const pagina = await this.pagina(
       ctx,
@@ -163,9 +162,8 @@ export class MuroService {
 
   /** Un partido con lo que hizo cada niño que se puede ver, el propio primero. */
   async partido(equipoId: string, partidoId: string, mirada: Mirada) {
-    const ctx = await this.contexto(equipoId, mirada);
+    const ctx = await this.conHistoria(equipoId, mirada);
     if (sinEquipo(ctx)) throw new NotFoundException('Partido no encontrado');
-    await this.publicaciones.asegurarHistoria(equipoId);
     const filas = await this.db.db
       .select()
       .from(publicaciones)
@@ -202,10 +200,9 @@ export class MuroService {
 
   /** El muro de un niño. Si no se puede ver, 404: ni siquiera se dice que existe. */
   async deJugador(equipoId: string, jugadorId: string, mirada: Mirada, antesDe?: string) {
-    const ctx = await this.contexto(equipoId, mirada);
+    const ctx = await this.conHistoria(equipoId, mirada);
     const ficha = ctx.fichas.get(jugadorId);
     if (!ficha || !ctx.nombres.has(jugadorId)) throw new NotFoundException('Niño no encontrado');
-    await this.publicaciones.asegurarHistoria(equipoId);
 
     return {
       ...this.encabezado(ctx),
@@ -295,26 +292,37 @@ export class MuroService {
     };
   }
 
+  private async conHistoria(equipoId: string, mirada: Mirada): Promise<Contexto> {
+    const [ctx] = await Promise.all([
+      this.contexto(equipoId, mirada),
+      this.publicaciones.asegurarHistoria(equipoId),
+    ]);
+
+    return ctx;
+  }
+
   private async contexto(equipoId: string, mirada: Mirada): Promise<Contexto> {
-    const [equipo] = await this.db.db
-      .select({ id: equipos.id, nombre: equipos.nombre, academiaId: equipos.academiaId })
-      .from(equipos)
-      .where(eq(equipos.id, equipoId))
-      .limit(1);
+    const [[equipo], filas] = await Promise.all([
+      this.db.db
+        .select({ id: equipos.id, nombre: equipos.nombre, academiaId: equipos.academiaId })
+        .from(equipos)
+        .where(eq(equipos.id, equipoId))
+        .limit(1),
+      this.db.db
+        .select({
+          jugadorId: jugadores.id,
+          personaId: jugadores.personaId,
+          nombre: jugadores.nombre,
+          dorsal: jugadores.dorsal,
+          activo: jugadores.activo,
+          estado: personas.estado,
+        })
+        .from(jugadores)
+        .leftJoin(personas, eq(personas.id, jugadores.personaId))
+        .where(eq(jugadores.equipoId, equipoId)),
+    ]);
     if (!equipo) throw new NotFoundException('Equipo no encontrado');
 
-    const filas = await this.db.db
-      .select({
-        jugadorId: jugadores.id,
-        personaId: jugadores.personaId,
-        nombre: jugadores.nombre,
-        dorsal: jugadores.dorsal,
-        activo: jugadores.activo,
-        estado: personas.estado,
-      })
-      .from(jugadores)
-      .leftJoin(personas, eq(personas.id, jugadores.personaId))
-      .where(eq(jugadores.equipoId, equipoId));
     const estados = await this.autorizaciones.estadoMuro(
       equipo.academiaId,
       filas.flatMap((f) => f.personaId ?? []),

@@ -63,19 +63,32 @@ export class SesionesService {
     return { token, sesion: fila };
   }
 
-  /** La sesión del token si sigue vigente (no vencida ni revocada). */
+  /**
+   * La sesión del token si sigue vigente: no vencida, no revocada y sin un bloqueo
+   * grave. Va en una sola consulta porque se hace en cada pedido.
+   */
   async validar(token: string, ahora: Date = new Date()): Promise<SesionActiva | null> {
     const [fila] = await this.db.db
       .select({
-        id: sesiones.id,
-        usuarioId: sesiones.usuarioId,
-        cara: sesiones.cara,
-        equipoInvitadoId: sesiones.equipoInvitadoId,
-        invitadoId: sesiones.invitadoId,
-        venceEn: sesiones.venceEn,
-        ultimoUsoEn: sesiones.ultimoUsoEn,
+        sesion: {
+          id: sesiones.id,
+          usuarioId: sesiones.usuarioId,
+          cara: sesiones.cara,
+          equipoInvitadoId: sesiones.equipoInvitadoId,
+          invitadoId: sesiones.invitadoId,
+          venceEn: sesiones.venceEn,
+          ultimoUsoEn: sesiones.ultimoUsoEn,
+        },
+        bloqueoId: comunidadBloqueosGraves.id,
       })
       .from(sesiones)
+      .leftJoin(
+        comunidadBloqueosGraves,
+        and(
+          eq(comunidadBloqueosGraves.usuarioId, sesiones.usuarioId),
+          isNull(comunidadBloqueosGraves.levantadoEn),
+        ),
+      )
       .where(
         and(
           eq(sesiones.tokenHash, hashToken(token)),
@@ -85,13 +98,9 @@ export class SesionesService {
       )
       .limit(1);
 
-    if (!fila) return null;
+    if (!fila || fila.bloqueoId) return null;
 
-    if (await this.tieneBloqueoGrave(fila.usuarioId)) {
-      return null;
-    }
-
-    const { ultimoUsoEn, ...sesion } = fila;
+    const { ultimoUsoEn, ...sesion } = fila.sesion;
 
     // Las sesiones de invitado temporal tienen vencimiento fijo (no se renuevan).
     if (sesion.equipoInvitadoId || !debeRenovar(ultimoUsoEn, ahora)) return sesion;

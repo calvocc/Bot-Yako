@@ -1,5 +1,5 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { DbService } from '../db/db.service';
 import {
   academiaPersonal,
@@ -65,7 +65,7 @@ export class AccesoService {
 
   /** Las academias donde el usuario tiene acceso activo (por personal o rol directo). */
   async academiasDe(usuarioId: string): Promise<AccesoAcademia[]> {
-    const [bloqueoGrave, filasPersonal, filasLegacy] = await Promise.all([
+    const [bloqueoGrave, filasPersonal, filasLegacy, asignaciones] = await Promise.all([
       this.db.db
         .select({ id: comunidadBloqueosGraves.id })
         .from(comunidadBloqueosGraves)
@@ -101,25 +101,19 @@ export class AccesoService {
         .innerJoin(equipos, eq(equipos.id, usuariosEquipos.equipoId))
         .innerJoin(academias, eq(academias.id, equipos.academiaId))
         .where(eq(usuariosEquipos.usuarioId, usuarioId)),
+      this.db.db
+        .select({
+          personalId: academiaPersonalEquipos.personalId,
+          equipoId: academiaPersonalEquipos.equipoId,
+          rolEquipo: academiaPersonalEquipos.rolEquipo,
+        })
+        .from(academiaPersonalEquipos)
+        .innerJoin(academiaPersonal, eq(academiaPersonal.id, academiaPersonalEquipos.personalId))
+        .where(eq(academiaPersonal.usuarioId, usuarioId)),
     ]);
 
     // Un bloqueo grave activo corta acceso en todas las academias sin alterar fichas ajenas.
     if (bloqueoGrave.length > 0) return [];
-
-    const personalIdsActivos = filasPersonal
-      .filter((p) => p.estado === 'activo')
-      .map((p) => p.personalId);
-
-    const asignaciones = personalIdsActivos.length
-      ? await this.db.db
-          .select({
-            personalId: academiaPersonalEquipos.personalId,
-            equipoId: academiaPersonalEquipos.equipoId,
-            rolEquipo: academiaPersonalEquipos.rolEquipo,
-          })
-          .from(academiaPersonalEquipos)
-          .where(inArray(academiaPersonalEquipos.personalId, personalIdsActivos))
-      : [];
 
     const asigPorPersonal = new Map<string, { equipoId: string; rolEquipo: Rol }[]>();
     for (const a of asignaciones) {
@@ -332,15 +326,15 @@ export class AccesoService {
     equipoId: string,
     minimo: Rol,
   ): Promise<{ academiaId: string }> {
-    const [equipo] = await this.db.db
-      .select({ academiaId: equipos.academiaId })
-      .from(equipos)
-      .where(eq(equipos.id, equipoId))
-      .limit(1);
-
-    const acceso = equipo
-      ? (await this.academiasDe(usuarioId)).find((a) => a.academiaId === equipo.academiaId)
-      : undefined;
+    const [[equipo], accesos] = await Promise.all([
+      this.db.db
+        .select({ academiaId: equipos.academiaId })
+        .from(equipos)
+        .where(eq(equipos.id, equipoId))
+        .limit(1),
+      this.academiasDe(usuarioId),
+    ]);
+    const acceso = accesos.find((a) => a.academiaId === equipo?.academiaId);
 
     if (!equipo || !acceso) throw new NotFoundException('Equipo no encontrado');
 

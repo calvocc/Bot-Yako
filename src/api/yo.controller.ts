@@ -55,33 +55,24 @@ export class YoController {
       };
     }
 
-    const [usuario] = await this.db.db
-      .select({ id: usuarios.id, nombre: usuarios.nombre })
-      .from(usuarios)
-      .where(eq(usuarios.id, sesion.usuarioId))
-      .limit(1);
+    // Todo a la vez: el panel pide esto en cada pantalla.
+    const [[usuario], { academias, cuentas }, carasDisponibles, organizadoresLista] =
+      await Promise.all([
+        this.db.db
+          .select({ id: usuarios.id, nombre: usuarios.nombre })
+          .from(usuarios)
+          .where(eq(usuarios.id, sesion.usuarioId))
+          .limit(1),
+        // Una sesión de familia no lista las academias ni organizadores de staff.
+        sesion.cara === 'academia'
+          ? this.academiasConCuenta(sesion.usuarioId)
+          : { academias: [], cuentas: [] },
+        this.auth.carasDisponiblesDe(sesion.usuarioId),
+        sesion.cara === 'academia' ? this.aliados.listarOrganizadoresDe(sesion.usuarioId) : [],
+      ]);
 
     if (!usuario) throw new UnauthorizedException('El usuario de la sesión ya no existe');
 
-    // Una sesión de familia no lista las academias ni organizadores de staff.
-    const [academias, carasDisponibles, organizadoresLista] = await Promise.all([
-      sesion.cara === 'academia' ? this.acceso.academiasDe(sesion.usuarioId) : Promise.resolve([]),
-      this.auth.carasDisponiblesDe(sesion.usuarioId),
-      sesion.cara === 'academia'
-        ? this.aliados.listarOrganizadoresDe(sesion.usuarioId)
-        : Promise.resolve([]),
-    ]);
-
-    const academiaIds = academias.map((a) => a.academiaId);
-    const cuentas = academiaIds.length
-      ? await this.db.db
-          .select({
-            academiaId: cuentasAcademia.academiaId,
-            estado: cuentasAcademia.estado,
-          })
-          .from(cuentasAcademia)
-          .where(inArray(cuentasAcademia.academiaId, academiaIds))
-      : [];
     const estadoPorAcademia = new Map(cuentas.map((c) => [c.academiaId, c.estado]));
 
     return {
@@ -102,6 +93,19 @@ export class YoController {
       ),
       organizadores: organizadoresLista,
     };
+  }
+
+  private async academiasConCuenta(usuarioId: string) {
+    const academias = await this.acceso.academiasDe(usuarioId);
+    const ids = academias.map((a) => a.academiaId);
+    const cuentas = ids.length
+      ? await this.db.db
+          .select({ academiaId: cuentasAcademia.academiaId, estado: cuentasAcademia.estado })
+          .from(cuentasAcademia)
+          .where(inArray(cuentasAcademia.academiaId, ids))
+      : [];
+
+    return { academias, cuentas };
   }
 
   @Post('auth/salir')
