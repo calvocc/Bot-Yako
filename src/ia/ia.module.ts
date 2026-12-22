@@ -11,11 +11,15 @@ import { FacturacionModule } from '../facturacion.module';
 import { IdentidadModule } from '../identidad/identidad.module';
 import { MembresiasService } from '../identidad/membresias.service';
 import { OrganizacionModule } from '../organizacion.module';
+import { FLUJO_NUEVO_PARTIDO, CLAVE_PEDIDO } from '../partidos/nuevo-partido.flujo';
+import { esPedidoDePartido, RegistroInterprete } from '../partidos/pedido-partido';
+import { PartidosModule } from '../partidos.module';
 import { RetencionModule } from '../retencion.module';
 import { META_BASE_URL, OpenAiAdaptador } from './adaptadores/openai.adaptador';
 import { AgenteService } from './agente.service';
 import { AgenteAcademiaService } from './agente-academia.service';
 import { ConsultasIaRepo } from './consultas-ia.repo';
+import { InterpretePartidoService } from './interprete-partido.service';
 import { FLUJO_PREGUNTA_ACADEMIA, PreguntaAcademiaFlujo } from './pregunta-academia.flujo';
 import {
   CLAVE_PREGUNTA_INICIAL,
@@ -62,13 +66,14 @@ export function proveedorDesdeConfig(config: TypedConfigService): ProveedorIa {
  * un equipo (o sobre toda la academia si el admin tiene varios equipos y elige
  * esa opción), `/academia` abre directo el asistente de dirección (finanzas,
  * cartera, retención, entrenadores y equipos), y las familias preguntan sobre
- * su hijo. También redacta el "🧠 Análisis" de la ficha de `/stats`.
+ * su hijo. El staff también crea partidos escribiéndolos. Además redacta el "🧠 Análisis" de la ficha de `/stats`.
  */
 @Module({
   imports: [
     ConversacionModule,
     IdentidadModule,
     OrganizacionModule,
+    PartidosModule,
     EstadisticasModule,
     EntrenamientosModule,
     FacturacionModule,
@@ -83,6 +88,7 @@ export function proveedorDesdeConfig(config: TypedConfigService): ProveedorIa {
     PreguntaFlujo,
     PreguntaAcademiaFlujo,
     ReporteIaService,
+    InterpretePartidoService,
   ],
   exports: [AgenteService, AgenteAcademiaService],
 })
@@ -98,6 +104,8 @@ export class IaModule implements OnModuleInit {
     private readonly membresias: MembresiasService,
     private readonly reportes: ReporteIaService,
     private readonly analisis: RegistroAnalisis,
+    private readonly interprete: InterpretePartidoService,
+    private readonly pedidosDePartido: RegistroInterprete,
   ) {}
 
   onModuleInit(): void {
@@ -116,6 +124,7 @@ export class IaModule implements OnModuleInit {
       datosIniciales: (ctx) => ({ [CLAVE_PREGUNTA_INICIAL]: ctx.argumento ?? '' }),
     });
     this.analisis.registrar((pedido) => this.reportes.analizar(pedido));
+    this.pedidosDePartido.registrar((pedido) => this.interprete.interpretar(pedido));
     this.router.registrarTextoLibre(async (ctx, usuarioId) => {
       if (!usuarioId) return null;
 
@@ -125,6 +134,16 @@ export class IaModule implements OnModuleInit {
       // sea papá. Si no es ni staff ni familia, el texto suelto se responde
       // como siempre (orientarlo hacia /ayuda).
       if ((await this.membresias.equiposDe(usuarioId, 'editor')).length > 0) {
+        // "partido el sábado contra Halcones" no es una pregunta: abre
+        // /nuevopartido con lo que ya escribió.
+        if (esPedidoDePartido(ctx.argumento ?? '')) {
+          return {
+            tipo: 'delegar',
+            flujoId: FLUJO_NUEVO_PARTIDO,
+            datos: { [CLAVE_PEDIDO]: ctx.argumento ?? '' },
+          };
+        }
+
         return { tipo: 'delegar', flujoId: FLUJO_PREGUNTA, datos };
       }
 

@@ -9,6 +9,7 @@ import type {
 } from '../conversacion/flow.types';
 import { leerTexto } from '../conversacion/flow.types';
 import { MembresiasService } from '../identidad/membresias.service';
+import { esPedidoDePartido } from '../partidos/pedido-partido';
 import { textos } from '../textos/ia';
 import type { IntercambioIa } from './agente.service';
 import { AgenteAcademiaService } from './agente-academia.service';
@@ -57,6 +58,7 @@ export class PreguntaAcademiaFlujo {
         },
         {
           id: PASOS_PREGUNTA_ACADEMIA.conversar,
+          cedeTexto: esPedidoDePartido,
           entrar: (ctx) => this.entrar(ctx),
           recibir: (ctx) => this.recibir(ctx),
         },

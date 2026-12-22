@@ -123,3 +123,102 @@ export function describirFecha(iso: string, hoy: string = hoyLocal()): string {
 
   return anio === hoy.slice(0, 4) ? etiqueta : `${etiqueta} ${anio}`;
 }
+
+const DIAS = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
+const DIAS_ESCRITOS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+
+function diaDeLaSemana(iso: string): number {
+  return new Date(`${iso}T00:00:00Z`).getUTCDay();
+}
+
+/** "sábado 26 dic": con el día de la semana, para confirmar lo que se entendió. */
+export function describirFechaConDia(iso: string, hoy: string = hoyLocal()): string {
+  const [anio, mes, dia] = iso.split('-');
+  const cercania = describirFecha(iso, hoy);
+  const fecha = `${DIAS_ESCRITOS[diaDeLaSemana(iso)]} ${Number(dia)} ${MESES[Number(mes) - 1]}`;
+
+  if (['hoy', 'ayer', 'mañana'].includes(cercania)) return `${cercania}, ${fecha}`;
+
+  return anio === hoy.slice(0, 4) ? fecha : `${fecha} ${anio}`;
+}
+
+const NO_SE_ADIVINA =
+  /\b(otra semana|semana que viene|proxima semana|siguiente semana|semana pasada|en ocho|en quince|en \w+ dias|dentro de|fin de semana|hace)\b/;
+
+/**
+ * Una fecha dicha como se habla: "el sábado", "sábado 26", "15 de enero",
+ * "pasado mañana a las 9". Sirve para lo que se confirma antes de guardar.
+ *
+ * Los días de la semana miran hacia adelante, salvo `pasado` (un partido que
+ * ya se jugó). Lo ambiguo devuelve `null` y se pregunta: "el sábado" dicho un
+ * sábado, "en ocho días", o un "sábado 27" que no cae sábado.
+ */
+export function parsearFechaHablada(
+  texto: string,
+  hoy: string = hoyLocal(),
+  pasado = false,
+): string | null {
+  const limpio = texto
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLowerCase()
+    .replace(/\b(?:en|por|de) la (?:manana|tarde|noche)\b/g, ' ')
+    .replace(/\ba las? \d{1,2}(?:[:.]\d{2})?(?: ?[ap]\.? ?m\b\.?)?/g, ' ')
+    .replace(/[,;]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (!limpio || NO_SE_ADIVINA.test(limpio)) return null;
+  if (/\bpasado manana\b/.test(limpio)) return sumarDias(hoy, 2);
+  if (/\b(?:anteayer|antier|antes de ayer)\b/.test(limpio)) return sumarDias(hoy, -2);
+
+  const relativa = limpio.match(/\b(hoy|ayer|manana)\b/);
+
+  if (relativa) return parsearFecha(relativa[1], hoy);
+
+  const dia = DIAS.findIndex((d) => new RegExp(`\\b${d}\\b`).test(limpio));
+  const coincideElDia = (iso: string | null) =>
+    iso && (dia < 0 || diaDeLaSemana(iso) === dia) ? iso : null;
+
+  const conNumeros = limpio.match(/\b\d{1,2} ?[-/.] ?\d{1,2}(?: ?[-/.] ?\d{2,4})?\b/);
+
+  if (conNumeros) return coincideElDia(parsearFecha(conNumeros[0], hoy));
+
+  const conMes = limpio.match(
+    /\b(\d{1,2})(?: de)? (ene|feb|mar|abr|may|jun|jul|ago|sep|set|oct|nov|dic)[a-z]*\b(?: (?:de |del )?(\d{4}))?/,
+  );
+
+  if (conMes) {
+    const mes = MESES.indexOf(conMes[2] === 'set' ? 'sep' : conMes[2]) + 1;
+    const anio = conMes[3] ? `-${conMes[3]}` : '';
+
+    return coincideElDia(parsearFecha(`${conMes[1]}-${mes}${anio}`, hoy));
+  }
+
+  const numero = limpio.match(/\b(\d{1,2})$/);
+  const haciaAtras = pasado || /\bpasad[oa]\b/.test(limpio);
+  const paso = haciaAtras ? -1 : 1;
+
+  if (numero) {
+    // El próximo (o último) día con ese número; si además dijeron el día de
+    // la semana y no coincide, es una contradicción y se pregunta.
+    for (let i = 0; i <= 62; i += 1) {
+      const iso = sumarDias(hoy, i * paso);
+
+      if (Number(iso.slice(8)) === Number(numero[1])) return coincideElDia(iso);
+    }
+
+    return null;
+  }
+
+  if (dia < 0) return null;
+
+  const distanciaHasta = ((dia - diaDeLaSemana(hoy)) * paso + 7) % 7;
+
+  if (distanciaHasta > 0) return sumarDias(hoy, distanciaHasta * paso);
+
+  // Hoy es ese mismo día: solo es claro si aclararon cuál.
+  return /\b(?:proximo|siguiente|que viene|pasado)\b/.test(limpio)
+    ? sumarDias(hoy, 7 * paso)
+    : null;
+}

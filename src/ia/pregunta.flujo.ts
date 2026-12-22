@@ -14,6 +14,7 @@ import {
   CLAVE_EQUIPO_NOMBRE,
 } from '../conversacion/pasos-comunes/selector-equipo';
 import { MembresiasService, type HijoDelUsuario } from '../identidad/membresias.service';
+import { esPedidoDePartido } from '../partidos/pedido-partido';
 import { textos } from '../textos/ia';
 import { AgenteService, type IntercambioIa } from './agente.service';
 import { AgenteAcademiaService } from './agente-academia.service';
@@ -131,6 +132,7 @@ export class PreguntaFlujo {
         },
         {
           id: PASOS_PREGUNTA.conversar,
+          cedeTexto: esPedidoDePartido,
           entrar: (ctx) => this.entrar(ctx),
           recibir: (ctx) => this.recibir(ctx),
         },
