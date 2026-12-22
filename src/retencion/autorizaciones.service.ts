@@ -13,7 +13,7 @@ import {
 } from '../db/schema';
 import type { CanalInteraccionFamilia } from './reglas-preguntas';
 
-export type TipoAutorizacion = 'datos_y_encuestas' | 'foto_menor';
+export type TipoAutorizacion = 'datos_y_encuestas' | 'foto_menor' | 'nombre_en_equipo';
 
 export const VERSION_TEXTO_LEY_1581 = 'v1';
 

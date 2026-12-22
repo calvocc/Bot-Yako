@@ -14,6 +14,7 @@ import { EstadisticasModule } from './estadisticas.module';
 import { FacturacionModule } from './facturacion.module';
 import { IaModule } from './ia/ia.module';
 import { IdentidadModule } from './identidad/identidad.module';
+import { InsigniasModule } from './insignias/insignias.module';
 import { OrganizacionModule } from './organizacion.module';
 import { PartidosModule } from './partidos.module';
 import { RetencionModule } from './retencion.module';
@@ -36,6 +37,7 @@ import { RetencionModule } from './retencion.module';
     FacturacionModule,
     CobrosModule,
     RetencionModule,
+    InsigniasModule,
     ApiModule,
     // Va último a propósito: al arrancar publica el menú de comandos, y para
     // entonces los demás módulos ya registraron los suyos.

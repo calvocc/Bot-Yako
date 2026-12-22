@@ -337,6 +337,13 @@
       "when": 1797779118074,
       "tag": "0047_torneo_plantilla_inicial",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1797900663489,
+      "tag": "0048_insignias",
+      "breakpoints": true
     }
   ]
 }

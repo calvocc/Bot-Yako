@@ -640,12 +640,13 @@ export class FamiliaService {
   async equiposDeHijo(
     usuarioId: string,
     personaId: string,
-  ): Promise<{ equipoIds: string[]; jugadorIds: Set<string> }> {
+  ): Promise<{ academiaId: string; equipoIds: string[]; jugadorIds: Set<string> }> {
     const hijo = (await this.hijosVinculados(usuarioId, personaId))[0];
 
     if (!hijo) throw new NotFoundException('Hijo no encontrado');
 
     return {
+      academiaId: hijo.academiaId,
       equipoIds: hijo.equipos.map((e) => e.id),
       jugadorIds: new Set(hijo.fichas.map((f) => f.jugadorId)),
     };

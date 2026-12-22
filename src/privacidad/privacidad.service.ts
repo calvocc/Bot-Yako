@@ -21,6 +21,8 @@ import {
   entrenamientos,
   equipos,
   identidadesUsuario,
+  insigniasLogros,
+  insigniasNiveles,
   jugadores,
   personas,
   respuestasFamilia,
@@ -622,6 +624,8 @@ export class PrivacidadService {
             .where(inArray(jugadores.id, jids));
 
           await tx.delete(usuariosJugadores).where(inArray(usuariosJugadores.jugadorId, jids));
+          await tx.delete(insigniasNiveles).where(inArray(insigniasNiveles.jugadorId, jids));
+          await tx.delete(insigniasLogros).where(inArray(insigniasLogros.jugadorId, jids));
         }
 
         await tx.delete(acudientesContacto).where(eq(acudientesContacto.personaId, pid));

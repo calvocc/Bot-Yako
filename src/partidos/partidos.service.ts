@@ -54,7 +54,7 @@ export interface MarcadorConfirmado {
 }
 
 export type ResultadoCierre =
-  | { tipo: 'cerrado'; partido: Partido }
+  | { tipo: 'cerrado'; partido: Partido; avisos?: string[] }
   | { tipo: 'ya_cerrado'; partido: Partido; porQuien: string | null }
   | { tipo: 'no_existe' };
 
@@ -395,10 +395,14 @@ export class PartidosService {
         this.cache?.invalidar(claveEstadoPartido(partidoId)),
         this.cache?.invalidar(claveEnCancha(partidoId)),
       ]);
+      const avisos: string[] = [];
       await this.eventosDominio?.emitirPartidoCerrado({
         partidoId,
         equipoId: resultado.partido.equipoId,
+        avisos,
       });
+
+      return { ...resultado, avisos };
     }
 
     return resultado;

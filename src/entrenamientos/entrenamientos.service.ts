@@ -43,6 +43,12 @@ export interface ResumenAsistenciaEquipo {
   promedioAsistencia: number | null;
 }
 
+/** Un entrenamiento con la lista tomada y quiénes fueron. */
+export interface AsistenciaEquipoFecha {
+  fecha: string;
+  presentes: Set<string>;
+}
+
 /** Asistencia de la temporada para `/stats` → 📅 Entrenamientos. */
 export interface AsistenciaTemporada {
   /** Sesiones de la temporada hasta hoy: una futura ya materializada no cuenta. */
@@ -351,6 +357,60 @@ export class EntrenamientosService {
       sesiones: total,
       presentes: new Map(filas.map((f) => [f.jugadorId, f.presentes])),
     };
+  }
+
+  /**
+   * Los entrenamientos de la temporada (hasta hoy) con sus presentes, en
+   * orden. Uno sin ningún presente no viene: es una lista sin tomar, no una
+   * falta de todo el equipo.
+   */
+  async asistenciaPorFecha(
+    equipoId: string,
+    temporada: number,
+    hoy: string = hoyLocal(),
+  ): Promise<AsistenciaEquipoFecha[]> {
+    const fin = `${temporada}-12-31`;
+    const filas = await this.db.db
+      .select({ fecha: entrenamientos.fecha, jugadorId: entrenamientoPresentes.jugadorId })
+      .from(entrenamientos)
+      .innerJoin(
+        entrenamientoPresentes,
+        eq(entrenamientoPresentes.entrenamientoId, entrenamientos.id),
+      )
+      .where(
+        and(
+          eq(entrenamientos.equipoId, equipoId),
+          gte(entrenamientos.fecha, `${temporada}-01-01`),
+          lte(entrenamientos.fecha, hoy < fin ? hoy : fin),
+        ),
+      )
+      .orderBy(entrenamientos.fecha);
+    const porFecha = new Map<string, Set<string>>();
+
+    for (const { fecha, jugadorId } of filas) {
+      porFecha.set(fecha, (porFecha.get(fecha) ?? new Set()).add(jugadorId));
+    }
+
+    return [...porFecha].map(([fecha, presentes]) => ({ fecha, presentes }));
+  }
+
+  /** Días de la semana (0 = domingo) en que el equipo entrena según sus reglas activas. */
+  async diasRecurrentes(equipoId: string): Promise<number[]> {
+    const filas = await this.db.db
+      .selectDistinct({ dia: entrenamientoRecurrenteDias.diaSemana })
+      .from(entrenamientoRecurrenteDias)
+      .innerJoin(
+        entrenamientosRecurrentes,
+        eq(entrenamientosRecurrentes.id, entrenamientoRecurrenteDias.recurrenteId),
+      )
+      .where(
+        and(
+          eq(entrenamientosRecurrentes.equipoId, equipoId),
+          eq(entrenamientosRecurrentes.activo, true),
+        ),
+      );
+
+    return filas.map((f) => f.dia);
   }
 
   /** Cuántos entrenamientos lleva un equipo y su % de asistencia promedio, para `/asistencias` sin argumento. */

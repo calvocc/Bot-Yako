@@ -173,6 +173,7 @@ export const tendenciaSemaforoEnum = pgEnum('tendencia_semaforo', [
 export const tipoAutorizacionAcudienteEnum = pgEnum('tipo_autorizacion_acudiente', [
   'datos_y_encuestas',
   'foto_menor',
+  'nombre_en_equipo',
 ]);
 
 /** Canal por el cual interactúa una familia con Yako (mensajería o panel web). */

@@ -17,6 +17,7 @@ import { AgenteService } from '../ia/agente.service';
 import { IaModule } from '../ia/ia.module';
 import { IdentidadModule } from '../identidad/identidad.module';
 import { MembresiasService } from '../identidad/membresias.service';
+import { InsigniasModule } from '../insignias/insignias.module';
 import { InvitacionesService } from '../invitaciones/invitaciones.service';
 import { OrganizacionModule } from '../organizacion.module';
 import { PartidosModule } from '../partidos.module';
@@ -38,6 +39,7 @@ import { FamiliaService } from './familia.service';
 import { FotosController } from './fotos.controller';
 import { IaAcademiaController } from './ia.controller';
 import { FLUJO_INVITADO, InvitadoFlujo } from './invitado.flujo';
+import { InsigniasController } from './insignias.controller';
 import { InvitadosAuthController } from './invitados-auth.controller';
 import { InvitadosService } from './invitados.service';
 import { OpenApiController } from './openapi.controller';
@@ -71,6 +73,7 @@ import { YoController } from './yo.controller';
     EntrenamientosModule,
     IaModule,
     RetencionModule,
+    InsigniasModule,
     TorneosModule,
     PersonalModule,
     PartidosModule,
@@ -84,6 +87,7 @@ import { YoController } from './yo.controller';
     FacturacionApiController,
     FamiliaController,
     FotosController,
+    InsigniasController,
     IaAcademiaController,
     RetencionApiController,
     InvitadosAuthController,

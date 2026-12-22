@@ -1910,7 +1910,10 @@ export class CargarFlujo {
           cierre.partido,
           equipoNombre,
         );
-        const adicionales: MensajeAdicional[] = [{ texto: resumen }];
+        const adicionales: MensajeAdicional[] = [
+          { texto: resumen },
+          ...(cierre.avisos ?? []).map((texto) => ({ texto })),
+        ];
         const mvp = notas[0];
 
         if (esDestacable(mvp)) {
