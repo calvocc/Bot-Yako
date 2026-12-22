@@ -58,6 +58,7 @@ Decisiones que siguen vigentes:
 | Niveles e insignias para jugadores                              | calvocc/Bot-Yako#118, #120, #122; calvocc/yako-panel#35, #36                         | 5 niveles por temporada con nombres de fútbol, insignias y lista del equipo con privacidad; el director decide cuánto suma cada cosa (sección 3l)                                                                                                                                                                                                                                                                                                                                                       | 0049, 0050, 0051 |
 | Crear partidos con IA en el bot                                 | calvocc/Bot-Yako#119                                                                 | «partido el sábado contra Halcones, 2 tiempos de 25»: lee los datos, pregunta solo lo que falta y confirma antes de guardar                                                                                                                                                                                                                                                                                                                                                                             | —                |
 | Vista del jugador (`/jugador`)                                  | calvocc/Bot-Yako#123; calvocc/yako-panel#37                                          | Acceso propio del niño por enlace/QR autorizado por el acudiente: ficha estilo Carta MVP, sus partidos, sus entrenos y su nivel, sin ver pagos ni datos de adultos (sección 3m)                                                                                                                                                                                                                                                                                                                         | 0052             |
+| Comunidad, entrega 1: el muro del equipo                        | calvocc/Bot-Yako#127; calvocc/yako-panel#38                                          | Muro por equipo y por niño que se publica solo (partidos, niveles e insignias), autorización del acudiente por panel o firmada en la matrícula, reacciones y pestaña MURO para la familia, el niño y la academia                                                                                                                                                                                                                                                                                        | 0053, 0054       |
 
 Detallado por entrega en las secciones 3, 3b, 3c, 3d, 3e, 3f, 3g, 3h, 3i, 3j, 3k, 3l, 3m y 3n (y en `docs/plan-torneos-saas.md` para Fase 4 y `docs/yako-comunidad.md` para Comunidad); para #75, #76, #77, #79, #80 y #81, en la descripción de cada PR.
 
@@ -83,11 +84,11 @@ El diseño está publicado en un artifact (lienzo de diseño): https://claude.ai
 2. **Wompi (pagos en línea):** pago en línea de la factura de Yako (cuenta de Yako), mensualidades de familias (cuenta de cada academia) e inscripciones de torneos. Se activa cuando haya cuenta verificada.
 3. **Correo transaccional:** la subida directa de fotos de menores a Cloudflare R2 privado ya está (`Bot-Yako#115`, `yako-panel#33`).
    - **Correo (ej. Resend):** envío automático de invitaciones a torneos y personal por email (hoy se comparten por enlace / WhatsApp).
-4. **Producción y la regla de la sección 0:** sacar un `pg_dump` completo (guardado fuera de Dokploy y Supabase, con prueba de restauración y verificación de huella) antes de aplicar las migraciones nuevas en producción (la última es `0053_comunidad_muro.sql`).
+4. **Producción y la regla de la sección 0:** sacar un `pg_dump` completo (guardado fuera de Dokploy y Supabase, con prueba de restauración y verificación de huella) antes de aplicar las migraciones nuevas en producción (la última es `0054_rls_faltantes.sql`).
 5. **Mejoras de IA en entrenamientos (sin dependencias externas):** la creación de partidos escribiéndolos en el bot ya está (`docs/yako-flujo-conversacion.md`, sección 3).
    - **Sugerencia de ejercicios con IA** para sesiones de entrenamiento.
 6. **Revisión legal final y valores definitivos de negocio:** todo el producto Ley 1581 ya quedó implementado (`Bot-Yako#109` y `yako-panel#27`); solo falta la validación formal con abogado de los textos `v1` de `/privacidad` y `/terminos`, y fijar los valores definitivos de la sección 4 (`parametros_facturacion` y `.env` de organizadores aliados).
-7. **Comunidad, el muro del equipo:** planeada en 5 entregas (sección 3n). La API de la entrega 1 está hecha; sigue su panel.
+7. **Comunidad, el muro del equipo:** planeada en 5 entregas (sección 3n). La entrega 1 está en producción; sigue la entrega 2, las fotos.
 
 ## 0. Regla obligatoria: los datos existentes no se pierden ni se modifican
 
@@ -118,8 +119,8 @@ La base de producción tiene **datos reales** del equipo con el que se probó el
 | 7. Satisfacción y retención                     | ✅ **Fase 3 completada** (`Bot-Yako#90`, `#91` y `yako-panel#9`): motor híbrido de riesgo familiar (0–100 + overrides), semáforo diario, avisos al director, preguntas cortas, voz del niño, encuesta de salida, Ley 1581, panel Retención y tarjetas en `/familia`                                                                                       | Envío por WhatsApp cuando haya cuenta verificada en Meta                                                           |
 | 8. Campeonatos                                  | ✅ **Fase 4 completada (4A–4E + plantillas y avisos)** (`Bot-Yako#95` a `#106`, `#113`, `#114`; `yako-panel#10` a `#23`, `#30`, `#31`): torneos paso a paso, formatos/plantillas, calendario editable, planillas y cola de aprobación, llaves en vivo, academia invitada, organizadores aliados con créditos, página pública Ley 1581 y avisos a familias | Correo automático (Resend)                                                                                         |
 | 9. Niveles, insignias y Vista del jugador       | ✅ **Completado** (`Bot-Yako#118, #120, #122, #123`; `yako-panel#35, #36, #37`): 5 niveles configurables con nombres de fútbol, insignias, lista del equipo con privacidad y vista propia `/jugador` con enlace/QR autorizado por el acudiente                                                                                                            | —                                                                                                                  |
-| 10. Comunidad (red privada por equipo)          | ⏳ **5 entregas; la API de la entrega 1 está hecha** (`docs/yako-comunidad.md`, sección 3n): muro automático por equipo/jugador, reacciones, fotos con autorización y denuncias, familiares invitados (base para futuro plan premium), notificaciones agrupadas y perfil que viaja con el niño                                                            | Panel de la entrega 1 y las entregas 2 a 5                                                                         |
-| Panel web                                       | ✅ **Fases 2–5 completadas** (`Bot-Yako#78` a `#123`, `yako-panel#1` a `#37`): academia completa, Personal y pagos, Retención, Campeonatos, Niveles, cara Organizador `/o`, `/invitado`, portal `/familia` con subida de fotos a R2, vista `/jugador`, `/torneos/[slug]`, `/privacidad`, `/terminos`, modo claro/oscuro, Telegram + Passkeys              | Sumar canal WhatsApp (Meta verificado) y pantallas del módulo Comunidad                                            |
+| 10. Comunidad (red privada por equipo)          | ⏳ **5 entregas; la entrega 1 está en producción** (`docs/yako-comunidad.md`, sección 3n): muro automático por equipo/jugador, reacciones, fotos con autorización y denuncias, familiares invitados (base para futuro plan premium), notificaciones agrupadas y perfil que viaja con el niño                                                              | Entregas 2 a 5                                                                                                     |
+| Panel web                                       | ✅ **Fases 2–5 completadas** (`Bot-Yako#78` a `#127`, `yako-panel#1` a `#38`): academia completa, Personal y pagos, Retención, Campeonatos, Niveles, cara Organizador `/o`, `/invitado`, portal `/familia` con subida de fotos a R2, vista `/jugador`, `/torneos/[slug]`, `/privacidad`, `/terminos`, modo claro/oscuro, Telegram + Passkeys              | Sumar canal WhatsApp (Meta verificado) y pantallas del módulo Comunidad                                            |
 | Canal                                           | Solo Telegram (WhatsApp diseñado: `whatsapp.render.ts`)                                                                                                                                                                                                                                                                                                   | WhatsApp para familias (decidido); primero solo la entrada y el ingreso                                            |
 | Legal                                           | ✅ **Producto Ley 1581 completo** (`Bot-Yako#90, #91, #109, #115, #123`, `yako-panel#9, #27, #33, #37`): `/privacidad`, `/terminos`, consentimiento en onboarding, `/privacidad` en bot, R2 privado, exportación JSON y solicitudes Habeas Data con anonimización segura                                                                                  | Revisión legal formal con abogado de `/privacidad`, `/terminos`, autorizaciones de Comunidad y Decreto 769 de 2026 |
 
@@ -564,7 +565,7 @@ Aplican la regla de padres (cada familia ve solo los datos de su hijo y los del 
 - **Staff:** ve el ranking completo, con puntos.
 - **Sin autorización:** el acudiente decide si su hijo sale con nombre corto (`autorizaciones_acudiente`, tipo `nombre_en_equipo`). Apagado por defecto: salen iniciales.
 - **Academia:** puede apagar el ranking.
-- **En Comunidad (planeado, sección 3n):** las subidas de nivel y las insignias se publicarán en el muro del equipo, con su propia autorización y sin puntos ni posiciones.
+- **En Comunidad (sección 3n):** las subidas de nivel y las insignias se publican en el muro del equipo, con su propia autorización y sin puntos ni posiciones.
 
 ### Parte 0: diseño en el lienzo (aprobación antes del código)
 
@@ -633,7 +634,7 @@ El niño entra a ver su proceso sin usar la cuenta de sus papás. Los niveles se
 - **Ve la nota** de cada partido, igual que la familia.
 - **Solo ve lo suyo:** ni la lista de niveles del equipo ni los nombres de sus compañeros.
 - **Solo mira:** no escribe nada en Yako, salvo su reacción en el muro.
-- **Lo que cambia con Comunidad (sección 3n):** en el muro verá a los compañeros autorizados y podrá reaccionar y denunciar fotos. El resto de su vista sigue igual.
+- **Lo que cambia con Comunidad (sección 3n):** en el muro ve a los compañeros autorizados y puede reaccionar. Denunciar fotos llega con la entrega 2. El resto de su vista sigue igual.
 
 ### Qué ve y qué no
 
@@ -669,7 +670,7 @@ El acceso se corta al instante si el acudiente lo quita, si el niño se retira o
 
 ## 3n. Comunidad: el muro del equipo
 
-> **Estado (22 de diciembre de 2026):** entrega 1 con diseño aprobado y API hecha; falta el panel. Las demás, planeadas. El detalle está en [`docs/yako-comunidad.md`](yako-comunidad.md).
+> **Estado (22 de diciembre de 2026):** entrega 1 en producción. Las demás, planeadas. El detalle está en [`docs/yako-comunidad.md`](yako-comunidad.md).
 
 Una red privada por equipo. Yako publica solo los partidos, los niveles y las insignias; las familias y el entrenador suben fotos, y todos reaccionan.
 
@@ -701,6 +702,7 @@ Cada una lleva diseño aprobado en el lienzo, luego API y luego panel, un PR por
 - **Rutas del niño:** las mismas de lectura y reacción, en `/jugador/equipos/:equipoId/muro`.
 - **Rutas del cuerpo técnico y la academia:** las mismas en `/equipos/:equipoId/muro`, más `GET …/autorizaciones` y `POST /academias/:academiaId/ninos/:personaId/muro/autorizacion`.
 - **Privacidad:** exportar los datos trae las publicaciones y las reacciones, y anonimizar las borra.
+- **Panel:** `/familia/muro` y `/jugador/muro`, y la pestaña MURO del equipo con la lista de autorizaciones. Las tres caras comparten `components/muro/`.
 
 ### Antes del piloto
 
