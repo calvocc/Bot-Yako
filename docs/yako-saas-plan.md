@@ -617,7 +617,7 @@ Aplican la regla de padres (cada familia ve solo los datos de su hijo y los del 
 
 ## 3m. Vista del jugador
 
-> **Estado (22 de diciembre de 2026):** Parte 0 (diseño) aprobada, Parte 1 (API) hecha, Parte 2 (panel) pendiente.
+> **Estado (22 de diciembre de 2026):** Parte 0 (diseño) aprobada, Parte 1 (API) hecha, Parte 2 (panel) hecha. En producción con `Bot-Yako#123` y `yako-panel#37`.
 
 El niño entra a ver su proceso sin usar la cuenta de sus papás. Los niveles se hicieron para motivarlo a él.
 
