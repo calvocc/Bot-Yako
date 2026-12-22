@@ -351,6 +351,13 @@
       "when": 1797901821310,
       "tag": "0049_insignias",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1797947442052,
+      "tag": "0050_insignias_puntos",
+      "breakpoints": true
     }
   ]
 }

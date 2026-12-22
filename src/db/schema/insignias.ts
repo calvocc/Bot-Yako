@@ -4,6 +4,7 @@ import {
   check,
   date,
   index,
+  jsonb,
   pgTable,
   smallint,
   text,
@@ -16,7 +17,7 @@ import { academias, jugadores } from './organizacion';
 import { partidos } from './partidos';
 
 /**
- * Una fila por nivel alcanzado (1 = Bronce … 5 = Diamante). Los puntos no se
+ * Una fila por nivel alcanzado (1 = Promesa … 5 = Leyenda). Los puntos no se
  * guardan: salen de asistencias y partidos. Esto sirve para el historial, para
  * no bajar a nadie de un nivel ya ganado y para avisar cada subida una vez.
  */
@@ -57,7 +58,7 @@ export const insigniasLogros = pgTable(
   ],
 );
 
-/** Ajustes de la academia; sin fila aplican los de `src/insignias/niveles.ts`. */
+/** Ajustes de la academia; sin fila aplican los de `src/insignias/`. */
 export const configuracionInsignias = pgTable(
   'configuracion_insignias',
   {
@@ -70,6 +71,8 @@ export const configuracionInsignias = pgTable(
     pctOro: smallint('pct_oro').notNull().default(35),
     pctPlatino: smallint('pct_platino').notNull().default(55),
     pctDiamante: smallint('pct_diamante').notNull().default(75),
+    /** Cuánto suma cada cosa (`src/insignias/valores.ts`); null = los de Yako. */
+    puntos: jsonb('puntos'),
     actualizadoPor: uuid('actualizado_por').references(() => usuarios.id, {
       onDelete: 'set null',
     }),

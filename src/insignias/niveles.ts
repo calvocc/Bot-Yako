@@ -1,23 +1,27 @@
 import { sumarDias } from '../partidos/fechas';
 import { contarRachas, mesesPerfectos, puntosCompromiso, puntosPartido } from './puntos';
+import { VALORES_YAKO, type Valores } from './valores';
 
-/** Los 5 niveles, del 1 al 5 (el número es lo que se guarda en la base). */
+/**
+ * Los 5 niveles, del 1 al 5 (el número es lo que se guarda en la base). Estas
+ * claves son internas; lo que se lee está en `NOMBRES`.
+ */
 export const NIVELES = ['bronce', 'plata', 'oro', 'platino', 'diamante'] as const;
 export type Nivel = (typeof NIVELES)[number];
 export const NIVEL_MAXIMO = NIVELES.length;
 
 const NOMBRES: Record<Nivel, string> = {
-  bronce: 'Bronce',
-  plata: 'Plata',
-  oro: 'Oro',
-  platino: 'Platino',
-  diamante: 'Diamante',
+  bronce: 'Promesa',
+  plata: 'Talento',
+  oro: 'Crack',
+  platino: 'Estrella',
+  diamante: 'Leyenda',
 };
 
 export const claveNivel = (numero: number): Nivel => NIVELES[numero - 1];
 export const nombreNivel = (numero: number): string => NOMBRES[claveNivel(numero)];
 
-/** Porcentaje de los puntos posibles que pide cada nivel (Bronce es la entrada). */
+/** Porcentaje de los puntos posibles que pide cada nivel (Promesa es la entrada). */
 export interface Umbrales {
   plata: number;
   oro: number;
@@ -39,27 +43,38 @@ export function umbralesValidos(u: Umbrales): boolean {
 
 /**
  * Piso de los puntos posibles (unos dos meses de entrenamientos): sin él,
- * quien entra a fin de año llegaría a Diamante con uno o dos entrenamientos.
+ * quien entra a fin de año llegaría a Leyenda con uno o dos entrenamientos.
  */
 export const MINIMO_POSIBLE = 300;
 
+/** Dos meses de constancia: 16 entrenamientos y 4 partidos de 50 minutos. */
+const dosMeses = (v: Valores): number =>
+  puntosCompromiso(v, 16, 4, 2) + 4 * puntosPartido(v, 50, true);
+
+/** El piso a la escala de la academia: si todo vale el doble, pide el doble. */
+export function minimoPosible(v: Valores): number {
+  return Math.max(1, Math.round((MINIMO_POSIBLE * dosMeses(v)) / dosMeses(VALORES_YAKO)));
+}
+
 /**
  * Lo que sumaría un niño que no falta nunca, juega todos los partidos
- * completos y no ve tarjetas. Sin goles ni notas: esos ayudan, no se exigen.
+ * completos y no ve tarjetas. Sin acciones ni notas: esas ayudan, no se exigen.
  */
 export function puntosPosibles(
   fechasEntrenamiento: readonly string[],
   minutosPorPartido: readonly number[],
+  v: Valores,
 ): number {
   const perfectos = fechasEntrenamiento.map((fecha) => ({ fecha, presente: true }));
   const compromiso = puntosCompromiso(
+    v,
     perfectos.length,
     contarRachas(perfectos),
     mesesPerfectos(perfectos, '9999-12').length,
   );
-  const partidos = minutosPorPartido.reduce((total, min) => total + puntosPartido(min, true), 0);
+  const partidos = minutosPorPartido.reduce((total, min) => total + puntosPartido(v, min, true), 0);
 
-  return Math.max(MINIMO_POSIBLE, compromiso + partidos);
+  return Math.max(minimoPosible(v), compromiso + partidos);
 }
 
 /** Entrenamientos por semana que se suponen cuando no hay regla ni historia. */
@@ -113,7 +128,7 @@ function ritmoSemanal(hoy: string, fechas: readonly string[]): number | null {
 }
 
 export interface AvanceNivel {
-  /** 1 (Bronce) a 5 (Diamante). */
+  /** 1 (Promesa) a 5 (Leyenda). */
   nivel: number;
   /** Puntos desde los que empieza cada nivel; el primero es siempre 0. */
   metas: number[];
@@ -143,12 +158,13 @@ export function calcularNivel(
 
   const desde = metas[nivel - 1];
   const hasta = metas[nivel];
-  const avance = Math.floor(((puntos - desde) / (hasta - desde)) * 100);
+  // Con valores muy bajos dos metas pueden quedar iguales.
+  const avance = hasta > desde ? Math.floor(((puntos - desde) / (hasta - desde)) * 100) : 0;
 
   return {
     nivel,
     metas,
-    faltan: hasta - puntos,
+    faltan: Math.max(0, hasta - puntos),
     avance: Math.min(99, Math.max(0, avance)),
   };
 }

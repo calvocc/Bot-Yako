@@ -3,10 +3,12 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  HttpCode,
   NotFoundException,
   Param,
   ParseUUIDPipe,
   Patch,
+  Post,
   Put,
   UseGuards,
 } from '@nestjs/common';
@@ -126,5 +128,18 @@ export class InsigniasController {
     return {
       configuracion: await this.insignias.actualizarConfiguracion(academiaId, cuerpo, usuarioId),
     };
+  }
+
+  /** Cómo quedarían los niños con esos ajustes; no guarda nada. */
+  @Post('academias/:academiaId/insignias/config/simular')
+  @HttpCode(200)
+  async simular(
+    @Sesion() sesion: SesionActiva,
+    @Param('academiaId', uuid) academiaId: string,
+    @Body() cuerpo: ConfigurarInsigniasDto,
+  ) {
+    await this.acceso.exigirAcademia(staff(sesion), academiaId, 'admin');
+
+    return this.insignias.simular(academiaId, cuerpo);
   }
 }

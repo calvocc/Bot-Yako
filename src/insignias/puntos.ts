@@ -1,25 +1,14 @@
+import type { Valores } from './valores';
+
 /**
  * Puntos de la temporada de un jugador (`docs/yako-saas-plan.md` §3l). Puro y
  * sin base de datos: recibe sus entrenamientos y partidos ya leídos.
  */
 
-export const PUNTOS_ENTRENAMIENTO = 10;
 export const ENTRENAMIENTOS_POR_RACHA = 4;
-export const PUNTOS_RACHA = 20;
-export const PUNTOS_MES_PERFECTO = 30;
 /** Con menos entrenamientos que estos en el mes, un mes completo no da premio. */
 export const MINIMO_MES_PERFECTO = 4;
-
-export const PUNTOS_JUGAR = 15;
-export const PUNTOS_CADA_10_MINUTOS = 2;
-export const PUNTOS_SIN_TARJETAS = 5;
-
 export const NOTA_NEUTRA = 6;
-export const PUNTOS_POR_NOTA = 5;
-export const PUNTOS_GOL_O_ASISTENCIA = 3;
-export const PUNTOS_ARQUERO = 5;
-export const PUNTOS_FIGURA = 10;
-export const PUNTOS_ROJA = 10;
 
 /** Un entrenamiento con la lista tomada y si el jugador fue. */
 export interface EntrenamientoJugador {
@@ -38,26 +27,57 @@ export interface PartidoJugado {
   asistencias: number;
   atajadas: number;
   penalesAtajados: number;
+  salidasCentro: number;
+  recuperaciones: number;
+  rechazos: number;
+  bloqueos: number;
+  regates: number;
+  pases: number;
+  tirosAlArco: number;
   amarillas: number;
   rojas: number;
+  /** Sin goles en contra mientras jugó, y al menos medio partido. */
   vallaInvicta: boolean;
   figura: boolean;
   deTorneo: boolean;
 }
 
+/** Las acciones del partido que pueden dar puntos, y cuántas hizo en cada uno. */
+const VECES = {
+  atajada: (p) => p.atajadas,
+  penalAtajado: (p) => p.penalesAtajados,
+  salidaCentro: (p) => p.salidasCentro,
+  recuperacion: (p) => p.recuperaciones,
+  rechazo: (p) => p.rechazos,
+  bloqueo: (p) => p.bloqueos,
+  vallaInvicta: (p) => Number(p.vallaInvicta),
+  asistencia: (p) => p.asistencias,
+  regate: (p) => p.regates,
+  pase: (p) => p.pases,
+  gol: (p) => p.goles,
+  tiroAlArco: (p) => p.tirosAlArco,
+  figura: (p) => Number(p.figura),
+} satisfies Partial<Record<keyof Valores, (p: PartidoJugado) => number>>;
+
+export type Accion = keyof typeof VECES;
+export const ACCIONES = Object.keys(VECES) as Accion[];
+
 export interface PuntosTemporada {
   total: number;
   compromiso: number;
   partido: number;
-  /** Ya con el tope: nunca pasa del 30 % de las tres bolsas. */
+  /** Lo que dan las acciones, ya con el tope de la academia. */
   rendimiento: number;
-  /** Lo que restan las tarjetas rojas. */
+  /** Lo que restan las tarjetas. */
   descuento: number;
   entrenamientos: { presentes: number; total: number };
   rachas: number;
   /** `yyyy-mm`, en orden. */
   mesesPerfectos: string[];
   partidos: { jugados: number; minutos: number; sinTarjetas: number };
+  /** Cuántas veces hizo cada acción en la temporada, dé puntos o no. */
+  acciones: Record<Accion, number>;
+  tarjetas: { amarillas: number; rojas: number };
   goles: number;
   asistencias: number;
   figuras: number;
@@ -101,49 +121,48 @@ export function contarRachas(entrenamientos: readonly EntrenamientoJugador[]): n
   return rachas;
 }
 
-export function puntosCompromiso(presentes: number, rachas: number, meses: number): number {
-  return presentes * PUNTOS_ENTRENAMIENTO + rachas * PUNTOS_RACHA + meses * PUNTOS_MES_PERFECTO;
+export function puntosCompromiso(
+  v: Valores,
+  presentes: number,
+  rachas: number,
+  meses: number,
+): number {
+  return presentes * v.entrenamiento + rachas * v.racha + meses * v.mesPerfecto;
 }
 
-/** Lo máximo que da un partido sin contar goles ni notas: jugarlo entero y sin tarjetas. */
-export function puntosPartido(minutos: number, sinTarjetas: boolean): number {
-  return (
-    PUNTOS_JUGAR +
-    Math.floor(minutos / 10) * PUNTOS_CADA_10_MINUTOS +
-    (sinTarjetas ? PUNTOS_SIN_TARJETAS : 0)
-  );
+/** Lo máximo que da un partido sin contar acciones: jugarlo entero y sin tarjetas. */
+export function puntosPartido(v: Valores, minutos: number, sinTarjetas: boolean): number {
+  return v.jugar + Math.floor(minutos / 10) * v.cada10Minutos + (sinTarjetas ? v.sinTarjetas : 0);
 }
 
 const sinTarjetas = (p: PartidoJugado): boolean => p.amarillas === 0 && p.rojas === 0;
-
-function rendimientoDe(p: PartidoJugado): number {
-  return (
-    Math.max(0, p.nota - NOTA_NEUTRA) * PUNTOS_POR_NOTA +
-    (p.goles + p.asistencias) * PUNTOS_GOL_O_ASISTENCIA +
-    p.penalesAtajados * PUNTOS_ARQUERO +
-    (p.vallaInvicta ? PUNTOS_ARQUERO : 0) +
-    (p.figura ? PUNTOS_FIGURA : 0)
-  );
-}
 
 export function calcularPuntos(
   entrenamientos: readonly EntrenamientoJugador[],
   partidos: readonly PartidoJugado[],
   mesEnCurso: string,
+  v: Valores,
 ): PuntosTemporada {
   const presentes = entrenamientos.filter((e) => e.presente).length;
   const rachas = contarRachas(entrenamientos);
   const meses = mesesPerfectos(entrenamientos, mesEnCurso);
-  const compromiso = puntosCompromiso(presentes, rachas, meses.length);
+  const compromiso = puntosCompromiso(v, presentes, rachas, meses.length);
 
   const suma = (valor: (p: PartidoJugado) => number) =>
     partidos.reduce((total, p) => total + valor(p), 0);
 
-  const partido = suma((p) => puntosPartido(p.minutos, sinTarjetas(p)));
-  // 3/7 de lo demás equivale al 30 % del total.
-  const tope = Math.floor(((compromiso + partido) * 3) / 7);
-  const rendimiento = Math.min(Math.round(suma(rendimientoDe)), tope);
-  const descuento = suma((p) => p.rojas) * PUNTOS_ROJA;
+  const partido = suma((p) => puntosPartido(v, p.minutos, sinTarjetas(p)));
+  const acciones = Object.fromEntries(ACCIONES.map((a) => [a, suma(VECES[a])])) as Record<
+    Accion,
+    number
+  >;
+  const porAcciones = ACCIONES.reduce((total, a) => total + acciones[a] * v[a], 0);
+  const porNota = suma((p) => Math.max(0, p.nota - NOTA_NEUTRA)) * v.nota;
+  // Con 30 %, 30/70 de lo demás equivale al 30 % del total.
+  const tope = Math.floor(((compromiso + partido) * v.topeAcciones) / (100 - v.topeAcciones));
+  const rendimiento = Math.min(Math.round(porAcciones + porNota), tope);
+  const tarjetas = { amarillas: suma((p) => p.amarillas), rojas: suma((p) => p.rojas) };
+  const descuento = tarjetas.amarillas * v.amarilla + tarjetas.rojas * v.roja;
 
   return {
     total: Math.max(0, compromiso + partido + rendimiento - descuento),
@@ -159,9 +178,11 @@ export function calcularPuntos(
       minutos: suma((p) => p.minutos),
       sinTarjetas: partidos.filter(sinTarjetas).length,
     },
-    goles: suma((p) => p.goles),
-    asistencias: suma((p) => p.asistencias),
-    figuras: partidos.filter((p) => p.figura).length,
+    acciones,
+    tarjetas,
+    goles: acciones.gol,
+    asistencias: acciones.asistencia,
+    figuras: acciones.figura,
     promedio:
       partidos.length > 0 ? Math.round((suma((p) => p.nota) / partidos.length) * 10) / 10 : null,
   };
