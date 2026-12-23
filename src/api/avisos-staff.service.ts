@@ -64,11 +64,11 @@ import type { PartidoPanel } from './partidos-panel';
 import { PartidosPanelService } from './partidos-panel.service';
 
 const AVISOS_POR_PAGINA = 30;
-const MAX_PENDIENTES = 50;
+const MAX_PENDIENTES = 100;
 /** En la campana se lee "9+" de ahí en adelante. */
 const TOPE_CAMPANA = 10;
-/** Se miran más de los que se cuentan: los ya resueltos no suman. */
-const REVISAR_CAMPANA = 40;
+/** De a cuántos se leen mientras se saltan los que ya se resolvieron. */
+const POR_TANDA = 100;
 const MAX_INTENTOS = 3;
 const RESERVA_MS = 10 * 60_000;
 /** Pasado día y medio ya no es noticia: queda en Yako, pero no se escribe. */
@@ -77,6 +77,16 @@ const DIA_MS = 24 * 60 * 60_000;
 const EN_PARALELO = 10;
 /** Literal y no parámetro: Postgres debe verla igual en el `select` y en el `group by`. */
 const ZONA = sql.raw(`'${ZONA_HORARIA}'`);
+/**
+ * La foto y la primera denuncia de esta ronda. Dura mientras quede alguna sin
+ * revisar; si la foto se restaura y la vuelven a denunciar, es otro aviso.
+ */
+const RONDA_DENUNCIA = sql`d.foto_id || ':' || (select x.id from denuncias_foto x
+  where x.foto_id = d.foto_id and x.es_caso_grave = d.es_caso_grave
+    and (x.estado = 'pendiente' or x.resuelta_en > min(d.creado_en))
+  order by x.creado_en, x.id limit 1)`;
+/** Todas las familias de una corrida del semáforo quedan con la misma hora. */
+const CORRIDA_ROJO = sql`to_char(s.ultimo_aviso_en at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US')`;
 const HORA_ABIERTOS = 8;
 const HORA_CARTERA = 8;
 
@@ -96,6 +106,8 @@ interface Novedad {
   actorId: string | null;
   /** Solo para esa persona. */
   soloPara?: string;
+  /** Para los demás, menos esa persona: quien subió la foto que denunciaron. */
+  menosPara?: string;
   urgente?: boolean;
   datos?: DatosCartera;
   /** Volvió a pasar (otro cambio de fecha): el mismo aviso sube como nuevo. */
@@ -110,6 +122,7 @@ type FilaNovedad = {
   ocurrio_en: string;
   actor_id: string | null;
   solo_para: string | null;
+  menos_para: string | null;
   urgente: boolean;
 };
 
@@ -197,12 +210,7 @@ export class AvisosStaffService implements OnModuleDestroy {
     const [pendientes, filas, usados] = await Promise.all([
       antesDe
         ? Promise.resolve([])
-        : this.db.db
-            .select()
-            .from(avisosStaff)
-            .where(and(suyos, deTipos(true)))
-            .orderBy(desc(avisosStaff.creadoEn), desc(avisosStaff.id))
-            .limit(MAX_PENDIENTES),
+        : this.primeros(usuarioId, acceso, and(suyos, deTipos(true)), MAX_PENDIENTES),
       this.db.db
         .select()
         .from(avisosStaff)
@@ -222,16 +230,14 @@ export class AvisosStaffService implements OnModuleDestroy {
       this.db.db.selectDistinct({ tipo: avisosStaff.tipo }).from(avisosStaff).where(suyos),
     ]);
     const pagina = filas.slice(0, AVISOS_POR_PAGINA);
-    const armados = (await this.armar(usuarioId, acceso, [...pendientes, ...pagina])).filter(
-      (a) => !a.soloTelegram,
-    );
+    const armados = (await this.armar(usuarioId, acceso, pagina)).filter((a) => !a.soloTelegram);
     const grupos = new Set(
       usados.flatMap((u) => (tienePermiso(acceso, u.tipo) ? [REGLAS[u.tipo].grupo] : [])),
     );
 
     return {
-      porResolver: armados.filter((a) => REGLAS[a.fila.tipo].pendiente).map(vista),
-      avisos: armados.filter((a) => !REGLAS[a.fila.tipo].pendiente).map(vista),
+      porResolver: pendientes.map(vista),
+      avisos: armados.map(vista),
       siguiente: filas.length > pagina.length ? (pagina.at(-1)?.id ?? null) : null,
       /** Se manda en `hasta` para marcarlos vistos. */
       leidoEn: leidoEn.toISOString(),
@@ -245,15 +251,14 @@ export class AvisosStaffService implements OnModuleDestroy {
 
   async sinVer(usuarioId: string, academiaId: string): Promise<{ sinVer: number }> {
     const acceso = await this.accesoDe(usuarioId, academiaId);
-    const filas = await this.db.db
-      .select()
-      .from(avisosStaff)
-      .where(and(this.suyos(usuarioId, academiaId, new Date()), isNull(avisosStaff.vistoEn)))
-      .orderBy(desc(avisosStaff.creadoEn))
-      .limit(REVISAR_CAMPANA);
-    const armados = await this.armar(usuarioId, acceso, filas);
+    const nuevos = await this.primeros(
+      usuarioId,
+      acceso,
+      and(this.suyos(usuarioId, academiaId, new Date()), isNull(avisosStaff.vistoEn)),
+      TOPE_CAMPANA,
+    );
 
-    return { sinVer: Math.min(TOPE_CAMPANA, armados.filter((a) => !a.soloTelegram).length) };
+    return { sinVer: nuevos.length };
   }
 
   /** Verlos no los resuelve: lo pendiente sigue arriba. */
@@ -330,16 +335,32 @@ export class AvisosStaffService implements OnModuleDestroy {
     this.enSegundoPlano(this.enviarPendientes(ahora));
   }
 
-  /** Además del aviso nuevo, corrige el mensaje de Telegram si ya se había contado. */
+  /**
+   * Además del aviso nuevo, corrige el mensaje de Telegram si ya se había
+   * contado. Si al ir a mandarlo lo estaban corrigiendo, no salió: sale ahora.
+   */
   async alCerrarPartido(partidoId: string, equipoId: string, ahora: Date = new Date()) {
     await this.db.db
       .update(avisosStaff)
-      .set({ enviarDesde: ahora, intentos: 0 })
+      .set({
+        enviarDesde: sql`case when ${avisosStaff.mensajeId} is not null
+          then ${ahora.toISOString()}::timestamptz
+          else ${cuandoEscribir(ahora).toISOString()}::timestamptz end`,
+        intentos: 0,
+      })
       .where(
         and(
           eq(avisosStaff.tipo, 'partido'),
           eq(avisosStaff.referencia, partidoId),
-          isNotNull(avisosStaff.mensajeId),
+          or(
+            isNotNull(avisosStaff.mensajeId),
+            // Con intentos: a quien lo recibe en el resumen nunca se le intentó.
+            and(
+              isNull(avisosStaff.enviarDesde),
+              gt(avisosStaff.intentos, 0),
+              gt(avisosStaff.creadoEn, new Date(ahora.getTime() - CADUCA_MS)),
+            ),
+          ),
         ),
       );
     const [equipo] = await this.db.db
@@ -385,20 +406,20 @@ export class AvisosStaffService implements OnModuleDestroy {
     const nada = sql`null::uuid`;
     const consultas: SQL[] = [
       sql`select 'denuncia' as tipo, d.academia_id, array[f.equipo_id] as equipo_ids,
-          d.foto_id || case when d.es_caso_grave then ':grave' else '' end as referencia,
+          ${RONDA_DENUNCIA} as referencia,
           max(d.creado_en) as ocurrio_en,
           case when count(*) = 1 then (array_agg(d.usuario_id))[1] end as actor_id, ${nada} as solo_para,
-          d.es_caso_grave as urgente
+          d.es_caso_grave as urgente, f.subida_por as menos_para
         from denuncias_foto d join fotos f on f.id = d.foto_id
         where d.estado = 'pendiente' and d.creado_en > ${limite} ${de(sql`d.academia_id`)}
-        group by d.academia_id, f.equipo_id, d.foto_id, d.es_caso_grave`,
+        group by d.academia_id, f.equipo_id, f.subida_por, d.foto_id, d.es_caso_grave`,
       sql`select 'solicitud_datos', s.academia_id, null::uuid[], s.id::text, s.creado_en,
-          s.usuario_id, ${nada}, false
+          s.usuario_id, ${nada}, false, ${nada}
         from solicitudes_privacidad s
         where s.estado in ('pendiente', 'en_revision') and s.creado_en > ${limite}
           ${de(sql`s.academia_id`)}`,
       sql`select 'invitacion', i.academia_id, null::uuid[], i.id::text, i.creado_en,
-          i.creado_por, ${nada}, false
+          i.creado_por, ${nada}, false, ${nada}
         from torneo_invitaciones i join torneos t on t.id = i.torneo_id
         where i.academia_id is not null and i.creado_en > ${limite}
           and t.estado not in ('cancelado', 'finalizado')
@@ -411,7 +432,7 @@ export class AvisosStaffService implements OnModuleDestroy {
       ...(hora >= HORA_ABIERTOS
         ? [
             sql`select 'partido_abierto', e.academia_id, array[p.equipo_id], p.id::text,
-                ((p.fecha + 1) + time '08:00') at time zone ${ZONA}, ${nada}, ${nada}, false
+                ((p.fecha + 1) + time '08:00') at time zone ${ZONA}, ${nada}, ${nada}, false, ${nada}
               from partidos p join equipos e on e.id = p.equipo_id
               left join torneo_partidos tp on tp.id = p.torneo_partido_id
               where p.estado <> 'cerrado' and p.fecha >= ${desdeDia}::date
@@ -422,36 +443,36 @@ export class AvisosStaffService implements OnModuleDestroy {
         : []),
       sql`select 'familias_rojo', s.academia_id,
           array_agg(distinct eq) filter (where eq is not null),
-          (s.ultimo_aviso_en at time zone ${ZONA})::date::text, max(s.ultimo_aviso_en),
-          ${nada}, ${nada}, false
+          ${CORRIDA_ROJO}, s.ultimo_aviso_en,
+          ${nada}, ${nada}, false, ${nada}
         from semaforo_familia s left join lateral unnest(s.equipo_ids) eq on true
         where s.color = 'rojo' and s.ultimo_aviso_en > ${reciente} ${de(sql`s.academia_id`)}
-        group by s.academia_id, (s.ultimo_aviso_en at time zone ${ZONA})::date`,
+        group by s.academia_id, s.ultimo_aviso_en`,
       // Un partido reabierto o de hace días es una corrección o historia: no avisa.
       sql`select 'partido', e.academia_id, array[p.equipo_id], p.id::text, p.cerrado_en,
-          p.cerrado_por, ${nada}, false
+          p.cerrado_por, ${nada}, false, ${nada}
         from partidos p join equipos e on e.id = p.equipo_id
         where p.estado = 'cerrado' and p.cerrado_en > ${reciente} and p.reabierto_en is null
           and p.fecha between ${desdeDia}::date and ${hoy}::date ${de(sql`e.academia_id`)}`,
       sql`select 'factura', f.academia_id, null::uuid[], f.id || ':nueva', f.creado_en,
-          ${nada}, ${nada}, false
+          ${nada}, ${nada}, false, ${nada}
         from facturas f where f.estado = 'pendiente' and f.creado_en > ${reciente}
           ${de(sql`f.academia_id`)}`,
       sql`select 'factura', f.academia_id, null::uuid[],
-          f.id || ':recordatorio:' || f.ultimo_recordatorio_en, ${ts(ahora)}, ${nada}, ${nada}, false
+          f.id || ':recordatorio:' || f.ultimo_recordatorio_en, ${ts(ahora)}, ${nada}, ${nada}, false, ${nada}
         from facturas f where f.estado = 'pendiente' and f.ultimo_recordatorio_en = ${hoy}::date
           ${de(sql`f.academia_id`)}`,
       sql`select 'factura', f.academia_id, null::uuid[], f.id || ':pagada', f.pagada_en,
-          ${nada}, ${nada}, false
+          ${nada}, ${nada}, false, ${nada}
         from facturas f where f.estado = 'pagada' and f.pagada_en > ${reciente}
           ${de(sql`f.academia_id`)}`,
       sql`select 'solo_lectura', c.academia_id, null::uuid[],
           (c.actualizado_en at time zone ${ZONA})::date::text, c.actualizado_en,
-          ${nada}, ${nada}, false
+          ${nada}, ${nada}, false, ${nada}
         from cuentas_academia c where c.estado = 'solo_lectura' and c.actualizado_en > ${reciente}
           ${de(sql`c.academia_id`)}`,
       sql`select 'pago', pp.academia_id, null::uuid[], pp.id::text, pp.creado_en,
-          pp.creado_por, ap.usuario_id, false
+          pp.creado_por, ap.usuario_id, false, ${nada}
         from personal_pagos pp
         join personal_liquidaciones l on l.id = pp.liquidacion_id
         join academia_personal ap on ap.id = l.personal_id
@@ -460,7 +481,7 @@ export class AvisosStaffService implements OnModuleDestroy {
       sql`select 'acudiente', per.academia_id,
           (select array_agg(j.equipo_id) from jugadores j
             where j.persona_id = per.id and j.activo),
-          ac.id::text, max(i.canjeada_en), ac.usuario_id, ${nada}, false
+          ac.id::text, max(i.canjeada_en), ac.usuario_id, ${nada}, false, ${nada}
         from acudientes_invitaciones i
         join acudientes_contacto ac on ac.id = i.acudiente_id
         join personas per on per.id = ac.persona_id
@@ -468,7 +489,7 @@ export class AvisosStaffService implements OnModuleDestroy {
           ${de(sql`per.academia_id`)}
         group by per.id, per.academia_id, ac.id, ac.usuario_id`,
       sql`select 'personal', ap.academia_id, null::uuid[], ap.id::text, max(i.canjeada_en),
-          ap.usuario_id, ${nada}, false
+          ap.usuario_id, ${nada}, false, ${nada}
         from academia_personal_invitaciones i join academia_personal ap on ap.id = i.personal_id
         where i.canjeada_en > ${reciente} ${de(sql`ap.academia_id`)}
         group by ap.id, ap.academia_id, ap.usuario_id`,
@@ -477,7 +498,7 @@ export class AvisosStaffService implements OnModuleDestroy {
     if (dia) {
       const enElDia = (c: SQL) => sql`${c} > ${ts(dia.desde)} and ${c} <= ${ts(dia.hasta)}`;
       consultas.push(sql`select 'dia', e.academia_id, array_agg(distinct x.equipo_id),
-          ${dia.fecha}::text, ${ts(ahora)}, ${nada}, ${nada}, false
+          ${dia.fecha}::text, ${ts(ahora)}, ${nada}, ${nada}, false, ${nada}
         from (
           select f.equipo_id from fotos f
             where f.estado = 'visible' and ${enElDia(sql`f.creado_en`)}
@@ -488,7 +509,7 @@ export class AvisosStaffService implements OnModuleDestroy {
             where ${enElDia(sql`r.creado_en`)}
           union all
           select p.equipo_id from partidos p
-            where p.estado = 'cerrado' and p.reabierto_en is null
+            where p.estado = 'cerrado' and ${sinResumir(dia.desde)}
               and p.fecha >= ${sumarDias(dia.fecha, -DIAS_PARTIDO_RECIENTE)}::date
               and ${enElDia(sql`p.cerrado_en`)}
         ) x join equipos e on e.id = x.equipo_id
@@ -505,11 +526,11 @@ export class AvisosStaffService implements OnModuleDestroy {
         academiaId: f.academia_id,
         equipoIds: f.equipo_ids,
         referencia: f.referencia,
-        // En estos dos, la referencia es el día.
-        fecha: f.tipo === 'dia' || f.tipo === 'familias_rojo' ? f.referencia : hoyLocal(ocurrioEn),
+        fecha: f.tipo === 'dia' ? f.referencia : hoyLocal(ocurrioEn),
         ocurrioEn,
         actorId: f.actor_id,
         soloPara: f.solo_para ?? undefined,
+        menosPara: f.menos_para ?? undefined,
         urgente: f.urgente,
       };
     });
@@ -603,6 +624,7 @@ export class AvisosStaffService implements OnModuleDestroy {
           .filter(
             ({ usuarioId, acceso }) =>
               usuarioId !== n.actorId &&
+              usuarioId !== n.menosPara &&
               (n.soloPara === undefined || n.soloPara === usuarioId) &&
               leLlega(acceso, n.tipo, n.equipoIds),
           )
@@ -878,6 +900,31 @@ export class AvisosStaffService implements OnModuleDestroy {
     );
   }
 
+  /**
+   * Los más nuevos que todavía dicen algo. Lo resuelto sigue guardado: se salta
+   * al leer, para que no le quite el puesto a algo más viejo sin atender.
+   */
+  private async primeros(
+    usuarioId: string,
+    acceso: AccesoAcademia,
+    donde: SQL | undefined,
+    tope: number,
+  ): Promise<Armado[]> {
+    const vigentes: Armado[] = [];
+    for (let desde = 0; ; desde += POR_TANDA) {
+      const filas = await this.db.db
+        .select()
+        .from(avisosStaff)
+        .where(donde)
+        .orderBy(desc(avisosStaff.creadoEn), desc(avisosStaff.id))
+        .limit(POR_TANDA)
+        .offset(desde);
+      const armados = await this.armar(usuarioId, acceso, filas);
+      vigentes.push(...armados.filter((a) => !a.soloTelegram));
+      if (vigentes.length >= tope || filas.length < POR_TANDA) return vigentes.slice(0, tope);
+    }
+  }
+
   private prefsDe(usuarioId: string, academiaId: string): SQL | undefined {
     return and(
       eq(avisosStaffPreferencias.usuarioId, usuarioId),
@@ -901,7 +948,7 @@ export class AvisosStaffService implements OnModuleDestroy {
     const grupos = await Promise.all([
       this.armarPartidos(de('partido', 'partido_abierto')),
       this.armarTorneos(de('torneo_calendario', 'torneo_cambio', 'torneo_resultado')),
-      this.armarDenuncias(de('denuncia')),
+      this.armarDenuncias(usuarioId, de('denuncia')),
       this.armarRojo(acceso, de('familias_rojo')),
       this.armarSolicitudes(de('solicitud_datos')),
       this.armarInvitaciones(acceso, de('invitacion')),
@@ -999,6 +1046,9 @@ export class AvisosStaffService implements OnModuleDestroy {
             visitante_equipo: string | null;
             local: string | null;
             visitante: string | null;
+            fecha: string | null;
+            hora: string | null;
+            lugar: string | null;
             partido_local: string | null;
             partido_visitante: string | null;
           }>(sql`
@@ -1007,6 +1057,8 @@ export class AvisosStaffService implements OnModuleDestroy {
               l.equipo_id as local_equipo, v.equipo_id as visitante_equipo,
               coalesce(l.nombre_equipo, tp.etiqueta_local) as local,
               coalesce(v.nombre_equipo, tp.etiqueta_visitante) as visitante,
+              tp.fecha::text as fecha, to_char(tp.hora, 'HH24:MI') as hora,
+              sc.sede || ', ' || sc.cancha as lugar,
               pl.id as partido_local, pv.id as partido_visitante
             from torneo_partidos tp
             join torneo_fases f on f.id = tp.fase_id
@@ -1014,6 +1066,7 @@ export class AvisosStaffService implements OnModuleDestroy {
             join torneos t on t.id = c.torneo_id
             left join torneo_inscripciones l on l.id = tp.local_id
             left join torneo_inscripciones v on v.id = tp.visitante_id
+            left join torneo_sedes_canchas sc on sc.id = tp.cancha_id
             left join partidos pl on pl.torneo_partido_id = tp.id and pl.equipo_id = l.equipo_id
             left join partidos pv on pv.torneo_partido_id = tp.id and pv.equipo_id = v.equipo_id
             where tp.id in (${uuids(dePartido.map(referencia))})`),
@@ -1050,12 +1103,9 @@ export class AvisosStaffService implements OnModuleDestroy {
     };
     const [porId, nombres] = await Promise.all([
       this.partidosDe(
-        filas.map((f) => ({
+        deCalendario.map((f) => ({
           equipoId: f.equipoId,
-          partidoId:
-            f.tipo === 'torneo_calendario'
-              ? (porCalendario.get(f.id)?.primero ?? null)
-              : (ladoDe(f)?.partidoId ?? null),
+          partidoId: porCalendario.get(f.id)?.primero ?? null,
         })),
       ),
       this.equiposDe(filas.flatMap((f) => f.equipoId ?? [])),
@@ -1095,10 +1145,8 @@ export class AvisosStaffService implements OnModuleDestroy {
         destino: { equipoId: fila.equipoId, partidoId, torneoId: p.torneo_id },
       };
       if (fila.tipo === 'torneo_cambio') {
-        const partido = partidoId ? porId.get(partidoId) : undefined;
-        return partido
-          ? [armado(fila, textosStaff.cambio(equipo, rival, cuando(partido)), extra)]
-          : [];
+        // Sin fecha, el equipo ya no tiene ese partido en su lista, pero igual se le cuenta.
+        return [armado(fila, textosStaff.cambio(equipo, rival, p), extra)];
       }
       // Lo reabrieron o está en reclamo: hasta que lo aprueben no hay resultado.
       if (p.goles_local === null || p.goles_visitante === null) return [];
@@ -1131,22 +1179,23 @@ export class AvisosStaffService implements OnModuleDestroy {
     });
   }
 
-  private async armarDenuncias(filas: readonly Fila[]): Promise<Armado[]> {
+  private async armarDenuncias(usuarioId: string, filas: readonly Fila[]): Promise<Armado[]> {
     if (filas.length === 0) return [];
     const leidas = await this.db.db.execute<{
-      foto_id: string;
+      referencia: string;
       grave: boolean;
       equipo: string;
       equipo_id: string;
       rival: string;
     }>(sql`
-      select distinct d.foto_id, d.es_caso_grave as grave, e.nombre as equipo, e.id as equipo_id,
-        p.rival
+      select ${RONDA_DENUNCIA} as referencia, d.es_caso_grave as grave, e.nombre as equipo,
+        e.id as equipo_id, p.rival
       from denuncias_foto d join fotos f on f.id = d.foto_id join equipos e on e.id = f.equipo_id
       join partidos p on p.id = f.partido_id
-      where d.estado = 'pendiente'
-        and d.foto_id in (${uuids(filas.map((f) => f.referencia.split(':')[0]))})`);
-    const porReferencia = new Map(leidas.map((d) => [`${d.foto_id}${d.grave ? ':grave' : ''}`, d]));
+      where d.estado = 'pendiente' and f.subida_por is distinct from ${usuarioId}::uuid
+        and d.foto_id in (${uuids(filas.map((f) => f.referencia.split(':')[0]))})
+      group by d.foto_id, d.es_caso_grave, e.id, p.id`);
+    const porReferencia = new Map(leidas.map((d) => [d.referencia, d]));
 
     return filas.flatMap((fila) => {
       const d = porReferencia.get(fila.referencia);
@@ -1161,15 +1210,15 @@ export class AvisosStaffService implements OnModuleDestroy {
     });
   }
 
-  /** Las que se avisaron ese día, siguen en rojo y nadie ha contactado. */
+  /** Las que se avisaron en esa corrida del semáforo, siguen en rojo y nadie ha contactado. */
   private async armarRojo(acceso: AccesoAcademia, filas: readonly Fila[]): Promise<Armado[]> {
     if (filas.length === 0) return [];
-    const familias = await this.db.db.execute<{ dia: string; equipo_ids: string[] }>(sql`
-      select (s.ultimo_aviso_en at time zone ${ZONA})::date::text as dia, s.equipo_ids
+    const familias = await this.db.db.execute<{ corrida: string; equipo_ids: string[] }>(sql`
+      select ${CORRIDA_ROJO} as corrida, s.equipo_ids
       from semaforo_familia s
       where s.academia_id = ${acceso.academiaId} and s.color = 'rojo'
-        and (s.ultimo_aviso_en at time zone ${ZONA})::date in (${sql.join(
-          filas.map((f) => sql`${f.referencia}::date`),
+        and ${CORRIDA_ROJO} in (${sql.join(
+          filas.map((f) => sql`${f.referencia}`),
           sql`, `,
         )})
         and not exists (select 1 from seguimientos_familia g
@@ -1178,7 +1227,7 @@ export class AvisosStaffService implements OnModuleDestroy {
 
     return filas.flatMap((fila) => {
       const suyas = familias.filter(
-        (f) => f.dia === fila.referencia && leLlega(acceso, 'familias_rojo', f.equipo_ids),
+        (f) => f.corrida === fila.referencia && leLlega(acceso, 'familias_rojo', f.equipo_ids),
       );
       if (suyas.length === 0) return [];
       const porEquipo = new Map<string, number>();
@@ -1287,7 +1336,7 @@ export class AvisosStaffService implements OnModuleDestroy {
                   coalesce(p.marcador_propio_confirmado, p.marcador_propio)::int as propio,
                   coalesce(p.marcador_rival_confirmado, p.marcador_rival)::int as contra
                 from partidos p join equipos e on e.id = p.equipo_id
-                where ${mios} and p.estado = 'cerrado' and p.reabierto_en is null
+                where ${mios} and p.estado = 'cerrado' and ${sinResumir(desde)}
                   and p.cerrado_por is distinct from ${usuarioId}::uuid
                   and p.fecha >= ${sumarDias(fila.fecha, -DIAS_PARTIDO_RECIENTE)}::date
                   and ${enElDia(sql`p.cerrado_en`)}
@@ -1543,6 +1592,20 @@ function diaCompleto(fecha: string): { desde: Date; hasta: Date } {
 
   return { desde: aLasEnPunto(sumarDias(fecha, -1), HORA_RESUMEN), hasta };
 }
+
+/**
+ * El partido `p` no salió en el resumen anterior. Uno reabierto cuenta si se
+ * cerró por primera vez en estas 24 horas, o si en el resumen anterior todavía
+ * lo estaban corrigiendo. Su primer cierre es la hora de sus avisos.
+ */
+const sinResumir = (desde: Date): SQL => {
+  const ts = (d: Date) => sql`${d.toISOString()}::timestamptz`;
+
+  return sql`(p.reabierto_en is null or exists (select 1 from avisos_staff a
+    where a.tipo = 'partido' and a.referencia = p.id::text and a.equipo_id = p.equipo_id
+      and a.creado_en > ${ts(new Date(desde.getTime() - DIA_MS))}
+      and (a.creado_en > ${ts(desde)} or p.reabierto_en <= ${ts(desde)})))`;
+};
 
 const uuids = (ids: readonly string[]): SQL =>
   sql.join(

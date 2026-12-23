@@ -251,22 +251,22 @@ Suscripción mensual que el invitado paga **directamente a Yako**. Sería un ing
 - **A quién:** decide el permiso y los equipos de cada persona, no su cargo. Nadie recibe lo que hizo ella misma. Quien además es acudiente tiene su otra campana en la vista de familia.
 - **Por resolver:** foto denunciada, partido sin cerrar, familias en rojo, solicitud de datos e invitación a un torneo. Verlos no los quita: salen de la lista cuando alguien los atiende.
 
-| Aviso                                       | Quién lo recibe                   | Cuándo por Telegram                                        |
-| ------------------------------------------- | --------------------------------- | ---------------------------------------------------------- |
-| Foto denunciada                             | `ninos_editar`                    | Al momento; el caso grave, también de noche                |
-| Partido sin cerrar                          | `equipos_editar`                  | 8 a. m. del día siguiente                                  |
-| Familias que pasan a rojo                   | `retencion`                       | 8 a. m., un mensaje y sin nombres                          |
-| Solicitud de datos personales               | Administradores                   | Al momento                                                 |
-| Invitación a un torneo                      | `campeonatos` y todos los equipos | Al momento                                                 |
-| Partido terminado                           | `equipos_ver`                     | Al momento; a quien tiene todos los equipos, en el resumen |
-| Resumen del día                             | `equipos_ver`                     | 7 p. m.                                                    |
-| Calendario, cambio o resultado de un torneo | `equipos_ver`                     | Al momento                                                 |
-| Entró un acudiente                          | `ninos_editar`                    | Al momento                                                 |
-| Entró alguien del personal                  | `personal_gestionar`              | Al momento                                                 |
-| Cartera de la semana                        | `cobros_cartera`                  | Lunes 8 a. m.                                              |
-| Factura de Yako                             | `facturacion_yako`                | Al llegar, 3 días antes, el día que vence y al pagarla     |
-| Academia en solo lectura                    | `facturacion_yako`                | Al momento                                                 |
-| Pago que le registran                       | Solo esa persona                  | Al momento                                                 |
+| Aviso                                       | Quién lo recibe                      | Cuándo por Telegram                                        |
+| ------------------------------------------- | ------------------------------------ | ---------------------------------------------------------- |
+| Foto denunciada                             | `ninos_editar`, menos quien la subió | Al momento; el caso grave, también de noche                |
+| Partido sin cerrar                          | `equipos_editar`                     | 8 a. m. del día siguiente                                  |
+| Familias que pasan a rojo                   | `retencion`                          | Al recalcular el semáforo, sin nombres; de noche, 8 a. m.  |
+| Solicitud de datos personales               | Administradores                      | Al momento                                                 |
+| Invitación a un torneo                      | `campeonatos` y todos los equipos    | Al momento                                                 |
+| Partido terminado                           | `equipos_ver`                        | Al momento; a quien tiene todos los equipos, en el resumen |
+| Resumen del día                             | `equipos_ver`                        | 7 p. m.                                                    |
+| Calendario, cambio o resultado de un torneo | `equipos_ver`                        | Al momento                                                 |
+| Entró un acudiente                          | `ninos_editar`                       | Al momento                                                 |
+| Entró alguien del personal                  | `personal_gestionar`                 | Al momento                                                 |
+| Cartera de la semana                        | `cobros_cartera`                     | Lunes 8 a. m.                                              |
+| Factura de Yako                             | `facturacion_yako`                   | Al llegar, 3 días antes, el día que vence y al pagarla     |
+| Academia en solo lectura                    | `facturacion_yako`                   | Al momento                                                 |
+| Pago que le registran                       | Solo esa persona                     | Al momento                                                 |
 
 - **Ajustes:** cada quien apaga los de Telegram que le corresponden. Siempre llegan las denuncias, las solicitudes de datos, el paso a solo lectura y los pagos propios.
 - Las novedades se buscan en la base cada hora y al momento cuando un servicio llama a `EventosDominio.emitirNovedadStaff`. Repetir la búsqueda no repite avisos.

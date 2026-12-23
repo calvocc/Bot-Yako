@@ -442,6 +442,14 @@ describe('Campeonatos: calendario (e2e)', () => {
       canchaId: null,
     }).expect(200);
     expect(await db.db.select().from(partidos).where(eq(partidos.id, fila.id))).toHaveLength(0);
+    // El equipo se entera de que quedó sin fecha.
+    expect(await cambios()).toContainEqual(
+      expect.objectContaining({
+        nuevo: true,
+        texto: expect.stringContaining('ahora no tiene fecha todavía') as string,
+        destino: expect.objectContaining({ equipoId: equipoA, partidoId: null }) as object,
+      }),
+    );
     // Y vuelve al reprogramarlo.
     await enviar('patch', `/torneos/${torneoId}/partidos/${tp.id}`, tokenAdmin, {
       fecha: '2027-04-03',

@@ -1,6 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { type INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql, ne } from 'drizzle-orm';
 import request from 'supertest';
 import type { App } from 'supertest/types';
 import { AcademiasService } from '../src/academias/academias.service';
@@ -341,9 +342,93 @@ describe('Avisos del personal (e2e)', () => {
     expect((await listar(marta)).porResolver.map((a) => a.tipo)).toEqual(['denuncia', 'denuncia']);
     await db.db
       .update(denunciasFoto)
-      .set({ estado: 'restaurada' })
+      .set({ estado: 'restaurada', resueltaEn: new Date() })
       .where(eq(denunciasFoto.academiaId, academiaId));
     expect((await listar(marta)).porResolver).toEqual([]);
+
+    // La restauraron y la vuelven a denunciar: es otro aviso.
+    const manana = alas('09:00', hoyLocal());
+    const denunciar = async (usuarioId: string, fotoId = normal, grave = false) => {
+      const [d] = await db.db
+        .insert(denunciasFoto)
+        .values({
+          academiaId,
+          fotoId,
+          usuarioId,
+          motivo: grave ? 'caso_grave' : 'ofensiva',
+          esCasoGrave: grave,
+        })
+        .returning({ id: denunciasFoto.id });
+      return d.id;
+    };
+    const primera = await denunciar(luis.id);
+    await correr(manana);
+    expect(textos(marta).filter((t) => t.startsWith('🚩'))).toHaveLength(1);
+    expect((await listar(marta)).porResolver).toMatchObject([{ tipo: 'denuncia', nuevo: true }]);
+    // Otra denuncia mientras la revisan no lo repite, ni al resolver la primera.
+    await denunciar(rosa.id);
+    await correr(manana);
+    await db.db
+      .update(denunciasFoto)
+      .set({ estado: 'restaurada', resueltaEn: new Date() })
+      .where(eq(denunciasFoto.id, primera));
+    await correr(manana);
+    expect(textos(marta)).toEqual([]);
+    expect((await listar(marta)).porResolver).toHaveLength(1);
+
+    // Quien subió la foto no se entera de que la denunciaron.
+    await denunciar(andres.id, await subirFoto(marta.id, alas('09:10')), true);
+    await correr(manana);
+    expect(textos(marta)).toEqual([]);
+    expect((await listar(marta)).porResolver).toHaveLength(1);
+    await db.db
+      .update(denunciasFoto)
+      .set({ estado: 'restaurada', resueltaEn: new Date() })
+      .where(eq(denunciasFoto.academiaId, academiaId));
+  });
+
+  it('un partido corregido sale una vez en el resumen y no pierde su mensaje', async () => {
+    const [antier, ayer] = [sumarDias(dia, -3), sumarDias(dia, -2)];
+    const cerrarA = async (id: string, cuando: Date) => {
+      reloj = cuando;
+      telegram.limpiar();
+      await partidosSvc.cerrar(id, andres.id, { propio: 1, rival: 1 });
+      await svc.terminarEnvios();
+      await db.db.update(partidos).set({ cerradoEn: cuando }).where(eq(partidos.id, id));
+    };
+    const reabrirA = async (id: string, cuando: Date) => {
+      await partidosSvc.reabrir(id);
+      await db.db.update(partidos).set({ reabiertoEn: cuando }).where(eq(partidos.id, id));
+    };
+    const [titanes, leones, atlas] = [
+      await nuevoPartido('Titanes', antier),
+      await nuevoPartido('Leones', antier),
+      await nuevoPartido('Atlas', antier),
+    ];
+    await cerrarA(titanes, alas('15:00', antier));
+    await reabrirA(titanes, alas('15:02', antier));
+    await cerrarA(titanes, alas('15:05', antier));
+    // Este sigue en corrección a la hora del resumen.
+    await cerrarA(leones, alas('18:00', antier));
+    await reabrirA(leones, alas('18:30', antier));
+    await correr(alas('19:00', antier));
+    expect(textos(marta)).toEqual(['Lo de hoy en Semillas\n⚽ Sub-11 1–1 Titanes']);
+    await cerrarA(leones, alas('20:00', antier));
+
+    // Lo cierran de noche y a las 8 a. m. lo están corrigiendo.
+    await cerrarA(atlas, alas('21:30', antier));
+    await reabrirA(atlas, alas('21:40', antier));
+    await correr(alas('08:00', ayer));
+    expect(textos(camila).filter((t) => t.includes('Atlas') && t.startsWith('⚽'))).toEqual([]);
+    await cerrarA(atlas, alas('09:00', ayer));
+    expect(textos(camila)).toEqual(['⚽ Sub-11 1–1 Atlas']);
+    expect(mensajes(camila)[0]).toMatchObject({ fueEdicion: false });
+    expect(textos(marta)).toEqual([]);
+
+    await correr(alas('19:00', ayer));
+    expect(textos(marta)).toEqual([
+      'Lo de hoy en Semillas\n⚽ Sub-11 1–1 Leones\n⚽ Sub-11 1–1 Atlas',
+    ]);
   });
 
   it('las familias en rojo van sin nombres y se quitan al contactarlas', async () => {
@@ -366,6 +451,24 @@ describe('Avisos del personal (e2e)', () => {
     const texto = textos(marta).find((t) => t?.startsWith('⚠️'));
     expect(texto).toBe('⚠️ 1 familia pasó a rojo\nSub-11: 1.');
     expect((await listar(marta, '?grupo=familias')).porResolver).toHaveLength(1);
+    // Otra familia pasa a rojo esa tarde: se avisa aparte y sin repetir la primera.
+    const [otra] = await db.db
+      .insert(semaforoFamilia)
+      .values({
+        academiaId,
+        claveFamilia: 'per:otra',
+        acudienteNombre: 'Ana Paz',
+        personaIds: [],
+        equipoIds: [sub13],
+        color: 'rojo',
+        score: 75,
+        ultimoAvisoEn: alas('15:00'),
+      })
+      .returning({ id: semaforoFamilia.id });
+    await correr(alas('15:00'));
+    expect(textos(marta)).toEqual(['⚠️ 1 familia pasó a rojo\nSub-13: 1.']);
+    expect((await listar(marta, '?grupo=familias')).porResolver).toHaveLength(2);
+    await db.db.delete(semaforoFamilia).where(eq(semaforoFamilia.id, otra.id));
     await db.db.insert(seguimientosFamilia).values({
       academiaId,
       semaforoId: familia.id,
@@ -392,6 +495,30 @@ describe('Avisos del personal (e2e)', () => {
       '🛡️ Una familia pidió corregir sus datos\nTienes hasta el 5 de enero para responder.',
     );
     expect([andres, rosa].flatMap(textos)).toEqual([]);
+    // Muchos avisos ya resueltos no la tapan, ni en la lista ni en la campana.
+    const { leidoEn } = await listar(marta);
+    const resueltos = Array.from({ length: 120 }, () => ({
+      academiaId,
+      usuarioId: marta.id,
+      tipo: 'partido_abierto' as const,
+      referencia: randomUUID(),
+      equipoId: sub11,
+      fecha: dia,
+      creadoEn: new Date(),
+    }));
+    await db.db
+      .update(avisosStaff)
+      .set({ vistoEn: new Date(leidoEn) })
+      .where(and(eq(avisosStaff.usuarioId, marta.id), ne(avisosStaff.tipo, 'solicitud_datos')));
+    await db.db.insert(avisosStaff).values(resueltos);
+    expect((await listar(marta)).porResolver).toMatchObject([{ tipo: 'solicitud_datos' }]);
+    expect(await sinVer(marta)).toBe(1);
+    await db.db.delete(avisosStaff).where(
+      inArray(
+        avisosStaff.referencia,
+        resueltos.map((r) => r.referencia),
+      ),
+    );
     await db.db
       .update(solicitudesPrivacidad)
       .set({ estado: 'atendida' })
