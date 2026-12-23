@@ -5,7 +5,7 @@ Yako corre como un servicio Node en **Dokploy**, con Postgres en **Supabase** y 
 | Recurso       | Dónde                                                                   |
 | ------------- | ----------------------------------------------------------------------- |
 | Servicio      | Dokploy (`dokploy.togoapp.co`) · aplicación `yako-bot`                  |
-| URL pública   | `https://yako-bot-f1c8ea-204-168-171-148.sslip.io`                      |
+| URL pública   | `https://api.yako.futbol`                                               |
 | Base de datos | Supabase · proyecto `yako` (`hooyfaxknoetfmweazmy`, región `us-east-1`) |
 | Redis         | Sin configurar — el bot funciona sin él (`redis: "no_configurado"`)     |
 
@@ -106,7 +106,7 @@ El servicio está **desplegado y funcionando**. El arranque deja esta traza:
 ```
 Aplicando migraciones... → Migraciones aplicadas.
 Mapped {/health, GET} · Mapped {/webhook/telegram, POST}
-Webhook registrado en https://yako-bot-f1c8ea-204-168-171-148.sslip.io
+Webhook registrado en https://api.yako.futbol
 Yako escuchando en el puerto 3000
 ```
 
@@ -168,7 +168,7 @@ Debe mostrar la URL pública y `pending_update_count` en 0, sin `last_error_mess
 ## Comprobar que quedó bien
 
 ```bash
-curl https://yako-bot-f1c8ea-204-168-171-148.sslip.io/health
+curl https://api.yako.futbol/health
 ```
 
 - `{"estado":"ok", "redis":"no_configurado"}` — lo normal hoy: no hay Redis y no hace falta.
@@ -278,9 +278,9 @@ corre en otro dominio, definir `PANEL_ORIGEN` para que el navegador pueda llamar
 cookie; sin esa variable no se habilita CORS.
 
 **El panel y la API deben ser del mismo sitio.** La cookie es `SameSite=Lax`: el navegador la manda
-entre subdominios del mismo dominio raíz (`panel.yako.co` → `api.yako.co`), pero **no** en un
+entre subdominios del mismo dominio raíz (`yako.futbol` → `api.yako.futbol`), pero **no** en un
 `fetch(..., { credentials: 'include' })` entre sitios distintos (por ejemplo `yako.vercel.app` →
-`api.yako.co`). Opciones válidas:
+`api.yako.futbol`). Opciones válidas:
 
 - panel y API en subdominios del mismo dominio propio (recomendado), o
 - el panel reenvía `/api/*` a la API desde su propio servidor (rewrite o proxy de Next.js), así el
@@ -294,6 +294,29 @@ nuevo, para que el navegador no la borre en la fecha original.
 
 ---
 
+## Dominio `yako.futbol`
+
+Comprado en Cloudflare. El panel vive en la raíz y la API del bot en un subdominio:
+
+| Registro DNS (tipo A) | Lleva a                               | Aplicación en Dokploy |
+| --------------------- | ------------------------------------- | --------------------- |
+| `@`                   | la IP del servidor                    | `yako-panel`          |
+| `www`                 | la IP del servidor; el panel redirige | `yako-panel`          |
+| `api`                 | la IP del servidor                    | `yako-bot`            |
+
+- Los tres van en **Solo DNS** (nube gris): así Let's Encrypt emite el certificado y Telegram y Meta
+  llegan directo al bot.
+- En Dokploy cada dominio usa HTTPS, puerto 3000 y certificado Let's Encrypt. Se agregan **después**
+  de crear los registros, o el certificado falla.
+- Variables de `yako-bot`: `TELEGRAM_WEBHOOK_URL=https://api.yako.futbol`,
+  `PANEL_ORIGEN=https://yako.futbol` y `WEBAUTHN_ORIGIN=https://yako.futbol`. De `yako-panel`:
+  `API_URL=https://api.yako.futbol`. Se cambian cuando los dominios ya responden.
+- Las direcciones `sslip.io` anteriores se dejan en Dokploy: los enlaces ya enviados siguen abriendo.
+  Para volver atrás basta con devolver esas variables y desplegar.
+- `privacidad@yako.futbol` se recibe con Email Routing de Cloudflare, que lo reenvía a un buzón real.
+
+---
+
 ## Panel web (`yako-panel`)
 
 El panel Next.js vive en su propio repositorio, **calvocc/yako-panel**, y corre en Dokploy en el
@@ -301,7 +324,7 @@ mismo proyecto **Yako**, como la aplicación `yako-panel`:
 
 | Qué       | Valor                                                                        |
 | --------- | ---------------------------------------------------------------------------- |
-| Dominio   | `https://yako-panel-t5n7zc-465980-204-168-171-148.sslip.io`                  |
+| Dominio   | `https://yako.futbol`                                                        |
 | Fuente    | `git@github.com:calvocc/yako-panel.git`, rama `main`, llave SSH de Dokploy   |
 | Build     | `Dockerfile` del repo (Next.js standalone, puerto 3000)                      |
 | Variables | `NODE_ENV=production`, `API_URL` = URL pública de `yako-bot` (sin `/api/v1`) |
