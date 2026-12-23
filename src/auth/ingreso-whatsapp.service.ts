@@ -247,7 +247,11 @@ export class IngresoWhatsappService {
       return { texto: sigueAnotado ? textos.usaTelegram() : textos.noAnotado() };
     }
 
-    return this.conectado(vinculo.ninos, await this.entrar(m, codigo, vinculo.usuarioId));
+    return this.conectado(
+      vinculo.usuarioId,
+      vinculo.ninos,
+      await this.entrar(m, codigo, vinculo.usuarioId),
+    );
   }
 
   // ---- Enlace de invitación de la academia ----
@@ -309,7 +313,11 @@ export class IngresoWhatsappService {
     }
     if (canje.estado !== 'ok_acudiente') return { texto: textos.invitacionYaNoSirve() };
 
-    return this.conectado([canje.ninoNombre], await this.entrar(m, codigoIngreso, usuarioId));
+    return this.conectado(
+      usuarioId,
+      [canje.ninoNombre],
+      await this.entrar(m, codigoIngreso, usuarioId),
+    );
   }
 
   // ---- Comunes ----
@@ -336,8 +344,22 @@ export class IngresoWhatsappService {
     }
   }
 
-  private conectado(ninos: string[], entro: boolean): RespuestaBot {
-    return { texto: textos.conectado(ninos, entro), ...(entro ? {} : this.botonAbrir()) };
+  /** En el mismo mensaje se le pregunta si quiere avisos: otro aparte gastaría de más. */
+  private async conectado(
+    usuarioId: string,
+    ninos: string[],
+    entro: boolean,
+  ): Promise<RespuestaBot> {
+    const pregunta = await this.consultas.preguntaAvisos(usuarioId);
+    const botones = [
+      ...(pregunta?.botones ?? []),
+      ...(entro ? [] : (this.botonAbrir().botones ?? [])),
+    ];
+
+    return {
+      texto: [textos.conectado(ninos, entro), ...(pregunta ? [pregunta.texto] : [])].join('\n\n'),
+      ...(botones.length > 0 ? { botones } : {}),
+    };
   }
 
   private async ayuda(m: MensajeWhatsAppEntrante): Promise<RespuestaBot | null> {

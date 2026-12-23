@@ -2,6 +2,9 @@
 
 export type Consulta = 'proximo' | 'ultimo' | 'pagos';
 
+/** El id del botón de una consulta, con el niño si ya se sabe cuál. */
+export const ID_CONSULTA = 'wa:con:';
+
 /** Sin tildes, signos ni emojis, en minúsculas. */
 export function normalizar(texto: string): string {
   return texto
@@ -22,6 +25,16 @@ const CUANDO_JUEGA =
 const YA_PASO = /\b(ultimo|pasado|anterior|jugo|jugaron|fue|marco|hizo|gano|perdio)\b/;
 const ULTIMO = /^((el|su) )?ultimo (resultado|partido)$/;
 const PAGOS = /\b(mis pagos|cuanto debo|cuanto debemos|mensualidad|saldo|como pago|donde pago)\b/;
+
+const BAJA =
+  /^(por favor )?(no (quiero |mandes |manden |envies |envien )?mas (avisos|mensajes)|no quiero (avisos|mensajes)|no me (escriban|escribas|avisen|avises)( mas)?|(quitar|apagar|cancelar|desactivar|parar) (los )?(avisos|mensajes)|parar|stop|baja|darme de baja)( por favor)?$/;
+const AVISOS =
+  /^(avisos|(si )?quiero (recibir )?(los )?avisos|(activar|prender|encender|recibir) (los )?avisos)$/;
+
+/** «No más avisos», «parar»: se apagan sin preguntar. */
+export const esBaja = (texto: string): boolean => BAJA.test(normalizar(texto));
+
+export const pideAvisos = (texto: string): boolean => AVISOS.test(normalizar(texto));
 
 export const esSaludo = (texto: string): boolean => SALUDO.test(normalizar(texto));
 

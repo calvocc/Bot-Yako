@@ -1,5 +1,14 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { and, desc, eq, inArray, or } from 'drizzle-orm';
+import {
+  type AvisoArmado,
+  AvisosWhatsappService,
+} from '../channels/whatsapp/avisos-whatsapp.service';
+import {
+  BolsaWhatsappService,
+  type SaldoWhatsapp,
+} from '../channels/whatsapp/bolsa-whatsapp.service';
+import { dato, MAX_PRIMERAS_LINEAS } from '../channels/whatsapp/plantillas';
 import { DbService } from '../db/db.service';
 import {
   academias,
@@ -29,13 +38,29 @@ export interface ComunicadoPanel {
   creadoEn: string;
 }
 
-export interface CrearComunicadoEntrada {
-  titulo: string;
-  cuerpo: string;
+export interface DestinoComunicado {
   alcance: AlcanceComunicado;
   sedeId?: string;
   categoriaId?: string;
   equipoId?: string;
+}
+
+export interface CrearComunicadoEntrada extends DestinoComunicado {
+  titulo: string;
+  cuerpo: string;
+}
+
+/** A cuántos les llega un comunicado, y qué gasta de la bolsa de WhatsApp. */
+export interface AlcanceEnvio {
+  personas: number;
+  whatsapp: {
+    personas: number;
+    /** Los que no han escrito en 24 horas: cada uno gasta un mensaje. */
+    cobrados: number;
+    /** Los que se quedan sin mensaje de WhatsApp porque la bolsa no alcanza. */
+    sinSaldo: number;
+    saldo: SaldoWhatsapp;
+  } | null;
 }
 
 /**
@@ -50,7 +75,52 @@ export class ComunicadosService {
   constructor(
     private readonly db: DbService,
     private readonly notificador: NotificadorService,
+    private readonly whatsapp: AvisosWhatsappService,
+    private readonly bolsa: BolsaWhatsappService,
   ) {}
+
+  /** Antes de publicarlo: a cuántos les llegaría. */
+  async alcance(academiaId: string, entrada: DestinoComunicado): Promise<AlcanceEnvio> {
+    const destino = await this.validarDestino(academiaId, entrada);
+
+    return this.alcanceDe(
+      academiaId,
+      await this.personasAlcanzadas(academiaId, entrada.alcance, destino),
+    );
+  }
+
+  private async alcanceDe(academiaId: string, personaIds: string[]): Promise<AlcanceEnvio> {
+    const tutores = await this.notificador.tutoresDe(personaIds);
+    const conTelegram = new Set(
+      tutores.flatMap((t) => (t.telegram.length > 0 ? [t.usuarioId] : [])),
+    );
+    if (!this.whatsapp.activo) return { personas: conTelegram.size, whatsapp: null };
+    const usuarioIds = [...new Set(tutores.map((t) => t.usuarioId))];
+    const [reciben, previsto, saldo] = await Promise.all([
+      this.whatsapp.quienesReciben(usuarioIds, 'comunicado'),
+      this.whatsapp.prever(usuarioIds, 'comunicado'),
+      this.bolsa.saldoConEspera(academiaId),
+    ]);
+
+    return {
+      personas: new Set([...conTelegram, ...reciben]).size,
+      whatsapp: { ...previsto, sinSaldo: Math.max(0, previsto.cobrados - saldo.quedan), saldo },
+    };
+  }
+
+  /** Lo que dice cada comunicado al salir por WhatsApp, si esa persona aún lo puede ver. */
+  async armarWhatsapp(usuarioId: string, ids: readonly string[]): Promise<AvisoArmado[]> {
+    return (await this.listarParaFamilia(usuarioId, ids.length, ids)).map((c) => {
+      const academia = c.academiaNombre ?? 'Yako';
+
+      return {
+        referencias: [c.id],
+        normal: { texto: `📣 ${academia} · *${c.titulo}*\n\n${c.cuerpo}` },
+        parametros: [dato(academia), dato(c.titulo), dato(c.cuerpo, MAX_PRIMERAS_LINEAS)],
+        telegram: textoDe(academia, c),
+      };
+    });
+  }
 
   /**
    * Lista comunicados de la academia. Si `equipoIds` es una lista (rol editor
@@ -130,7 +200,11 @@ export class ComunicadosService {
     academiaId: string,
     entrada: CrearComunicadoEntrada,
     usuarioId: string,
-  ): Promise<{ comunicado: ComunicadoPanel; notificados: number }> {
+  ): Promise<{
+    comunicado: ComunicadoPanel;
+    notificados: number;
+    whatsapp: AlcanceEnvio['whatsapp'];
+  }> {
     const titulo = entrada.titulo.trim();
     const cuerpo = entrada.cuerpo.trim();
 
@@ -162,14 +236,16 @@ export class ComunicadosService {
 
     const personaIds = await this.personasAlcanzadas(academiaId, entrada.alcance, destino);
     let notificados = 0;
+    let whatsapp: AlcanceEnvio['whatsapp'] = null;
 
     if (personaIds.length > 0) {
       try {
-        const texto = `📣 ${academia?.nombre ?? 'Yako'} · ${titulo}\n\n${cuerpo}`;
-        const resultado = await this.notificador.avisarTutoresVarios(
-          personaIds.map((personaId) => ({ personaId, texto })),
+        ({ whatsapp } = await this.alcanceDe(academiaId, personaIds));
+        notificados = await this.notificador.avisarFamilias(
+          personaIds,
+          textoDe(academia?.nombre ?? 'Yako', { titulo, cuerpo }),
+          { tipo: 'comunicado', academiaId, referencia: creado.id },
         );
-        for (const n of resultado.values()) notificados += n;
       } catch (error) {
         this.logger.warn(
           `El comunicado ${creado.id} se guardó pero falló el envío de avisos: ${error instanceof Error ? error.message : String(error)}`,
@@ -195,11 +271,16 @@ export class ComunicadosService {
         creadoEn: creado.creadoEn.toISOString(),
       },
       notificados,
+      whatsapp,
     };
   }
 
   /** Comunicados relevantes para los hijos vinculados del padre/acudiente. */
-  async listarParaFamilia(usuarioId: string, limite = 50): Promise<ComunicadoPanel[]> {
+  async listarParaFamilia(
+    usuarioId: string,
+    limite = 50,
+    ids?: readonly string[],
+  ): Promise<ComunicadoPanel[]> {
     const personaIds = await this.hijosDeUsuario(usuarioId);
 
     if (personaIds.length === 0) return [];
@@ -265,7 +346,7 @@ export class ComunicadosService {
       .leftJoin(categorias, eq(categorias.id, comunicados.categoriaId))
       .leftJoin(equipos, eq(equipos.id, comunicados.equipoId))
       .leftJoin(usuarios, eq(usuarios.id, comunicados.creadoPor))
-      .where(or(...condiciones))
+      .where(and(or(...condiciones), ids ? inArray(comunicados.id, [...ids]) : undefined))
       .orderBy(desc(comunicados.creadoEn))
       .limit(limite);
 
@@ -274,7 +355,7 @@ export class ComunicadosService {
 
   private async validarDestino(
     academiaId: string,
-    entrada: CrearComunicadoEntrada,
+    entrada: DestinoComunicado,
   ): Promise<{
     sedeId: string | null;
     categoriaId: string | null;
@@ -374,6 +455,9 @@ export class ComunicadosService {
     ];
   }
 }
+
+const textoDe = (academia: string, { titulo, cuerpo }: { titulo: string; cuerpo: string }) =>
+  `📣 ${academia} · ${titulo}\n\n${cuerpo}`;
 
 function mapearComunicado(f: {
   id: string;

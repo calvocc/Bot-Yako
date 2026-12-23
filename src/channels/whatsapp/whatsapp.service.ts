@@ -4,6 +4,7 @@ import { CacheRapidaService } from '../../core/cache/cache-rapida.service';
 import { reservarUnaVez } from '../../core/cache/reservar-una-vez';
 import { RedisService } from '../../core/redis/redis.service';
 import { textos } from '../../textos/whatsapp';
+import { AvisosWhatsappService } from './avisos-whatsapp.service';
 import { WhatsappAdapter } from './whatsapp.adapter';
 import type { MensajeWhatsAppEntrante } from './whatsapp.mapper';
 
@@ -31,6 +32,7 @@ export class WhatsappService {
   constructor(
     private readonly ingreso: IngresoWhatsappService,
     private readonly adaptador: WhatsappAdapter,
+    private readonly avisos: AvisosWhatsappService,
     private readonly redis: RedisService,
     @Optional() private readonly cache?: CacheRapidaService,
   ) {}
@@ -41,6 +43,9 @@ export class WhatsappService {
   }
 
   private async procesarUno(mensaje: MensajeWhatsAppEntrante): Promise<void> {
+    // Antes de todo: aunque llegue tarde o pase del tope, «no más avisos» se cumple.
+    const conCuenta = await this.avisos.anotarMensaje(mensaje);
+
     if (Date.now() - mensaje.recibidoEn.getTime() > MAX_EDAD_MS) return;
 
     const clave = `update:whatsapp:${mensaje.mensajeId}`;
@@ -55,6 +60,8 @@ export class WhatsappService {
       const respuesta =
         pasadas === 1 ? { texto: textos.descanso() } : await this.ingreso.atender(mensaje);
 
+      // Se acaba de conectar con este mensaje.
+      if (!conCuenta) await this.avisos.anotarMensaje(mensaje);
       if (respuesta) await this.adaptador.enviar(destino, respuesta);
     } catch (error) {
       this.logger.error(

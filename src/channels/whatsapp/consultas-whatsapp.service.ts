@@ -11,12 +11,16 @@ import { hoyLocal } from '../../partidos/fechas';
 import { textos as cobros } from '../../textos/cobros';
 import { textos } from '../../textos/whatsapp';
 import type { Boton, RespuestaBot } from '../channel.types';
+import { AvisosWhatsappService, ID_VER_MAS } from './avisos-whatsapp.service';
 import {
   type Consulta,
+  esBaja,
   esCortesia,
   esSaludo,
   consultaDeTexto,
+  ID_CONSULTA,
   mencionados,
+  pideAvisos,
 } from './consultas-texto';
 import type { MensajeWhatsAppEntrante } from './whatsapp.mapper';
 import {
@@ -28,7 +32,13 @@ import {
 } from './whatsapp.render';
 
 const FLUJO = 'consultas-whatsapp';
-const ID = { menu: 'wa:menu', consulta: 'wa:con:', pregunta: 'wa:ia:' } as const;
+const ID = {
+  menu: 'wa:menu',
+  consulta: ID_CONSULTA,
+  pregunta: 'wa:ia:',
+  avisosSi: 'wa:avisos:si',
+  avisosNo: 'wa:avisos:no',
+} as const;
 const MAX_LARGO_PREGUNTA = 600;
 
 interface Familia {
@@ -60,6 +70,7 @@ export class ConsultasWhatsappService {
     private readonly agente: AgenteService,
     private readonly sesiones: SesionStore,
     private readonly config: TypedConfigService,
+    private readonly avisos: AvisosWhatsappService,
   ) {}
 
   /** `undefined` si no tiene niños: no hay nada que consultar. `null` = no hace falta contestar. */
@@ -67,6 +78,14 @@ export class ConsultasWhatsappService {
     m: MensajeWhatsAppEntrante,
     usuarioId: string,
   ): Promise<RespuestaBot | null | undefined> {
+    // Ya se apagaron al recibir el mensaje: aquí solo se confirma.
+    if (!m.seleccionId && esBaja(m.texto ?? '')) return { texto: textos.avisosApagados() };
+    if (m.seleccionId === ID.avisosSi || m.seleccionId === ID.avisosNo) {
+      const acepta = m.seleccionId === ID.avisosSi;
+      await this.avisos.responder(usuarioId, acepta, m.recibidoEn);
+      return { texto: acepta ? textos.avisosPrendidos() : textos.avisosApagados() };
+    }
+
     const ninos = await this.familia.ninosDe(usuarioId);
 
     if (ninos.length === 0) return undefined;
@@ -80,6 +99,12 @@ export class ConsultasWhatsappService {
     if (esCortesia(texto)) return null;
     if (!texto || esSaludo(texto)) return this.menu(familia);
 
+    if (this.avisos.activo && pideAvisos(texto)) {
+      return (await this.avisos.acepta(usuarioId))
+        ? { texto: textos.yaTieneAvisos() }
+        : this.pregunta(ninos);
+    }
+
     const consulta = consultaDeTexto(texto);
 
     if (consulta) {
@@ -88,6 +113,26 @@ export class ConsultasWhatsappService {
     }
 
     return this.agente.activo ? this.preguntar(m, texto, familia) : this.menu(familia);
+  }
+
+  /** Para quien se acaba de conectar; `null` si ya contestó. */
+  async preguntaAvisos(
+    usuarioId: string,
+  ): Promise<Required<Pick<RespuestaBot, 'texto' | 'botones'>> | null> {
+    if (!this.avisos.activo || (await this.avisos.acepta(usuarioId)) !== null) return null;
+    const ninos = await this.familia.ninosDe(usuarioId);
+
+    return ninos.length > 0 ? this.pregunta(ninos) : null;
+  }
+
+  private pregunta(ninos: readonly NinoConFichas[]) {
+    return {
+      texto: textos.pedirAvisos(ninos.map((n) => n.academiaNombre)),
+      botones: [
+        { id: ID.avisosSi, texto: textos.botonSiAvisos },
+        { id: ID.avisosNo, texto: textos.botonNoAvisos },
+      ],
+    };
   }
 
   private async alTocar(
@@ -104,6 +149,19 @@ export class ConsultasWhatsappService {
       }
     }
 
+    if (id.startsWith(ID_VER_MAS)) {
+      const mas = await this.avisos.verMas(id.slice(ID_VER_MAS.length), familia.usuarioId);
+
+      if (!mas) return { texto: textos.avisoYaNoEsta() };
+      if ('respuesta' in mas) return mas.respuesta;
+
+      return this.consultar(
+        mas.consulta,
+        familia.ninos.find((n) => n.personaId === mas.personaId),
+        familia,
+      );
+    }
+
     if (id.startsWith(ID.pregunta) && this.agente.activo) {
       const ficha = fichasDe(familia).find((f) => f.jugadorId === id.slice(ID.pregunta.length));
       const sesion = await this.sesiones.leer(m);
@@ -118,11 +176,18 @@ export class ConsultasWhatsappService {
   // ---- Consultas con botones ----
 
   private async menu(familia: Familia): Promise<RespuestaBot> {
-    const conCobros = await this.familia.cobrosDe(familia.ninos);
+    const [conCobros, acepta] = await Promise.all([
+      this.familia.cobrosDe(familia.ninos),
+      this.avisos.acepta(familia.usuarioId),
+    ]);
     const origen = this.config.get('PANEL_ORIGEN')?.trim().replace(/\/+$/, '');
 
     return {
-      texto: textos.menu(familia.ninos.map(presentado), this.agente.activo),
+      texto: textos.menu(
+        familia.ninos.map(presentado),
+        this.agente.activo,
+        this.avisos.activo && !acepta,
+      ),
       botones: [
         ...consultasPara(conCobros.size > 0).map((c) => ({
           id: `${ID.consulta}${c}`,

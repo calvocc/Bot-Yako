@@ -104,6 +104,10 @@ export const envSchema = z
       .string()
       .regex(/^\d{8,15}$/, 'WHATSAPP_NUMERO va con indicativo y solo dígitos, como 573001234567')
       .optional(),
+    /** Avisos a las familias (partidos, cobros y comunicados). Necesita las plantillas aprobadas. */
+    WHATSAPP_AVISOS_ENABLED: booleanoDesdeTexto,
+    /** La bolsa mensual de mensajes cobrados de una academia: sus niños activos por este número. */
+    WHATSAPP_MENSAJES_POR_NINO: z.coerce.number().int().min(0).default(50),
     WHATSAPP_API_URL: z.string().url().default('https://graph.facebook.com'),
     WHATSAPP_API_VERSION: z
       .string()

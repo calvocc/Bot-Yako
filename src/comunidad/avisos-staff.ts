@@ -27,8 +27,8 @@ export type AjusteStaff = (typeof AJUSTES_STAFF)[number];
 
 interface Regla {
   grupo: GrupoAviso;
-  /** `direccion`: los administradores. `propio`: solo la persona de quien trata. */
-  permiso: PermisoModulo | 'direccion' | 'propio';
+  /** `direccion`: los administradores. `propio`: solo la persona de quien trata. Una lista: cualquiera de esos. */
+  permiso: PermisoModulo | readonly PermisoModulo[] | 'direccion' | 'propio';
   /** `null`: siempre llega por Telegram. */
   ajuste: AjusteStaff | null;
   /** Se queda en «Por resolver» hasta que alguien lo atienda. */
@@ -38,6 +38,9 @@ interface Regla {
   icono: string;
   boton: string;
 }
+
+/** Quienes gastan los mensajes de WhatsApp: ven cuántos quedan y reciben el aviso. */
+export const PERMISOS_MENSAJES = ['comunicados_enviar', 'cobros_cartera'] as const;
 
 export const REGLAS: Record<TipoAvisoStaff, Regla> = {
   denuncia: {
@@ -158,6 +161,13 @@ export const REGLAS: Record<TipoAvisoStaff, Regla> = {
     icono: '💵',
     boton: 'Ver mis pagos',
   },
+  whatsapp_mensajes: {
+    grupo: 'academia',
+    permiso: PERMISOS_MENSAJES,
+    ajuste: null,
+    icono: '💬',
+    boton: 'Ver los mensajes',
+  },
 };
 
 export const TIPOS_STAFF = Object.keys(REGLAS) as TipoAvisoStaff[];
@@ -176,7 +186,7 @@ export function tienePermiso(acceso: AccesoStaff, tipo: TipoAvisoStaff): boolean
   if (permiso === 'propio') return true;
   if (permiso === 'direccion') return acceso.rol === 'admin';
 
-  return acceso.permisos.includes(permiso);
+  return [permiso].flat().some((p) => acceso.permisos.includes(p));
 }
 
 /** `equipoIds` nulo: la novedad es de la academia, no de un equipo. */
@@ -217,6 +227,8 @@ export interface TextoAviso {
 }
 
 const cuantos = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`;
+
+const miles = (n: number) => n.toLocaleString('es-CO');
 
 const FECHA_LARGA = new Intl.DateTimeFormat('es-CO', {
   timeZone: 'UTC',
@@ -408,6 +420,17 @@ export const textosStaff = {
     texto:
       'Hay una factura de Yako sin pagar. Pueden consultar todo, pero no cargar nada nuevo. No se borra nada.',
   }),
+
+  whatsapp: (s: { usados: number; total: number; quedan: number; reinicia: string }): TextoAviso =>
+    s.quedan === 0
+      ? {
+          titulo: 'Se acabaron los mensajes de WhatsApp del mes',
+          texto: `Los avisos a las familias siguen por Telegram y en Yako. Vuelven a empezar el ${diaCorto(s.reinicia)}.`,
+        }
+      : {
+          titulo: 'Se están acabando los mensajes de WhatsApp',
+          texto: `Llevan ${miles(s.usados)} de ${miles(s.total)}. Quedan ${miles(s.quedan)} hasta el ${diaCorto(s.reinicia)}.`,
+        },
 
   pago: (monto: string, periodo: string): TextoAviso => ({
     titulo: 'Te registraron un pago',

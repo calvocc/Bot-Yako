@@ -11,6 +11,14 @@ interface ValorWhatsApp {
   metadata?: { phone_number_id?: string };
   contacts?: { profile?: { name?: string }; wa_id?: string; user_id?: string }[];
   messages?: MensajeCrudo[];
+  statuses?: EstadoCrudo[];
+}
+
+interface EstadoCrudo {
+  id?: string;
+  status?: string;
+  pricing?: { billable?: boolean };
+  errors?: { code?: number }[];
 }
 
 interface MensajeCrudo {
@@ -20,6 +28,8 @@ interface MensajeCrudo {
   timestamp?: string;
   type?: string;
   text?: { body?: string };
+  /** El botón de una plantilla. */
+  button?: { payload?: string };
   interactive?: { button_reply?: { id?: string }; list_reply?: { id?: string } };
   contacts?: { origin?: string; phones?: { phone?: string; wa_id?: string }[] }[];
 }
@@ -40,14 +50,53 @@ export function mapearWebhook(
   cuerpo: WebhookWhatsApp,
   phoneNumberId: string,
 ): MensajeWhatsAppEntrante[] {
+  return valoresDe(cuerpo, phoneNumberId).flatMap((valor) =>
+    (valor.messages ?? []).flatMap((m) => mapearMensaje(m, valor) ?? []),
+  );
+}
+
+/** Qué pasó con un mensaje que mandó Yako. */
+export interface EstadoWhatsApp {
+  mensajeId: string;
+  estado: 'enviado' | 'entregado' | 'leido' | 'fallido';
+  /** `false`: Meta no lo cobró. */
+  cobrado: boolean;
+  codigo: number | null;
+}
+
+const ESTADOS: Record<string, EstadoWhatsApp['estado'] | undefined> = {
+  sent: 'enviado',
+  delivered: 'entregado',
+  read: 'leido',
+  failed: 'fallido',
+};
+
+export function mapearEstados(cuerpo: WebhookWhatsApp, phoneNumberId: string): EstadoWhatsApp[] {
+  return valoresDe(cuerpo, phoneNumberId).flatMap((valor) =>
+    (valor.statuses ?? []).flatMap((s) => {
+      const estado = ESTADOS[s.status ?? ''];
+
+      return s.id && estado
+        ? [
+            {
+              mensajeId: s.id,
+              estado,
+              cobrado: s.pricing?.billable !== false,
+              codigo: s.errors?.[0]?.code ?? null,
+            },
+          ]
+        : [];
+    }),
+  );
+}
+
+function valoresDe(cuerpo: WebhookWhatsApp, phoneNumberId: string): ValorWhatsApp[] {
   if (cuerpo?.object !== 'whatsapp_business_account') return [];
 
   return (cuerpo.entry ?? [])
     .flatMap((e) => e.changes ?? [])
     .flatMap(({ field, value }) =>
-      field === 'messages' && value?.metadata?.phone_number_id === phoneNumberId
-        ? (value.messages ?? []).flatMap((m) => mapearMensaje(m, value) ?? [])
-        : [],
+      field === 'messages' && value?.metadata?.phone_number_id === phoneNumberId ? [value] : [],
     );
 }
 
@@ -71,7 +120,8 @@ function mapearMensaje(m: MensajeCrudo, valor: ValorWhatsApp): MensajeWhatsAppEn
     nombre: contacto?.profile?.name?.trim() || 'Sin nombre',
     celular: aE164(numero),
     texto: m.text?.body,
-    seleccionId: m.interactive?.button_reply?.id ?? m.interactive?.list_reply?.id,
+    seleccionId:
+      m.interactive?.button_reply?.id ?? m.interactive?.list_reply?.id ?? m.button?.payload,
     ...(compartido
       ? {
           contacto: {

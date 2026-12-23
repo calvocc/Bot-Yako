@@ -87,6 +87,27 @@ export const textos = {
   ayuda: (): string =>
     '👋 Soy Yako. Por aquí entras a ver a tu hijo: abre la página, elige WhatsApp y envía el mensaje que aparece escrito.',
 
+  // ---- Permiso para los avisos ----
+
+  botonSiAvisos: 'Sí, avísame',
+  botonNoAvisos: 'Ahora no',
+
+  /** Si cambia, sube `VERSION_PERMISO`: se guarda cuál vio cada persona. */
+  pedirAvisos: (academias: readonly string[]): string =>
+    [
+      `🔔 *¿Quieres que Yako te avise por aquí de los partidos, los cobros y los comunicados de ${lista(academias)}?*`,
+      '',
+      'Los puedes apagar cuando quieras escribiendo «no más avisos».',
+    ].join('\n'),
+
+  avisosPrendidos: (): string =>
+    '🔔 Listo. Te avisaremos por aquí. Para apagarlos escribe «no más avisos».',
+  avisosApagados: (): string =>
+    '🔕 Listo. No te enviaremos avisos por WhatsApp. Si cambias de opinión, escribe «avisos».',
+  yaTieneAvisos: (): string =>
+    '🔔 Ya tienes los avisos prendidos. Para apagarlos escribe «no más avisos».',
+  avisoYaNoEsta: (): string => 'Ese aviso ya no está disponible.',
+
   // ---- Consultas de una familia ya conectada ----
 
   consulta: {
@@ -96,13 +117,14 @@ export const textos = {
   },
   botonMenu: 'Ver opciones',
 
-  menu: (ninos: readonly Nino[], conIa: boolean): string =>
+  menu: (ninos: readonly Nino[], conIa: boolean, ofrecerAvisos = false): string =>
     [
       '⚽ *¿Qué quieres ver?*',
       ...ninos.map((n) => (ninos.length > 1 ? `• ${deQuien(n)}` : deQuien(n))),
       ...(conIa
         ? ['', 'También puedes escribirme una pregunta, como «¿cuántos goles lleva este año?».']
         : []),
+      ...(ofrecerAvisos ? ['', '🔔 Para que te avisemos por aquí, escribe «avisos».'] : []),
     ].join('\n'),
 
   deQuien: (consulta?: string): string =>

@@ -21,11 +21,13 @@ import {
 import type { Response } from 'express';
 import { CobrosService } from '../cobros/cobros.service';
 import { ComunidadFotosService } from '../comunidad/comunidad-fotos.service';
+import { BolsaWhatsappService } from '../channels/whatsapp/bolsa-whatsapp.service';
+import { PERMISOS_MENSAJES } from '../comunidad/avisos-staff';
 import { NinosService, type ResultadoCambio } from '../ninos/ninos.service';
 import { nombreDeArchivo } from '../pdf/documento';
 import { renderizarPdf } from '../pdf/render';
 import { AcudientesService } from './acudientes.service';
-import { AccesoService } from './acceso.service';
+import { type AccesoAcademia, AccesoService } from './acceso.service';
 import { AutenticadoGuard, Sesion } from './autenticado.guard';
 import { ComunicadosService } from './comunicados.service';
 import {
@@ -37,6 +39,7 @@ import {
   CrearComunicadoDto,
   CrearInvitadoDto,
   CrearSedeDto,
+  DestinoComunicadoDto,
   FusionarNinosDto,
   GuardarAcudientesDto,
   InvitarAcudienteDto,
@@ -53,6 +56,14 @@ import type { SesionActiva } from './sesiones.service';
 
 // Sin versión, igual que `@IsUUID()` en los DTO.
 const uuid = new ParseUUIDPipe();
+
+/** Quien no tiene todos los equipos solo les escribe a los suyos. */
+function exigirDestino(acceso: AccesoAcademia, { alcance, equipoId }: DestinoComunicadoDto): void {
+  if (acceso.todosLosEquipos) return;
+  if (alcance !== 'equipo' || !equipoId || !acceso.equipoIds.includes(equipoId)) {
+    throw new ForbiddenException('Solo puedes enviar comunicados a tus equipos asignados');
+  }
+}
 
 /**
  * El usuario de una sesión de staff de la academia. Una sesión de familia o de
@@ -94,6 +105,7 @@ export class AcademiaController {
     private readonly cobros: CobrosService,
     private readonly ninosService: NinosService,
     private readonly comunicadosService: ComunicadosService,
+    private readonly bolsa: BolsaWhatsappService,
     private readonly fotosComunidad: ComunidadFotosService,
     private readonly invitadosService: InvitadosService,
     private readonly partidosPanel: PartidosPanelService,
@@ -607,18 +619,36 @@ export class AcademiaController {
     const acceso = await this.acceso.exigirPermiso(usuarioId, academiaId, 'comunicados_enviar', {
       escritura: true,
     });
-
-    if (!acceso.todosLosEquipos) {
-      if (
-        cuerpo.alcance !== 'equipo' ||
-        !cuerpo.equipoId ||
-        !acceso.equipoIds.includes(cuerpo.equipoId)
-      ) {
-        throw new ForbiddenException('Solo puedes enviar comunicados a tus equipos asignados');
-      }
-    }
+    exigirDestino(acceso, cuerpo);
 
     return this.comunicadosService.crear(academiaId, cuerpo, usuarioId);
+  }
+
+  /** A cuántos les llegaría, y cuántos mensajes de WhatsApp gasta. */
+  @Get('academias/:academiaId/comunicados/alcance')
+  async alcanceComunicado(
+    @Sesion() sesion: SesionActiva,
+    @Param('academiaId', uuid) academiaId: string,
+    @Query() destino: DestinoComunicadoDto,
+  ) {
+    const acceso = await this.acceso.exigirPermiso(staff(sesion), academiaId, 'comunicados_enviar');
+    exigirDestino(acceso, destino);
+
+    return this.comunicadosService.alcance(academiaId, destino);
+  }
+
+  /** Los mensajes de WhatsApp del mes: para quien los gasta. */
+  @Get('academias/:academiaId/whatsapp/mensajes')
+  async mensajesWhatsapp(
+    @Sesion() sesion: SesionActiva,
+    @Param('academiaId', uuid) academiaId: string,
+  ) {
+    const acceso = await this.acceso.exigirAcademia(staff(sesion), academiaId, 'viewer');
+    if (!PERMISOS_MENSAJES.some((p) => acceso.permisos.includes(p))) {
+      throw new ForbiddenException('No tienes permiso para este módulo');
+    }
+
+    return this.bolsa.saldoConEspera(academiaId);
   }
 
   @Get('academias/:academiaId/invitados')

@@ -16,6 +16,7 @@ import {
   sql,
 } from 'drizzle-orm';
 import { ChannelRegistry } from '../channels/channel.registry';
+import { BolsaWhatsappService, nivelDe } from '../channels/whatsapp/bolsa-whatsapp.service';
 import type { MensajeAdicional } from '../channels/channel.types';
 import { CobrosService } from '../cobros/cobros.service';
 import {
@@ -190,6 +191,7 @@ export class AvisosStaffService implements OnModuleDestroy {
     private readonly torneos: TorneosService,
     private readonly fotosComunidad: ComunidadFotosService,
     private readonly avisosFamilia: AvisosService,
+    private readonly bolsa: BolsaWhatsappService,
   ) {}
 
   async onModuleDestroy(): Promise<void> {
@@ -313,9 +315,15 @@ export class AvisosStaffService implements OnModuleDestroy {
       todosLosEquipos: acceso.todosLosEquipos,
       /** Solo los que le pueden llegar. */
       ajustes: ajustesDe(acceso).map((id) => ({ id, activo: !prefs?.apagados.includes(id) })),
-      siempre: (['denuncia', 'solicitud_datos', 'solo_lectura', 'pago'] as const).filter((t) =>
-        tienePermiso(acceso, t),
-      ),
+      siempre: (
+        [
+          'denuncia',
+          'solicitud_datos',
+          'solo_lectura',
+          'pago',
+          ...(this.bolsa.activo ? (['whatsapp_mensajes'] as const) : []),
+        ] as const
+      ).filter((t) => tienePermiso(acceso, t)),
     };
   }
 
@@ -419,12 +427,13 @@ export class AvisosStaffService implements OnModuleDestroy {
 
   /** Cada hora, en todas las academias; o solo en una, al momento. */
   async buscarNovedades(ahora: Date = new Date(), academiaId?: string): Promise<number> {
-    const [novedades, cartera] = await Promise.all([
+    const [novedades, mensajes, cartera] = await Promise.all([
       this.enLaBase(ahora, academiaId),
+      this.mensajesPorAcabarse(ahora, academiaId),
       academiaId ? Promise.resolve([]) : this.carteraDelLunes(ahora),
     ]);
 
-    return this.guardar([...novedades, ...cartera], ahora);
+    return this.guardar([...novedades, ...mensajes, ...cartera], ahora);
   }
 
   /** Tarea diaria. */
@@ -609,6 +618,30 @@ export class AvisosStaffService implements OnModuleDestroy {
         },
       ];
     });
+  }
+
+  /** Una vez al mes por cada nivel: casi se acaban, y se acabaron. */
+  private async mensajesPorAcabarse(ahora: Date, academiaId?: string): Promise<Novedad[]> {
+    return (await this.bolsa.porAcabarse(ahora, academiaId)).map((a) => ({
+      tipo: 'whatsapp_mensajes',
+      academiaId: a.academiaId,
+      equipoIds: null,
+      referencia: `${a.mes}:${a.nivel}`,
+      fecha: hoyLocal(ahora),
+      ocurrioEn: ahora,
+      actorId: null,
+    }));
+  }
+
+  /** Con el saldo de hoy; no están los del mes pasado ni el que ya no es cierto. */
+  private async armarMensajes(academiaId: string, filas: readonly Fila[]): Promise<Armado[]> {
+    if (filas.length === 0) return [];
+    const saldo = await this.bolsa.saldo(academiaId);
+    const vigente = `${hoyLocal().slice(0, 7)}:${nivelDe(saldo)}`;
+
+    return filas.flatMap((f) =>
+      f.referencia === vigente ? [armado(f, textosStaff.whatsapp(saldo))] : [],
+    );
   }
 
   /** Los lunes desde las 8 a. m.: lo que entró en siete días y cuántos deben. */
@@ -930,6 +963,8 @@ export class AvisosStaffService implements OnModuleDestroy {
         return `${academia}/facturacion`;
       case 'pago':
         return `${academia}/mis-pagos`;
+      case 'whatsapp_mensajes':
+        return `${academia}/comunicados`;
       case 'dia':
         return `${academia}/avisos`;
       default:
@@ -1031,6 +1066,7 @@ export class AvisosStaffService implements OnModuleDestroy {
       this.armarPersonal(de('personal')),
       this.armarFacturas(de('factura', 'solo_lectura')),
       this.armarPagos(usuarioId, de('pago')),
+      this.armarMensajes(acceso.academiaId, de('whatsapp_mensajes')),
       Promise.resolve(
         de('cartera').flatMap((f) =>
           f.datos

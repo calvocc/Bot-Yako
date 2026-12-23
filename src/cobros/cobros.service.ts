@@ -1,5 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
+import type { AvisoArmado } from '../channels/whatsapp/avisos-whatsapp.service';
+import type { TipoEnvioWhatsapp } from '../channels/whatsapp/plantillas';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import {
   academias,
@@ -13,6 +15,7 @@ import {
   pagosCobro,
   personas,
   recordatoriosCobro,
+  usuariosJugadores,
 } from '../db/schema';
 import { leerParametros } from '../facturacion/cuentas.repo';
 import { NotificadorService } from '../facturacion/notificador.service';
@@ -21,6 +24,12 @@ import { condicionEstaPersonaActiva } from '../jugadores/visibilidad';
 import { NinosService } from '../ninos/ninos.service';
 import { hoyLocal, ZONA_HORARIA } from '../partidos/fechas';
 import { textos } from '../textos/cobros';
+import {
+  armarCobrosNuevos,
+  armarPagos,
+  armarRecordatorios,
+  datosRecordatorio,
+} from './avisos-whatsapp';
 import {
   CUENTAS_EN_HISTORIAL,
   type HistorialPago,
@@ -35,6 +44,7 @@ import {
   type Modalidad,
   type PagoRegistrado,
   recordatorioDe,
+  type TipoRecordatorio,
   valorBaseDe,
   vencimientoValido,
 } from './calculo';
@@ -626,6 +636,7 @@ export class CobrosService {
             venceEn: condiciones.venceEn,
             prontoPago: condiciones.prontoPago,
           }),
+          { tipo: 'cobro_nuevo', academiaId: config.academiaId, referencia: cuenta.id },
         );
       }
     }
@@ -808,6 +819,7 @@ export class CobrosService {
         monto: entrada.monto,
         estado,
       }),
+      { tipo: 'pago', academiaId: entrada.academiaId, referencia: pagoId },
     );
 
     return { tipo: 'registrado', estado, pagoId, numero };
@@ -932,18 +944,21 @@ export class CobrosService {
         return { tipo: 'sin_cobro' as const };
       }
 
-      await tx.insert(cuentasCobro).values({
-        ...filaMensualidad(academiaId, cuenta.personaId, periodo, condiciones),
-        reemplazaA: cuentaId,
-        creadoPor: usuarioId,
-      });
+      const [nueva] = await tx
+        .insert(cuentasCobro)
+        .values({
+          ...filaMensualidad(academiaId, cuenta.personaId, periodo, condiciones),
+          reemplazaA: cuentaId,
+          creadoPor: usuarioId,
+        })
+        .returning({ id: cuentasCobro.id });
 
-      return { tipo: 'reemitida' as const, condiciones, cuenta, periodo };
+      return { tipo: 'reemitida' as const, condiciones, cuenta, periodo, nuevaId: nueva.id };
     });
 
     if (resultado.tipo !== 'reemitida') return resultado;
 
-    const { condiciones, cuenta, periodo } = resultado;
+    const { condiciones, cuenta, periodo, nuevaId } = resultado;
 
     await this.notificador.avisarTutores(
       cuenta.personaId,
@@ -956,6 +971,7 @@ export class CobrosService {
         venceEn: condiciones.venceEn,
         prontoPago: condiciones.prontoPago,
       }),
+      { tipo: 'cobro_nuevo', academiaId, referencia: nuevaId },
     );
 
     return { tipo: 'reemitida', valor: condiciones.valor, venceEn: condiciones.venceEn };
@@ -1038,7 +1054,7 @@ export class CobrosService {
         })),
       )
       .onConflictDoNothing()
-      .returning({ personaId: cuentasCobro.personaId });
+      .returning({ id: cuentasCobro.id, personaId: cuentasCobro.personaId });
 
     // La misma confirmación otra vez (doble toque o reintento del webhook).
     if (creadas.length === 0) return { tipo: 'ya_creado' };
@@ -1055,6 +1071,7 @@ export class CobrosService {
     await this.notificador.avisarTutoresVarios(
       creadas.map((c) => ({
         personaId: c.personaId,
+        referencia: c.id,
         texto: textos.cobroPuntualGenerado({
           nino: nombres.get(c.personaId) ?? '',
           academia: academia?.nombre ?? '',
@@ -1063,6 +1080,7 @@ export class CobrosService {
           venceEn: entrada.venceEn,
         }),
       })),
+      { tipo: 'cobro_nuevo', academiaId: entrada.academiaId },
     );
 
     this.logger.log(`Cobro puntual (${entrada.concepto}) para ${creadas.length} niños`);
@@ -1109,16 +1127,12 @@ export class CobrosService {
 
       const entregados = await this.notificador.avisarTutores(
         c.personaId,
-        textos.recordatorio(tipo, {
-          nino: c.nombre,
-          academia: c.academia,
-          cuenta: c,
-          saldo: c.estado.saldo,
-          sinDescuento: c.valor - c.estado.pagado,
-          venceEn: c.venceEn,
-          prontoPagoHasta: c.prontoPagoHasta,
-          diasAtraso: diasDeAtraso(c.venceEn, hoy),
-        }),
+        textos.recordatorio(tipo, datosRecordatorio(c, hoy)),
+        {
+          tipo: 'cobro_recordatorio',
+          academiaId: c.academiaId,
+          referencia: `${c.id}:${tipo}`,
+        },
       );
 
       if (entregados > 0) {
@@ -1135,6 +1149,81 @@ export class CobrosService {
     if (enviados > 0) this.logger.log(`Recordatorios de cobro el ${hoy}: ${enviados}`);
 
     return enviados;
+  }
+
+  /**
+   * Lo que dicen los avisos de cobros que van a salir por WhatsApp, con las
+   * cuentas de ese momento. No están las que ya se pagaron o se anularon, ni las
+   * de un niño que esa persona ya no sigue.
+   */
+  async armarWhatsapp(
+    usuarioId: string,
+    referencias: readonly string[],
+    tipo: TipoEnvioWhatsapp,
+    hoy: string = hoyLocal(),
+  ): Promise<AvisoArmado[]> {
+    const ninos = await this.db.db
+      .selectDistinct({ personaId: jugadores.personaId })
+      .from(usuariosJugadores)
+      .innerJoin(jugadores, eq(jugadores.id, usuariosJugadores.jugadorId))
+      .where(eq(usuariosJugadores.usuarioId, usuarioId));
+    const personaIds = ninos.flatMap((n) => n.personaId ?? []);
+    if (personaIds.length === 0) return [];
+    const suyas = (ids: readonly string[]) =>
+      this.cuentasConEstado(
+        and(inArray(cuentasCobro.id, [...ids]), inArray(cuentasCobro.personaId, personaIds)),
+        hoy,
+      );
+
+    if (tipo === 'pago') {
+      const pagos = await this.db.db
+        .select({ id: pagosCobro.id, monto: pagosCobro.monto, cuentaId: pagosCobro.cuentaId })
+        .from(pagosCobro)
+        .where(inArray(pagosCobro.id, [...referencias]));
+      if (pagos.length === 0) return [];
+      const cuentas = new Map((await suyas(pagos.map((p) => p.cuentaId))).map((c) => [c.id, c]));
+
+      return armarPagos(
+        pagos.flatMap((p) => {
+          const cuenta = cuentas.get(p.cuentaId);
+          return cuenta ? [{ ...p, cuenta }] : [];
+        }),
+      );
+    }
+
+    const pedidas = referencias.map((r) => r.split(':') as [string, TipoRecordatorio | undefined]);
+    const vigentes = new Map(
+      (
+        await this.db.db
+          .select({ id: cuentasCobro.id, reemplazaA: cuentasCobro.reemplazaA })
+          .from(cuentasCobro)
+          .where(
+            and(
+              inArray(
+                cuentasCobro.id,
+                pedidas.map(([id]) => id),
+              ),
+              eq(cuentasCobro.estado, 'pendiente'),
+            ),
+          )
+      ).map((c) => [c.id, c.reemplazaA !== null]),
+    );
+    if (vigentes.size === 0) return [];
+    const cuentas = (await suyas([...vigentes.keys()])).filter((c) => !c.estado.pagada);
+
+    if (tipo === 'cobro_nuevo') {
+      return armarCobrosNuevos(
+        cuentas.map((c) => ({ ...c, corrige: vigentes.get(c.id) === true })),
+      );
+    }
+
+    return armarRecordatorios(
+      pedidas.flatMap(([id, recordatorio]) => {
+        const cuenta = cuentas.find((c) => c.id === id);
+        return cuenta && recordatorio ? [{ ...cuenta, recordatorio }] : [];
+      }),
+      hoy,
+    );
   }
 
   /** Quién debe, cuánto y desde cuándo, más cómo se pagó el mes en curso. */

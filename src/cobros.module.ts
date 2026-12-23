@@ -1,4 +1,6 @@
 import { Module, type OnModuleInit } from '@nestjs/common';
+import { AvisosWhatsappModule } from './channels/whatsapp/avisos-whatsapp.module';
+import { AvisosWhatsappService } from './channels/whatsapp/avisos-whatsapp.service';
 import { CarteraFlujo, FLUJO_CARTERA } from './cobros/cartera.flujo';
 import { CobrosFlujo, FLUJO_COBROS } from './cobros/cobros.flujo';
 import { CobrosService } from './cobros/cobros.service';
@@ -21,7 +23,7 @@ import { textos } from './textos/cobros';
  * recordatorios a los papás.
  */
 @Module({
-  imports: [ConversacionModule, OrganizacionModule, FacturacionModule],
+  imports: [AvisosWhatsappModule, ConversacionModule, OrganizacionModule, FacturacionModule],
   providers: [CobrosService, ComprobantesService, CobrosFlujo, CarteraFlujo],
   exports: [CobrosService, ComprobantesService],
 })
@@ -34,6 +36,7 @@ export class CobrosModule implements OnModuleInit {
     private readonly comprobantes: ComprobantesService,
     private readonly flujo: CobrosFlujo,
     private readonly cartera: CarteraFlujo,
+    private readonly whatsapp: AvisosWhatsappService,
   ) {}
 
   onModuleInit(): void {
@@ -66,6 +69,11 @@ export class CobrosModule implements OnModuleInit {
       conservaFlujo: true,
       ejecutar: (ctx, usuarioId) => this.comprobantes.pazYSalvo(ctx.argumento, usuarioId),
     });
+
+    this.whatsapp.registrar(
+      ['cobro_nuevo', 'cobro_recordatorio', 'pago'],
+      (usuarioId, referencias, tipo) => this.cobros.armarWhatsapp(usuarioId, referencias, tipo),
+    );
 
     // En orden: primero salen las mensualidades del día, después los recordatorios.
     this.tareas.registrar('mensualidades', (hoy) => this.cobros.generarMensualidades(hoy));

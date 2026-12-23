@@ -2,14 +2,48 @@ import { Injectable } from '@nestjs/common';
 import { TypedConfigService } from '../../config/config.service';
 import type { ChannelAdapter } from '../channel-adapter.interface';
 import type { DestinoMensaje, MensajeEnviado, RespuestaBot } from '../channel.types';
+import { IDIOMA_PLANTILLAS } from './plantillas';
 import { type MensajeWhatsApp, renderizarParaWhatsApp } from './whatsapp.render';
 
 const ESPERA_MS = 10_000;
 
+/** Meta contestó que no: el mensaje no salió. Un corte de red no llega aquí. */
+export class ErrorWhatsapp extends Error {
+  constructor(
+    readonly codigo: number | null,
+    mensaje: string,
+  ) {
+    super(mensaje);
+  }
+}
+
+const SIN_CONEXION = new Set([
+  'ECONNREFUSED',
+  'EAI_AGAIN',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'ENOTFOUND',
+  'UND_ERR_CONNECT_TIMEOUT',
+]);
+
+/** No hubo conexión con Meta: se puede repetir sin que llegue dos veces. */
+export function noAlcanzoASalir(error: unknown): boolean {
+  const causa = error instanceof Error ? (error.cause as { code?: string } | undefined) : undefined;
+
+  return SIN_CONEXION.has(causa?.code ?? '');
+}
+
+export interface EnvioPlantilla {
+  nombre: string;
+  parametros: readonly string[];
+  /** Vuelve en el webhook cuando toca el botón. */
+  botonId: string;
+}
+
 /**
- * Envía por WhatsApp Cloud API. No está en `ChannelRegistry` a propósito: hoy
- * solo se responde a quien escribe, y ningún aviso debe salir por aquí sin
- * plantilla ni permiso.
+ * Envía por WhatsApp Cloud API. No está en `ChannelRegistry` a propósito: los
+ * avisos salen solo de `AvisosWhatsappService`, que mira el permiso, las 24
+ * horas y la bolsa de la academia.
  */
 @Injectable()
 export class WhatsappAdapter implements ChannelAdapter {
@@ -21,10 +55,33 @@ export class WhatsappAdapter implements ChannelAdapter {
     let mensajeId = '';
 
     for (const mensaje of renderizarParaWhatsApp(respuesta)) {
-      mensajeId = await this.mandar(destino.chatId, mensaje);
+      mensajeId = await this.mandar(destino.chatId, cuerpoDe(mensaje));
     }
 
     return { mensajeId };
+  }
+
+  /** Lo único que se puede mandar a quien no ha escrito en 24 horas. Se cobra. */
+  async enviarPlantilla(chatId: string, plantilla: EnvioPlantilla): Promise<string> {
+    return this.mandar(chatId, {
+      type: 'template',
+      template: {
+        name: plantilla.nombre,
+        language: { code: IDIOMA_PLANTILLAS },
+        components: [
+          {
+            type: 'body',
+            parameters: plantilla.parametros.map((text) => ({ type: 'text', text })),
+          },
+          {
+            type: 'button',
+            sub_type: 'quick_reply',
+            index: '0',
+            parameters: [{ type: 'payload', payload: plantilla.botonId }],
+          },
+        ],
+      },
+    });
   }
 
   /** WhatsApp no tiene acuse de botones. */
@@ -32,7 +89,7 @@ export class WhatsappAdapter implements ChannelAdapter {
     return Promise.resolve();
   }
 
-  private async mandar(chatId: string, mensaje: MensajeWhatsApp): Promise<string> {
+  private async mandar(chatId: string, cuerpo: object): Promise<string> {
     const base = this.config.get('WHATSAPP_API_URL').replace(/\/+$/, '');
     const url = `${base}/${this.config.get('WHATSAPP_API_VERSION')}/${this.config.get('WHATSAPP_PHONE_NUMBER_ID')}/messages`;
     const respuesta = await fetch(url, {
@@ -46,7 +103,7 @@ export class WhatsappAdapter implements ChannelAdapter {
         recipient_type: 'individual',
         // Un celular, o el `user_id` de Meta si lo tiene oculto.
         ...(/^\d+$/.test(chatId) ? { to: chatId } : { recipient: chatId }),
-        ...cuerpoDe(mensaje),
+        ...cuerpo,
       }),
       signal: AbortSignal.timeout(ESPERA_MS),
     });
@@ -57,7 +114,8 @@ export class WhatsappAdapter implements ChannelAdapter {
 
     if (!respuesta.ok) {
       // Solo códigos: el texto del error puede traer el celular.
-      throw new Error(
+      throw new ErrorWhatsapp(
+        datos?.error?.code ?? null,
         `WhatsApp respondió ${respuesta.status} (código ${datos?.error?.code ?? '?'}, ${datos?.error?.error_subcode ?? '-'})`,
       );
     }
