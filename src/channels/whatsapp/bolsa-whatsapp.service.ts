@@ -1,11 +1,14 @@
 import { Injectable } from '@nestjs/common';
-import { and, count, eq, gte, isNotNull, sql } from 'drizzle-orm';
+import { and, count, eq, gte, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import { aLasEnPunto } from '../../comunidad/avisos-texto';
 import { TypedConfigService } from '../../config/config.service';
 import { DbService, type EjecutorDb } from '../../db/db.service';
-import { personas, whatsappEnvios } from '../../db/schema';
+import { personas, whatsappEnvios, whatsappPermisos } from '../../db/schema';
 import { condicionEstaPersonaActiva } from '../../jugadores/visibilidad';
 import { hoyLocal } from '../../partidos/fechas';
+
+/** Meta da 24 horas para escribir gratis; con un margen para no llegar tarde. */
+export const VENTANA_MS = 24 * 60 * 60_000 - 5 * 60_000;
 
 export interface SaldoWhatsapp {
   /** Apagado, no sale ningún aviso por WhatsApp y el saldo no se muestra. */
@@ -74,6 +77,7 @@ export class BolsaWhatsappService {
     return this.config.get('WHATSAPP_ENABLED') && this.config.get('WHATSAPP_AVISOS_ENABLED');
   }
 
+  /** Lo gastado de verdad: con esto se decide si sale otro. */
   async saldo(
     academiaId: string,
     ahora: Date = new Date(),
@@ -101,6 +105,43 @@ export class BolsaWhatsappService {
       usados,
       hoy,
     });
+  }
+
+  /**
+   * Para las pantallas: descuenta también los que están por salir, como los de
+   * la noche. Los que no caben no se cuentan, porque no van a salir por aquí.
+   */
+  async saldoConEspera(academiaId: string, ahora: Date = new Date()): Promise<SaldoWhatsapp> {
+    const [saldo, [{ enEspera }]] = await Promise.all([
+      this.saldo(academiaId, ahora),
+      this.db.db
+        .select({ enEspera: count() })
+        .from(whatsappEnvios)
+        .innerJoin(whatsappPermisos, eq(whatsappPermisos.usuarioId, whatsappEnvios.usuarioId))
+        .where(
+          and(
+            eq(whatsappEnvios.academiaId, academiaId),
+            eq(whatsappEnvios.estado, 'pendiente'),
+            isNull(whatsappEnvios.gastadoEn),
+            eq(whatsappPermisos.acepta, true),
+            lt(whatsappEnvios.enviarDesde, aLasEnPunto(mesSiguiente(hoyLocal(ahora)), 0)),
+            // Gastan los que saldrán con plantilla.
+            or(
+              eq(whatsappEnvios.forma, 'plantilla'),
+              and(
+                isNull(whatsappEnvios.forma),
+                or(
+                  isNull(whatsappPermisos.ultimoMensajeEn),
+                  sql`${whatsappPermisos.ultimoMensajeEn} <= ${whatsappEnvios.enviarDesde} - make_interval(secs => ${VENTANA_MS / 1000})`,
+                ),
+              ),
+            ),
+          ),
+        ),
+    ]);
+    const porSalir = Math.min(enEspera, saldo.quedan);
+
+    return { ...saldo, usados: saldo.usados + porSalir, quedan: saldo.quedan - porSalir };
   }
 
   /**

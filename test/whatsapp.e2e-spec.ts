@@ -16,6 +16,7 @@ import { HEADER_AUTH_SECRETO } from '../src/auth/codigo-ingreso';
 import { ChannelRegistry } from '../src/channels/channel.registry';
 import { FakeChannelAdapter, textoDePrueba } from '../src/channels/testing/fake.adapter';
 import { AvisosWhatsappService } from '../src/channels/whatsapp/avisos-whatsapp.service';
+import { WhatsappAdapter } from '../src/channels/whatsapp/whatsapp.adapter';
 import type { SaldoWhatsapp } from '../src/channels/whatsapp/bolsa-whatsapp.service';
 import { WhatsappModule } from '../src/channels/whatsapp/whatsapp.module';
 import {
@@ -1091,6 +1092,58 @@ describe('WhatsApp para las familias (e2e)', () => {
       expect(telegram.enviados[0].respuesta.texto).toContain('/mispagos');
     });
 
+    it('si Meta no contesta no lo repite; si no hubo conexión, sí', async () => {
+      await conectada([liam]);
+      await cobrar([liam]);
+      const adaptador = app.get(WhatsappAdapter);
+      const real = adaptador.enviarPlantilla.bind(adaptador);
+      const espia = jest.spyOn(adaptador, 'enviarPlantilla');
+      const enMinutos = (n: number) => mandar(new Date(mediodia.getTime() + n * 60_000));
+      espia.mockRejectedValueOnce(
+        new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } }),
+      );
+      await enMinutos(0);
+      expect(await saldo()).toMatchObject({ usados: 1 });
+      espia.mockImplementation(async (...a) => {
+        await real(...a);
+        throw new DOMException('Se demoró', 'TimeoutError');
+      });
+      for (const n of [11, 22, 33]) await enMinutos(n);
+      espia.mockRestore();
+      expect(plantillas()).toHaveLength(1);
+      expect((await envios())[0].estado).toBe('fallido');
+      expect((await saldo()).usados).toBe(1);
+    });
+
+    it('el saldo descuenta lo que está por salir, sin contar los gratis', async () => {
+      const q = await conectada([liam], { horas: 1 });
+      const publicar = async () => {
+        const r = await api('post', `/academias/${academiaId}/comunicados`, tokenAdmin, {
+          titulo: 'Entreno',
+          cuerpo: 'A las 8',
+          alcance: 'academia',
+        }).expect(201);
+        return (r.body as { whatsapp: { sinSaldo: number } }).whatsapp;
+      };
+      await publicar();
+      expect((await saldo()).usados).toBe(0);
+      await db.db.execute(sql`delete from whatsapp_envios where academia_id = ${academiaId}`);
+
+      await escribioHace(q.usuarioId, 48);
+      porNino = 1;
+      const { total } = await saldo();
+      await db.db.execute(sql`
+        insert into whatsapp_envios (academia_id, usuario_id, tipo, referencia, estado, creado_en, gastado_en)
+        select ${academiaId}, ${q.usuarioId}, 'cobro_nuevo', 'x' || n, 'enviado', now(), now()
+        from generate_series(1, ${total - 1}) n`);
+      expect(await publicar()).toMatchObject({ sinSaldo: 0 });
+      expect(await saldo()).toMatchObject({ usados: total, quedan: 0 });
+      expect(await publicar()).toMatchObject({ sinSaldo: 1 });
+      await mandar();
+      expect(plantillas()).toHaveLength(1);
+      expect(await saldo()).toMatchObject({ usados: total, quedan: 0 });
+    });
+
     it('reintenta tres veces un rechazo, y no gasta', async () => {
       await conectada([liam]);
       await cobrar([liam]);
@@ -1250,6 +1303,24 @@ describe('WhatsApp para las familias (e2e)', () => {
 
       const igual = await api('put', ruta, token, { partido: true, dia: false }).expect(200);
       expect(igual.body).toMatchObject({ dia: false, whatsapp });
+    });
+
+    it('ajustes: guardar otra cosa no contesta el permiso por él', async () => {
+      const q = await conectada([liam], { acepta: false });
+      const { token } = await app.get(SesionesService).crear(q.usuarioId, 'familia');
+      const whatsapp = { activo: false, partido: true, cobros: true, comunicados: true };
+      const guardar = (activo: boolean) =>
+        api('put', '/familia/avisos/ajustes', token, {
+          partido: true,
+          dia: false,
+          whatsapp: { ...whatsapp, activo },
+        }).expect(200);
+      await guardar(false);
+      expect(await avisos.acepta(q.usuarioId)).toBeNull();
+      await guardar(true);
+      expect(await avisos.acepta(q.usuarioId)).toBe(true);
+      await guardar(false);
+      expect(await avisos.acepta(q.usuarioId)).toBe(false);
     });
 
     it('el saldo no lo ve otra academia ni quien no gasta mensajes', async () => {

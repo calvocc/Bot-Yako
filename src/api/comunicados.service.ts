@@ -99,7 +99,7 @@ export class ComunicadosService {
     const [reciben, previsto, saldo] = await Promise.all([
       this.whatsapp.quienesReciben(usuarioIds, 'comunicado'),
       this.whatsapp.prever(usuarioIds, 'comunicado'),
-      this.bolsa.saldo(academiaId),
+      this.bolsa.saldoConEspera(academiaId),
     ]);
 
     return {

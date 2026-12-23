@@ -648,7 +648,7 @@ export class AcademiaController {
       throw new ForbiddenException('No tienes permiso para este módulo');
     }
 
-    return this.bolsa.saldo(academiaId);
+    return this.bolsa.saldoConEspera(academiaId);
   }
 
   @Get('academias/:academiaId/invitados')

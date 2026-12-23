@@ -258,6 +258,7 @@ Nada de esto va en el repositorio ni en un chat.
 
 Los avisos del momento salen enseguida. Los de la noche, y los reintentos, dependen de la tarea de
 cada hora.
+Si Meta recibe un aviso y no contesta a tiempo, no se repite: podría llegar y cobrarse dos veces.
 
 ## API del panel (`/api/v1`)
 

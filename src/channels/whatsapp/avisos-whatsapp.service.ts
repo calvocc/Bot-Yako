@@ -11,10 +11,10 @@ import {
 } from '../../db/schema';
 import { ChannelRegistry } from '../channel.registry';
 import type { RespuestaBot } from '../channel.types';
-import { BolsaWhatsappService } from './bolsa-whatsapp.service';
+import { BolsaWhatsappService, VENTANA_MS } from './bolsa-whatsapp.service';
 import { esBaja } from './consultas-texto';
 import { PLANTILLAS, type TipoEnvioWhatsapp } from './plantillas';
-import { ErrorWhatsapp, WhatsappAdapter } from './whatsapp.adapter';
+import { ErrorWhatsapp, noAlcanzoASalir, WhatsappAdapter } from './whatsapp.adapter';
 import type { EstadoWhatsApp, MensajeWhatsAppEntrante } from './whatsapp.mapper';
 
 /** El texto que se le muestra al pedir permiso (`textos.pedirAvisos`). Súbelo si cambia. */
@@ -27,8 +27,6 @@ const MAX_INTENTOS = 3;
 const RESERVA_MS = 10 * 60_000;
 const CADUCA_MS = 36 * 60 * 60_000;
 const DIA_MS = 24 * 60 * 60_000;
-/** Meta da 24 horas; con un margen para no llegar tarde. */
-const VENTANA_MS = DIA_MS - 5 * 60_000;
 const EN_PARALELO = 10;
 /** Un rato de espera junta en un mensaje lo de dos hermanos. */
 const ESPERA_MS = 3_000;
@@ -194,7 +192,10 @@ export class AvisosWhatsappService implements OnModuleDestroy {
     usuarioId: string,
     { activo, ...cuales }: { activo: boolean } & Record<AjusteWhatsapp, boolean>,
   ): Promise<void> {
-    if ((await this.acepta(usuarioId)) !== activo) await this.responder(usuarioId, activo);
+    // A quien no ha contestado no se le anota un «no»: el chat le pregunta al conectar.
+    if (((await this.acepta(usuarioId)) ?? false) !== activo) {
+      await this.responder(usuarioId, activo);
+    }
     await this.db.db
       .insert(whatsappPermisos)
       .values({ usuarioId, ...cuales })
@@ -374,6 +375,8 @@ export class AvisosWhatsappService implements OnModuleDestroy {
     const { tipo } = lider;
     const salio = (forma: 'normal' | 'plantilla', mensajeId: string) =>
       this.cerrar(filas, { estado: 'enviado', forma, enviadoEn: ahora, mensajeId });
+    /** Ya se le entregó a Meta: mientras no conteste que no, pudo haber llegado. */
+    let entregado = false;
 
     try {
       if (!destino || !quiere(destino, tipo) || filas.some((f) => f.forma === 'telegram')) {
@@ -383,6 +386,7 @@ export class AvisosWhatsappService implements OnModuleDestroy {
       const soloPlantilla = filas.some((f) => f.forma === 'plantilla');
 
       if (!soloPlantilla && ventanaAbierta(destino, ahora)) {
+        entregado = true;
         const mensajeId = await this.adaptador
           .enviar({ canal: 'whatsapp', chatId }, aviso.normal)
           .then((r) => r.mensajeId)
@@ -394,10 +398,12 @@ export class AvisosWhatsappService implements OnModuleDestroy {
           await salio('normal', mensajeId);
           return true;
         }
+        entregado = false;
       }
       if (!(await this.bolsa.reservar(lider.id, lider.academiaId, ahora))) {
         return await this.porTelegram(usuarioId, aviso, filas);
       }
+      entregado = true;
       const mensajeId = await this.adaptador.enviarPlantilla(chatId, {
         nombre: PLANTILLAS[tipo].nombre,
         parametros: aviso.parametros,
@@ -410,11 +416,14 @@ export class AvisosWhatsappService implements OnModuleDestroy {
       this.logger.warn(`No salió un aviso de ${tipo} por WhatsApp: ${mensajeDe(error)}`);
       const rechazado = error instanceof ErrorWhatsapp;
       try {
-        if (rechazado) await this.bolsa.devolver(lider.id);
+        // No se repite por ningún lado: llegaría dos veces, y Meta cobraría las dos.
+        if (entregado && !rechazado && !noAlcanzoASalir(error)) {
+          await this.cerrar(filas, { estado: 'fallido' });
+          return false;
+        }
+        await this.bolsa.devolver(lider.id);
         if (Math.max(...filas.map((f) => f.intentos)) < MAX_INTENTOS) return false;
-        // Sin respuesta de Meta pudo haber llegado: no se repite por Telegram.
-        if (rechazado) return await this.porTelegram(usuarioId, aviso, filas);
-        await this.cerrar(filas, { estado: 'fallido' });
+        return await this.porTelegram(usuarioId, aviso, filas);
       } catch (otro) {
         this.logger.warn(`Quedó pendiente un aviso de WhatsApp: ${mensajeDe(otro)}`);
       }

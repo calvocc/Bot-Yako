@@ -17,6 +17,22 @@ export class ErrorWhatsapp extends Error {
   }
 }
 
+const SIN_CONEXION = new Set([
+  'ECONNREFUSED',
+  'EAI_AGAIN',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'ENOTFOUND',
+  'UND_ERR_CONNECT_TIMEOUT',
+]);
+
+/** No hubo conexión con Meta: se puede repetir sin que llegue dos veces. */
+export function noAlcanzoASalir(error: unknown): boolean {
+  const causa = error instanceof Error ? (error.cause as { code?: string } | undefined) : undefined;
+
+  return SIN_CONEXION.has(causa?.code ?? '');
+}
+
 export interface EnvioPlantilla {
   nombre: string;
   parametros: readonly string[];
