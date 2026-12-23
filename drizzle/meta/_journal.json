@@ -421,6 +421,13 @@
       "when": 1798034749774,
       "tag": "0059_avisos_staff",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1798058587858,
+      "tag": "0060_whatsapp_avisos",
+      "breakpoints": true
     }
   ]
 }

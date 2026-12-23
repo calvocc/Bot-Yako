@@ -192,17 +192,7 @@ export class ActualizarEntrenamientoDto {
   ejercicios?: string | null;
 }
 
-export class CrearComunicadoDto {
-  @Recortar()
-  @IsString()
-  @Length(1, 120)
-  titulo!: string;
-
-  @Recortar()
-  @IsString()
-  @Length(1, 2000)
-  cuerpo!: string;
-
+export class DestinoComunicadoDto {
   @IsIn(['academia', 'sede', 'categoria', 'equipo'])
   alcance!: 'academia' | 'sede' | 'categoria' | 'equipo';
 
@@ -217,6 +207,18 @@ export class CrearComunicadoDto {
   @IsOptional()
   @IsUUID()
   equipoId?: string;
+}
+
+export class CrearComunicadoDto extends DestinoComunicadoDto {
+  @Recortar()
+  @IsString()
+  @Length(1, 120)
+  titulo!: string;
+
+  @Recortar()
+  @IsString()
+  @Length(1, 2000)
+  cuerpo!: string;
 }
 
 export class CrearInvitadoDto {
@@ -534,12 +536,33 @@ export class AjusteAvisoStaffDto {
   activo!: boolean;
 }
 
+export class AjustesWhatsappDto {
+  /** Si quiere avisos por WhatsApp. */
+  @IsBoolean()
+  activo!: boolean;
+
+  @IsBoolean()
+  partido!: boolean;
+
+  @IsBoolean()
+  cobros!: boolean;
+
+  @IsBoolean()
+  comunicados!: boolean;
+}
+
 export class AjustesAvisosDto {
   @IsBoolean()
   partido!: boolean;
 
   @IsBoolean()
   dia!: boolean;
+
+  /** Sin esto, lo de WhatsApp queda como estaba. */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => AjustesWhatsappDto)
+  whatsapp?: AjustesWhatsappDto;
 }
 
 export class ReaccionDto {

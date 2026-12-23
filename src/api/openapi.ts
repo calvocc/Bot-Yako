@@ -1068,7 +1068,49 @@ export function documentoOpenApi(): DocumentoOpenApi {
               equipoId: { type: 'string', format: 'uuid' },
             },
           }),
-          responses: { '201': { description: 'Comunicado enviado' } },
+          responses: {
+            '201': {
+              description:
+                'Comunicado enviado. `whatsapp.sinSaldo`: a cuántos no les llega por WhatsApp porque se acabaron los mensajes del mes',
+            },
+          },
+        },
+      },
+      '/academias/{academiaId}/comunicados/alcance': {
+        get: {
+          summary: 'A cuántos les llegaría un comunicado y cuántos mensajes de WhatsApp gasta',
+          tags: ['Comunicados'],
+          security: SEGURIDAD_SESION,
+          parameters: [
+            paramUuid('academiaId'),
+            {
+              name: 'alcance',
+              in: 'query',
+              required: true,
+              schema: { type: 'string', enum: ['academia', 'sede', 'categoria', 'equipo'] },
+            },
+            ...['sedeId', 'categoriaId', 'equipoId'].map((name) => ({
+              name,
+              in: 'query' as const,
+              required: false,
+              schema: { type: 'string', format: 'uuid' },
+            })),
+          ],
+          responses: { '200': { description: '`personas` y `whatsapp` (`null` si está apagado)' } },
+        },
+      },
+      '/academias/{academiaId}/whatsapp/mensajes': {
+        get: {
+          summary: 'Los mensajes de WhatsApp del mes: cuántos lleva la academia y cuántos quedan',
+          tags: ['Comunicados'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          responses: {
+            '200': {
+              description:
+                'Con permiso de comunicados o de cobros: `activo`, `total`, `usados`, `quedan`, `ninos`, `porNino` y `reinicia`',
+            },
+          },
         },
       },
       '/academias/{academiaId}/invitados': {
@@ -1387,16 +1429,35 @@ export function documentoOpenApi(): DocumentoOpenApi {
           summary: 'Qué avisos recibe por Telegram y si lo tiene conectado',
           tags: ['Familia'],
           security: SEGURIDAD_SESION,
-          responses: { '200': { description: '`telegram.conectado`, `partido` y `dia`' } },
+          responses: {
+            '200': {
+              description:
+                '`telegram.conectado`, `partido`, `dia` y `whatsapp` (`disponible`, `conectado`, `activo`, `partido`, `cobros`, `comunicados`)',
+            },
+          },
         },
         put: {
-          summary: 'Prende o apaga los mensajes de Telegram; en Yako los avisos quedan siempre',
+          summary:
+            'Prende o apaga los mensajes de Telegram y de WhatsApp; en Yako los avisos quedan siempre',
           tags: ['Familia'],
           security: SEGURIDAD_SESION,
           requestBody: jsonBody({
             type: 'object',
             required: ['partido', 'dia'],
-            properties: { partido: { type: 'boolean' }, dia: { type: 'boolean' } },
+            properties: {
+              partido: { type: 'boolean' },
+              dia: { type: 'boolean' },
+              whatsapp: {
+                type: 'object',
+                required: ['activo', 'partido', 'cobros', 'comunicados'],
+                properties: {
+                  activo: { type: 'boolean' },
+                  partido: { type: 'boolean' },
+                  cobros: { type: 'boolean' },
+                  comunicados: { type: 'boolean' },
+                },
+              },
+            },
           }),
           responses: { '200': { description: 'Los ajustes guardados' } },
         },

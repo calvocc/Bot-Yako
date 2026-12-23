@@ -429,9 +429,9 @@ Decidido el 23 de diciembre de 2026. Un solo número de Yako para todas las acad
 
 1. **Recibir, responder y entrar** (API construida, apagada con `WHATSAPP_ENABLED=false` hasta tener número). Sin migración.
 2. **Consultas y preguntas a la IA** (API construida, apagada con la parte 1): botones de próximo partido, último resultado, mis pagos y abrir Yako, y preguntas libres sobre su hijo con el tope de 5 al día por persona. Sin migración.
-3. **Avisos:** partido terminado, cobros y pagos, y comunicados. Fotos y reacciones siguen solo en el panel.
+3. **Avisos** (API construida, apagada con `WHATSAPP_AVISOS_ENABLED=false`): partido terminado, cobros y pagos, y comunicados. Fotos y reacciones siguen solo en el panel. Migración `0060_whatsapp_avisos`, solo aditiva: dos tablas nuevas con RLS y un tipo de aviso más para el personal.
 
-**Costo.** Cuando un papá escribe se abren 24 horas para contestarle sin plantilla, y cada mensaje suyo las reinicia. Esas respuestas salen de 1.000 gratis al mes por número. Una plantilla se cobra siempre, incluso dentro de las 24 horas. Por eso un aviso saldrá como mensaje normal si la ventana está abierta y como plantilla solo si está cerrada.
+**Costo.** Cuando un papá escribe se abren 24 horas para contestarle sin plantilla, y cada mensaje suyo las reinicia. Esas respuestas salen de 1.000 gratis al mes por número. Una plantilla se cobra siempre, incluso dentro de las 24 horas. Por eso un aviso sale como mensaje normal si la ventana está abierta y como plantilla solo si está cerrada.
 
 **Reglas del ingreso (parte 1):**
 
@@ -451,7 +451,18 @@ Decidido el 23 de diciembre de 2026. Un solo número de Yako para todas las acad
 - «Mis pagos» no aparece si la academia no cobra con Yako.
 - **Otros niños:** los rankings de la IA (goleadores, asistencias…) traen los nombres del equipo, igual que por Telegram. Es una excepción aprobada por el usuario el 23 de diciembre de 2026, e incluye a los niños de familias que no autorizaron el muro de Comunidad: revisarla con el abogado antes del piloto. La ficha detallada, los partidos y los pagos siguen siendo solo de su hijo (lo hace cumplir el código), y a la IA solo le llegan alias.
 
-Falta para encenderlo: el número, las claves, el webhook y la publicación de la app en Meta (`docs/despliegue.md`), y el botón de WhatsApp en el panel, en `/ingresar` y en la página de invitación.
+**Reglas de los avisos (parte 3):**
+
+- **Permiso:** al conectarse, el mismo mensaje pregunta si quiere avisos. Sin un «sí» no sale ninguno. «No más avisos» o «parar» los apaga al instante; «avisos» vuelve a preguntar. Se guarda cuándo respondió y qué texto vio.
+- **Nunca por los dos canales:** a quien aceptó le llega por WhatsApp. Si apaga un tipo, no hay saldo o Meta no lo entrega, vuelve a Telegram; si tampoco tiene, lo ve en el panel.
+- **Se arma al salir**, con los datos de ese momento: lo que ya se pagó o el niño que quitaron no sale. De 9 p. m. a 8 a. m. no sale nada. Los hermanos van juntos si es el mismo partido, comunicado o cobro con igual vencimiento.
+- **Partido corregido:** WhatsApp no deja editar, así que va otro mensaje, a lo sumo uno por partido.
+- Hasta 3 intentos, y nada después de 36 horas. En la base no se guarda el texto; los envíos se borran a los 90 días.
+- **La bolsa:** cada academia puede mandar al mes sus niños activos × `WHATSAPP_MENSAJES_POR_NINO` (50). Es de toda la academia, no un tope por niño. Solo gastan las plantillas; lo que no se entrega se devuelve, y vuelve a empezar el día 1. La ven quienes tienen permiso de comunicados o de cartera (`GET /academias/:id/whatsapp/mensajes`), que también reciben un aviso al 80 % y al acabarse.
+- Las cinco plantillas están en `src/channels/whatsapp/plantillas.ts`. No llevan enlace: el botón trae el detalle.
+- Un comunicado llega una sola vez a quien tiene varios hijos, también por Telegram.
+
+Falta para encenderlo: el número, las claves, el webhook y la publicación de la app en Meta (`docs/despliegue.md`). Para los avisos, además, aprobar las plantillas y las pantallas del panel (ajustes de la familia y saldo de mensajes).
 
 ### Invitación a un acudiente
 

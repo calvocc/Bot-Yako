@@ -1,4 +1,5 @@
 import { Module, type OnModuleInit } from '@nestjs/common';
+import { AvisosWhatsappModule } from './channels/whatsapp/avisos-whatsapp.module';
 import { ConversacionModule } from './conversacion/conversacion.module';
 import { COMANDOS, type DefinicionComando } from './conversacion/comandos';
 import { FlowRegistry } from './conversacion/flow-registry.service';
@@ -38,7 +39,7 @@ const ROL_DE = new Map<string, DefinicionComando['rolMinimo']>(
  * manual, `/facturacion`, la tarea diaria y el modo solo lectura.
  */
 @Module({
-  imports: [ConversacionModule, OrganizacionModule],
+  imports: [AvisosWhatsappModule, ConversacionModule, OrganizacionModule],
   controllers: [TareasController],
   providers: [
     FacturacionService,

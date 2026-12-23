@@ -52,7 +52,7 @@ const recortar = (texto: string, maximo: number) =>
   texto.length <= maximo ? texto : `${texto.slice(0, maximo - 1)}…`;
 
 /** "Mensualidad de enero" → "la mensualidad de enero", para meterlo en una frase. */
-const enFrase = (c: CuentaNombrada): string => {
+export const enFrase = (c: CuentaNombrada): string => {
   const nombre = nombreCuenta(c);
   return c.concepto === 'mensualidad'
     ? `la ${nombre.charAt(0).toLowerCase()}${nombre.slice(1)}`
@@ -451,7 +451,7 @@ export const textos = {
     valor: number;
     valorYako: number;
     venceEn: string;
-    prontoPago: { porcentaje: number; hasta: string; valor: number } | null;
+    prontoPago: { porcentaje?: number; hasta: string; valor: number } | null;
   }) =>
     [
       `🧾 Ya está la mensualidad de ${mes(a.periodo)} de ${a.nino} en ${a.academia}: ${pesos(a.valor)}${desglose(a.valor, a.valorYako)}, vence ${fecha(a.venceEn)}.`,
@@ -483,7 +483,7 @@ export const textos = {
     valor: number;
     valorYako: number;
     venceEn: string;
-    prontoPago: { porcentaje: number; hasta: string; valor: number } | null;
+    prontoPago: { porcentaje?: number; hasta: string; valor: number } | null;
   }) =>
     [
       `🔁 La academia ${a.academia} corrigió la mensualidad de ${mes(a.periodo)} de ${a.nino}: ahora es de ${pesos(a.valor)}${desglose(a.valor, a.valorYako)} y vence ${fecha(a.venceEn)}. La anterior quedó anulada.`,

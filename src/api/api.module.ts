@@ -3,6 +3,8 @@ import { AuthController } from '../auth/auth.controller';
 import { AuthService } from '../auth/auth.service';
 import { AutorizarIngresoFlujo } from '../auth/autorizar-ingreso.flujo';
 import { PasskeysService } from '../auth/passkeys.service';
+import { AvisosWhatsappModule } from '../channels/whatsapp/avisos-whatsapp.module';
+import { AvisosWhatsappService } from '../channels/whatsapp/avisos-whatsapp.service';
 import { CobrosModule } from '../cobros.module';
 import { CobrosService } from '../cobros/cobros.service';
 import { ComprobantesService } from '../cobros/comprobantes.service';
@@ -102,6 +104,7 @@ import { YoController } from './yo.controller';
  */
 @Module({
   imports: [
+    AvisosWhatsappModule,
     ConversacionModule,
     IdentidadModule,
     OrganizacionModule,
@@ -214,6 +217,8 @@ export class ApiModule implements OnModuleInit {
     private readonly avisosStaff: AvisosStaffService,
     private readonly tareas: TareasDiarias,
     private readonly eventosDominio: EventosDominio,
+    private readonly comunicados: ComunicadosService,
+    private readonly whatsapp: AvisosWhatsappService,
   ) {}
 
   onModuleInit(): void {
@@ -244,6 +249,18 @@ export class ApiModule implements OnModuleInit {
     this.tareas.registrarCadaHora('avisos_del_dia', (ahora) => this.avisos.crearDelDia(ahora));
     this.tareas.registrarCadaHora('avisos_por_telegram', (ahora) =>
       this.avisos.enviarPendientes(ahora),
+    );
+
+    this.whatsapp.registrar(['partido'], (usuarioId, partidoIds) =>
+      this.avisos.armarWhatsapp(usuarioId, partidoIds),
+    );
+    this.whatsapp.registrar(['comunicado'], (usuarioId, ids) =>
+      this.comunicados.armarWhatsapp(usuarioId, ids),
+    );
+    this.tareas.registrar('avisos_whatsapp_vencidos', () => this.whatsapp.borrarVencidos());
+    // Después de los de Telegram, que le pasan los de partidos.
+    this.tareas.registrarCadaHora('avisos_por_whatsapp', (ahora) =>
+      this.whatsapp.enviarPendientes(ahora),
     );
 
     this.registro.registrar(this.invitadoFlujo.construir());

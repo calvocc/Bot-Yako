@@ -8,16 +8,21 @@ import request from 'supertest';
 import type { App } from 'supertest/types';
 import { AcademiasService } from '../src/academias/academias.service';
 import type { EnlaceAcudiente } from '../src/api/acudientes.service';
+import { AvisosService } from '../src/api/avisos.service';
+import { AvisosStaffService } from '../src/api/avisos-staff.service';
 import { ApiModule } from '../src/api/api.module';
 import { SesionesService } from '../src/api/sesiones.service';
 import { HEADER_AUTH_SECRETO } from '../src/auth/codigo-ingreso';
 import { ChannelRegistry } from '../src/channels/channel.registry';
-import { textoDePrueba } from '../src/channels/testing/fake.adapter';
+import { FakeChannelAdapter, textoDePrueba } from '../src/channels/testing/fake.adapter';
+import { AvisosWhatsappService } from '../src/channels/whatsapp/avisos-whatsapp.service';
+import type { SaldoWhatsapp } from '../src/channels/whatsapp/bolsa-whatsapp.service';
 import { WhatsappModule } from '../src/channels/whatsapp/whatsapp.module';
 import {
   MAX_RESPUESTAS_POR_HORA,
   WhatsappService,
 } from '../src/channels/whatsapp/whatsapp.service';
+import { CobrosService } from '../src/cobros/cobros.service';
 import { ConfigModule } from '../src/config/config.module';
 import { TypedConfigService } from '../src/config/config.service';
 import { ConversacionModule } from '../src/conversacion/conversacion.module';
@@ -33,6 +38,7 @@ import { MembresiasService } from '../src/identidad/membresias.service';
 import { JugadoresService } from '../src/jugadores/jugadores.service';
 import { OrganizacionModule } from '../src/organizacion.module';
 import { hoyLocal, sumarDias } from '../src/partidos/fechas';
+import { PartidosService } from '../src/partidos/partidos.service';
 
 const SECRETO = 'secreto-de-la-app';
 const ANA = '573105550001';
@@ -47,6 +53,11 @@ interface Enviado {
   to?: string;
   recipient?: string;
   text?: { body: string };
+  type?: string;
+  template?: {
+    name: string;
+    components: { type: string; parameters: { text?: string; payload?: string }[] }[];
+  };
   interactive?: {
     type: string;
     body: { text: string };
@@ -69,6 +80,10 @@ describe('WhatsApp para las familias (e2e)', () => {
   let meta: Server;
   let whatsapp: WhatsappService;
   let encendido = true;
+  let conAvisos = false;
+  let porNino = 50;
+  /** Los próximos envíos que Meta rechaza, con su código. */
+  let rechazos: number[] = [];
   let enviados: Enviado[] = [];
   let tokenAdmin: string;
   let adminId: string;
@@ -208,8 +223,14 @@ describe('WhatsApp para las familias (e2e)', () => {
       let texto = '';
       req.on('data', (t: Buffer) => (texto += t.toString()));
       req.on('end', () => {
-        enviados.push(JSON.parse(texto) as Enviado);
         res.setHeader('Content-Type', 'application/json');
+        const fallo = rechazos.shift();
+        if (fallo) {
+          res.statusCode = 400;
+          res.end(JSON.stringify({ error: { code: fallo, message: 'No' } }));
+          return;
+        }
+        enviados.push(JSON.parse(texto) as Enviado);
         res.end(JSON.stringify({ messages: [{ id: `wamid.r${enviados.length}` }] }));
       });
     });
@@ -249,12 +270,16 @@ describe('WhatsApp para las familias (e2e)', () => {
       WHATSAPP_NUMERO: '573000000000',
       WHATSAPP_API_URL: `http://127.0.0.1:${(meta.address() as AddressInfo).port}`,
     };
-    jest
-      .spyOn(config, 'get')
-      .mockImplementation(((clave: 'PANEL_ORIGEN') =>
-        (clave as string) === 'WHATSAPP_ENABLED'
-          ? encendido
-          : (fijos[clave] ?? leer(clave))) as never);
+    jest.spyOn(config, 'get').mockImplementation(
+      ((clave: 'PANEL_ORIGEN') =>
+        ({
+          WHATSAPP_ENABLED: encendido,
+          WHATSAPP_AVISOS_ENABLED: conAvisos,
+          WHATSAPP_MENSAJES_POR_NINO: porNino,
+        })[clave as string] ??
+        fijos[clave] ??
+        leer(clave)) as never,
+    );
 
     db = app.get(DbService);
     whatsapp = app.get(WhatsappService);
@@ -283,6 +308,9 @@ describe('WhatsApp para las familias (e2e)', () => {
 
   beforeEach(() => {
     encendido = true;
+    conAvisos = false;
+    porNino = 50;
+    rechazos = [];
     enviados = [];
   });
 
@@ -796,6 +824,466 @@ describe('WhatsApp para las familias (e2e)', () => {
 
       expect(dicho()).toContain('¿Qué quieres ver?');
       expect(dicho()).not.toContain('escribirme una pregunta');
+    });
+  });
+
+  describe('avisos', () => {
+    const vence = sumarDias(hoyLocal(), 5);
+    /** Mañana a mediodía: nunca es de noche, y es después de lo que se guarda hoy. */
+    const mediodia = new Date(`${sumarDias(hoyLocal(), 1)}T12:00:00-05:00`);
+    const haceHoras = (h: number) => new Date(mediodia.getTime() - h * 3_600_000);
+    const telegram = new FakeChannelAdapter('telegram');
+    let avisos: AvisosWhatsappService;
+    let cobros: CobrosService;
+    let sesiones = 0;
+
+    const api = (metodo: 'get' | 'post' | 'put', ruta: string, token: string, cuerpo?: object) => {
+      const p = request(servidor())
+        [metodo](`/api/v1${ruta}`)
+        .set('Authorization', `Bearer ${token}`);
+      return cuerpo ? p.send(cuerpo) : p;
+    };
+    const escribioHace = (usuarioId: string, horas: number) =>
+      db.db.execute(sql`
+        insert into whatsapp_permisos (usuario_id, ultimo_mensaje_en)
+        values (${usuarioId}, ${haceHoras(horas).toISOString()})
+        on conflict (usuario_id) do update set ultimo_mensaje_en = excluded.ultimo_mensaje_en`);
+    /** Ana conectada con estos niños; `acepta` como si hubiera tocado el botón. */
+    const conectada = async (
+      ninos: string[],
+      { acepta = true, horas = 48, celular = ANA } = {},
+    ): Promise<Quien & { usuarioId: string }> => {
+      for (const nino of ninos) await anotar(nino, 'Ana Ríos', celular);
+      const q = persona(celular);
+      await escribir(q, mensajeDe(await pedirEntrar()));
+      await tocar(q, 'Sí, soy yo');
+      const usuarioId = (await cuentaDe(q))!;
+      if (acepta) await avisos.responder(usuarioId, true);
+      await escribioHace(usuarioId, horas);
+      enviados = [];
+      return { ...q, usuarioId };
+    };
+    const conectarTelegram = async (usuarioId: string) => {
+      const chat = `98802${process.pid}${++sesiones}`;
+      await db.db.execute(sql`
+        insert into identidades_usuario (usuario_id, canal, canal_user_id)
+        values (${usuarioId}, 'telegram', ${chat})`);
+      return chat;
+    };
+    const cobrar = async (ninos: string[], valor = 90_000) =>
+      cobros.crearCobroPuntual({
+        academiaId,
+        destino: ninos.length === 1 ? { tipo: 'nino', personaId: ninos[0] } : { tipo: 'academia' },
+        usuarioId: adminId,
+        concepto: 'uniforme',
+        descripcion: 'Uniforme',
+        valor,
+        venceEn: vence,
+      });
+    const mandar = (ahora = mediodia) => avisos.enviarPendientes(ahora);
+    const envios = async () =>
+      (await db.db.execute(
+        sql`select * from whatsapp_envios where academia_id = ${academiaId} order by creado_en`,
+      )) as unknown as { estado: string; forma: string; gastado_en: string; mensaje_id: string }[];
+    const plantillas = () => enviados.flatMap((e) => e.template ?? []);
+    const datos = (n = 0) => plantillas()[n].components[0].parameters.map((p) => p.text as string);
+    const verMas = (q: Quien, n = 0) =>
+      recibir(
+        cuerpoDe(q, {
+          type: 'button',
+          button: { payload: plantillas()[n].components[1].parameters[0].payload, text: 'Ver' },
+        }),
+      );
+    const estado = async (mensajeId: string, status: string, extra: object = {}) => {
+      const espia = jest.spyOn(avisos, 'alCambiarEstado');
+      await recibir({
+        object: 'whatsapp_business_account',
+        entry: [
+          {
+            changes: [
+              {
+                field: 'messages',
+                value: {
+                  metadata: { phone_number_id: '55' },
+                  statuses: [{ id: mensajeId, status, ...extra }],
+                },
+              },
+            ],
+          },
+        ],
+      });
+      await espia.mock.results[0].value;
+      espia.mockRestore();
+    };
+    const saldo = async (token = tokenAdmin) =>
+      (await api('get', `/academias/${academiaId}/whatsapp/mensajes`, token).expect(200))
+        .body as SaldoWhatsapp;
+
+    beforeAll(() => {
+      avisos = app.get(AvisosWhatsappService);
+      cobros = app.get(CobrosService);
+      app.get(ChannelRegistry).registrar(telegram);
+      const encolar = avisos.encolar.bind(avisos);
+      jest.spyOn(avisos, 'encolar').mockImplementation((n) => encolar(n, mediodia));
+      // Los envíos los pide cada prueba, a la hora que necesita.
+      jest.spyOn(avisos, 'programar').mockImplementation(() => undefined);
+    });
+    beforeEach(() => {
+      conAvisos = true;
+      telegram.limpiar();
+    });
+    afterEach(async () => {
+      await db.db.execute(sql`delete from whatsapp_envios where academia_id = ${academiaId}`);
+      await db.db.execute(sql`
+        delete from pagos_cobro where cuenta_id in (
+          select id from cuentas_cobro where academia_id = ${academiaId})`);
+      await db.db.execute(sql`delete from cuentas_cobro where academia_id = ${academiaId}`);
+      await db.db.execute(sql`delete from comunicados where academia_id = ${academiaId}`);
+      await db.db.execute(sql`delete from partidos where equipo_id = ${equipoId}`);
+      await db.db.execute(sql`delete from avisos_staff where academia_id = ${academiaId}`);
+    });
+
+    it('pregunta al conectar, y sin un «sí» no sale nada', async () => {
+      await anotar(liam, 'Ana Ríos', ANA);
+      const q = persona(ANA);
+      await escribir(q, mensajeDe(await pedirEntrar()));
+      await tocar(q, 'Sí, soy yo');
+      expect(enviados).toHaveLength(2);
+      expect(dicho()).toContain('los comunicados de WA Semillas?');
+
+      await cobrar([liam]);
+      expect(await envios()).toHaveLength(0);
+
+      await tocar(q, 'Sí, avísame');
+      expect(dicho()).toContain('Te avisaremos por aquí');
+      const [fila] = await db.db.execute(
+        sql`select * from whatsapp_permisos where usuario_id = ${(await cuentaDe(q))!}`,
+      );
+      expect(fila).toMatchObject({ acepta: true, version_texto: 1 });
+
+      // Ya contestó: no se le vuelve a preguntar al entrar.
+      await escribir(q, mensajeDe(await pedirEntrar()));
+      await tocar(q, 'Sí, soy yo');
+      expect(dicho()).not.toContain('¿Quieres que Yako te avise');
+    });
+
+    it('con los avisos apagados en el servidor no pregunta ni manda', async () => {
+      conAvisos = false;
+      const q = await conectada([liam]);
+      const chat = await conectarTelegram(q.usuarioId);
+      await cobrar([liam]);
+      expect(telegram.enviados.map((e) => e.destino.chatId)).toEqual([chat]);
+      expect(await envios()).toHaveLength(0);
+      expect(await mandar()).toBe(0);
+      await escribir(q, 'avisos');
+      expect(dicho()).not.toContain('¿Quieres que Yako te avise');
+      expect((await saldo()).activo).toBe(false);
+    });
+
+    it('«no más avisos» los apaga aunque el mensaje llegue tarde, y «avisos» vuelve a preguntar', async () => {
+      const q = await conectada([liam]);
+      await db.db.execute(
+        sql`update whatsapp_permisos set respondido_en = now() - interval '1 day' where usuario_id = ${q.usuarioId}`,
+      );
+      await escribir(q, 'No más avisos', { hace: 3 * 3600 });
+      expect(enviados).toHaveLength(0);
+      expect(await avisos.acepta(q.usuarioId)).toBe(false);
+      await cobrar([liam]);
+      expect(await envios()).toHaveLength(0);
+
+      await escribir(q, 'parar');
+      expect(dicho()).toContain('No te enviaremos avisos');
+      await escribir(q, 'avisos');
+      await tocar(q, 'Sí, avísame');
+      expect(await avisos.acepta(q.usuarioId)).toBe(true);
+    });
+
+    it('con los dos canales llega solo por WhatsApp, y a hermanos les va uno solo', async () => {
+      const q = await conectada([liam, sara]);
+      await conectarTelegram(q.usuarioId);
+      await cobrar([liam, sara]);
+
+      expect(await mandar()).toBe(1);
+      expect(telegram.enviados).toHaveLength(0);
+      expect(enviados).toHaveLength(1);
+      expect(plantillas()[0].name).toBe('cobro_nuevo');
+      expect(datos()[0]).toBe('WA Semillas');
+      expect(datos()[1]).toMatch(/Liam y .*Sara|Sara y .*Liam/);
+      expect(datos()[2]).toContain('180.000');
+      expect(await saldo()).toMatchObject({ usados: 1, activo: true });
+      // Repetir la tarea no repite el mensaje.
+      expect(await mandar(new Date(mediodia.getTime() + 3_600_000))).toBe(0);
+      expect(enviados).toHaveLength(1);
+
+      await verMas(q);
+      expect(dicho()).toContain('90.000');
+    });
+
+    it('si escribió hace poco sale el mensaje completo y no gasta', async () => {
+      const q = await conectada([liam], { horas: 2 });
+      await cobrar([liam]);
+      await mandar();
+      expect(plantillas()).toHaveLength(0);
+      expect(dicho()).toContain('Uniforme');
+      expect(dicho()).not.toContain('/mispagos');
+      expect((await saldo()).usados).toBe(0);
+      await tocar(q, 'Cómo pagar');
+      expect(dicho()).toContain('90.000');
+    });
+
+    it('de noche espera a las 8, y si ya pagó o lo quitaron no sale', async () => {
+      const q = await conectada([liam]);
+      await cobrar([liam]);
+      expect(await mandar(new Date(mediodia.getTime() + 10 * 3_600_000))).toBe(0);
+      const [cuenta] = await db.db.execute(
+        sql`select id from cuentas_cobro where academia_id = ${academiaId}`,
+      );
+      await cobros.registrarPago({
+        cuentaId: cuenta.id as string,
+        academiaId,
+        monto: 90_000,
+        medio: 'efectivo',
+        usuarioId: adminId,
+      });
+      await mandar();
+      expect(plantillas().map((p) => p.name)).toEqual(['pago_recibido']);
+
+      await cobrar([liam], 50_000);
+      await db.db.execute(sql`delete from usuarios_jugadores where usuario_id = ${q.usuarioId}`);
+      await mandar();
+      expect(enviados).toHaveLength(1);
+    });
+
+    it('si Meta dice que pasaron las 24 horas, sale con plantilla', async () => {
+      await conectada([liam], { horas: 2 });
+      await cobrar([liam]);
+      rechazos = [131047];
+      await mandar();
+      expect(plantillas()).toHaveLength(1);
+
+      // Y también si lo cuenta después.
+      await db.db.execute(sql`delete from whatsapp_envios`);
+      await cobrar([liam], 40_000);
+      await mandar();
+      expect(plantillas()).toHaveLength(1);
+      const [envio] = await envios();
+      await estado(envio.mensaje_id, 'failed', { errors: [{ code: 131047 }] });
+      await mandar();
+      expect(plantillas()).toHaveLength(2);
+    });
+
+    it('lo que no se entrega devuelve el mensaje y vuelve a Telegram una vez', async () => {
+      const q = await conectada([liam]);
+      const chat = await conectarTelegram(q.usuarioId);
+      await cobrar([liam]);
+      await mandar();
+      const [envio] = await envios();
+      await estado(envio.mensaje_id, 'delivered');
+      await estado(envio.mensaje_id, 'failed', { errors: [{ code: 131026 }] });
+      expect((await envios())[0].estado).toBe('entregado');
+
+      await db.db.execute(sql`update whatsapp_envios set estado = 'enviado'`);
+      await estado(envio.mensaje_id, 'failed', { errors: [{ code: 131026 }] });
+      expect((await saldo()).usados).toBe(0);
+      await mandar();
+      await mandar(new Date(mediodia.getTime() + 3_600_000));
+      expect(telegram.enviados.map((e) => e.destino.chatId)).toEqual([chat]);
+      expect(telegram.enviados[0].respuesta.texto).toContain('/mispagos');
+    });
+
+    it('reintenta tres veces un rechazo, y no gasta', async () => {
+      await conectada([liam]);
+      await cobrar([liam]);
+      rechazos = [500, 500, 500];
+      for (const minutos of [0, 11, 22, 33]) {
+        expect(await mandar(new Date(mediodia.getTime() + minutos * 60_000))).toBe(0);
+      }
+      expect(rechazos).toHaveLength(0);
+      expect(enviados).toHaveLength(0);
+      expect((await envios())[0].estado).toBe('sin_enviar');
+      expect((await saldo()).usados).toBe(0);
+    });
+
+    it('la bolsa es de toda la academia: agotada no sale ninguno cobrado, y los gratis sí', async () => {
+      porNino = 1;
+      const { total } = await saldo();
+      const q = await conectada([liam]);
+      const luis = await conectada([sara], { celular: LUIS });
+      const chat = await conectarTelegram(luis.usuarioId);
+      await db.db.execute(sql`
+        insert into whatsapp_envios (academia_id, usuario_id, tipo, referencia, estado, creado_en, gastado_en)
+        select ${academiaId}, ${q.usuarioId}, 'cobro_nuevo', 'x' || n, 'enviado', now(), now()
+        from generate_series(1, ${total - 1}) n`);
+      expect(await saldo()).toMatchObject({ quedan: 1, porNino: 1 });
+
+      // Dos a la vez por el último: solo sale uno.
+      const publicado = await api('post', `/academias/${academiaId}/comunicados`, tokenAdmin, {
+        titulo: 'Entreno',
+        cuerpo: 'A las 8.\nEn la cancha',
+        alcance: 'academia',
+      }).expect(201);
+      expect(publicado.body).toMatchObject({
+        notificados: 2,
+        whatsapp: { personas: 2, cobrados: 2, sinSaldo: 1 },
+      });
+      await mandar();
+      expect(plantillas()).toHaveLength(1);
+      expect(datos()).toEqual(['WA Semillas', 'Entreno', 'A las 8. En la cancha']);
+      expect(await saldo()).toMatchObject({ usados: total, quedan: 0 });
+      expect(telegram.enviados.every((e) => e.destino.chatId === chat)).toBe(true);
+
+      await escribioHace(q.usuarioId, 1);
+      enviados = [];
+      await cobrar([liam]);
+      await mandar();
+      expect(enviados).toHaveLength(1);
+      expect(plantillas()).toHaveLength(0);
+
+      // El personal que los gasta se entera, y solo una vez.
+      const staff = app.get(AvisosStaffService);
+      await staff.buscarNovedades(new Date(), academiaId);
+      await staff.buscarNovedades(new Date(), academiaId);
+      const lista = await api('get', `/academias/${academiaId}/avisos`, tokenAdmin).expect(200);
+      expect(
+        JSON.stringify(lista.body).match(/Se acabaron los mensajes de WhatsApp/g),
+      ).toHaveLength(1);
+    });
+
+    it('un comunicado le llega una vez a quien tiene dos hijos, y lo abre completo', async () => {
+      const q = await conectada([liam, sara]);
+      const cuerpo = `Nos vemos a las 8. ${'Traer hidratación. '.repeat(30)}Fin.`;
+      const antes = await api(
+        'get',
+        `/academias/${academiaId}/comunicados/alcance?alcance=academia`,
+        tokenAdmin,
+      ).expect(200);
+      expect(antes.body).toMatchObject({ personas: 1, whatsapp: { cobrados: 1, sinSaldo: 0 } });
+      await api('post', `/academias/${academiaId}/comunicados`, tokenAdmin, {
+        titulo: 'Entreno del sábado',
+        cuerpo,
+        alcance: 'academia',
+      }).expect(201);
+      await mandar();
+      expect(enviados).toHaveLength(1);
+      expect(datos()[2].length).toBeLessThanOrEqual(300);
+      expect(datos()[2]).toMatch(/…$/);
+      await verMas(q);
+      expect(dicho()).toContain('Fin.');
+
+      // Por Telegram, también una sola vez.
+      const chat = await conectarTelegram(q.usuarioId);
+      await avisos.responder(q.usuarioId, false);
+      await api('post', `/academias/${academiaId}/comunicados`, tokenAdmin, {
+        titulo: 'Otro',
+        cuerpo: 'Hola',
+        alcance: 'academia',
+      }).expect(201);
+      expect(telegram.enviados.map((e) => e.destino.chatId)).toEqual([chat]);
+    });
+
+    it('el botón de un aviso no le sirve a otra persona', async () => {
+      await conectada([liam]);
+      const luis = await conectada([sara], { celular: LUIS });
+      await cobrar([liam]);
+      await mandar();
+      await verMas(luis);
+      expect(dicho()).toContain('ya no está disponible');
+      expect(dicho()).not.toContain('Liam');
+    });
+
+    it('partido terminado: solo lo de su hijo, y una corrección por aparte', async () => {
+      const q = await conectada([liam]);
+      await conectarTelegram(q.usuarioId);
+      const partidos = app.get(PartidosService);
+      const svc = app.get(AvisosService);
+      const alCerrar = svc.alCerrarPartido.bind(svc);
+      const espia = jest
+        .spyOn(svc, 'alCerrarPartido')
+        .mockImplementation((id) => alCerrar(id, mediodia));
+      const { id } = await partidos.crear({
+        equipoId,
+        rival: 'Tigres',
+        fecha: hoyLocal(),
+        formato: { cantidadTiempos: 2, minutosPorTiempo: 25 },
+        creadoPor: adminId,
+      });
+      const cerrar = async (propio: number) => {
+        await partidos.cerrar(id, adminId, { propio, rival: 1 });
+        await svc.terminarEnvios();
+        await svc.enviarPendientes(mediodia);
+        await mandar();
+      };
+      await cerrar(3);
+      expect(plantillas().map((p) => p.name)).toEqual(['partido_terminado']);
+      expect(datos()[0]).toBe('WA Semillas 3–1 Tigres');
+      expect(datos()[1]).toContain('Liam');
+      expect(datos()[1]).not.toContain('Sara');
+
+      // Reabrir y cerrar igual no avisa; con otro marcador, sí.
+      await partidos.reabrir(id);
+      await cerrar(3);
+      expect(plantillas()).toHaveLength(1);
+      await partidos.reabrir(id);
+      await cerrar(4);
+      expect(plantillas()).toHaveLength(2);
+      expect(datos(1)[0]).toBe('WA Semillas 4–1 Tigres (corregido)');
+      expect(telegram.enviados).toHaveLength(0);
+      await verMas(q, 1);
+      expect(dicho()).toContain('Tigres');
+      espia.mockRestore();
+    });
+
+    it('ajustes: apagar uno lo devuelve a Telegram, y sin mandar nada no cambian', async () => {
+      const q = await conectada([liam]);
+      const chat = await conectarTelegram(q.usuarioId);
+      const { token } = await app.get(SesionesService).crear(q.usuarioId, 'familia');
+      const ruta = '/familia/avisos/ajustes';
+      const whatsapp = { activo: true, partido: true, cobros: false, comunicados: true };
+      const r = await api('put', ruta, token, { partido: true, dia: true, whatsapp }).expect(200);
+      expect((r.body as { whatsapp: object }).whatsapp).toEqual({
+        ...whatsapp,
+        disponible: true,
+        conectado: true,
+      });
+      await cobrar([liam]);
+      expect(telegram.enviados.map((e) => e.destino.chatId)).toEqual([chat]);
+
+      const igual = await api('put', ruta, token, { partido: true, dia: false }).expect(200);
+      expect(igual.body).toMatchObject({ dia: false, whatsapp });
+    });
+
+    it('el saldo no lo ve otra academia ni quien no gasta mensajes', async () => {
+      const ruta = `/academias/${academiaId}/whatsapp/mensajes`;
+      const sesion = async (usuarioId: string) =>
+        (await app.get(SesionesService).crear(usuarioId, 'academia')).token;
+      const usuario = async (n: number) => {
+        const id = `98802${process.pid}9${n}`;
+        return app
+          .get(IdentidadService)
+          .resolverUsuario(textoDePrueba('', { canalUserId: id, chatId: id, nombre: 'Otro' }));
+      };
+      const ajeno = await usuario(1);
+      const entrenador = await usuario(2);
+      await db.db.execute(sql`
+        insert into usuarios_equipos (usuario_id, equipo_id, rol)
+        values (${entrenador}, ${equipoId}, 'viewer')`);
+      const otra = await app.get(AcademiasService).crear('WA Ajena');
+      await app
+        .get(EquiposService)
+        .crear(otra.id, 'Sub-9', { cantidadTiempos: 2, minutosPorTiempo: 25 }, ajeno);
+      expect((await api('get', ruta, await sesion(ajeno))).status).toBeGreaterThanOrEqual(403);
+      await api('get', ruta, await sesion(entrenador)).expect(403);
+      await db.db.execute(sql`delete from academias where id = ${otra.id}`);
+    });
+
+    it('borra lo de hace más de 90 días', async () => {
+      const q = await conectada([liam]);
+      await db.db.execute(sql`
+        insert into whatsapp_envios (academia_id, usuario_id, tipo, referencia, creado_en)
+        values (${academiaId}, ${q.usuarioId}, 'pago', 'viejo', now() - interval '91 days'),
+               (${academiaId}, ${q.usuarioId}, 'pago', 'nuevo', now() - interval '89 days')`);
+      expect(await avisos.borrarVencidos()).toBe(1);
+      expect(await envios()).toHaveLength(1);
     });
   });
 

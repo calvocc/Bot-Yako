@@ -454,6 +454,14 @@ describe('Avisos de Comunidad (e2e)', () => {
         telegram: { conectado: true },
         partido: true,
         dia: true,
+        whatsapp: {
+          disponible: false,
+          conectado: false,
+          activo: false,
+          partido: true,
+          cobros: true,
+          comunicados: true,
+        },
       });
       await pedir('put', ruta, papa.token, { partido: false }).expect(400);
       await pedir('put', ruta, papa.token, { partido: false, dia: true }).expect(200);
@@ -596,6 +604,7 @@ describe('Avisos de Comunidad (e2e)', () => {
       'avisos_staff_por_telegram',
       'avisos_del_dia',
       'avisos_por_telegram',
+      'avisos_por_whatsapp',
     ]);
     expect(fallidas).toEqual([]);
   });

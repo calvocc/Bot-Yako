@@ -232,7 +232,7 @@ de gracia, día de vencimiento y de solo lectura, instrucciones de pago) están 
 `parametros_facturacion` y se cambian sin desplegar. Las academias que existían al aplicar la
 migración 0026 quedaron `exentas`: nunca se facturan ni se bloquean.
 
-## WhatsApp (ingreso de las familias)
+## WhatsApp (familias)
 
 Apagado mientras `WHATSAPP_ENABLED` no sea `true`: `/webhook/whatsapp` responde 404 y el panel no
 debe ofrecerlo (`GET /api/v1/auth/canales`). Para encenderlo:
@@ -245,8 +245,19 @@ debe ofrecerlo (`GET /api/v1/auth/canales`). Para encenderlo:
    palabra, y suscribir el campo `messages`.
 4. Publicar la app de Meta: en desarrollo solo llegan los mensajes de los números de prueba.
 
-Nada de esto va en el repositorio ni en un chat. Por WhatsApp hoy solo se responde a quien escribe:
-el adaptador no está en `ChannelRegistry`, así que ningún aviso sale por ahí.
+Nada de esto va en el repositorio ni en un chat.
+
+**Avisos.** Con lo anterior solo se responde a quien escribe. Para que también salgan los avisos:
+
+1. Crear en Meta las cinco plantillas de `src/channels/whatsapp/plantillas.ts`, tal cual: idioma
+   español (`es`), categoría de utilidad y un botón de respuesta rápida. Si alguna no está aprobada,
+   Meta rechaza ese aviso y vuelve a Telegram.
+2. Revisar cuántos mensajes cobrados puede mandar cada academia al mes: sus niños activos por
+   `WHATSAPP_MENSAJES_POR_NINO` (50 si no se pone; el mismo para todas).
+3. Poner `WHATSAPP_AVISOS_ENABLED=true`. Solo le llegan a quien dijo que sí en el chat o en el panel.
+
+Los avisos del momento salen enseguida. Los de la noche, y los reintentos, dependen de la tarea de
+cada hora.
 
 ## API del panel (`/api/v1`)
 

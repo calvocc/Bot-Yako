@@ -17,7 +17,8 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { TypedConfigService } from '../../config/config.service';
-import { mapearWebhook, type WebhookWhatsApp } from './whatsapp.mapper';
+import { AvisosWhatsappService } from './avisos-whatsapp.service';
+import { mapearEstados, mapearWebhook, type WebhookWhatsApp } from './whatsapp.mapper';
 import { WhatsappService } from './whatsapp.service';
 
 /** Webhook de WhatsApp Cloud API. Con el canal apagado, la ruta no existe (404). */
@@ -28,6 +29,7 @@ export class WhatsappController {
   constructor(
     private readonly config: TypedConfigService,
     private readonly whatsapp: WhatsappService,
+    private readonly avisos: AvisosWhatsappService,
   ) {}
 
   /** Meta comprueba la dirección al guardarla: se le devuelve su reto. */
@@ -65,17 +67,16 @@ export class WhatsappController {
     this.exigirEncendido();
     this.verificarFirma(pedido.rawBody, firma);
 
-    const mensajes = mapearWebhook(
-      pedido.body as WebhookWhatsApp,
-      this.config.get('WHATSAPP_PHONE_NUMBER_ID') ?? '',
-    );
-
-    void this.whatsapp.procesar(mensajes).catch((error: unknown) => {
+    const cuerpo = pedido.body as WebhookWhatsApp;
+    const numero = this.config.get('WHATSAPP_PHONE_NUMBER_ID') ?? '';
+    const fallo = (error: unknown) =>
       this.logger.error(
         'Fallo no capturado al procesar WhatsApp',
         error instanceof Error ? error.stack : String(error),
       );
-    });
+
+    void this.whatsapp.procesar(mapearWebhook(cuerpo, numero)).catch(fallo);
+    void this.avisos.alCambiarEstado(mapearEstados(cuerpo, numero)).catch(fallo);
 
     return { ok: true };
   }

@@ -18,6 +18,11 @@ import {
 } from 'drizzle-orm';
 import { ChannelRegistry } from '../channels/channel.registry';
 import {
+  type AvisoArmado,
+  AvisosWhatsappService,
+} from '../channels/whatsapp/avisos-whatsapp.service';
+import { dato } from '../channels/whatsapp/plantillas';
+import {
   BOTON_SUBIR_FOTOS,
   cuandoEscribir,
   type ContenidoAviso,
@@ -25,6 +30,7 @@ import {
   esDeNoche,
   horaLocal,
   type InvitacionMuro,
+  enumerar,
   mensajeDelDia,
   mensajeDePartido,
   type ReaccionesDeHijo,
@@ -78,6 +84,8 @@ const DIA_MS = 24 * 60 * 60_000;
 const EN_PARALELO = 10;
 /** Al cerrar un partido se guardan los niveles, y unos segundos después el aviso. */
 const MARGEN_NIVEL_MS = 5 * 60_000;
+/** WhatsApp no deja corregir un mensaje: va otro, a lo sumo uno por partido. */
+const CORREGIDO = ':corregido';
 
 export type Destinatario = { usuarioId: string } | { personaId: string };
 type Fila = typeof avisos.$inferSelect;
@@ -108,6 +116,7 @@ interface Armado {
   contenido: ContenidoAviso;
   partido: PartidoPanel | null;
   destino: AvisoVista['destino'];
+  academiaId: string;
 }
 
 /** Se cuenta la primera vez que se cierra, y no cuando se carga historia. */
@@ -148,6 +157,7 @@ export class AvisosService implements OnModuleDestroy {
     private readonly partidosPanel: PartidosPanelService,
     private readonly fotosComunidad: ComunidadFotosService,
     private readonly autorizaciones: AutorizacionesService,
+    private readonly whatsapp: AvisosWhatsappService,
   ) {}
 
   async onModuleDestroy(): Promise<void> {
@@ -213,7 +223,7 @@ export class AvisosService implements OnModuleDestroy {
   }
 
   async ajustes(usuarioId: string) {
-    const [[prefs], [identidad]] = await Promise.all([
+    const [[prefs], [identidad], whatsapp] = await Promise.all([
       this.db.db
         .select()
         .from(avisosPreferencias)
@@ -229,21 +239,36 @@ export class AvisosService implements OnModuleDestroy {
           ),
         )
         .limit(1),
+      this.whatsapp.ajustes(usuarioId),
     ]);
 
     return {
       telegram: { conectado: identidad !== undefined },
       partido: prefs?.telegramPartido ?? true,
       dia: prefs?.telegramDia ?? true,
+      whatsapp,
     };
   }
 
-  async guardarAjustes(usuarioId: string, { partido, dia }: { partido: boolean; dia: boolean }) {
+  async guardarAjustes(
+    usuarioId: string,
+    {
+      partido,
+      dia,
+      whatsapp,
+    }: {
+      partido: boolean;
+      dia: boolean;
+      whatsapp?: { activo: boolean; partido: boolean; cobros: boolean; comunicados: boolean };
+    },
+  ) {
     const valores = { telegramPartido: partido, telegramDia: dia, actualizadoEn: new Date() };
     await this.db.db
       .insert(avisosPreferencias)
       .values({ usuarioId, ...valores })
       .onConflictDoUpdate({ target: avisosPreferencias.usuarioId, set: valores });
+
+    if (whatsapp) await this.whatsapp.guardarAjustes(usuarioId, whatsapp);
 
     return this.ajustes(usuarioId);
   }
@@ -504,19 +529,140 @@ export class AvisosService implements OnModuleDestroy {
       mensajes.set(clave, previo);
     }
     const lista = [...mensajes.values()];
-    const permitidos = await this.quienesReciben(lista.map((m) => m.usuarioId));
+    const usuarioIds = lista.map((m) => m.usuarioId);
+    const [permitidos, porWhatsapp] = await Promise.all([
+      this.quienesReciben(usuarioIds),
+      this.whatsapp.quienesReciben(usuarioIds, 'partido'),
+    ]);
 
     let enviados = 0;
     for (const grupo of enGrupos(lista, EN_PARALELO)) {
       const salieron = await Promise.all(
         grupo.map((m) =>
-          this.enviarUno(registro, m.usuarioId, m.filas, permitidos.get(m.usuarioId), ahora),
+          // El que ya está en Telegram se corrige allá.
+          m.filas[0].tipo === 'partido' && !m.filas[0].mensajeId && porWhatsapp.has(m.usuarioId)
+            ? this.pasarAWhatsapp(m.usuarioId, m.filas[0], ahora)
+            : this.enviarUno(registro, m.usuarioId, m.filas, permitidos.get(m.usuarioId), ahora),
         ),
       );
       enviados += salieron.filter(Boolean).length;
     }
 
     return enviados;
+  }
+
+  // ------------------------------------------------------------- WhatsApp
+
+  /** Lo deja en la cola de WhatsApp, que lo arma al salir (`armarWhatsapp`). */
+  private async pasarAWhatsapp(usuarioId: string, fila: Fila, ahora: Date): Promise<boolean> {
+    const cerrar = (cambios: Partial<Fila> = {}) =>
+      this.db.db
+        .update(avisos)
+        .set({ enviarDesde: null, ...cambios })
+        .where(eq(avisos.id, fila.id));
+    try {
+      const armados = await this.armar({ usuarioId }, [fila], await this.hijosDe({ usuarioId }));
+      const base = this.textoDe(armados, fila, ahora, { corregido: false, muro: null });
+      const caduco = ahora.getTime() - fila.creadoEn.getTime() > CADUCA_MS;
+      const [armado] = armados;
+      const partidoId = fila.partidoId;
+      if (!base || caduco || !armado || !partidoId) {
+        await cerrar();
+        return false;
+      }
+      const textoHash = createHash('sha256').update(base).digest('hex');
+      const yaLoTiene = await this.whatsapp.yaSalio(usuarioId, 'partido', partidoId);
+      if (!yaLoTiene || textoHash !== fila.textoHash) {
+        const { academiaId } = armado;
+        const referencia = yaLoTiene ? `${partidoId}${CORREGIDO}` : partidoId;
+        await this.whatsapp.encolar(
+          [{ usuarioId, academiaId, tipo: 'partido', referencia }],
+          ahora,
+        );
+      }
+      await cerrar({ textoHash, intentos: 0 });
+
+      return true;
+    } catch (error) {
+      this.logger.warn(`No pasó un aviso a WhatsApp para ${usuarioId}: ${mensajeDe(error)}`);
+      if (fila.intentos >= MAX_INTENTOS) await cerrar().catch(() => undefined);
+
+      return false;
+    }
+  }
+
+  /** Lo que dice el aviso de cada partido al salir por WhatsApp. */
+  async armarWhatsapp(
+    usuarioId: string,
+    referencias: readonly string[],
+    ahora: Date = new Date(),
+  ): Promise<AvisoArmado[]> {
+    const pedidos = new Map(referencias.map((r) => [r.replace(CORREGIDO, ''), r]));
+    const filas = await this.db.db
+      .select()
+      .from(avisos)
+      .where(
+        and(
+          eq(avisos.usuarioId, usuarioId),
+          eq(avisos.tipo, 'partido'),
+          inArray(avisos.partidoId, [...pedidos.keys()]),
+        ),
+      );
+    const hijos = await this.hijosDe({ usuarioId });
+    const armados = await this.armar({ usuarioId }, filas, hijos);
+
+    return Promise.all(
+      armados.flatMap((armado) => {
+        const { fila, contenido, partido } = armado;
+        const referencia = pedidos.get(partido?.id ?? '');
+        if (contenido.tipo !== 'partido' || !contenido.marcador || !referencia) return [];
+        const { equipo, rival, marcador, hijos: suyos } = contenido;
+        const corregido = referencia.endsWith(CORREGIDO);
+
+        return [
+          (async (): Promise<AvisoArmado> => {
+            const muro = await this.muroPara(usuarioId, fila.equipoId, hijos);
+            const enlace = this.enlaceDe([armado], 'partido', muro?.personaId);
+            const invita = muro?.invita === 'subir' && !enlace ? 'ver' : (muro?.invita ?? null);
+
+            return {
+              referencias: [referencia],
+              normal: {
+                texto: this.textoDe([armado], fila, ahora, { corregido, muro: invita }),
+                // WhatsApp solo admite un enlace: desde el partido también se suben fotos.
+                botones: enlace
+                  ? [{ id: 'aviso', texto: 'Ver el partido', url: enlace }]
+                  : undefined,
+              },
+              parametros: [
+                dato(
+                  `${equipo} ${marcador.propio}–${marcador.rival} ${rival}${corregido ? ' (corregido)' : ''}`,
+                ),
+                dato(
+                  enumerar(
+                    suyos.map((h) =>
+                      h.hechos.length > 0
+                        ? `${h.nombre}: ${enumerar(h.hechos)}`
+                        : `el resumen de ${h.nombre} ya está listo`,
+                    ),
+                  ),
+                ),
+              ],
+              telegram: () => this.devolverATelegram(usuarioId, fila, ahora),
+            };
+          })(),
+        ];
+      }),
+    );
+  }
+
+  /** Por WhatsApp no se pudo: sale como a los demás, si tiene Telegram y lo quiere. */
+  private async devolverATelegram(usuarioId: string, fila: Fila, ahora: Date): Promise<boolean> {
+    const registro = this.registro();
+    if (!registro) return false;
+    const destino = (await this.quienesReciben([usuarioId])).get(usuarioId);
+
+    return this.enviarUno(registro, usuarioId, [fila], destino, ahora);
   }
 
   private async enviarUno(
@@ -611,6 +757,7 @@ export class AvisosService implements OnModuleDestroy {
       )
       .limit(1);
     if (!aviso || !(await this.quienesReciben([usuarioId])).get(usuarioId)?.partido) return false;
+    if ((await this.whatsapp.quienesReciben([usuarioId], 'partido')).has(usuarioId)) return false;
     const muro = await this.muroPara(usuarioId, aviso.equipoId, await this.hijosDe({ usuarioId }));
 
     return muro?.invita === 'subir';
@@ -851,6 +998,7 @@ export class AvisosService implements OnModuleDestroy {
             fila,
             partido,
             destino: destinoA(conFotos.h),
+            academiaId: conFotos.h.nino.academiaId,
             contenido: {
               tipo: 'fotos',
               rival: partido.rival,
@@ -869,6 +1017,7 @@ export class AvisosService implements OnModuleDestroy {
           fila,
           partido,
           destino: destinoA(suyos[0]),
+          academiaId: suyos[0].nino.academiaId,
           contenido: {
             tipo: 'partido',
             equipo: nombreDe(suyos[0], partido),
@@ -1080,6 +1229,7 @@ function armarReacciones(
       fila,
       partido: null,
       destino: { ...destinoDe(ninos[0].h), partidoId: null },
+      academiaId: ninos[0].h.nino.academiaId,
       contenido: {
         tipo: 'reacciones',
         total: new Set(ninos.flatMap((n) => [...n.autores.keys()])).size,
