@@ -1,6 +1,7 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { eq, inArray } from 'drizzle-orm';
 import { type ObjetoR2, urlFotoParaJugador } from '../almacenamiento';
+import { ComunidadFotosService } from '../comunidad/comunidad-fotos.service';
 import { DbService } from '../db/db.service';
 import { equipos, sedes } from '../db/schema';
 import { EntrenamientosService } from '../entrenamientos/entrenamientos.service';
@@ -50,6 +51,7 @@ export class JugadorService {
     private readonly entrenamientos: EntrenamientosService,
     private readonly partidosPanel: PartidosPanelService,
     private readonly insigniasSvc: InsigniasService,
+    private readonly fotosComunidad: ComunidadFotosService,
   ) {}
 
   /** Quién es: para el encabezado de todas las pantallas. */
@@ -110,6 +112,11 @@ export class JugadorService {
       this.partidosPanel.deHijo(idsDeEquipos(nino), temporada, hoy),
     ]);
 
+    const jugados = await this.fotosComunidad.conCantidadDeFotos(lista.jugados, {
+      cara: 'jugador',
+      personaId,
+    });
+
     return {
       temporada,
       temporadasDisponibles: lista.temporadasDisponibles,
@@ -118,7 +125,7 @@ export class JugadorService {
       proximos: lista.pendientes.filter(
         (p) => p.estado === 'en_progreso' || p.torneo?.sinFecha || p.fecha >= hoy,
       ),
-      jugados: lista.jugados.map((p): PartidoJugador => ({
+      jugados: jugados.map((p): PartidoJugador & { fotos: number } => ({
         ...p,
         yo: suyos.lineas.get(p.id) ?? null,
       })),

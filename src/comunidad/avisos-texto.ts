@@ -31,6 +31,24 @@ export type ContenidoAviso =
   | { tipo: 'fotos'; rival: string; total: number; hijos: { nombre: string; sale: number }[] }
   | { tipo: 'reacciones'; total: number; hijos: ReaccionesDeHijo[] };
 
+/** Lo que se le ofrece del muro a quien recibe el aviso de un partido. */
+export type InvitacionMuro = 'subir' | 'ver' | 'autorizar';
+
+const EN_EL_MURO = 'El resumen ya está en el muro del equipo.';
+/** Con «subir», el mensaje lleva también el botón. */
+export const TEXTO_INVITACION: Record<InvitacionMuro, string> = {
+  subir: `${EN_EL_MURO} ¿Tomaste fotos? Súbelas y comparte los mejores momentos con todos.`,
+  ver: EN_EL_MURO,
+  autorizar: 'Autoriza el muro para ver el resumen del equipo y subir fotos.',
+};
+export const BOTON_SUBIR_FOTOS = 'Subir fotos';
+
+/** Lo último que ve en el chat quien cierra el partido, si puede subir fotos. */
+export const INVITACION_AL_CERRAR = [
+  '📸 ¿Tomaste fotos del partido?',
+  'Súbelas y comparte los mejores momentos con las familias. Salen en el muro del equipo, junto al resumen.',
+].join('\n');
+
 export interface ReaccionesDeHijo {
   nombre: string;
   /** Cuántas personas, no cuántas reacciones. */
@@ -189,7 +207,7 @@ function quienSale(hijos: readonly { nombre: string; sale: number }[], nino: boo
 /** El mensaje de un partido. `anoche`: terminó tarde y sale a la mañana siguiente. */
 export function mensajeDePartido(
   c: Extract<ContenidoAviso, { tipo: 'partido' }>,
-  opciones: { anoche: boolean; corregido: boolean },
+  opciones: { anoche: boolean; corregido: boolean; muro?: InvitacionMuro | null },
 ): string {
   if (!c.marcador) return '';
   const varios = c.hijos.length > 1;
@@ -204,6 +222,7 @@ export function mensajeDePartido(
 
       return gano.map((g) => `🏅 ${varios ? `${h.nombre} ${g}` : mayuscula(g)}.`);
     }),
+    ...(opciones.muro ? ['', TEXTO_INVITACION[opciones.muro]] : []),
     ...(opciones.corregido ? ['El entrenador corrigió este partido.'] : []),
   ];
 

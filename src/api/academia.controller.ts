@@ -20,6 +20,7 @@ import {
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { CobrosService } from '../cobros/cobros.service';
+import { ComunidadFotosService } from '../comunidad/comunidad-fotos.service';
 import { NinosService, type ResultadoCambio } from '../ninos/ninos.service';
 import { nombreDeArchivo } from '../pdf/documento';
 import { renderizarPdf } from '../pdf/render';
@@ -93,6 +94,7 @@ export class AcademiaController {
     private readonly cobros: CobrosService,
     private readonly ninosService: NinosService,
     private readonly comunicadosService: ComunicadosService,
+    private readonly fotosComunidad: ComunidadFotosService,
     private readonly invitadosService: InvitadosService,
     private readonly partidosPanel: PartidosPanelService,
   ) {}
@@ -222,7 +224,17 @@ export class AcademiaController {
   ) {
     await this.acceso.exigirEquipoSesion(sesion, equipoId, 'viewer');
 
-    return this.partidosPanel.deEquipo(equipoId, query);
+    const partidos = await this.partidosPanel.deEquipo(equipoId, query);
+    // Un enlace temporal no entra a las fotos: tampoco sabe cuántas hay.
+    if (sesion.invitadoId || sesion.equipoInvitadoId) return partidos;
+
+    return {
+      ...partidos,
+      jugados: await this.fotosComunidad.conCantidadDeFotos(partidos.jugados, {
+        cara: 'staff',
+        usuarioId: sesion.usuarioId,
+      }),
+    };
   }
 
   @Get('equipos/:equipoId/partidos/:partidoId')

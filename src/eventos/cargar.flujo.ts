@@ -1944,6 +1944,7 @@ export class CargarFlujo {
             );
           }
         }
+        adicionales.push(...(cierre.alFinal ?? []));
 
         return {
           tipo: 'finalizar',

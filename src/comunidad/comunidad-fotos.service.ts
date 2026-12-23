@@ -118,6 +118,12 @@ export type VisorDeNino =
   | { cara: 'jugador'; personaId: string }
   | { cara: 'invitado'; invitadoId: string; personaId: string };
 
+/** Para quién se cuentan las fotos de una lista de partidos. */
+export type QuienCuentaFotos =
+  | { cara: 'staff'; usuarioId: string }
+  | { cara: 'familia'; usuarioId: string }
+  | { cara: 'jugador'; personaId: string };
+
 /** De dónde baja la imagen cada quien: cada vista entra con su propia sesión. */
 export type PrefijoFotos =
   '/api/v1/comunidad/fotos' | '/api/v1/jugador/fotos' | '/api/v1/familiar/fotos';
@@ -450,6 +456,18 @@ export class ComunidadFotosService {
     return evaluarReincidencia(retiradas, ahora);
   }
 
+  /** Por qué no puede subir fotos en esa academia, aunque su rol sí lo deje; `null` si puede. */
+  async impedimentoParaSubir(academiaId: string, usuarioId: string): Promise<string | null> {
+    const reincidencia = await this.reincidenciaDeUsuario(academiaId, usuarioId);
+    if (!reincidencia.puedeSubir) {
+      return reincidencia.motivoBloqueo ?? 'No puedes subir fotos por ahora';
+    }
+
+    return (await this.membresias.academiaEnSoloLectura(academiaId))
+      ? 'La academia está en solo lectura hasta pagar la factura de Yako'
+      : null;
+  }
+
   /** Verifica acceso de un adulto al equipo del partido, regla `muro_equipo` y si puede subir. */
   private async resolverAccesoAdultoEnPartido(
     sesion: SesionActiva,
@@ -497,21 +515,12 @@ export class ComunidadFotosService {
           esStaff: false,
         };
       }
-      const reincidencia = await this.reincidenciaDeUsuario(partido.academiaId, sesion.usuarioId);
-      if (!reincidencia.puedeSubir) {
+      const impedimento = await this.impedimentoParaSubir(partido.academiaId, sesion.usuarioId);
+      if (impedimento) {
         return {
           abierto: true,
           rolSubida: null,
-          motivoNoPuedeSubir: reincidencia.motivoBloqueo,
-          hijosEnEquipo,
-          esStaff: false,
-        };
-      }
-      if (await this.membresias.academiaEnSoloLectura(partido.academiaId)) {
-        return {
-          abierto: true,
-          rolSubida: null,
-          motivoNoPuedeSubir: 'La academia está en solo lectura hasta pagar la factura de Yako',
+          motivoNoPuedeSubir: impedimento,
           hijosEnEquipo,
           esStaff: false,
         };
@@ -565,22 +574,12 @@ export class ComunidadFotosService {
       };
     }
 
-    const reincidencia = await this.reincidenciaDeUsuario(partido.academiaId, sesion.usuarioId);
-    if (!reincidencia.puedeSubir) {
+    const impedimento = await this.impedimentoParaSubir(partido.academiaId, sesion.usuarioId);
+    if (impedimento) {
       return {
         abierto: true,
         rolSubida: null,
-        motivoNoPuedeSubir: reincidencia.motivoBloqueo,
-        hijosEnEquipo: [],
-        esStaff: true,
-      };
-    }
-
-    if (await this.membresias.academiaEnSoloLectura(partido.academiaId)) {
-      return {
-        abierto: true,
-        rolSubida: null,
-        motivoNoPuedeSubir: 'La academia está en solo lectura hasta pagar la factura de Yako',
+        motivoNoPuedeSubir: impedimento,
         hijosEnEquipo: [],
         esStaff: true,
       };
@@ -693,9 +692,76 @@ export class ComunidadFotosService {
   }
 
   /**
-   * Hidrata fotos visibles filtrando en vivo por autorización `foto_comunidad` y `muro_equipo`:
-   * - Revisa TODOS los niños marcados en `foto_personas` Y el niño de `foto.jugadorId`.
-   * - Si cualquiera revocó `foto_comunidad` o apagó `muro_equipo`, la foto se oculta al instante.
+   * Las que puede ver esa persona, con los permisos de este momento. Revisa a TODOS
+   * los niños marcados en `foto_personas` y al de `foto.jugadorId`: si cualquiera revocó
+   * `foto_comunidad` o apagó `muro_equipo`, la foto no sale. La galería y las cantidades
+   * de las listas pasan por aquí, para que siempre digan lo mismo.
+   */
+  private async soloVisibles<
+    F extends { id: string; jugadorId: string | null; estado: EstadoFoto },
+  >(academiaId: string, filas: readonly F[], visor?: VisorFotos) {
+    const jugadorIds = [...new Set(filas.flatMap((f) => f.jugadorId ?? []))];
+    const [marcados, enlazados] = await Promise.all([
+      filas.length > 0
+        ? this.db.db
+            .select({
+              fotoId: fotoPersonas.fotoId,
+              personaId: fotoPersonas.personaId,
+              nombre: personas.nombre,
+            })
+            .from(fotoPersonas)
+            .innerJoin(personas, eq(personas.id, fotoPersonas.personaId))
+            .where(
+              inArray(
+                fotoPersonas.fotoId,
+                filas.map((f) => f.id),
+              ),
+            )
+        : Promise.resolve([]),
+      jugadorIds.length > 0
+        ? this.db.db
+            .select({
+              jugadorId: jugadores.id,
+              personaId: jugadores.personaId,
+              nombre: jugadores.nombre,
+            })
+            .from(jugadores)
+            .where(inArray(jugadores.id, jugadorIds))
+        : Promise.resolve([]),
+    ]);
+    const personaPorJugador = new Map(
+      enlazados.flatMap((j) => (j.personaId ? [[j.jugadorId, j.personaId] as const] : [])),
+    );
+    const autorizados = await this.personasAutorizadasParaFotos(
+      academiaId,
+      [...new Set([...marcados.map((m) => m.personaId), ...personaPorJugador.values()])],
+      { propias: personasDelVisor(visor) },
+    );
+    const personasPorFoto = new Map<string, string[]>();
+    for (const m of marcados) {
+      personasPorFoto.set(m.fotoId, [...(personasPorFoto.get(m.fotoId) ?? []), m.personaId]);
+    }
+
+    return {
+      visibles: filas.filter((f) => {
+        const delHijo = f.jugadorId ? personaPorJugador.get(f.jugadorId) : undefined;
+
+        return esFotoVisibleParaAudiencia(
+          {
+            estado: f.estado,
+            personasIds: [...(personasPorFoto.get(f.id) ?? []), ...(delHijo ? [delHijo] : [])],
+          },
+          autorizados,
+        );
+      }),
+      marcados,
+      enlazados,
+      personaPorJugador,
+    };
+  }
+
+  /**
+   * Arma las fotos que puede ver esa persona:
    * - Ante familias y niños, muestra `nombreCortoEnEquipo` en `personasMarcadas`.
    * - Un familiar invitado no recibe nada de otros niños: ni nombres, ni fichas, ni
    *   de qué familia es la foto.
@@ -718,34 +784,13 @@ export class ComunidadFotosService {
 
     const fotoIds = filas.map((f) => f.id);
     const autorIds = [...new Set(filas.map((f) => f.subidaPor))];
-    const jugadorIdsEnlazados = [
-      ...new Set(filas.map((f) => f.jugadorId).filter((id): id is string => id !== null)),
-    ];
 
-    const [marcados, autores, jugadoresEnlazados, misReaccionesRows, conteos] = await Promise.all([
-      this.db.db
-        .select({
-          fotoId: fotoPersonas.fotoId,
-          personaId: fotoPersonas.personaId,
-          nombre: personas.nombre,
-        })
-        .from(fotoPersonas)
-        .innerJoin(personas, eq(personas.id, fotoPersonas.personaId))
-        .where(inArray(fotoPersonas.fotoId, fotoIds)),
+    const [permitidas, autores, misReaccionesRows, conteos] = await Promise.all([
+      this.soloVisibles(academiaId, filas, visor),
       this.db.db
         .select({ id: usuarios.id, nombre: usuarios.nombre })
         .from(usuarios)
         .where(inArray(usuarios.id, autorIds)),
-      jugadorIdsEnlazados.length > 0
-        ? this.db.db
-            .select({
-              jugadorId: jugadores.id,
-              personaId: jugadores.personaId,
-              nombre: jugadores.nombre,
-            })
-            .from(jugadores)
-            .where(inArray(jugadores.id, jugadorIdsEnlazados))
-        : Promise.resolve([]),
       visor
         ? this.db.db
             .select({ fotoId: reacciones.fotoId, tipo: reacciones.tipo })
@@ -755,19 +800,8 @@ export class ComunidadFotosService {
       contarReacciones(this.db.db, reacciones.fotoId, fotoIds),
     ]);
 
-    const personaPorJugador = new Map<string, string>();
-    const nombreHijoPorJugador = new Map<string, string>();
-    for (const j of jugadoresEnlazados) {
-      if (j.personaId) personaPorJugador.set(j.jugadorId, j.personaId);
-      nombreHijoPorJugador.set(j.jugadorId, j.nombre);
-    }
-
-    const todasPersonasIds = [
-      ...new Set([...marcados.map((m) => m.personaId), ...personaPorJugador.values()]),
-    ];
-    const autorizados = await this.personasAutorizadasParaFotos(academiaId, todasPersonasIds, {
-      propias: personasDelVisor(visor),
-    });
+    const { visibles, marcados, enlazados, personaPorJugador } = permitidas;
+    const nombreHijoPorJugador = new Map(enlazados.map((j) => [j.jugadorId, j.nombre]));
 
     const usarNombreCorto = visor?.cara !== 'staff';
     const soloSuyo = visor?.cara === 'invitado' ? visor.personaId : null;
@@ -787,21 +821,8 @@ export class ComunidadFotosService {
     }
 
     const resultado: FotoComunidadVista[] = [];
-    for (const f of filas) {
+    for (const f of visibles) {
       const personasFoto = marcadosPorFoto.get(f.id) ?? [];
-      const personaIdsControl = [...personasFoto.map((p) => p.personaId)];
-      if (f.jugadorId) {
-        const personaDelHijo = personaPorJugador.get(f.jugadorId);
-        if (personaDelHijo && !personaIdsControl.includes(personaDelHijo)) {
-          personaIdsControl.push(personaDelHijo);
-        }
-      }
-
-      const visible = esFotoVisibleParaAudiencia(
-        { estado: f.estado, personasIds: personaIdsControl },
-        autorizados,
-      );
-      if (!visible) continue;
 
       const esDeOtro =
         soloSuyo !== null &&
@@ -2487,17 +2508,72 @@ export class ComunidadFotosService {
   // Helpers de lectura para el Muro (Entrega 1) y lista de Partidos
   // ---------------------------------------------------------------------------
 
-  async contarFotosVisiblesPorPartidos(
-    academiaId: string,
+  /**
+   * Les pone a esos partidos cuántas fotos encontraría esa persona al abrirlos: las
+   * mismas de la galería. Con el muro apagado, la familia y el niño cuentan las suyas.
+   */
+  async conCantidadDeFotos<P extends { id: string; equipo: { id: string } }>(
+    lista: readonly P[],
+    quien: QuienCuentaFotos,
+  ): Promise<(P & { fotos: number })[]> {
+    const equipoIds = [...new Set(lista.map((p) => p.equipo.id))];
+    const conteos = await Promise.all(
+      equipoIds.map((equipoId) =>
+        this.contarEnEquipo(
+          equipoId,
+          lista.filter((p) => p.equipo.id === equipoId).map((p) => p.id),
+          quien,
+        ),
+      ),
+    );
+    const porPartido = new Map(conteos.flatMap((c) => [...c]));
+
+    return lista.map((p) => ({ ...p, fotos: porPartido.get(p.id) ?? 0 }));
+  }
+
+  private async contarEnEquipo(
+    equipoId: string,
     partidoIds: readonly string[],
+    quien: QuienCuentaFotos,
   ): Promise<Map<string, number>> {
     const conteo = new Map<string, number>();
-    if (partidoIds.length === 0) return conteo;
+    const filas = await this.db.db
+      .select({
+        id: fotos.id,
+        academiaId: fotos.academiaId,
+        partidoId: fotos.partidoId,
+        jugadorId: fotos.jugadorId,
+        estado: fotos.estado,
+      })
+      .from(fotos)
+      .where(and(inArray(fotos.partidoId, [...partidoIds]), eq(fotos.estado, 'visible')));
+    if (filas.length === 0) return conteo;
 
-    const porPartido = await this.listarFotosVisiblesPorPartidos(academiaId, partidoIds);
-    for (const [pid, lista] of porPartido.entries()) {
-      conteo.set(pid, lista.length);
+    const [{ academiaId }] = filas;
+    let visor: VisorFotos;
+    let suyas = filas;
+    if (quien.cara === 'staff') {
+      visor = quien;
+    } else {
+      const fichas =
+        quien.cara === 'familia'
+          ? await this.hijosDeUsuarioEnEquipo(quien.usuarioId, equipoId)
+          : (await this.fichasDePersonaEnEquipo(quien.personaId, equipoId)).map((jugadorId) => ({
+              jugadorId,
+              personaId: quien.personaId,
+            }));
+      const propias = new Set(fichas.map((f) => f.personaId));
+      const jugadorIds = new Set(fichas.map((f) => f.jugadorId));
+      const muro = await this.autorizaciones.estadoMuro(academiaId, [...propias]);
+      const abierto = [...muro.values()].some((m) => m.estado === 'autorizada');
+      if (!abierto) {
+        suyas = filas.filter((f) => f.jugadorId !== null && jugadorIds.has(f.jugadorId));
+      }
+      visor = quien.cara === 'familia' ? { ...quien, personasPropias: propias } : quien;
     }
+    const { visibles } = await this.soloVisibles(academiaId, suyas, visor);
+    for (const f of visibles) conteo.set(f.partidoId, (conteo.get(f.partidoId) ?? 0) + 1);
+
     return conteo;
   }
 

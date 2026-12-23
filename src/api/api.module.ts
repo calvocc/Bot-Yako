@@ -215,6 +215,15 @@ export class ApiModule implements OnModuleInit {
     this.eventosDominio.alCerrarPartido((ev) =>
       this.avisosStaff.alCerrarPartido(ev.partidoId, ev.equipoId),
     );
+    this.eventosDominio.alCerrarPartido(async ({ partidoId, equipoId, cerradoPor, alFinal }) => {
+      if (!cerradoPor || !alFinal) return;
+      const invitacion = await this.avisosStaff.invitacionAlCerrar({
+        partidoId,
+        equipoId,
+        usuarioId: cerradoPor,
+      });
+      if (invitacion) alFinal.push(invitacion);
+    });
     this.eventosDominio.alHaberNovedadStaff((ev) => this.avisosStaff.alHaberNovedad(ev));
     this.tareas.registrar('avisos_vencidos', () => this.avisos.borrarVencidos());
     this.tareas.registrar('avisos_staff_vencidos', () => this.avisosStaff.borrarVencidos());

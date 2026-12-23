@@ -12,6 +12,7 @@ import {
   or,
   sql,
 } from 'drizzle-orm';
+import type { MensajeAdicional } from '../channels/channel.types';
 import { CacheRapidaService } from '../core/cache/cache-rapida.service';
 import { claveEnCancha, claveEstadoPartido } from '../core/cache/claves-cache';
 import { EventosDominio } from '../core/eventos-dominio/eventos-dominio.service';
@@ -54,7 +55,7 @@ export interface MarcadorConfirmado {
 }
 
 export type ResultadoCierre =
-  | { tipo: 'cerrado'; partido: Partido; avisos?: string[] }
+  | { tipo: 'cerrado'; partido: Partido; avisos?: string[]; alFinal?: MensajeAdicional[] }
   | { tipo: 'ya_cerrado'; partido: Partido; porQuien: string | null }
   | { tipo: 'no_existe' };
 
@@ -396,13 +397,16 @@ export class PartidosService {
         this.cache?.invalidar(claveEnCancha(partidoId)),
       ]);
       const avisos: string[] = [];
+      const alFinal: MensajeAdicional[] = [];
       await this.eventosDominio?.emitirPartidoCerrado({
         partidoId,
         equipoId: resultado.partido.equipoId,
         avisos,
+        cerradoPor: usuarioId,
+        alFinal,
       });
 
-      return { ...resultado, avisos };
+      return { ...resultado, avisos, alFinal };
     }
 
     return resultado;

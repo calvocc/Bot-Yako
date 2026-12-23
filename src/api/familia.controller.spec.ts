@@ -1,3 +1,4 @@
+import type { ComunidadFotosService } from '../comunidad/comunidad-fotos.service';
 import { ForbiddenException } from '@nestjs/common';
 import type { ComprobantesService } from '../cobros/comprobantes.service';
 import type { AutorizacionesService } from '../retencion/autorizaciones.service';
@@ -46,6 +47,7 @@ describe('FamiliaController (retención y autorizaciones 3B)', () => {
     } as unknown as EncuestasService,
     {} as unknown as PartidosPanelService,
     {} as unknown as AccesosJugadorService,
+    {} as unknown as ComunidadFotosService,
   );
 
   beforeEach(() => {
