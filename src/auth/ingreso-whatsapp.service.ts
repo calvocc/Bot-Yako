@@ -2,6 +2,7 @@ import { Injectable, Optional } from '@nestjs/common';
 import { codigoAcudienteDesdeTexto, nombreDePila } from '../api/acudiente-invitacion';
 import { AcudientesService, type ContactoDeCelular } from '../api/acudientes.service';
 import type { RespuestaBot } from '../channels/channel.types';
+import { ConsultasWhatsappService } from '../channels/whatsapp/consultas-whatsapp.service';
 import type { MensajeWhatsAppEntrante } from '../channels/whatsapp/whatsapp.mapper';
 import { TypedConfigService } from '../config/config.service';
 import { leerTexto } from '../conversacion/flow.types';
@@ -30,7 +31,8 @@ const ID = {
 
 /**
  * Qué se le contesta a quien escribe por WhatsApp: entrar al panel, reconocer
- * al acudiente por su celular y aceptar una invitación.
+ * al acudiente por su celular y aceptar una invitación. Lo demás que escribe una
+ * familia ya conectada lo contesta `ConsultasWhatsappService`.
  *
  * Nada se conecta ni se abre sin confirmar con un botón, porque el enlace se
  * puede reenviar. A quien no tiene vínculo no se le crea cuenta.
@@ -41,6 +43,7 @@ export class IngresoWhatsappService {
     private readonly auth: AuthService,
     private readonly acudientes: AcudientesService,
     private readonly identidad: IdentidadService,
+    private readonly consultas: ConsultasWhatsappService,
     private readonly sesiones: SesionStore,
     private readonly config: TypedConfigService,
     private readonly redis: RedisService,
@@ -65,7 +68,7 @@ export class IngresoWhatsappService {
     if (codigo) return this.preguntarIngreso(m, codigo, usuarioId);
     if (m.contacto) return this.alCompartirContacto(m, m.contacto.celular);
 
-    return this.ayuda(m);
+    return this.consultar(m, usuarioId);
   }
 
   private async alTocar(
@@ -103,7 +106,17 @@ export class IngresoWhatsappService {
       return this.alReconocer(m, id === ID.soyYo, usuarioId);
     }
 
-    return this.ayuda(m);
+    return this.consultar(m, usuarioId);
+  }
+
+  /** El menú y la IA son solo para quien ya tiene a su hijo; a los demás se les explica cómo entrar. */
+  private async consultar(
+    m: MensajeWhatsAppEntrante,
+    usuarioId: string | null,
+  ): Promise<RespuestaBot | null> {
+    const respuesta = usuarioId ? await this.consultas.atender(m, usuarioId) : undefined;
+
+    return respuesta === undefined ? this.ayuda(m) : respuesta;
   }
 
   // ---- Entrar con el código de la página ----
@@ -156,7 +169,9 @@ export class IngresoWhatsappService {
     const sesion = await this.sesiones.leer(m);
 
     // Solo si se lo pedimos: un contacto suelto no significa nada.
-    if (sesion?.flujoId !== FLUJO || sesion.pasoId !== 'celular') return this.ayuda(m);
+    if (sesion?.flujoId !== FLUJO || sesion.pasoId !== 'celular') {
+      return this.consultar(m, await this.identidad.usuarioDe(m));
+    }
 
     const codigo = leerTexto(sesion.datos, 'codigo');
 

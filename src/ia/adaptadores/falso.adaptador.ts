@@ -8,7 +8,7 @@ import { ProveedorIa, type PedidoIa, type RespuestaIa } from '../proveedor-ia';
 export class ProveedorIaFalso extends ProveedorIa {
   readonly proveedor = 'falso';
   readonly modelo = 'guion';
-  readonly activo = true;
+  readonly activo: boolean = true;
   readonly pedidos: PedidoIa[] = [];
 
   constructor(private readonly guion: (Partial<RespuestaIa> | Error)[]) {

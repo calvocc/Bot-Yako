@@ -6,7 +6,7 @@ import {
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { and, asc, desc, eq, gte, inArray, ne } from 'drizzle-orm';
+import { and, asc, desc, eq, exists, gte, inArray, isNotNull, ne, or } from 'drizzle-orm';
 import {
   construirClaveFotoMenor,
   extraerClaveR2,
@@ -21,6 +21,7 @@ import { DbService } from '../db/db.service';
 import {
   academias,
   acudientesContacto,
+  configuracionCobros,
   cuentasCobro,
   equipos,
   jugadores,
@@ -344,6 +345,50 @@ export class FamiliaService {
       equipos: equiposFicha,
       ultimosPartidos: ultimosPartidos.slice(0, 8),
     };
+  }
+
+  /**
+   * Las academias de estos niños que cobran con Yako, con sus instrucciones de
+   * pago. Cuenta también la que apagó los cobros pero ya había generado alguno.
+   */
+  async cobrosDe(
+    ninos: readonly NinoConFichas[],
+    hoy: string = hoyLocal(),
+  ): Promise<Map<string, string | null>> {
+    const ids = [...new Set(ninos.map((n) => n.academiaId))];
+
+    if (ids.length === 0) return new Map();
+
+    const [sinCobros, filas] = await Promise.all([
+      this.invitadasSinCobros?.(ids, hoy) ?? new Set<string>(),
+      this.db.db
+        .select({
+          academiaId: academias.id,
+          instruccionesPago: configuracionCobros.instruccionesPago,
+        })
+        .from(academias)
+        .leftJoin(configuracionCobros, eq(configuracionCobros.academiaId, academias.id))
+        .where(
+          and(
+            inArray(academias.id, ids),
+            or(
+              isNotNull(configuracionCobros.cobrosDesde),
+              exists(
+                this.db.db
+                  .select({ id: cuentasCobro.id })
+                  .from(cuentasCobro)
+                  .where(eq(cuentasCobro.academiaId, academias.id)),
+              ),
+            ),
+          ),
+        ),
+    ]);
+
+    return new Map(
+      filas
+        .filter((f) => !sinCobros.has(f.academiaId))
+        .map((f) => [f.academiaId, f.instruccionesPago]),
+    );
   }
 
   async pagos(usuarioId: string, hoy: string = hoyLocal()): Promise<PagosHijoFamilia[]> {

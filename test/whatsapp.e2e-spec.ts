@@ -25,11 +25,14 @@ import { RedisModule } from '../src/core/redis/redis.module';
 import { DbModule } from '../src/db/db.module';
 import { DbService } from '../src/db/db.service';
 import { EquiposService } from '../src/equipos/equipos.service';
+import { ProveedorIaFalso } from '../src/ia/adaptadores/falso.adaptador';
+import { ProveedorIa } from '../src/ia/proveedor-ia';
 import { IdentidadModule } from '../src/identidad/identidad.module';
 import { IdentidadService } from '../src/identidad/identidad.service';
 import { MembresiasService } from '../src/identidad/membresias.service';
 import { JugadoresService } from '../src/jugadores/jugadores.service';
 import { OrganizacionModule } from '../src/organizacion.module';
+import { hoyLocal, sumarDias } from '../src/partidos/fechas';
 
 const SECRETO = 'secreto-de-la-app';
 const ANA = '573105550001';
@@ -73,6 +76,8 @@ describe('WhatsApp para las familias (e2e)', () => {
   let equipoId: string;
   let liam: string;
   let sara: string;
+  const guion: ConstructorParameters<typeof ProveedorIaFalso>[0] = [];
+  const ia = new ProveedorIaFalso(guion);
   let secuencia = 0;
   let personas = 0;
 
@@ -222,7 +227,10 @@ describe('WhatsApp para las familias (e2e)', () => {
         WhatsappModule,
       ],
       providers: [ChannelRegistry],
-    }).compile();
+    })
+      .overrideProvider(ProveedorIa)
+      .useValue(ia)
+      .compile();
 
     app = modulo.createNestApplication({ rawBody: true });
     app.useGlobalPipes(
@@ -363,7 +371,9 @@ describe('WhatsApp para las familias (e2e)', () => {
     it('deja de contestar a quien insiste demasiado', async () => {
       const q = persona(NADIE);
       for (let i = 0; i < MAX_RESPUESTAS_POR_HORA + 3; i++) await escribir(q, 'YAKO AAAAAAAA');
-      expect(enviados).toHaveLength(MAX_RESPUESTAS_POR_HORA);
+      // El último avisa que descansa; después, silencio.
+      expect(enviados).toHaveLength(MAX_RESPUESTAS_POR_HORA + 1);
+      expect(dicho()).toContain('Hemos hablado mucho');
     });
   });
 
@@ -584,6 +594,185 @@ describe('WhatsApp para las familias (e2e)', () => {
       expect((await estadoDe(intento)).estado).toBe('rechazado');
       await escribir(q, `Invitación: ${inv.codigo}`);
       expect(dicho()).toContain('ya no sirve');
+    });
+  });
+
+  describe('consultas de una familia conectada', () => {
+    const manana = sumarDias(hoyLocal(), 1);
+    let samuelFicha: string;
+
+    const partido = (rival: string, fecha: string, estado: string, propio = 0, contra = 0) =>
+      db.db.execute(sql`
+        insert into partidos (equipo_id, rival, fecha, estado, cantidad_tiempos, minutos_por_tiempo,
+          marcador_propio, marcador_rival, creado_por)
+        values (${equipoId}, ${rival}, ${fecha}, ${estado}, 2, 25, ${propio}, ${contra}, ${adminId})`);
+    const cobrar = (nino: string, valor: number) =>
+      db.db.execute(sql`
+        insert into cuentas_cobro (academia_id, persona_id, concepto, descripcion, anio, mes, valor_base, valor, vence_en)
+        values (${academiaId}, ${nino}, 'uniforme', 'Uniforme', 2026, 12, ${valor}, ${valor}, ${manana})`);
+    /** Ana ya conectada con estos niños. */
+    const conectada = async (...ninos: string[]) => {
+      for (const nino of ninos) await anotar(nino, 'Ana Ríos', ANA);
+      const q = persona(ANA);
+      await escribir(q, mensajeDe(await pedirEntrar()));
+      await tocar(q, 'Sí, soy yo');
+      enviados = [];
+      return q;
+    };
+    const rotulos = () => ultimo().interactive?.action.buttons?.map((b) => b.reply.title) ?? [];
+
+    beforeAll(async () => {
+      samuelFicha = (await app.get(JugadoresService).crear(equipoId, 'Samuel Mora', 10)).id;
+    });
+    beforeEach(() => {
+      ia.pedidos.length = 0;
+      guion.length = 0;
+    });
+    afterEach(async () => {
+      await db.db.execute(sql`delete from partidos where equipo_id = ${equipoId}`);
+      await db.db.execute(sql`delete from cuentas_cobro where academia_id = ${academiaId}`);
+      await db.db.execute(sql`delete from consultas_ia where equipo_id = ${equipoId}`);
+    });
+
+    it('un saludo trae el menú, sin «Mis pagos» si la academia no cobra con Yako', async () => {
+      const q = await conectada(liam);
+      await escribir(q, 'Hola');
+
+      expect(enviados).toHaveLength(1);
+      expect(dicho()).toContain('*Liam* · WA Semillas');
+      expect(dicho()).toContain('https://panel.prueba/ingresar');
+      expect(rotulos()).toEqual(['Próximo partido', 'Último resultado']);
+
+      await cobrar(liam, 90_000);
+      await escribir(q, 'menú');
+      expect(rotulos()).toEqual(['Próximo partido', 'Último resultado', 'Mis pagos']);
+
+      await escribir(q, 'Gracias 🙏');
+      expect(enviados).toHaveLength(2);
+    });
+
+    it('próximo partido y último resultado, saltando uno viejo que quedó abierto', async () => {
+      await partido('Viejo FC', sumarDias(hoyLocal(), -9), 'en_progreso');
+      await partido('Halcones', manana, 'pendiente');
+      await partido('Tigres', sumarDias(hoyLocal(), -2), 'cerrado', 3, 1);
+      const q = await conectada(liam);
+
+      await escribir(q, '¿Cuándo juega Liam?');
+      expect(dicho()).toContain('Sub-11 vs Halcones');
+      expect(dicho()).toContain('Mañana');
+      expect(ia.pedidos).toHaveLength(0);
+
+      await tocar(q, 'Último resultado');
+      expect(dicho()).toContain('Sub-11 *3 – 1* Tigres');
+      expect(dicho()).not.toContain('Samuel');
+    });
+
+    it('los pagos son solo los de su hijo', async () => {
+      await cobrar(liam, 90_000);
+      await cobrar(sara, 70_000);
+      const q = await conectada(liam);
+
+      await escribir(q, 'Mis pagos');
+      expect(dicho()).toContain('Uniforme');
+      expect(dicho()).toContain('90.000');
+      expect(dicho()).not.toContain('70.000');
+      expect(dicho()).not.toContain('Sara');
+    });
+
+    it('con dos hijos pregunta de quién, y al nombrarlo no', async () => {
+      await cobrar(sara, 70_000);
+      const q = await conectada(liam, sara);
+
+      await escribir(q, 'mis pagos');
+      expect(dicho()).toContain('¿De quién?');
+      expect(rotulos()).toEqual(['Liam', 'Sara']);
+      await tocar(q, 'Sara');
+      expect(dicho()).toContain('70.000');
+      expect(rotulos()).toEqual(['Próximo partido', 'Último resultado', 'Ver opciones']);
+
+      await escribir(q, '¿Cuánto debo de Liam?');
+      expect(dicho()).toContain('No hay cobros pendientes');
+    });
+
+    it('un botón con otro niño, o de uno que ya no sigue, no muestra nada suyo', async () => {
+      await cobrar(sara, 70_000);
+      const q = await conectada(liam);
+      const boton = (id: string) =>
+        recibir(cuerpoDe(q, { type: 'interactive', interactive: { button_reply: { id } } }));
+
+      await boton(`wa:con:pagos:${sara}`);
+      expect(dicho()).toContain('¿Qué quieres ver?');
+      expect(dicho()).not.toContain('Sara');
+
+      guion.push({ texto: 'No debería salir.' });
+      await boton(`wa:ia:${samuelFicha}`);
+      expect(ia.pedidos).toHaveLength(0);
+
+      const usuarioId = await cuentaDe(q);
+      await db.db.execute(sql`delete from acudientes_contacto where usuario_id = ${usuarioId}`);
+      await db.db.execute(sql`delete from usuarios_jugadores where usuario_id = ${usuarioId}`);
+      await boton(`wa:con:pagos:${liam}`);
+      expect(dicho()).toContain('Soy Yako');
+    });
+
+    it('la IA contesta sobre su hijo y nunca dice el nombre de otro niño', async () => {
+      const q = await conectada(liam);
+      guion.push({ texto: '⚽ Goleadores\n🥇 J10 · 12 goles\n🥈 J1 · 9 goles' });
+
+      await escribir(q, '¿Quién es el goleador, Liam o Samuel?');
+
+      expect(enviados).toHaveLength(1);
+      expect(dicho()).toContain('otro jugador · 12 goles');
+      expect(dicho()).toContain('Liam Ríos · 9 goles');
+      expect(dicho()).not.toContain('Samuel');
+      expect(JSON.stringify(ia.pedidos)).not.toMatch(/Liam|Samuel/);
+      expect(ia.pedidos[0].sistema).toContain('Te pregunta la familia de J1.');
+    });
+
+    it('con dos hijos pregunta por quién, recuerda la pregunta y sigue con el mismo', async () => {
+      const q = await conectada(liam, sara);
+
+      await escribir(q, '¿Cuántos goles lleva?');
+      expect(dicho()).toContain('¿Sobre quién');
+      expect(ia.pedidos).toHaveLength(0);
+
+      guion.push({ texto: 'J2 lleva 4.' }, { texto: 'En casa, 1.' }, { texto: 'J1 va bien.' });
+      await tocar(q, 'Sara');
+      expect(dicho()).toContain('Sara Ríos lleva 4');
+      expect(ia.pedidos[0].mensajes.at(-1)).toMatchObject({ texto: '¿Cuántos goles lleva?' });
+
+      await escribir(q, '¿Y de visitante?');
+      expect(ia.pedidos[1].mensajes).toHaveLength(3);
+
+      await escribir(q, '¿Y cómo va Liam?');
+      expect(ia.pedidos[2].sistema).toContain('la familia de J1.');
+      expect(ia.pedidos[2].mensajes).toHaveLength(1);
+    });
+
+    it('respeta el tope del día, y si la IA falla lo dice', async () => {
+      const q = await conectada(liam);
+      guion.push(new Error('caída'));
+      await escribir(q, '¿Cómo va?');
+      expect(dicho()).toContain('No pude responder');
+
+      const usuarioId = await cuentaDe(q);
+      await db.db.execute(sql`
+        insert into consultas_ia (equipo_id, usuario_id, audiencia, proveedor, modelo, pregunta_anonima, respuesta_anonima, herramientas_usadas, tokens_entrada, tokens_salida, latencia_ms)
+        select ${equipoId}, ${usuarioId}, 'familia', 'falso', 'guion', 'p', 'r', '[]', 1, 1, 1 from generate_series(1, 5)`);
+      ia.pedidos.length = 0;
+      await escribir(q, '¿Cómo va?');
+      expect(dicho()).toContain('Ya hiciste las 5 preguntas de hoy');
+      expect(ia.pedidos).toHaveLength(0);
+    });
+
+    it('con la IA apagada contesta el menú', async () => {
+      const q = await conectada(liam);
+      const apagada = jest.replaceProperty(ia, 'activo', false);
+      await escribir(q, '¿Cuántos goles lleva?');
+      apagada.restore();
+
+      expect(dicho()).toContain('¿Qué quieres ver?');
+      expect(dicho()).not.toContain('escribirme una pregunta');
     });
   });
 

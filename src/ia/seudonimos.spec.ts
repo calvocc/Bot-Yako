@@ -40,4 +40,10 @@ describe('Seudonimos', () => {
       'Hernán Rosas recuperó más que Tomás; Juan Pérez/Juan Gómez empatados. J190 no existe.',
     );
   });
+
+  it('para una familia puede dejar solo el nombre de su hijo', () => {
+    expect(plantel.revertir('J19 va detrás de S1 y J8.', plantel.idDe('J19')!)).toBe(
+      'Hernán Rosas va detrás de otro jugador y otro jugador.',
+    );
+  });
 });
