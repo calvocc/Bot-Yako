@@ -1,3 +1,17 @@
+import type { LineaHijo, PartidoPanel } from '../api/partidos-panel';
+import { conArticulo } from '../cobros/calculo';
+import { describirFecha, describirFechaConDia } from '../partidos/fechas';
+import { pesos } from './facturacion';
+
+export interface Nino {
+  nombre: string;
+  academia: string;
+}
+
+const deQuien = (n: Nino) => `*${n.nombre}* · ${n.academia}`;
+
+const cuantos = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`;
+
 export interface Anotado {
   nombre: string;
   nino: string;
@@ -72,6 +86,95 @@ export const textos = {
 
   ayuda: (): string =>
     '👋 Soy Yako. Por aquí entras a ver a tu hijo: abre la página, elige WhatsApp y envía el mensaje que aparece escrito.',
+
+  // ---- Consultas de una familia ya conectada ----
+
+  consulta: {
+    proximo: 'Próximo partido',
+    ultimo: 'Último resultado',
+    pagos: 'Mis pagos',
+  },
+  botonMenu: 'Ver opciones',
+
+  menu: (ninos: readonly Nino[], conIa: boolean): string =>
+    [
+      '⚽ *¿Qué quieres ver?*',
+      ...ninos.map((n) => (ninos.length > 1 ? `• ${deQuien(n)}` : deQuien(n))),
+      ...(conIa
+        ? ['', 'También puedes escribirme una pregunta, como «¿cuántos goles lleva este año?».']
+        : []),
+    ].join('\n'),
+
+  deQuien: (consulta?: string): string =>
+    consulta ? `*${consulta}*\n¿De quién?` : '¿Sobre quién es la pregunta?',
+
+  proximo: (nino: Nino, p: PartidoPanel | null, hoy: string): string => {
+    if (!p) return `${deQuien(nino)}\n\n📅 Todavía no hay un próximo partido programado.`;
+
+    const dia = describirFechaConDia(p.fecha, hoy);
+    const lugar = [p.torneo?.sede, p.torneo?.cancha].filter(Boolean).join(', ');
+
+    return [
+      deQuien(nino),
+      '',
+      p.estado === 'en_progreso' ? '🔴 *Partido en juego*' : '📅 *Próximo partido*',
+      `${p.equipo.nombre} vs ${p.rival}`,
+      `🗓️ ${dia.charAt(0).toLocaleUpperCase('es')}${dia.slice(1)}${p.torneo?.hora ? `, ${p.torneo.hora}` : ''}`,
+      ...(lugar ? [`📍 ${lugar}`] : []),
+      ...(p.torneo
+        ? [`🏆 ${p.torneo.nombre} · ${p.torneo.etapa}`]
+        : p.competencia
+          ? [`🏆 ${p.competencia.nombre}`]
+          : []),
+      ...(p.torneo?.hora ? [] : ['', 'La hora no está en Yako: confírmala con la academia.']),
+    ].join('\n');
+  },
+
+  sinResultados: (nino: Nino): string =>
+    `${deQuien(nino)}\n\n🏟️ Todavía no hay partidos terminados.`,
+
+  ultimo: (nino: Nino, p: PartidoPanel, hijo: LineaHijo | null): string => {
+    const suyo = hijo
+      ? [
+          ...(hijo.minutos === null ? [] : [`⏱️ ${hijo.minutos} min`]),
+          ...(hijo.goles > 0 ? [`⚽ ${cuantos(hijo.goles, 'gol', 'goles')}`] : []),
+          ...(hijo.asistencias > 0
+            ? [`🅰️ ${cuantos(hijo.asistencias, 'asistencia', 'asistencias')}`]
+            : []),
+          ...(hijo.nota === null ? [] : [`⭐ ${hijo.nota.toFixed(1).replace('.', ',')}`]),
+        ]
+      : [];
+
+    return [
+      deQuien(nino),
+      '',
+      '🏟️ *Último resultado*',
+      `${p.equipo.nombre} *${p.marcadorPropio} – ${p.marcadorRival}* ${p.rival}`,
+      `🗓️ ${describirFechaConDia(p.fecha)}${p.torneo || p.competencia ? ` · ${p.torneo?.nombre ?? p.competencia?.nombre}` : ''}`,
+      ...(suyo.length > 0 ? ['', `${nino.nombre}: ${suyo.join(' · ')}`] : []),
+      ...(hijo?.figura ? ['🌟 Fue la figura del partido.'] : []),
+    ].join('\n');
+  },
+
+  alDia: (nino: Nino, ultimo: { monto: number; fecha: string } | null): string =>
+    [
+      deQuien(nino),
+      '',
+      '✅ No hay cobros pendientes.',
+      ...(ultimo
+        ? [`Último pago: ${pesos(ultimo.monto)}, ${conArticulo(describirFecha(ultimo.fecha))}.`]
+        : []),
+    ].join('\n'),
+
+  sinCobros: (): string =>
+    'Los pagos de tu academia no se llevan en Yako. Pregúntales directamente a ellos.',
+
+  cuotaIa: (limite: number): string =>
+    `⏳ Ya hiciste las ${limite} preguntas de hoy. Mañana puedes seguir. Escribe «menú» para ver lo demás.`,
+  iaNoPudo: (): string => '😕 No pude responder esa pregunta ahora. Prueba de nuevo en un rato.',
+
+  descanso: (): string =>
+    '⏳ Hemos hablado mucho por ahora. Espera un rato y escríbeme otra vez, o entra a la página de Yako.',
 
   error: (): string => 'Algo falló de nuestro lado. Inténtalo otra vez en un momento.',
 };

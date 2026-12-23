@@ -88,7 +88,7 @@ El diseño está publicado en un artifact (lienzo de diseño): https://claude.ai
 
 ### Falta (por prioridad)
 
-1. **Canal WhatsApp (API de ingreso construida y apagada; falta el número en Meta):** el ingreso sin contraseña con Telegram (confirmación por botón y QR), passkeys WebAuthn (huella / Face ID), sesión larga, cambio de cara, el portal completo de familias, las encuestas de retención y el onboarding Ley 1581 ya están en `main`. El plan por partes está en «WhatsApp para las familias»: la parte 1 (webhook, reconocer al acudiente por su celular e ingreso) ya está en la API; faltan las consultas y la IA (parte 2), los avisos (parte 3), el botón en el panel y registrar el número. **Mientras tanto, los padres entran y responden por Telegram como paso intermedio.**
+1. **Canal WhatsApp (API de ingreso construida y apagada; falta el número en Meta):** el ingreso sin contraseña con Telegram (confirmación por botón y QR), passkeys WebAuthn (huella / Face ID), sesión larga, cambio de cara, el portal completo de familias, las encuestas de retención y el onboarding Ley 1581 ya están en `main`. El plan por partes está en «WhatsApp para las familias»: la parte 1 (webhook, reconocer al acudiente por su celular e ingreso) y las consultas con la IA (parte 2) ya están en la API; faltan los avisos (parte 3), el botón en el panel y registrar el número. **Mientras tanto, los padres entran y responden por Telegram como paso intermedio.**
 2. **Wompi (pagos en línea):** pago en línea de la factura de Yako (cuenta de Yako), mensualidades de familias (cuenta de cada academia) e inscripciones de torneos. Se activa cuando haya cuenta verificada.
 3. **Correo transaccional:** la subida directa de fotos de menores a Cloudflare R2 privado ya está (`Bot-Yako#115`, `yako-panel#33`).
    - **Correo (ej. Resend):** envío automático de invitaciones a torneos y personal por email (hoy se comparten por enlace / WhatsApp).
@@ -129,7 +129,7 @@ La base de producción tiene **datos reales** del equipo con el que se probó el
 | 9. Niveles, insignias y Vista del jugador       | ✅ **Completado** (`Bot-Yako#118, #120, #122, #123`; `yako-panel#35, #36, #37`): 5 niveles configurables con nombres de fútbol, insignias, lista del equipo con privacidad y vista propia `/jugador` con enlace/QR autorizado por el acudiente                                                                                                                                                   | —                                                                                                                  |
 | 10. Comunidad (red privada por equipo)          | ⏳ **5 entregas; de la 1 a la 4 están en producción** (`Bot-Yako#127, #128, #131, #134, #137, #139`; `yako-panel#38, #39, #40, #45, #46, #47`; `docs/yako-comunidad.md`, sección 3n): muro automático por equipo y jugador, reacciones, fotos con autorización y denuncias, familiares invitados (base para un futuro plan premium) y avisos para la familia, el niño y el personal              | Entrega 5: el perfil viaja con el niño                                                                             |
 | Panel web                                       | ✅ **Fases 2–5 completadas** (`Bot-Yako#78` a `#139`, `yako-panel#1` a `#47`): academia completa, Personal y pagos, Retención, Campeonatos, Niveles, cara Organizador `/o`, `/invitado`, portal `/familia` con subida de fotos a R2, vista `/jugador`, `/familiar` para los invitados, avisos con campana, `/torneos/[slug]`, `/privacidad`, `/terminos`, modo claro/oscuro, Telegram + Passkeys | Sumar canal WhatsApp (Meta verificado) y las pantallas de la entrega 5 de Comunidad                                |
-| Canal                                           | Telegram; el ingreso por WhatsApp está en la API, apagado                                                                                                                                                                                                                                                                                                                                          | WhatsApp para familias (decidido); primero solo la entrada y el ingreso                                            |
+| Canal                                           | Telegram; el ingreso por WhatsApp está en la API, apagado                                                                                                                                                                                                                                                                                                                                        | WhatsApp para familias (decidido); primero solo la entrada y el ingreso                                            |
 | Legal                                           | ✅ **Producto Ley 1581 completo** (`Bot-Yako#90, #91, #109, #115, #123`, `yako-panel#9, #27, #33, #37`): `/privacidad`, `/terminos`, consentimiento en onboarding, `/privacidad` en bot, R2 privado, exportación JSON y solicitudes Habeas Data con anonimización segura                                                                                                                         | Revisión legal formal con abogado de `/privacidad`, `/terminos`, autorizaciones de Comunidad y Decreto 769 de 2026 |
 
 ## 2. Orden de trabajo final
@@ -428,7 +428,7 @@ Migración `0033_panel_api_base`, solo aditiva: tablas nuevas `sedes`, `categori
 Decidido el 23 de diciembre de 2026. Un solo número de Yako para todas las academias; cada mensaje dice de cuál viene. Los partidos en vivo y las tareas del personal siguen en Telegram. Tres partes, un PR por parte:
 
 1. **Recibir, responder y entrar** (API construida, apagada con `WHATSAPP_ENABLED=false` hasta tener número). Sin migración.
-2. **Consultas y preguntas a la IA:** botones de próximo partido, último resultado, mis pagos y abrir Yako, y preguntas libres sobre su hijo con el tope de 5 al día por familia.
+2. **Consultas y preguntas a la IA** (API construida, apagada con la parte 1): botones de próximo partido, último resultado, mis pagos y abrir Yako, y preguntas libres sobre su hijo con el tope de 5 al día por persona. Sin migración.
 3. **Avisos:** partido terminado, cobros y pagos, y comunicados. Fotos y reacciones siguen solo en el panel.
 
 **Costo.** Cuando un papá escribe se abren 24 horas para contestarle sin plantilla, y cada mensaje suyo las reinicia. Esas respuestas salen de 1.000 gratis al mes por número. Una plantilla se cobra siempre, incluso dentro de las 24 horas. Por eso un aviso saldrá como mensaje normal si la ventana está abierta y como plantilla solo si está cerrada.
@@ -441,6 +441,15 @@ Decidido el 23 de diciembre de 2026. Un solo número de Yako para todas las acad
 - **Con cuenta de Telegram:** se suma a ella solo si es únicamente de familia y todos sus niños tienen anotado ese celular. Si no, entra por Telegram. Así un celular mal escrito no abre la cuenta de otra persona.
 - **Sin vínculo:** no ve nada ni se le crea cuenta.
 - No pasa por el `Router`: ningún comando del bot existe por WhatsApp. Máximo 20 respuestas por hora a cada persona.
+
+**Reglas de las consultas (parte 2):**
+
+- Solo para quien ya tiene a su hijo conectado. Los niños se buscan en cada mensaje: si la academia lo quita, un botón viejo no muestra nada.
+- **Una respuesta por mensaje**, que cabe en un solo envío. «Gracias» u «ok» no se contestan. Tope de 20 respuestas por hora y 40 al día por persona; al llegar se avisa una vez y después hay silencio.
+- «¿Cuándo juega?» y «¿cuánto debo?» se contestan sin IA: ella solo ve partidos jugados, y así no gastan una de las 5 preguntas.
+- Con varios hijos pregunta de cuál, salvo que lo nombre. En la IA sigue con el mismo hasta que nombre a otro.
+- «Mis pagos» no aparece si la academia no cobra con Yako.
+- **Otros niños:** los rankings de la IA (goleadores, asistencias…) traen los nombres del equipo, igual que por Telegram. Es una excepción aprobada por el usuario el 23 de diciembre de 2026, e incluye a los niños de familias que no autorizaron el muro de Comunidad: revisarla con el abogado antes del piloto. La ficha detallada, los partidos y los pagos siguen siendo solo de su hijo (lo hace cumplir el código), y a la IA solo le llegan alias.
 
 Falta para encenderlo: el número, las claves, el webhook y la publicación de la app en Meta (`docs/despliegue.md`), y el botón de WhatsApp en el panel, en `/ingresar` y en la página de invitación.
 
