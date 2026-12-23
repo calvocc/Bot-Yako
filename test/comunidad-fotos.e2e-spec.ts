@@ -701,10 +701,13 @@ describe('Comunidad — Entrega 2: Fotos, autorización, denuncias y seguridad (
       .expect(200);
     const pubPartido = (
       muroStaff.body as {
-        publicaciones: { tipo: string; fotos: { id: string; miReaccion: string | null }[] }[];
+        publicaciones: { tipo: string; fotos: { id: string }[] }[];
       }
     ).publicaciones.find((p) => p.tipo === 'partido');
-    expect(pubPartido?.fotos.find((f) => f.id === fEnt.id)?.miReaccion).toBe('corazon');
+    expect(pubPartido?.fotos.find((f) => f.id === fEnt.id)).toMatchObject({
+      miReaccion: 'corazon',
+      conteo: { corazon: 1, balon: 1 },
+    });
 
     // Academia en solo_lectura (#18): GET reporta puedeSubir=false y POST devuelve 403
     await db.db

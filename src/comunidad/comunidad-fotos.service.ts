@@ -8,7 +8,19 @@ import {
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { and, desc, eq, inArray, isNotNull, isNull, lte, ne, type SQL, sql } from 'drizzle-orm';
+import {
+  and,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  ne,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
 import {
   construirClaveFotoComunidad,
   type ObjetoR2,
@@ -81,10 +93,14 @@ export interface FotoComunidadVista {
   subidaPorRol: 'familia' | 'entrenador';
   personasMarcadas: FotoPersonaMarcada[];
   url: string;
-  /** Reacción propia del usuario o niño que consulta (sin conteo visible). */
+  /** Reacción propia del usuario o niño que consulta. */
   miReaccion: TipoReaccion | null;
+  conteo: ConteoReacciones;
   creadoEn: string;
 }
+
+/** Cuántas personas tocaron cada una, contando a quien mira. Solo trae las que tienen alguna. */
+export type ConteoReacciones = Partial<Record<TipoReaccion, number>>;
 
 export type VisorFotos =
   | { cara: 'staff'; usuarioId: string }
@@ -119,6 +135,31 @@ export function reaccionPropia(
   if (visor.cara === 'invitado') return eq(reacciones.invitadoId, visor.invitadoId);
   if (visor.cara === 'jugador') return eq(reacciones.personaId, visor.personaId);
   return eq(reacciones.usuarioId, visor.usuarioId);
+}
+
+/**
+ * Cuántas reacciones tiene cada publicación o foto. Lo ven todos, sin nombres. No
+ * cuenta la del familiar invitado que perdió el acceso: tampoco sale en la lista.
+ */
+export async function contarReacciones(
+  db: EjecutorDb,
+  columna: typeof reacciones.publicacionId | typeof reacciones.fotoId,
+  ids: readonly string[],
+): Promise<Map<string, ConteoReacciones>> {
+  const porId = new Map<string, ConteoReacciones>();
+  if (ids.length === 0) return porId;
+  const filas = await db
+    .select({ id: columna, tipo: reacciones.tipo, total: count() })
+    .from(reacciones)
+    .leftJoin(familiaresInvitados, eq(familiaresInvitados.id, reacciones.invitadoId))
+    .where(and(inArray(columna, [...ids]), isNull(familiaresInvitados.revocadoEn)))
+    .groupBy(columna, reacciones.tipo);
+
+  for (const { id, tipo, total } of filas) {
+    if (id) porId.set(id, { ...porId.get(id), [tipo]: total });
+  }
+
+  return porId;
 }
 
 export interface HijoElegibleEnEquipo {
@@ -679,7 +720,7 @@ export class ComunidadFotosService {
       ...new Set(filas.map((f) => f.jugadorId).filter((id): id is string => id !== null)),
     ];
 
-    const [marcados, autores, jugadoresEnlazados, misReaccionesRows] = await Promise.all([
+    const [marcados, autores, jugadoresEnlazados, misReaccionesRows, conteos] = await Promise.all([
       this.db.db
         .select({
           fotoId: fotoPersonas.fotoId,
@@ -709,6 +750,7 @@ export class ComunidadFotosService {
             .from(reacciones)
             .where(and(inArray(reacciones.fotoId, fotoIds), reaccionPropia(visor)))
         : Promise.resolve([]),
+      contarReacciones(this.db.db, reacciones.fotoId, fotoIds),
     ]);
 
     const personaPorJugador = new Map<string, string>();
@@ -785,6 +827,7 @@ export class ComunidadFotosService {
           soloSuyo === null ? personasFoto : personasFoto.filter((m) => m.personaId === soloSuyo),
         url: `${prefijoUrl}/${f.id}`,
         miReaccion: miReaccionPorFoto.get(f.id) ?? null,
+        conteo: conteos.get(f.id) ?? {},
         creadoEn: f.creadoEn.toISOString(),
       });
     }

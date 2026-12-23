@@ -4,6 +4,8 @@ import {
   ComunidadFotosService,
   type FotoComunidadVista,
   prefijoFotosDe,
+  type ConteoReacciones,
+  contarReacciones,
   reaccionPropia,
 } from '../comunidad/comunidad-fotos.service';
 import {
@@ -84,7 +86,8 @@ export interface PublicacionMuro {
   nivel: { nivel: Nivel; numero: number } | null;
   logros: string[];
   miReaccion: TipoReaccion | null;
-  /** Solo para la familia del niño, y nunca una cuenta. */
+  conteo: ConteoReacciones;
+  /** Quiénes fueron: solo para la familia del niño. */
   reaccionaron: { nombre: string; tipo: TipoReaccion }[] | null;
   /** Fotos visibles del partido (en `partido`) o del hijo en ese partido (en `jugador_partido`). */
   fotos: FotoComunidadVista[];
@@ -414,33 +417,39 @@ export class MuroService {
     const propias = new Set(
       [...ctx.fichas.values()].filter((f) => f.esPropio).map((f) => f.jugadorId),
     );
-    const [partidos, hechos, ganado, mias, reaccionaron, fotosPorPartido] = await Promise.all([
-      this.partidosPanel.porIds(ctx.equipo.id, partidoIds),
-      this.hechosDe(partidoIds),
-      this.ganadoEn(filas.filter((f) => f.tipo === 'jugador_logros')),
-      this.misReacciones(ctx.mirada, filas),
-      ctx.mirada.cara === 'familia' && ctx.abierto
-        ? this.quienesReaccionaron(
-            ctx,
-            ctx.mirada.usuarioId,
-            filas.filter((f) => f.jugadorId !== null && propias.has(f.jugadorId)),
-          )
-        : null,
-      this.fotosComunidad && partidoIds.length > 0
-        ? this.fotosComunidad.listarFotosVisiblesPorPartidos(
-            ctx.equipo.academiaId,
-            partidoIds,
-            prefijoFotosDe(ctx.mirada.cara),
-            ctx.mirada.cara === 'familia'
-              ? {
-                  cara: 'familia',
-                  usuarioId: ctx.mirada.usuarioId,
-                  personasPropias: new Set([ctx.mirada.personaId]),
-                }
-              : ctx.mirada,
-          )
-        : Promise.resolve(new Map<string, FotoComunidadVista[]>()),
-    ]);
+    const [partidos, hechos, ganado, mias, cuantas, reaccionaron, fotosPorPartido] =
+      await Promise.all([
+        this.partidosPanel.porIds(ctx.equipo.id, partidoIds),
+        this.hechosDe(partidoIds),
+        this.ganadoEn(filas.filter((f) => f.tipo === 'jugador_logros')),
+        this.misReacciones(ctx.mirada, filas),
+        contarReacciones(
+          this.db.db,
+          reacciones.publicacionId,
+          filas.map((f) => f.id),
+        ),
+        ctx.mirada.cara === 'familia' && ctx.abierto
+          ? this.quienesReaccionaron(
+              ctx,
+              ctx.mirada.usuarioId,
+              filas.filter((f) => f.jugadorId !== null && propias.has(f.jugadorId)),
+            )
+          : null,
+        this.fotosComunidad && partidoIds.length > 0
+          ? this.fotosComunidad.listarFotosVisiblesPorPartidos(
+              ctx.equipo.academiaId,
+              partidoIds,
+              prefijoFotosDe(ctx.mirada.cara),
+              ctx.mirada.cara === 'familia'
+                ? {
+                    cara: 'familia',
+                    usuarioId: ctx.mirada.usuarioId,
+                    personasPropias: new Set([ctx.mirada.personaId]),
+                  }
+                : ctx.mirada,
+            )
+          : Promise.resolve(new Map<string, FotoComunidadVista[]>()),
+      ]);
     const porId = new Map(partidos.map((p) => [p.id, p]));
 
     return filas.flatMap((fila): PublicacionMuro[] => {
@@ -477,6 +486,7 @@ export class MuroService {
           nivel,
           logros,
           miReaccion: mias.get(fila.id) ?? null,
+          conteo: cuantas.get(fila.id) ?? {},
           reaccionaron:
             reaccionaron && fila.jugadorId && propias.has(fila.jugadorId)
               ? (reaccionaron.get(fila.id) ?? [])

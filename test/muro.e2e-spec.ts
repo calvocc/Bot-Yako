@@ -348,7 +348,7 @@ describe('Muro del equipo (e2e)', () => {
     });
   });
 
-  it('una reacción por persona: se cambia y se quita, sin mostrar cuántas hay', async () => {
+  it('una reacción por persona: se cambia y se quita, y todos ven cuántas hay', async () => {
     await autorizar(mateo, true).expect(200);
     const [pub] = (await delEquipo()).filter(
       (f) => f.tipo === 'jugador_partido' && f.jugadorId === tomas.jugadorId,
@@ -368,16 +368,21 @@ describe('Muro del equipo (e2e)', () => {
     expect(laDe(suyo)).toEqual(
       expect.objectContaining({
         miReaccion: null,
+        conteo: { fuerza: 1, aplauso: 1 },
         reaccionaron: [
           { nombre: 'Familia de Mateo S.', tipo: 'fuerza' },
           { nombre: 'Andrés Polo', tipo: 'aplauso' },
         ],
       }),
     );
-    // Otra familia ve la suya, pero no quiénes reaccionaron.
+    // Otra familia ve la suya y cuántas hay, pero no quiénes reaccionaron.
     const ajeno = (await pedir('get', rutaDe(mateo) + deTomas, mateo.token)).body as Muro;
     expect(laDe(ajeno)).toEqual(
-      expect.objectContaining({ miReaccion: 'fuerza', reaccionaron: null }),
+      expect.objectContaining({
+        miReaccion: 'fuerza',
+        conteo: { fuerza: 1, aplauso: 1 },
+        reaccionaron: null,
+      }),
     );
 
     // Con dos hijos en el equipo, la familia sale con los dos.
