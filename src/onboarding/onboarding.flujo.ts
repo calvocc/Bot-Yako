@@ -370,7 +370,9 @@ export class OnboardingFlujo {
       resultado.estado === 'ok' ||
       resultado.estado === 'ya_eras_miembro' ||
       resultado.estado === 'ok_jugador' ||
-      resultado.estado === 'ya_vinculado_jugador'
+      resultado.estado === 'ya_vinculado_jugador' ||
+      resultado.estado === 'ok_acudiente' ||
+      resultado.estado === 'ya_vinculado_acudiente'
     ) {
       return { tipo: 'finalizar', respuesta };
     }

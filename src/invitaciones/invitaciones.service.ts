@@ -64,6 +64,8 @@ export type ResultadoCanje =
       todosLosEquipos: boolean;
     }
   | { estado: 'ya_vinculado_personal'; academiaNombre: string }
+  | { estado: 'ok_acudiente'; ninoNombre: string; academiaNombre: string }
+  | { estado: 'ya_vinculado_acudiente'; ninoNombre: string }
   | { estado: 'no_existe' }
   | { estado: 'expirada' }
   | { estado: 'agotada' }
@@ -82,9 +84,16 @@ export type CanjePersonalHook = (
   >
 >;
 
+/** `null` si el código no es de un acudiente. */
+export type CanjeAcudienteHook = (
+  codigo: string,
+  usuarioId: string,
+) => Promise<ResultadoCanje | null>;
+
 @Injectable()
 export class InvitacionesService {
   private canjePersonal?: CanjePersonalHook;
+  private canjeAcudiente?: CanjeAcudienteHook;
 
   constructor(
     private readonly db: DbService,
@@ -93,6 +102,10 @@ export class InvitacionesService {
 
   registrarCanjePersonal(fn: CanjePersonalHook): void {
     this.canjePersonal = fn;
+  }
+
+  registrarCanjeAcudiente(fn: CanjeAcudienteHook): void {
+    this.canjeAcudiente = fn;
   }
 
   async crear(
@@ -198,10 +211,10 @@ export class InvitacionesService {
         return { estado: 'no_existe' };
       })
       .then(async (res) => {
-        if (res.estado === 'no_existe' && this.canjePersonal) {
-          return this.canjePersonal(codigo, usuarioId);
-        }
-        return res;
+        if (res.estado !== 'no_existe') return res;
+        const deAcudiente = await this.canjeAcudiente?.(codigo, usuarioId);
+        if (deAcudiente) return deAcudiente;
+        return this.canjePersonal ? this.canjePersonal(codigo, usuarioId) : res;
       });
   }
 

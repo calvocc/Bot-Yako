@@ -404,7 +404,7 @@ Migración `0033_panel_api_base`, solo aditiva: tablas nuevas `sedes`, `categori
   - `GET /api/v1/yo` (usuario, cara, academias con su rol) y `POST /api/v1/auth/salir`.
   - `GET /academias/:id/equipos?q=` (cualquier rol; el admin ve todos, los demás solo los suyos): sede, categoría, niños activos y entrenadores; `q` busca sin tildes en nombre, sede, categoría y entrenador (el selector con autocompletar del diseño). `PATCH /academias/:id/equipos/:equipoId` asigna sede y categoría (admin).
   - `GET /academias/:id/ninos?q=&pestana=&equipo=&categoria=&pagos=&pagina=` (admin): pestañas activos, salida programada e inactivos con su conteo, filtros por equipo, categoría y pagos (al día, mora, riesgo = suele pagar tarde), búsqueda por niño, equipo, acudiente o celular, 25 por página. `GET /academias/:id/ninos/:personaId`: la ficha con equipos, acudientes y pagos.
-  - `PUT /academias/:id/ninos/:personaId/acudientes` (admin): hasta 4, celular normalizado a E.164 (un número de 10 dígitos que empieza por 3 se toma como celular colombiano), sin repetidos. Quien sigue en la lista conserva su vínculo.
+  - `PUT /academias/:id/ninos/:personaId/acudientes` (admin): hasta 2 (quien ya tenía 3 o 4 los conserva, pero no suma otro), celular normalizado a E.164 (un número de 10 dígitos que empieza por 3 se toma como celular colombiano), sin repetidos. Quien sigue en la lista conserva su vínculo. El panel usa las rutas de a uno (`POST`, `PATCH`, `DELETE`) y `POST …/acudientes/:acudienteId/invitacion`, que da el enlace para entrar: ver «Invitación a un acudiente».
   - `GET|POST /academias/:id/sedes` y `/categorias` (leer cualquier rol, crear admin).
   - `GET /equipos/:equipoId/asistencia`: plantilla, promedio y las últimas 12 sesiones.
   - **Partidos** (`PartidosPanelService`, solo lectura, sin migración):
@@ -415,6 +415,18 @@ Migración `0033_panel_api_base`, solo aditiva: tablas nuevas `sedes`, `categori
     - `GET /familia/hijos/:personaId/partidos` y `/partidos/:partidoId`: los partidos del equipo del hijo. La ficha va recortada por la Ley 1581: los goles de otros niños salen como "Gol del equipo" y solo se muestra la línea del hijo (minutos, goles, asistencias, tarjetas, nota y si fue la figura).
   - `GET /academias/:id/cartera` (admin): la misma cartera de `/cartera`.
 - Pendiente para las entregas siguientes: el canal WhatsApp en el ingreso (`POST /webhook/whatsapp`, auto-vínculo por celular y código pago de respaldo). El OpenAPI (`GET /api/v1/openapi.json`) y la asistencia por niño en el directorio los trajo #79; el ingreso por Telegram, passkeys WebAuthn y las tablas `intentos_ingreso`, `passkeys` y `retos_passkey` los trajo #85 (sección 3h).
+
+### Invitación a un acudiente
+
+Diseño aprobado el 23 de diciembre de 2026. Migración `0058_acudientes_invitaciones`, solo aditiva: una tabla nueva con RLS. Antes, anotar a un acudiente no le daba forma de entrar.
+
+- **Un enlace por acudiente:** sirve una vez y vence a los 7 días (el de personal dura 14; este da acceso a datos de un niño). Sacar otro anula el anterior. La academia lo manda por WhatsApp o Telegram, o lo copia; el acudiente entra con Telegram.
+- **Máximo 2 por niño.** Quien ya tenía 3 o 4 los conserva, pero no se suma otro hasta quedar en menos de 2.
+- **Aceptar:** `/acudiente/:token` abre `t.me/Bot?start=acu_<código>_<ingreso>`. El bot pregunta si es esa persona y le dice en qué aparato va a entrar; al confirmar se conecta la cuenta y entra la página que estaba esperando. «No soy yo» anula el enlace y la academia lo ve. También sirve `/unirme <código>`. Quien ya tiene sesión acepta en la página.
+- **Dos vínculos:** `acudientes_contacto.usuario_id` (el panel) y `usuarios_jugadores` (el bot). Entrar como familia ya acepta cualquiera de los dos.
+- **Editar:** quien ya entró conserva su cuenta aunque cambie el celular. Si no ha entrado y cambia el celular, su enlace se anula.
+- **Quitar:** deja de ver al niño de inmediato, en el panel y en el bot, y también los familiares que invitó. Su cuenta no se borra.
+- **Privacidad:** la vista pública solo dice nombres de pila, y un enlace que ya no sirve no dice de quién era.
 
 ## 3g. Fase 2, entrega 3: panel en Next.js (repositorio aparte)
 

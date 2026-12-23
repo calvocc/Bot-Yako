@@ -22,7 +22,6 @@ import {
 import { tipoReaccionEnum } from '../db/schema';
 import { PARENTESCOS_FAMILIAR, type ParentescoFamiliar } from './familiares-invitados.service';
 import { MAX_DIAS_INVITADO, MIN_DIAS_INVITADO } from './invitados.service';
-import { MAX_ACUDIENTES } from './panel.service';
 
 export type TipoReaccion = (typeof tipoReaccionEnum.enumValues)[number];
 
@@ -84,9 +83,17 @@ export class AcudienteDto {
   parentesco?: string | null;
 }
 
+export class InvitarAcudienteDto {
+  /** Anula el enlace que haya y saca otro. */
+  @IsOptional()
+  @IsBoolean()
+  nuevo?: boolean;
+}
+
 export class GuardarAcudientesDto {
   @IsArray()
-  @ArrayMaxSize(MAX_ACUDIENTES)
+  // El límite de verdad lo pone el servicio: quien ya tenía 3 o 4 los conserva.
+  @ArrayMaxSize(4)
   @ValidateNested({ each: true })
   @Type(() => AcudienteDto)
   acudientes!: AcudienteDto[];

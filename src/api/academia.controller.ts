@@ -23,11 +23,13 @@ import { CobrosService } from '../cobros/cobros.service';
 import { NinosService, type ResultadoCambio } from '../ninos/ninos.service';
 import { nombreDeArchivo } from '../pdf/documento';
 import { renderizarPdf } from '../pdf/render';
+import { AcudientesService } from './acudientes.service';
 import { AccesoService } from './acceso.service';
 import { AutenticadoGuard, Sesion } from './autenticado.guard';
 import { ComunicadosService } from './comunicados.service';
 import {
   ActualizarEntrenamientoDto,
+  AcudienteDto,
   AsignarEquipoDto,
   BuscarEquiposQuery,
   CrearCategoriaDto,
@@ -36,6 +38,7 @@ import {
   CrearSedeDto,
   FusionarNinosDto,
   GuardarAcudientesDto,
+  InvitarAcudienteDto,
   ListarNinosQuery,
   PartidosEquipoQuery,
   ProximosPartidosQuery,
@@ -86,6 +89,7 @@ export class AcademiaController {
   constructor(
     private readonly acceso: AccesoService,
     private readonly panel: PanelService,
+    private readonly acudientesService: AcudientesService,
     private readonly cobros: CobrosService,
     private readonly ninosService: NinosService,
     private readonly comunicadosService: ComunicadosService,
@@ -440,6 +444,72 @@ export class AcademiaController {
         personaId,
         cuerpo.acudientes,
         sesion.usuarioId,
+      ),
+    };
+  }
+
+  /** Anota un acudiente y saca de una vez su enlace para entrar. */
+  @Post('academias/:academiaId/ninos/:personaId/acudientes')
+  async agregarAcudiente(
+    @Sesion() sesion: SesionActiva,
+    @Param('academiaId', uuid) academiaId: string,
+    @Param('personaId', uuid) personaId: string,
+    @Body() cuerpo: AcudienteDto,
+  ) {
+    const usuarioId = staff(sesion);
+    await this.acceso.exigirEscrituraNino(usuarioId, academiaId, personaId);
+
+    return this.acudientesService.agregar({ academiaId, personaId }, cuerpo, usuarioId);
+  }
+
+  @Patch('academias/:academiaId/ninos/:personaId/acudientes/:acudienteId')
+  async editarAcudiente(
+    @Sesion() sesion: SesionActiva,
+    @Param('academiaId', uuid) academiaId: string,
+    @Param('personaId', uuid) personaId: string,
+    @Param('acudienteId', uuid) acudienteId: string,
+    @Body() cuerpo: AcudienteDto,
+  ) {
+    await this.acceso.exigirEscrituraNino(staff(sesion), academiaId, personaId);
+
+    return {
+      acudientes: await this.acudientesService.editar(
+        { academiaId, personaId, acudienteId },
+        cuerpo,
+      ),
+    };
+  }
+
+  @Delete('academias/:academiaId/ninos/:personaId/acudientes/:acudienteId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async quitarAcudiente(
+    @Sesion() sesion: SesionActiva,
+    @Param('academiaId', uuid) academiaId: string,
+    @Param('personaId', uuid) personaId: string,
+    @Param('acudienteId', uuid) acudienteId: string,
+  ): Promise<void> {
+    await this.acceso.exigirEscrituraNino(staff(sesion), academiaId, personaId);
+    await this.acudientesService.quitar({ academiaId, personaId, acudienteId });
+  }
+
+  /** El enlace vigente del acudiente, o uno nuevo si no hay o se pide. */
+  @Post('academias/:academiaId/ninos/:personaId/acudientes/:acudienteId/invitacion')
+  @HttpCode(HttpStatus.OK)
+  async invitarAcudiente(
+    @Sesion() sesion: SesionActiva,
+    @Param('academiaId', uuid) academiaId: string,
+    @Param('personaId', uuid) personaId: string,
+    @Param('acudienteId', uuid) acudienteId: string,
+    @Body() cuerpo: InvitarAcudienteDto,
+  ) {
+    const usuarioId = staff(sesion);
+    await this.acceso.exigirEscrituraNino(usuarioId, academiaId, personaId);
+
+    return {
+      invitacion: await this.acudientesService.invitar(
+        { academiaId, personaId, acudienteId },
+        usuarioId,
+        cuerpo.nuevo,
       ),
     };
   }

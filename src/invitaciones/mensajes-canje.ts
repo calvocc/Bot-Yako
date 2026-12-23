@@ -74,6 +74,16 @@ export function mensajeDeCanje(resultado: ResultadoCanje | CanjeConRol): Respues
         botones: [botonComando('equipos', textos.canje.botonYaEraMiembro())],
       };
 
+    case 'ok_acudiente':
+      return {
+        texto: textos.acudiente.listo(resultado.ninoNombre),
+        botones: [botonComando('mishijos', textos.canje.botonYaVinculadoJugador())],
+        actualizarMenu: true,
+      };
+
+    case 'ya_vinculado_acudiente':
+      return { texto: textos.acudiente.yaLoSigues(resultado.ninoNombre) };
+
     case 'no_existe':
       return { texto: textos.canje.noExiste() };
 

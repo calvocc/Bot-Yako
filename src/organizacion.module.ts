@@ -2,6 +2,7 @@ import { Module, type OnModuleInit } from '@nestjs/common';
 import { AcademiasService } from './academias/academias.service';
 import { CLAVE_CODIGO_INGRESO } from './auth/autorizar-ingreso.flujo';
 import { codigoIngresoDesdeDeepLink, FLUJO_AUTORIZAR_INGRESO } from './auth/codigo-ingreso';
+import { FLUJO_INVITACION_ACUDIENTE, leerEnlaceAcudiente } from './api/acudiente-invitacion';
 import { EquiposHandler } from './equipos/equipos.handler';
 import { EquiposService } from './equipos/equipos.service';
 import { FLUJO_NUEVO_EQUIPO, NuevoEquipoFlujo } from './equipos/nuevo-equipo.flujo';
@@ -78,7 +79,8 @@ export class OrganizacionModule implements OnModuleInit {
     this.registro.registrar(this.permisos.construir());
     this.registro.registrar(this.ninos.construir());
 
-    // `/start` admite dos deep links:
+    // `/start` admite tres deep links:
+    // - `t.me/Bot?start=acu_XXX_YYY`: el acudiente confirma que es él y entra al panel.
     // - `t.me/Bot?start=login_XXX`: abre confirmación con botón para el panel web.
     // - `t.me/Bot?start=inv_XXX`: canjea invitación a equipo/jugador en onboarding.
     this.router.registrarComando('start', {
@@ -91,6 +93,16 @@ export class OrganizacionModule implements OnModuleInit {
             tipo: 'delegar' as const,
             flujoId: FLUJO_AUTORIZAR_INGRESO,
             datos: { [CLAVE_CODIGO_INGRESO]: codigoIngreso },
+          });
+        }
+
+        const acudiente = ctx.argumento ? leerEnlaceAcudiente(ctx.argumento) : null;
+
+        if (acudiente) {
+          return Promise.resolve({
+            tipo: 'delegar' as const,
+            flujoId: FLUJO_INVITACION_ACUDIENTE,
+            datos: { ...acudiente },
           });
         }
 

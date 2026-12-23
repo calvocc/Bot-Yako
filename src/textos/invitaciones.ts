@@ -122,6 +122,37 @@ export const textos = {
     fin: 'Listo.',
   },
 
+  /** Enlace para que un acudiente anotado en la ficha conecte su cuenta. */
+  acudiente: {
+    confirmar: (d: {
+      academia: string;
+      nino: string;
+      nombre: string;
+      parentesco: string | null;
+      dispositivo: string | null;
+    }): string =>
+      [
+        `*${d.academia}* te invita a seguir a *${d.nino}*`,
+        '',
+        `${d.parentesco ? `Te anotaron como ${d.parentesco.toLowerCase()}. ` : ''}¿Eres ${d.nombre}?`,
+        ...(d.dispositivo ? ['', `Al confirmar también entras a Yako en: ${d.dispositivo}`] : []),
+      ].join('\n'),
+    botonSi: (pila: string): string => {
+      const texto = `Sí, soy ${pila}`;
+      return texto.length <= 20 ? texto : 'Sí, soy yo';
+    },
+    botonNo: 'No soy yo',
+    botonAbrir: 'Abrir Yako',
+    listo: (nino: string): string =>
+      `✅ *Listo. Ya puedes seguir a ${nino}.*\n\nPor aquí te avisamos cuando termine un partido. Lo cambias cuando quieras en Yako.`,
+    yaLoSigues: (nino: string): string =>
+      `Ya sigues a ${nino} con esta cuenta. Si el enlace es para otra persona, que lo abra desde su propio teléfono.`,
+    noEra: (): string =>
+      'Gracias por avisar. Este enlace es para otra persona y no quedaste con acceso a nada.',
+    noSirve: (): string => '⏳ Este enlace ya no sirve. Pídele a la academia que te mande otro.',
+    repetir: 'Toca uno de los dos botones:',
+  },
+
   /**
    * Un desenlace por cada `ResultadoCanje.estado`.
    *

@@ -12,7 +12,14 @@ import { type Cara, generarToken, hashToken } from '../api/sesion';
 import { type SesionActiva, SesionesService } from '../api/sesiones.service';
 import { TypedConfigService } from '../config/config.service';
 import { DbService } from '../db/db.service';
-import { intentosIngreso, organizadores, usuarios, usuariosOrganizadores } from '../db/schema';
+import {
+  acudientesContacto,
+  intentosIngreso,
+  organizadores,
+  personas,
+  usuarios,
+  usuariosOrganizadores,
+} from '../db/schema';
 import { MembresiasService } from '../identidad/membresias.service';
 import {
   deepLinkIngresoTelegram,
@@ -92,7 +99,7 @@ export class AuthService {
     const [academias, organizadoresUsuario, hijos] = await Promise.all([
       this.acceso.academiasDe(usuarioId),
       this.organizadoresDe(usuarioId),
-      this.membresias.hijosDe(usuarioId),
+      this.hijosDe(usuarioId),
     ]);
 
     const caras: Cara[] = [];
@@ -108,7 +115,7 @@ export class AuthService {
     const [academias, organizadoresUsuario, hijos] = await Promise.all([
       this.acceso.academiasDe(usuarioId),
       this.organizadoresDe(usuarioId),
-      this.membresias.hijosDe(usuarioId),
+      this.hijosDe(usuarioId),
     ]);
 
     const caras: Cara[] = [];
@@ -134,16 +141,32 @@ export class AuthService {
 
     if (hijos.length > 0) {
       caras.push('familia');
-      partes.push(
-        hijos.length === 1
-          ? `Familia (${hijos[0].jugadorNombre})`
-          : `Familia (${hijos.length} hijos)`,
-      );
+      partes.push(hijos.length === 1 ? `Familia (${hijos[0]})` : `Familia (${hijos.length} hijos)`);
     }
 
     if (caras.length === 0) return null;
 
     return { caras, resumen: partes.join(' · ') };
+  }
+
+  /**
+   * Nombres de sus hijos: por la ficha del equipo (bot) o por estar anotado como
+   * acudiente. Con solo lo primero, un niño que cambia de equipo dejaba a su
+   * acudiente sin poder entrar.
+   */
+  private async hijosDe(usuarioId: string): Promise<string[]> {
+    const [porFicha, porContacto] = await Promise.all([
+      this.membresias.hijosDe(usuarioId),
+      this.db.db
+        .selectDistinct({ nombre: personas.nombre })
+        .from(acudientesContacto)
+        .innerJoin(personas, eq(personas.id, acudientesContacto.personaId))
+        .where(and(eq(acudientesContacto.usuarioId, usuarioId), eq(personas.estado, 'activo'))),
+    ]);
+
+    return [
+      ...new Set([...porFicha.map((h) => h.jugadorNombre), ...porContacto.map((h) => h.nombre)]),
+    ];
   }
 
   private async organizadoresDe(usuarioId: string): Promise<{ id: string; nombre: string }[]> {

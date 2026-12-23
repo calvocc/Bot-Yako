@@ -68,7 +68,9 @@ export class UnirmeFlujo {
       resultado.estado === 'ok_jugador' ||
       resultado.estado === 'ya_vinculado_jugador' ||
       resultado.estado === 'ok_personal' ||
-      resultado.estado === 'ya_vinculado_personal';
+      resultado.estado === 'ya_vinculado_personal' ||
+      resultado.estado === 'ok_acudiente' ||
+      resultado.estado === 'ya_vinculado_acudiente';
 
     return { exitoso, respuesta: mensajeDeCanje(resultado) };
   }

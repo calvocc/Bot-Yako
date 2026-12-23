@@ -529,6 +529,23 @@ describe('API del panel (e2e)', () => {
       }).expect(400);
     });
 
+    it('quien ya tenía 3 los conserva, pero no suma otro', async () => {
+      for (const n of [1, 2, 3]) {
+        await db.db.execute(
+          sql`insert into acudientes_contacto (persona_id, nombre, celular) values (${ana}, ${`A${n}`}, ${`+57310000000${n}`})`,
+        );
+      }
+      const rutaAna = `/academias/${academiaId}/ninos/${ana}/acudientes`;
+      const tres = [1, 2, 3].map((n) => ({ nombre: `B${n}`, celular: `310000000${n}` }));
+
+      const r = await enviar('put', rutaAna, tokenAdmin, { acudientes: tres }).expect(200);
+      expect(cuerpo(r).acudientes).toHaveLength(3);
+      await enviar('put', rutaAna, tokenAdmin, {
+        acudientes: [...tres.slice(0, 2), { nombre: 'Otro', celular: '3100000009' }],
+      }).expect(400);
+      await enviar('put', rutaAna, tokenAdmin, { acudientes: [] }).expect(200);
+    });
+
     it('no edita los acudientes de un niño archivado', async () => {
       const [{ id }] = (await db.db.execute(
         sql`insert into personas (academia_id, nombre, estado) values (${academiaId}, 'API Archivado', 'archivado') returning id`,

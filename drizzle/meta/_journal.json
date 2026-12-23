@@ -407,6 +407,13 @@
       "when": 1797987044036,
       "tag": "0057_comunidad_avisos",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1797988820088,
+      "tag": "0058_acudientes_invitaciones",
+      "breakpoints": true
     }
   ]
 }

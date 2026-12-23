@@ -407,6 +407,31 @@ export class MembresiasService {
     this.cache?.invalidarPrefijoLocal(`permiso:${usuarioId}:`);
   }
 
+  /** Quita el vínculo de papá/tutor con todas las fichas de un niño. */
+  async desvincularDeNino(usuarioId: string, personaId: string, tx?: EjecutorDb): Promise<void> {
+    const ejecutor = tx ?? this.db.db;
+    const fichas = await ejecutor
+      .select({ id: jugadores.id, equipoId: jugadores.equipoId })
+      .from(jugadores)
+      .where(eq(jugadores.personaId, personaId));
+
+    if (fichas.length === 0) return;
+
+    await ejecutor.delete(usuariosJugadores).where(
+      and(
+        eq(usuariosJugadores.usuarioId, usuarioId),
+        inArray(
+          usuariosJugadores.jugadorId,
+          fichas.map((f) => f.id),
+        ),
+      ),
+    );
+    this.cache?.invalidarPrefijoLocal(`permiso:${usuarioId}:`);
+    for (const { equipoId } of fichas) {
+      await this.cache?.invalidar(this.clavePermiso(usuarioId, equipoId));
+    }
+  }
+
   /**
    * Jugadores a los que el usuario está vinculado como papá/tutor, para
    * `/mishijos`. Solo los activos: uno dado de baja ya no le da acceso al
