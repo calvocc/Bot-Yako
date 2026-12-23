@@ -63,6 +63,8 @@ export class TorneosModule implements OnModuleInit {
       tipo: 'flujo',
       flujoId: FLUJO_TORNEO_APROBAR,
     });
-    this.tareas?.registrar('torneos_por_aprobar', () => this.publico.recordarPartidosPorAprobar());
+    this.tareas?.registrarUnaVezAlDia('torneos_por_aprobar', () =>
+      this.publico.recordarPartidosPorAprobar(),
+    );
   }
 }

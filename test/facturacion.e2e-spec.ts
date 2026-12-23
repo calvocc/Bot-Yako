@@ -25,6 +25,7 @@ import { IdentidadService } from '../src/identidad/identidad.service';
 import { JugadoresService } from '../src/jugadores/jugadores.service';
 import { NinosService } from '../src/ninos/ninos.service';
 import { OrganizacionModule } from '../src/organizacion.module';
+import { CorridaDiariaService } from '../src/tareas/corrida-diaria.service';
 import { TareasController } from '../src/tareas/tareas.controller';
 import { TareasDiarias } from '../src/tareas/tareas-diarias';
 import { textos as textosEquipos } from '../src/textos/equipos';
@@ -398,8 +399,7 @@ describe('Facturación de Yako (e2e)', () => {
     const controlador = (secreto?: string) =>
       new TareasController(
         { get: () => secreto } as unknown as TypedConfigService,
-        ninos,
-        facturacion,
+        app.get(CorridaDiariaService),
         app.get(TareasDiarias),
       );
 

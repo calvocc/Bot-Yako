@@ -22,6 +22,21 @@ export class TareasDiarias {
     this.tareas.set(nombre, tarea);
   }
 
+  /**
+   * Para una tarea que manda mensajes y no guarda en la base que ya lo hizo:
+   * si salió bien hoy, repetir la corrida (un reintento) no la repite.
+   */
+  registrarUnaVezAlDia(nombre: string, tarea: TareaDiaria): void {
+    let ultimoDia: string | null = null;
+
+    this.registrar(nombre, async (hoy) => {
+      if (ultimoDia === hoy) return 0;
+      const hechos = await tarea(hoy);
+      ultimoDia = hoy;
+      return hechos;
+    });
+  }
+
   /** Para `POST /tareas/cada-hora`: lo que no puede esperar a la tarea diaria. */
   registrarCadaHora(nombre: string, tarea: TareaCadaHora): void {
     this.cadaHora.set(nombre, tarea);

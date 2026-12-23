@@ -39,9 +39,9 @@ export const envSchema = z
       .optional(),
 
     /**
-     * Secreto del endpoint de tareas diarias (`POST /tareas/diarias`: cierre
-     * de mes, recordatorios y solo lectura), que dispara un cron. Sin él el
-     * endpoint no existe (404) y no se factura sola ninguna academia.
+     * Enciende el reloj de tareas en producción (cierre de mes, recordatorios,
+     * solo lectura y avisos) y protege las rutas `/tareas/*` para correrlas a
+     * mano. Sin él no existen (404) y no se factura sola ninguna academia.
      */
     TAREAS_SECRETO: z
       .string()
