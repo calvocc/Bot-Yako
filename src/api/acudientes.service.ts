@@ -1,0 +1,478 @@
+import { randomBytes } from 'node:crypto';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { and, eq, isNull, ne, sql } from 'drizzle-orm';
+import { AuthService, type IntentoCreado } from '../auth/auth.service';
+import { TypedConfigService } from '../config/config.service';
+import { DbService, type EjecutorDb } from '../db/db.service';
+import {
+  academias,
+  acudientesContacto,
+  acudientesInvitaciones,
+  jugadores,
+  personas,
+} from '../db/schema';
+import { MembresiasService } from '../identidad/membresias.service';
+import { generarCodigo } from '../invitaciones/invitaciones.service';
+import {
+  enlaceAcudienteTelegram,
+  estadoInvitacion,
+  type EstadoInvitacion,
+  mensajeInvitacion,
+  nombreDePila,
+  VIGENCIA_ACUDIENTE_DIAS,
+} from './acudiente-invitacion';
+import { normalizarCelular } from './panel';
+import {
+  type AcudienteEntrada,
+  type AcudientePanel,
+  MAX_ACUDIENTES,
+  nombreLimpio,
+  PanelService,
+} from './panel.service';
+
+interface Nino {
+  academiaId: string;
+  personaId: string;
+}
+
+interface Referencia extends Nino {
+  acudienteId: string;
+}
+
+export interface EnlaceAcudiente {
+  acudienteId: string;
+  enlace: string;
+  codigo: string;
+  expiraEn: string;
+  mensaje: string;
+  whatsapp: string;
+  telegram: string;
+}
+
+export type ResultadoCanjeAcudiente =
+  | { estado: 'ok_acudiente'; personaId: string; ninoNombre: string; academiaNombre: string }
+  | { estado: 'ya_vinculado_acudiente'; personaId: string; ninoNombre: string }
+  | { estado: 'no_existe' | 'expirada' | 'agotada' | 'revocada' };
+
+type Llave = { token: string } | { codigo: string };
+
+/**
+ * Acudientes de un niño, de a uno, y el enlace con el que cada uno conecta su
+ * cuenta. Aceptar deja dos vínculos: el de la ficha (`acudientes_contacto`),
+ * que es el que manda en el panel, y el de los equipos (`usuarios_jugadores`),
+ * que es el que usa el bot.
+ */
+@Injectable()
+export class AcudientesService {
+  constructor(
+    private readonly db: DbService,
+    private readonly panel: PanelService,
+    private readonly membresias: MembresiasService,
+    private readonly auth: AuthService,
+    private readonly config: TypedConfigService,
+  ) {}
+
+  async agregar(
+    nino: Nino,
+    entrada: AcudienteEntrada,
+    usuarioId: string,
+  ): Promise<{ acudientes: AcudientePanel[]; invitacion: EnlaceAcudiente | null }> {
+    const datos = this.limpiar(entrada);
+    const { id, activo } = await this.db.db.transaction(async (tx) => {
+      const persona = await this.bloquearNino(tx, nino);
+      const anotados = await tx
+        .select({ celular: acudientesContacto.celular })
+        .from(acudientesContacto)
+        .where(eq(acudientesContacto.personaId, nino.personaId));
+
+      if (anotados.some((a) => a.celular === datos.celular)) {
+        throw new ConflictException('Ese celular ya está anotado para este niño');
+      }
+      if (anotados.length >= MAX_ACUDIENTES) {
+        throw new ConflictException(`Máximo ${MAX_ACUDIENTES} acudientes por niño`);
+      }
+
+      const [fila] = await tx
+        .insert(acudientesContacto)
+        .values({ personaId: nino.personaId, ...datos, anotadoPor: usuarioId })
+        .returning({ id: acudientesContacto.id });
+
+      return { id: fila.id, activo: persona.estado === 'activo' };
+    });
+    const invitacion = activo ? await this.invitar({ ...nino, acudienteId: id }, usuarioId) : null;
+
+    return { acudientes: await this.lista(nino.personaId), invitacion };
+  }
+
+  /**
+   * Quien ya entró conserva su cuenta aunque cambie el celular. Si todavía no
+   * ha entrado y cambia el número, el enlace pudo ir a otra persona: se anula.
+   */
+  async editar(ref: Referencia, entrada: AcudienteEntrada): Promise<AcudientePanel[]> {
+    const datos = this.limpiar(entrada);
+
+    await this.db.db.transaction(async (tx) => {
+      const actual = await this.bloquear(tx, ref);
+      const [repetido] = await tx
+        .select({ id: acudientesContacto.id })
+        .from(acudientesContacto)
+        .where(
+          and(
+            eq(acudientesContacto.personaId, ref.personaId),
+            eq(acudientesContacto.celular, datos.celular),
+            ne(acudientesContacto.id, ref.acudienteId),
+          ),
+        )
+        .limit(1);
+
+      if (repetido) throw new ConflictException('Ese celular ya está anotado para este niño');
+
+      await tx
+        .update(acudientesContacto)
+        .set(datos)
+        .where(eq(acudientesContacto.id, ref.acudienteId));
+
+      if (!actual.usuarioId && actual.celular !== datos.celular) {
+        await this.anular(tx, ref.acudienteId);
+      }
+    });
+
+    return this.lista(ref.personaId);
+  }
+
+  /** Deja de ver al niño de inmediato, en el panel y en el bot. Su cuenta no se toca. */
+  async quitar(ref: Referencia): Promise<void> {
+    await this.db.db.transaction(async (tx) => {
+      const actual = await this.bloquear(tx, ref);
+
+      await tx.delete(acudientesContacto).where(eq(acudientesContacto.id, ref.acudienteId));
+
+      if (actual.usuarioId) {
+        await this.membresias.desvincularDeNino(actual.usuarioId, ref.personaId, tx);
+      }
+    });
+  }
+
+  async invitar(ref: Referencia, usuarioId: string, nuevo = false): Promise<EnlaceAcudiente> {
+    const { acudiente, inv } = await this.db.db.transaction(async (tx) => {
+      const fila = await this.bloquear(tx, ref);
+
+      if (fila.usuarioId) throw new ConflictException('Este acudiente ya entró a Yako');
+      if (fila.estadoNino !== 'activo') {
+        throw new ConflictException('El niño no está activo: reactívalo antes de invitar');
+      }
+
+      const [abierta] = await tx
+        .select()
+        .from(acudientesInvitaciones)
+        .where(this.abiertaDe(ref.acudienteId))
+        .limit(1);
+
+      if (abierta && !nuevo && abierta.expiraEn > new Date()) {
+        return { acudiente: fila, inv: abierta };
+      }
+
+      await this.anular(tx, ref.acudienteId);
+      const [creada] = await tx
+        .insert(acudientesInvitaciones)
+        .values({
+          acudienteId: ref.acudienteId,
+          token: randomBytes(24).toString('base64url'),
+          codigo: await this.codigoLibre(tx),
+          expiraEn: new Date(Date.now() + VIGENCIA_ACUDIENTE_DIAS * 24 * 60 * 60 * 1000),
+          creadoPor: usuarioId,
+        })
+        .returning();
+
+      return { acudiente: fila, inv: creada };
+    });
+    const origen = this.config.get('PANEL_ORIGEN')?.trim().replace(/\/+$/, '') ?? '';
+    const enlace = `${origen}/acudiente/${inv.token}`;
+    const saludo = mensajeInvitacion({
+      acudiente: acudiente.nombre,
+      academia: acudiente.academia,
+      nino: acudiente.nino,
+    });
+    const mensaje = `${saludo} ${enlace}`;
+
+    return {
+      acudienteId: ref.acudienteId,
+      enlace,
+      codigo: inv.codigo,
+      expiraEn: inv.expiraEn.toISOString(),
+      mensaje,
+      whatsapp: `https://wa.me/${acudiente.celular.replace(/\D/g, '')}?text=${encodeURIComponent(mensaje)}`,
+      telegram: `https://t.me/share/url?url=${encodeURIComponent(enlace)}&text=${encodeURIComponent(saludo)}`,
+    };
+  }
+
+  /** Lo que ve quien abre el enlace, sin sesión: solo nombres de pila. */
+  async ver(token: string) {
+    const fila = await this.buscar({ token });
+
+    if (!fila) throw new NotFoundException('Invitación no encontrada');
+
+    const estado = this.estadoDe(fila);
+    // Un enlace que ya no sirve no dice de quién era.
+    if (estado !== 'vigente') return { estado, academia: fila.academia };
+
+    return {
+      estado,
+      academia: fila.academia,
+      acudiente: { nombre: nombreDePila(fila.nombre), parentesco: fila.parentesco },
+      nino: { nombre: nombreDePila(fila.nino) },
+      codigo: fila.inv.codigo,
+      expiraEn: fila.inv.expiraEn.toISOString(),
+    };
+  }
+
+  /** Abre el ingreso de la página que espera; Telegram confirma las dos cosas de un toque. */
+  async abrirIngreso(token: string, dispositivo: string | null): Promise<IntentoCreado> {
+    const fila = await this.buscar({ token });
+
+    if (!fila) throw new NotFoundException('Invitación no encontrada');
+    if (this.estadoDe(fila) !== 'vigente') throw new ConflictException('Este enlace ya no sirve');
+
+    const intento = await this.auth.crearIntento({ canal: 'telegram', dispositivo });
+    const bot = this.config.get('TELEGRAM_BOT_USERNAME');
+
+    return {
+      ...intento,
+      enlace: bot ? enlaceAcudienteTelegram(fila.inv.codigo, intento.codigo, bot) : null,
+    };
+  }
+
+  /** Para preguntar en el bot; `null` si el enlace ya no sirve. */
+  async porConfirmar(codigo: string) {
+    const fila = await this.buscar({ codigo });
+
+    if (!fila || this.estadoDe(fila) !== 'vigente') return null;
+
+    return {
+      academia: fila.academia,
+      nino: nombreDePila(fila.nino),
+      nombre: fila.nombre,
+      parentesco: fila.parentesco,
+    };
+  }
+
+  async aceptar(token: string, usuarioId: string): Promise<{ personaId: string }> {
+    const res = await this.canjear({ token }, usuarioId);
+
+    switch (res.estado) {
+      case 'ok_acudiente':
+      case 'ya_vinculado_acudiente':
+        return { personaId: res.personaId };
+      case 'no_existe':
+        throw new NotFoundException('Invitación no encontrada');
+      case 'agotada':
+        throw new ConflictException('Este enlace ya se usó');
+      default:
+        throw new ConflictException('Este enlace ya no sirve');
+    }
+  }
+
+  async canjear(llave: Llave, usuarioId: string): Promise<ResultadoCanjeAcudiente> {
+    const previa = await this.buscar(llave);
+
+    if (!previa) return { estado: 'no_existe' };
+
+    return this.db.db.transaction(async (tx): Promise<ResultadoCanjeAcudiente> => {
+      // Primero el niño, como en editar y quitar: así no se cruzan los bloqueos.
+      await tx
+        .select({ id: personas.id })
+        .from(personas)
+        .where(eq(personas.id, previa.personaId))
+        .for('update');
+      const fila = await this.buscar(llave, tx);
+
+      if (!fila) return { estado: 'no_existe' };
+
+      const { personaId, academia } = fila;
+      const ninoNombre = nombreDePila(fila.nino);
+      const [suyo] = await tx
+        .select({ id: acudientesContacto.id })
+        .from(acudientesContacto)
+        .where(
+          and(
+            eq(acudientesContacto.personaId, personaId),
+            eq(acudientesContacto.usuarioId, usuarioId),
+          ),
+        )
+        .limit(1);
+
+      // El enlace del otro acudiente sigue sirviendo.
+      if (suyo) return { estado: 'ya_vinculado_acudiente', personaId, ninoNombre };
+
+      const estado = this.estadoDe(fila);
+      if (estado === 'usada') return { estado: 'agotada' };
+      if (estado === 'vencida') return { estado: 'expirada' };
+      if (estado !== 'vigente') return { estado: 'revocada' };
+
+      await tx
+        .update(acudientesInvitaciones)
+        .set({ canjeadaEn: new Date() })
+        .where(eq(acudientesInvitaciones.id, fila.inv.id));
+      await tx
+        .update(acudientesContacto)
+        .set({ usuarioId })
+        .where(eq(acudientesContacto.id, fila.inv.acudienteId));
+
+      const fichas = await tx
+        .select({ id: jugadores.id })
+        .from(jugadores)
+        .where(and(eq(jugadores.personaId, personaId), eq(jugadores.activo, true)));
+      for (const { id } of fichas) await this.membresias.vincularAJugador(usuarioId, id, tx);
+
+      return { estado: 'ok_acudiente', personaId, ninoNombre, academiaNombre: academia };
+    });
+  }
+
+  /** Quien lo abrió dijo que no es esa persona: el enlace deja de servir. */
+  async rechazar(codigo: string): Promise<void> {
+    const ahora = new Date();
+
+    await this.db.db
+      .update(acudientesInvitaciones)
+      .set({ revocadaEn: ahora, rechazadaEn: ahora })
+      .where(
+        and(
+          eq(acudientesInvitaciones.codigo, codigo),
+          isNull(acudientesInvitaciones.canjeadaEn),
+          isNull(acudientesInvitaciones.revocadaEn),
+        ),
+      );
+  }
+
+  private limpiar(entrada: AcudienteEntrada) {
+    const celular = normalizarCelular(entrada.celular);
+
+    if (!celular) throw new BadRequestException(`Celular no válido: ${entrada.celular}`);
+
+    return {
+      nombre: nombreLimpio(entrada.nombre),
+      celular,
+      parentesco: entrada.parentesco?.trim() || null,
+    };
+  }
+
+  private async lista(personaId: string): Promise<AcudientePanel[]> {
+    return (await this.panel.acudientesDe([personaId])).get(personaId) ?? [];
+  }
+
+  private async bloquearNino(tx: EjecutorDb, { academiaId, personaId }: Nino) {
+    const [persona] = await tx
+      .select({ estado: personas.estado, nombre: personas.nombre })
+      .from(personas)
+      .where(
+        and(
+          eq(personas.id, personaId),
+          eq(personas.academiaId, academiaId),
+          ne(personas.estado, 'archivado'),
+        ),
+      )
+      .for('update')
+      .limit(1);
+
+    if (!persona) throw new NotFoundException('Niño no encontrado');
+
+    return persona;
+  }
+
+  private async bloquear(tx: EjecutorDb, ref: Referencia) {
+    const persona = await this.bloquearNino(tx, ref);
+    const [fila] = await tx
+      .select({
+        nombre: acudientesContacto.nombre,
+        celular: acudientesContacto.celular,
+        usuarioId: acudientesContacto.usuarioId,
+        academia: academias.nombre,
+      })
+      .from(acudientesContacto)
+      .innerJoin(academias, eq(academias.id, ref.academiaId))
+      .where(
+        and(
+          eq(acudientesContacto.id, ref.acudienteId),
+          eq(acudientesContacto.personaId, ref.personaId),
+        ),
+      )
+      .limit(1);
+
+    if (!fila) throw new NotFoundException('Acudiente no encontrado');
+
+    return { ...fila, nino: persona.nombre, estadoNino: persona.estado };
+  }
+
+  private abiertaDe(acudienteId: string) {
+    return and(
+      eq(acudientesInvitaciones.acudienteId, acudienteId),
+      isNull(acudientesInvitaciones.canjeadaEn),
+      isNull(acudientesInvitaciones.revocadaEn),
+    );
+  }
+
+  private async anular(tx: EjecutorDb, acudienteId: string): Promise<void> {
+    await tx
+      .update(acudientesInvitaciones)
+      .set({ revocadaEn: new Date() })
+      .where(this.abiertaDe(acudienteId));
+  }
+
+  private async buscar(llave: Llave, tx?: EjecutorDb) {
+    const [fila] = await (tx ?? this.db.db)
+      .select({
+        inv: acudientesInvitaciones,
+        nombre: acudientesContacto.nombre,
+        parentesco: acudientesContacto.parentesco,
+        vinculado: sql<boolean>`${acudientesContacto.usuarioId} is not null`,
+        personaId: personas.id,
+        nino: personas.nombre,
+        estadoNino: personas.estado,
+        academia: academias.nombre,
+      })
+      .from(acudientesInvitaciones)
+      .innerJoin(acudientesContacto, eq(acudientesContacto.id, acudientesInvitaciones.acudienteId))
+      .innerJoin(personas, eq(personas.id, acudientesContacto.personaId))
+      .innerJoin(academias, eq(academias.id, personas.academiaId))
+      .where(
+        'token' in llave
+          ? eq(acudientesInvitaciones.token, llave.token)
+          : eq(acudientesInvitaciones.codigo, llave.codigo),
+      )
+      .limit(1);
+
+    return fila ?? null;
+  }
+
+  private estadoDe(fila: NonNullable<Awaited<ReturnType<typeof this.buscar>>>): EstadoInvitacion {
+    const estado = estadoInvitacion(fila.inv);
+
+    if (estado !== 'vigente') return estado;
+    if (fila.vinculado) return 'usada';
+
+    return fila.estadoNino === 'activo' ? 'vigente' : 'anulada';
+  }
+
+  /** `/unirme` busca el código en todas las invitaciones: no puede repetirse en ninguna. */
+  private async codigoLibre(tx: EjecutorDb): Promise<string> {
+    for (let intento = 0; intento < 10; intento++) {
+      const codigo = generarCodigo();
+      const [{ ocupado }] = (await tx.execute(sql`
+        select exists (
+          select 1 from invitaciones where codigo = ${codigo}
+          union all select 1 from invitaciones_jugador where codigo = ${codigo}
+          union all select 1 from academia_personal_invitaciones where codigo = ${codigo}
+          union all select 1 from acudientes_invitaciones where codigo = ${codigo}
+        ) as ocupado`)) as unknown as { ocupado: boolean }[];
+
+      if (!ocupado) return codigo;
+    }
+
+    throw new Error('No se pudo generar un código de invitación libre');
+  }
+}

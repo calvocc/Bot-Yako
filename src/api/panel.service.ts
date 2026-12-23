@@ -12,6 +12,7 @@ import {
   academiaPersonal,
   academiaPersonalEquipos,
   acudientesContacto,
+  acudientesInvitaciones,
   categorias,
   entrenamientoPresentes,
   entrenamientoRecurrenteDias,
@@ -29,10 +30,12 @@ import { alertasDe, type Alerta } from '../estadisticas/alertas';
 import { AmbitoService } from '../estadisticas/ambito';
 import { temporadaActual } from '../estadisticas/estadisticas.service';
 import type { FilaRendimiento } from '../estadisticas/rendimiento';
+import { MembresiasService } from '../identidad/membresias.service';
 import { JugadoresService } from '../jugadores/jugadores.service';
 import { condicionJugadorVisible } from '../jugadores/visibilidad';
 import { type EstadoNino, NinosService } from '../ninos/ninos.service';
 import { hoyLocal } from '../partidos/fechas';
+import { type InvitacionResumen, resumenInvitacion } from './acudiente-invitacion';
 import { coincide, normalizarCelular, type Pagina, paginar, promedioAsistencia } from './panel';
 
 export interface EquipoPanel {
@@ -61,8 +64,10 @@ export interface AcudientePanel {
   nombre: string;
   celular: string;
   parentesco: string | null;
-  /** Ya entró a Yako con ese número y quedó vinculado. */
+  /** Ya conectó su cuenta de Yako. */
   vinculado: boolean;
+  /** El último enlace para entrar; `null` si no se ha invitado o ya entró. */
+  invitacion: InvitacionResumen | null;
 }
 
 export interface AsistenciaNino {
@@ -169,13 +174,13 @@ export interface AsistenciaEquipo {
   sesiones: SesionAsistencia[];
 }
 
-/** Máximo de acudientes por niño: alcanza para papá, mamá y dos más. */
-export const MAX_ACUDIENTES = 4;
+/** Máximo de acudientes por niño. Quien ya tenía más los conserva, pero no suma otro. */
+export const MAX_ACUDIENTES = 2;
 
 const SESIONES_RECIENTES = 12;
 
 /** El nombre sin espacios sobrantes; vacío es un error (el DTO ya recorta). */
-function nombreLimpio(nombre: string): string {
+export function nombreLimpio(nombre: string): string {
   const limpio = nombre.trim();
 
   if (!limpio) throw new BadRequestException('El nombre no puede estar vacío');
@@ -199,6 +204,7 @@ interface PagosDeNino {
 export class PanelService {
   constructor(
     private readonly db: DbService,
+    private readonly membresias: MembresiasService,
     private readonly ninos: NinosService,
     private readonly cobros: CobrosService,
     private readonly jugadores: JugadoresService,
@@ -339,10 +345,6 @@ export class PanelService {
     lista: AcudienteEntrada[],
     usuarioId: string,
   ): Promise<AcudientePanel[]> {
-    if (lista.length > MAX_ACUDIENTES) {
-      throw new BadRequestException(`Máximo ${MAX_ACUDIENTES} acudientes por niño`);
-    }
-
     const limpios = lista.map((a) => {
       const celular = normalizarCelular(a.celular);
 
@@ -371,17 +373,37 @@ export class PanelService {
 
       if (!persona) throw new NotFoundException('Niño no encontrado');
 
-      await tx.delete(acudientesContacto).where(
-        and(
-          eq(acudientesContacto.personaId, personaId),
-          limpios.length
-            ? notInArray(
-                acudientesContacto.celular,
-                limpios.map((a) => a.celular),
-              )
-            : undefined,
-        ),
+      const anotados = new Set(
+        (
+          await tx
+            .select({ celular: acudientesContacto.celular })
+            .from(acudientesContacto)
+            .where(eq(acudientesContacto.personaId, personaId))
+        ).map((a) => a.celular),
       );
+
+      if (limpios.length > MAX_ACUDIENTES && limpios.some((a) => !anotados.has(a.celular))) {
+        throw new BadRequestException(`Máximo ${MAX_ACUDIENTES} acudientes por niño`);
+      }
+
+      const quitados = await tx
+        .delete(acudientesContacto)
+        .where(
+          and(
+            eq(acudientesContacto.personaId, personaId),
+            limpios.length
+              ? notInArray(
+                  acudientesContacto.celular,
+                  limpios.map((a) => a.celular),
+                )
+              : undefined,
+          ),
+        )
+        .returning({ usuarioId: acudientesContacto.usuarioId });
+
+      for (const { usuarioId: cuenta } of quitados) {
+        if (cuenta) await this.membresias.desvincularDeNino(cuenta, personaId, tx);
+      }
 
       for (const a of limpios) {
         await tx
@@ -1006,7 +1028,7 @@ export class PanelService {
   }
 
   /** Acudientes por niño: de los ids dados o, con `null`, de toda la academia. */
-  private async acudientesDe(
+  async acudientesDe(
     personaIds: string[] | null,
     academiaId?: string,
   ): Promise<Map<string, AcudientePanel[]>> {
@@ -1027,11 +1049,27 @@ export class PanelService {
           : eq(personas.academiaId, academiaId ?? ''),
       )
       .orderBy(asc(acudientesContacto.creadoEn), asc(acudientesContacto.nombre));
+    const sinEntrar = filas.filter((f) => !f.usuarioId).map((f) => f.id);
+    const invitaciones = new Map(
+      sinEntrar.length === 0
+        ? []
+        : (
+            await this.db.db
+              .selectDistinctOn([acudientesInvitaciones.acudienteId])
+              .from(acudientesInvitaciones)
+              .where(inArray(acudientesInvitaciones.acudienteId, sinEntrar))
+              .orderBy(acudientesInvitaciones.acudienteId, desc(acudientesInvitaciones.creadoEn))
+          ).map((i) => [i.acudienteId, resumenInvitacion(i)] as const),
+    );
     const mapa = new Map<string, AcudientePanel[]>();
 
     for (const { personaId, usuarioId, ...a } of filas) {
       const lista = mapa.get(personaId) ?? [];
-      lista.push({ ...a, vinculado: usuarioId !== null });
+      lista.push({
+        ...a,
+        vinculado: usuarioId !== null,
+        invitacion: invitaciones.get(a.id) ?? null,
+      });
       mapa.set(personaId, lista);
     }
 

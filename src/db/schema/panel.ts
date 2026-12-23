@@ -1,5 +1,14 @@
 import { sql } from 'drizzle-orm';
-import { check, index, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import {
+  check,
+  index,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
 import { alcanceComunicadoEnum, caraSesionEnum } from './enums';
 import { usuarios } from './identidad';
 import { academias, categorias, equipos, personas, sedes } from './organizacion';
@@ -28,6 +37,37 @@ export const acudientesContacto = pgTable(
     unique('acudientes_contacto_persona_celular_key').on(t.personaId, t.celular),
     // Para vincular al entrar: "¿este número es acudiente de algún niño?".
     index('idx_acudientes_contacto_celular').on(t.celular),
+  ],
+);
+
+/**
+ * Enlace para que un acudiente anotado conecte su cuenta (`usuario_id` del
+ * contacto). Sirve una vez y vence a los 7 días. Uno solo abierto por
+ * acudiente: sacar otro anula el anterior. `rechazada_en` va con `revocada_en`
+ * cuando quien lo abrió dijo que no era esa persona.
+ */
+export const acudientesInvitaciones = pgTable(
+  'acudientes_invitaciones',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    acudienteId: uuid('acudiente_id')
+      .notNull()
+      .references(() => acudientesContacto.id, { onDelete: 'cascade' }),
+    token: text('token').notNull().unique(),
+    /** `YAKO-XXXXXX`, el mismo formato de los demás códigos de `/unirme`. */
+    codigo: text('codigo').notNull().unique(),
+    expiraEn: timestamp('expira_en', { withTimezone: true }).notNull(),
+    canjeadaEn: timestamp('canjeada_en', { withTimezone: true }),
+    revocadaEn: timestamp('revocada_en', { withTimezone: true }),
+    rechazadaEn: timestamp('rechazada_en', { withTimezone: true }),
+    creadoPor: uuid('creado_por').references(() => usuarios.id, { onDelete: 'set null' }),
+    creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_acudientes_invitaciones_acudiente').on(t.acudienteId, t.creadoEn.desc()),
+    uniqueIndex('uq_acudientes_invitaciones_abierta')
+      .on(t.acudienteId)
+      .where(sql`canjeada_en is null and revocada_en is null`),
   ],
 );
 

@@ -57,6 +57,9 @@ import {
 import { FamiliarGuard } from './familiar.guard';
 import { FamiliaresInvitadosService } from './familiares-invitados.service';
 import { FotosController } from './fotos.controller';
+import { AcudientePublicoController } from './acudiente-publico.controller';
+import { AcudientesService } from './acudientes.service';
+import { InvitacionAcudienteFlujo } from './invitacion-acudiente.flujo';
 import { IaAcademiaController } from './ia.controller';
 import { FLUJO_INVITADO, InvitadoFlujo } from './invitado.flujo';
 import { InsigniasController } from './insignias.controller';
@@ -139,6 +142,7 @@ import { YoController } from './yo.controller';
     OrganizadoresController,
     PersonalController,
     PersonalPublicoController,
+    AcudientePublicoController,
     PagosPersonalController,
     PrivacidadController,
     ComunidadPartidosFotosController,
@@ -154,6 +158,8 @@ import { YoController } from './yo.controller';
     PasskeysService,
     AutorizarIngresoFlujo,
     PanelService,
+    AcudientesService,
+    InvitacionAcudienteFlujo,
     PartidosPanelService,
     ComunicadosService,
     InvitadosService,
@@ -176,6 +182,8 @@ export class ApiModule implements OnModuleInit {
     private readonly router: Router,
     private readonly invitadoFlujo: InvitadoFlujo,
     private readonly autorizarIngresoFlujo: AutorizarIngresoFlujo,
+    private readonly invitacionAcudienteFlujo: InvitacionAcudienteFlujo,
+    private readonly acudientes: AcudientesService,
     private readonly acceso: AccesoService,
     private readonly familia: FamiliaService,
     private readonly membresias: MembresiasService,
@@ -204,12 +212,18 @@ export class ApiModule implements OnModuleInit {
 
     this.registro.registrar(this.invitadoFlujo.construir());
     this.registro.registrar(this.autorizarIngresoFlujo.construir());
+    this.registro.registrar(this.invitacionAcudienteFlujo.construir());
     this.router.registrarComando('invitado', { tipo: 'flujo', flujoId: FLUJO_INVITADO });
 
     // Gancho de incorporación de personal vía código `/unirme YAKO-XXXXXX`
     this.invitaciones.registrarCanjePersonal((codigo, usuarioId) =>
       this.personal.canjearPorCodigo(codigo, usuarioId),
     );
+
+    this.invitaciones.registrarCanjeAcudiente(async (codigo, usuarioId) => {
+      const res = await this.acudientes.canjear({ codigo }, usuarioId);
+      return res.estado === 'no_existe' ? null : res;
+    });
 
     // Ganchos de Fase 4C (academia invitada): API, bot, crons de cobros/encuestas y cuota IA.
     this.acceso.registrarValidadorInvitada((academiaId, ambito, equipoIds) =>

@@ -39,6 +39,16 @@ export interface DocumentoOpenApi {
   >;
 }
 
+const ACUDIENTE = {
+  type: 'object',
+  required: ['nombre', 'celular'],
+  properties: {
+    nombre: { type: 'string', minLength: 1, maxLength: 80 },
+    celular: { type: 'string', minLength: 7, maxLength: 25 },
+    parentesco: { type: ['string', 'null'], maxLength: 40 },
+  },
+};
+
 const SEGURIDAD_SESION: Array<Record<string, string[]>> = [{ bearerAuth: [] }, { cookieAuth: [] }];
 
 const paramUuid = (name: string) => ({
@@ -685,6 +695,78 @@ export function documentoOpenApi(): DocumentoOpenApi {
             },
           }),
           responses: { '200': { description: 'Acudientes guardados' } },
+        },
+        post: {
+          summary: 'Anota un acudiente (máximo 2 por niño) y saca su enlace para entrar',
+          tags: ['Niños'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('personaId')],
+          requestBody: jsonBody(ACUDIENTE),
+          responses: {
+            '201': { description: 'Lista de acudientes y enlace; sin enlace si no está activo' },
+            '409': { description: 'Ya hay 2 o el celular está repetido' },
+          },
+        },
+      },
+      '/academias/{academiaId}/ninos/{personaId}/acudientes/{acudienteId}': {
+        patch: {
+          summary: 'Cambia los datos de un acudiente; si ya entró, conserva su cuenta',
+          tags: ['Niños'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('personaId'), paramUuid('acudienteId')],
+          requestBody: jsonBody(ACUDIENTE),
+          responses: { '200': { description: 'Lista de acudientes' } },
+        },
+        delete: {
+          summary: 'Quita un acudiente: deja de ver al niño de inmediato',
+          tags: ['Niños'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('personaId'), paramUuid('acudienteId')],
+          responses: { '204': { description: 'Quitado' } },
+        },
+      },
+      '/academias/{academiaId}/ninos/{personaId}/acudientes/{acudienteId}/invitacion': {
+        post: {
+          summary: 'El enlace vigente del acudiente (7 días, un uso), o uno nuevo',
+          tags: ['Niños'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('personaId'), paramUuid('acudienteId')],
+          requestBody: jsonBody({ type: 'object', properties: { nuevo: { type: 'boolean' } } }),
+          responses: {
+            '200': { description: 'Enlace, mensaje y botones de WhatsApp y Telegram' },
+            '409': { description: 'Ya entró o el niño no está activo' },
+          },
+        },
+      },
+      '/acudiente-invitaciones/{token}': {
+        get: {
+          summary: 'Vista pública sin login del enlace de un acudiente',
+          tags: ['Familia'],
+          parameters: [
+            { name: 'token', in: 'path' as const, required: true, schema: { type: 'string' } },
+          ],
+          responses: { '200': { description: 'Estado; si sirve, nombres de pila y código' } },
+        },
+      },
+      '/acudiente-invitaciones/{token}/ingreso': {
+        post: {
+          summary: 'Abre el ingreso con Telegram; sigue con /auth/intento/{intentoId}',
+          tags: ['Familia'],
+          parameters: [
+            { name: 'token', in: 'path' as const, required: true, schema: { type: 'string' } },
+          ],
+          responses: { '201': { description: 'Intento con el enlace al bot' } },
+        },
+      },
+      '/acudiente-invitaciones/{token}/aceptar': {
+        post: {
+          summary: 'Suma el niño a la cuenta que ya tiene sesión',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          parameters: [
+            { name: 'token', in: 'path' as const, required: true, schema: { type: 'string' } },
+          ],
+          responses: { '200': { description: 'Conectado' } },
         },
       },
       '/academias/{academiaId}/cartera': {
