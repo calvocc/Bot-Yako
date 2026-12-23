@@ -1,7 +1,7 @@
 # Yako — Módulo Comunidad (red social de la academia)
 
 > Primera versión: diciembre de 2026. **Ajustada el 22 de diciembre de 2026** contra lo que Yako ya tiene construido, con las decisiones del usuario (sección 15).
-> Estado: entregas 1 y 2 en producción. Las demás, planeadas. Las entregas están en la sección 12 y en [`yako-saas-plan.md`](yako-saas-plan.md), sección 3n.
+> Estado (23 de diciembre de 2026): entregas 1 a 4 en producción. Falta la 5, planeada. Las entregas están en la sección 12 y en [`yako-saas-plan.md`](yako-saas-plan.md), sección 3n.
 > Relacionado con: [`yako-saas-producto.md`](yako-saas-producto.md) y `yako-ia-vision.md` (este último no está en el repositorio).
 
 ---
@@ -235,7 +235,7 @@ Suscripción mensual que el invitado paga **directamente a Yako**. Sería un ing
 - **Reacciones:** un resumen diario, no una por una.
 - **Por dónde:** en el panel, y por Telegram para quien lo tenga vinculado. Por WhatsApp cuando esté conectado.
 
-**Cómo quedó en la API** (entrega 4, migración `0057_comunidad_avisos`; `src/api/avisos.service.ts`)
+**Cómo quedó** (entrega 4, migración `0057_comunidad_avisos`; `src/api/avisos.service.ts`)
 
 - El aviso no guarda su texto: se arma al leerlo con los permisos de ese momento. Con el muro apagado solo llega lo del propio hijo, y sin nombres de quién reaccionó.
 - **A quién:** a los acudientes, y al niño que entra con su propio acceso (solo en Yako y sin decirle quién reaccionó). Los familiares invitados no reciben avisos por ahora.
