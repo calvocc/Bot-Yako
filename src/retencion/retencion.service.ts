@@ -1,6 +1,7 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { and, asc, desc, eq, gte, inArray, lt, lte, notInArray } from 'drizzle-orm';
 import { CobrosService } from '../cobros/cobros.service';
+import { EventosDominio } from '../core/eventos-dominio/eventos-dominio.service';
 import { DbService } from '../db/db.service';
 import {
   academias,
@@ -29,10 +30,8 @@ import {
 import type { SenalGuardada } from '../db/schema/retencion';
 import { AmbitoService } from '../estadisticas/ambito';
 import { temporadaActual } from '../estadisticas/estadisticas.service';
-import { NotificadorService } from '../facturacion/notificador.service';
 import { condicionJugadorVisible } from '../jugadores/visibilidad';
 import { hoyLocal } from '../partidos/fechas';
-import { textosRetencion } from '../textos/retencion';
 import {
   debeAvisarDirector,
   detectarAlertasEstructuralesEquipo,
@@ -197,7 +196,7 @@ export class RetencionService {
     private readonly db: DbService,
     private readonly ambitos: AmbitoService,
     private readonly cobros: CobrosService,
-    private readonly notificador: NotificadorService,
+    @Optional() private readonly eventosDominio?: EventosDominio,
   ) {}
 
   async obtenerConfiguracion(academiaId: string): Promise<ConfiguracionRetencionVista> {
@@ -344,7 +343,6 @@ export class RetencionService {
 
     const personaIds = personasActivas.map((p) => p.id);
     const equipoIds = equiposFilas.map((e) => e.id);
-    const nombrePersona = new Map(personasActivas.map((p) => [p.id, p.nombre]));
     const equipoInfo = new Map(equiposFilas.map((e) => [e.id, e]));
 
     // Carga en bloque de todas las señales reales de los niños activos.
@@ -956,36 +954,15 @@ export class RetencionService {
         });
 
         if (avisar && evaluacion.causaPrincipal && evaluacion.accionSugerida) {
-          const hijosNombres = unidad.personaIds
-            .map((id) => nombrePersona.get(id))
-            .filter((n): n is string => Boolean(n));
-          const equiposNombres = equipoIdsArr
-            .map((id) => equipoInfo.get(id)?.nombre)
-            .filter((n): n is string => Boolean(n));
-
-          const texto = textosRetencion.avisoDirectorRojo({
-            academiaNombre: academia.nombre,
-            familiaNombre: unidad.acudienteNombre ?? hijosNombres[0] ?? 'Familia',
-            hijos: hijosNombres,
-            equipos: equiposNombres,
-            score: evaluacion.score,
-            tendencia: evaluacion.tendencia,
-            causaPrincipal: evaluacion.causaPrincipal,
-            accionSugerida: evaluacion.accionSugerida,
-          });
-
-          const enviados = await this.notificador.avisarAdmins(academiaId, texto);
-          if (enviados > 0) {
-            avisosEnviados += 1;
-            await this.db.db
-              .update(semaforoFamilia)
-              .set({
-                ultimoAvisoEn: ahora,
-                ultimoAvisoScore: evaluacion.score,
-                ultimoAvisoColor: evaluacion.color,
-              })
-              .where(eq(semaforoFamilia.id, guardado.id));
-          }
+          avisosEnviados += 1;
+          await this.db.db
+            .update(semaforoFamilia)
+            .set({
+              ultimoAvisoEn: ahora,
+              ultimoAvisoScore: evaluacion.score,
+              ultimoAvisoColor: evaluacion.color,
+            })
+            .where(eq(semaforoFamilia.id, guardado.id));
         }
       }
     }
@@ -1001,6 +978,8 @@ export class RetencionService {
           ),
         );
     }
+
+    if (avisosEnviados > 0) await this.eventosDominio?.emitirNovedadStaff({ academiaId });
 
     return {
       familiasEvaluadas: unidades.length,

@@ -31,6 +31,7 @@ import type { AccesoAcademia } from '../api/acceso.service';
 import type { TipoReaccion } from '../api/dto';
 import type { SesionActiva } from '../api/sesiones.service';
 import { TypedConfigService } from '../config/config.service';
+import { EventosDominio } from '../core/eventos-dominio/eventos-dominio.service';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import {
   academiaPersonal,
@@ -308,6 +309,7 @@ export class ComunidadFotosService {
     @Optional() private readonly r2?: R2Service,
     @Optional() private readonly notificador?: NotificadorService,
     @Optional() private readonly config?: TypedConfigService,
+    @Optional() private readonly eventosDominio?: EventosDominio,
   ) {}
 
   private diasEvidencia(): number {
@@ -1515,7 +1517,8 @@ export class ComunidadFotosService {
       return { denunciaId: denuncia.id, fotoEstado: 'en_revision' as EstadoFoto, esCasoGrave };
     });
 
-    if (this.notificador) {
+    await this.eventosDominio?.emitirNovedadStaff({ academiaId: foto.academiaId });
+    if (this.notificador && esCasoGrave) {
       const [autor] = await this.db.db
         .select({ nombre: usuarios.nombre })
         .from(usuarios)
@@ -1524,38 +1527,17 @@ export class ComunidadFotosService {
       const autorNombre = autor?.nombre ?? 'Usuario';
       const motivoTxt = ETIQUETA_MOTIVO_DENUNCIA[entrada.motivo];
 
-      if (esCasoGrave) {
-        this.notificarSeguro(
-          this.notificador.avisarEquipoYako(
-            `🚨 REPORTE GRAVE EN COMUNIDAD (denuncia ${resultado.denunciaId})\n` +
-              `Academia: ${foto.academiaId} · Equipo: ${foto.partido.equipoNombre} vs ${foto.partido.rival}\n` +
-              `Foto ID: ${foto.id} (oculta en revisión)\n` +
-              `Subida por: ${autorNombre} (${foto.subidaPor})\n` +
-              `Motivo: ${motivoTxt}${entrada.detalle ? ` — ${entrada.detalle}` : ''}\n` +
-              `Requiere revisión urgente para confirmar bloqueo de cuenta y reporte a autoridades.`,
-          ),
-          'reporte grave a Yako',
-        );
-        this.notificarSeguro(
-          this.notificador.avisarAdmins(
-            foto.academiaId,
-            `🚨 Se reportó un caso grave en una foto del partido vs ${foto.partido.rival} (${foto.partido.equipoNombre}). ` +
-              `La foto ya fue ocultada para todos y se notificó al equipo de Yako para revisión inmediata.`,
-          ),
-          'reporte grave a admins',
-        );
-      } else {
-        this.notificarSeguro(
-          this.notificador.avisarAdmins(
-            foto.academiaId,
-            `🚩 Nueva denuncia de foto en ${foto.partido.equipoNombre} (vs ${foto.partido.rival}).\n` +
-              `Subida por: ${autorNombre}\n` +
-              `Motivo: ${motivoTxt}${entrada.detalle ? ` — ${entrada.detalle}` : ''}\n` +
-              `La foto ya quedó oculta para todos mientras la revisas en el panel.`,
-          ),
-          'denuncia a admins',
-        );
-      }
+      this.notificarSeguro(
+        this.notificador.avisarEquipoYako(
+          `🚨 REPORTE GRAVE EN COMUNIDAD (denuncia ${resultado.denunciaId})\n` +
+            `Academia: ${foto.academiaId} · Equipo: ${foto.partido.equipoNombre} vs ${foto.partido.rival}\n` +
+            `Foto ID: ${foto.id} (oculta en revisión)\n` +
+            `Subida por: ${autorNombre} (${foto.subidaPor})\n` +
+            `Motivo: ${motivoTxt}${entrada.detalle ? ` — ${entrada.detalle}` : ''}\n` +
+            `Requiere revisión urgente para confirmar bloqueo de cuenta y reporte a autoridades.`,
+        ),
+        'reporte grave a Yako',
+      );
     }
 
     return resultado;

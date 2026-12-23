@@ -4,16 +4,18 @@ import {
   check,
   date,
   index,
+  jsonb,
   pgTable,
+  primaryKey,
   smallint,
   text,
   timestamp,
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { tipoAvisoEnum } from './enums';
+import { tipoAvisoEnum, tipoAvisoStaffEnum } from './enums';
 import { usuarios } from './identidad';
-import { equipos, personas } from './organizacion';
+import { academias, equipos, personas } from './organizacion';
 import { partidos } from './partidos';
 
 /**
@@ -95,3 +97,77 @@ export const avisosPreferencias = pgTable('avisos_preferencias', {
   telegramDia: boolean('telegram_dia').notNull().default(true),
   actualizadoEn: timestamp('actualizado_en', { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** Las cuentas de la semana, congeladas el lunes: son totales, sin nombres. */
+export interface DatosCartera {
+  entro: number;
+  atrasados: number;
+}
+
+/**
+ * Los avisos del personal de una academia: uno por persona y novedad. Tampoco
+ * guardan su texto, y al leerlos se vuelven a mirar los permisos y los equipos
+ * de esa persona. `referencia` dice de qué trata (el partido, la foto, el día…).
+ */
+export const avisosStaff = pgTable(
+  'avisos_staff',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    academiaId: uuid('academia_id')
+      .notNull()
+      .references(() => academias.id, { onDelete: 'cascade' }),
+    usuarioId: uuid('usuario_id')
+      .notNull()
+      .references(() => usuarios.id, { onDelete: 'cascade' }),
+    tipo: tipoAvisoStaffEnum('tipo').notNull(),
+    referencia: text('referencia').notNull(),
+    /** Nulo cuando no es de un solo equipo. */
+    equipoId: uuid('equipo_id').references(() => equipos.id, { onDelete: 'cascade' }),
+    /** El día de la novedad en Colombia. */
+    fecha: date('fecha').notNull(),
+    /** Solo en `cartera`. */
+    datos: jsonb('datos').$type<DatosCartera>(),
+    /** Sale por Telegram a cualquier hora: la foto denunciada por un caso grave. */
+    urgente: boolean('urgente').notNull().default(false),
+    creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
+    vistoEn: timestamp('visto_en', { withTimezone: true }),
+    /** Cuándo toca escribirle por Telegram; `null` = nada por mandar. */
+    enviarDesde: timestamp('enviar_desde', { withTimezone: true }),
+    intentos: smallint('intentos').notNull().default(0),
+    enviadoEn: timestamp('enviado_en', { withTimezone: true }),
+    mensajeId: text('mensaje_id'),
+    textoHash: text('texto_hash'),
+  },
+  (t) => [
+    // Volver a buscar novedades nunca repite un aviso.
+    uniqueIndex('uq_avisos_staff_novedad').on(t.usuarioId, t.academiaId, t.tipo, t.referencia),
+    index('idx_avisos_staff_usuario').on(t.usuarioId, t.academiaId, t.creadoEn.desc()),
+    index('idx_avisos_staff_academia').on(t.academiaId),
+    index('idx_avisos_staff_equipo').on(t.equipoId),
+    index('idx_avisos_staff_por_enviar')
+      .on(t.enviarDesde)
+      .where(sql`${t.enviarDesde} is not null`),
+  ],
+);
+
+/** Lo que cada persona apagó por Telegram en cada academia; sin fila, nada. */
+export const avisosStaffPreferencias = pgTable(
+  'avisos_staff_preferencias',
+  {
+    usuarioId: uuid('usuario_id')
+      .notNull()
+      .references(() => usuarios.id, { onDelete: 'cascade' }),
+    academiaId: uuid('academia_id')
+      .notNull()
+      .references(() => academias.id, { onDelete: 'cascade' }),
+    apagados: text('apagados')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    actualizadoEn: timestamp('actualizado_en', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.usuarioId, t.academiaId] }),
+    index('idx_avisos_staff_preferencias_academia').on(t.academiaId),
+  ],
+);

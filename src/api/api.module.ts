@@ -35,7 +35,12 @@ import { AcademiaController } from './academia.controller';
 import { AccesoService } from './acceso.service';
 import { AccesosJugadorService } from './accesos-jugador.service';
 import { AutenticadoGuard } from './autenticado.guard';
-import { AvisosFamiliaController, AvisosJugadorController } from './avisos.controller';
+import {
+  AvisosFamiliaController,
+  AvisosJugadorController,
+  AvisosStaffController,
+} from './avisos.controller';
+import { AvisosStaffService } from './avisos-staff.service';
 import { AvisosService } from './avisos.service';
 import { CobrosApiController } from './cobros.controller';
 import {
@@ -132,6 +137,7 @@ import { YoController } from './yo.controller';
     MuroJugadorController,
     AvisosFamiliaController,
     AvisosJugadorController,
+    AvisosStaffController,
     FamiliaresFamiliaController,
     FamiliaresAcademiaController,
     FamiliarAuthController,
@@ -171,6 +177,7 @@ import { YoController } from './yo.controller';
     JugadorGuard,
     MuroService,
     AvisosService,
+    AvisosStaffService,
     FamiliaresInvitadosService,
     FamiliarGuard,
   ],
@@ -196,6 +203,7 @@ export class ApiModule implements OnModuleInit {
     private readonly invitaciones: InvitacionesService,
     private readonly personal: PersonalService,
     private readonly avisos: AvisosService,
+    private readonly avisosStaff: AvisosStaffService,
     private readonly tareas: TareasDiarias,
     private readonly eventosDominio: EventosDominio,
   ) {}
@@ -204,7 +212,18 @@ export class ApiModule implements OnModuleInit {
     // Después de `ComunidadModule`: al avisar, los niveles, las insignias y las
     // publicaciones del partido ya están guardados.
     this.eventosDominio.alCerrarPartido((ev) => this.avisos.alCerrarPartido(ev.partidoId));
+    this.eventosDominio.alCerrarPartido((ev) =>
+      this.avisosStaff.alCerrarPartido(ev.partidoId, ev.equipoId),
+    );
+    this.eventosDominio.alHaberNovedadStaff((ev) => this.avisosStaff.alHaberNovedad(ev));
     this.tareas.registrar('avisos_vencidos', () => this.avisos.borrarVencidos());
+    this.tareas.registrar('avisos_staff_vencidos', () => this.avisosStaff.borrarVencidos());
+    this.tareas.registrarCadaHora('avisos_staff', (ahora) =>
+      this.avisosStaff.buscarNovedades(ahora),
+    );
+    this.tareas.registrarCadaHora('avisos_staff_por_telegram', (ahora) =>
+      this.avisosStaff.enviarPendientes(ahora),
+    );
     this.tareas.registrarCadaHora('avisos_del_dia', (ahora) => this.avisos.crearDelDia(ahora));
     this.tareas.registrarCadaHora('avisos_por_telegram', (ahora) =>
       this.avisos.enviarPendientes(ahora),

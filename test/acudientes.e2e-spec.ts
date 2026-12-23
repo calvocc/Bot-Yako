@@ -64,8 +64,14 @@ describe('invitación a un acudiente (e2e)', () => {
   const rutaDe = (nino: string) => `/academias/${academiaId}/ninos/${nino}/acudientes`;
   const tokenDe = (inv: EnlaceAcudiente) => inv.enlace.split('/').at(-1)!;
   const decir = (texto: string, c: typeof ADMIN) => procesador.procesar(textoDePrueba(texto, c));
+  /** Lo último en ese chat: el aviso a la directora puede salir en cualquier momento. */
+  const ultimoEn = (c: typeof ADMIN) => {
+    const envio = adaptador.enviados.filter((e) => e.destino.chatId === c.chatId).at(-1);
+    if (!envio) throw new Error(`${c.nombre} no tiene mensajes`);
+    return envio.respuesta;
+  };
   const tocar = (texto: string, c: typeof ADMIN) => {
-    const boton = adaptador.ultimosBotones.find((b) => b.texto.includes(texto));
+    const boton = (ultimoEn(c).botones ?? []).find((b) => b.texto.includes(texto));
     if (!boton) throw new Error(`No hay botón «${texto}»`);
     return procesador.procesar(seleccionDePrueba(boton.id, c));
   };
@@ -203,16 +209,16 @@ describe('invitación a un acudiente (e2e)', () => {
     const { intentoId, secreto, enlace } = await ingreso(invitacion);
     expect(enlace).toMatch(/^https:\/\/t\.me\/YakoPruebaBot\?start=acu_[A-Z0-9]{6}_[A-Z0-9]{8}$/);
     await abrir(enlace, DIANA);
-    expect(adaptador.ultimoTexto).toContain('¿Eres Diana Herrera?');
-    expect(adaptador.ultimoTexto).toContain('Chrome en Android');
+    expect(ultimoEn(DIANA).texto).toContain('¿Eres Diana Herrera?');
+    expect(ultimoEn(DIANA).texto).toContain('Chrome en Android');
 
     // Abrir el enlace no conecta nada.
     const antes = await api('get', `/auth/intento/${intentoId}`).set(HEADER_AUTH_SECRETO, secreto);
     expect(antes.body).toMatchObject({ estado: 'pendiente' });
 
     await tocar('Sí, soy Diana', DIANA);
-    expect(adaptador.ultimoTexto).toContain('Ya puedes seguir a Tomás');
-    expect(adaptador.ultimosBotones[0]?.url).toBe('https://panel.prueba/familia');
+    expect(ultimoEn(DIANA).texto).toContain('Ya puedes seguir a Tomás');
+    expect(ultimoEn(DIANA).botones?.[0]?.url).toBe('https://panel.prueba/familia');
 
     const canje = await api('post', `/auth/intento/${intentoId}/canjear`)
       .send({ secreto })
@@ -276,9 +282,9 @@ describe('invitación a un acudiente (e2e)', () => {
 
     // El enlace de Carlos en el teléfono de Diana: no se gasta.
     await decir(`/unirme ${deCarlos.invitacion.codigo}`, DIANA);
-    expect(adaptador.ultimoTexto).toContain('Ya sigues a Tomás');
+    expect(ultimoEn(DIANA).texto).toContain('Ya sigues a Tomás');
     await decir(`/unirme ${deCarlos.invitacion.codigo}`, CARLOS);
-    expect(adaptador.ultimoTexto).toContain('Ya puedes seguir a Tomás');
+    expect(ultimoEn(CARLOS).texto).toContain('Ya puedes seguir a Tomás');
 
     // Quitar a uno no toca al otro ni a su otro hijo.
     await api('delete', `${rutaDe(tomas)}/${deTomas.acudientes[0].id}`, tokenAdmin).expect(204);
@@ -293,13 +299,13 @@ describe('invitación a un acudiente (e2e)', () => {
     const { intentoId, secreto, enlace } = await ingreso(invitacion);
     await abrir(enlace, OTRO);
     await tocar('No soy yo', OTRO);
-    expect(adaptador.ultimoTexto).toContain('no quedaste con acceso');
+    expect(ultimoEn(OTRO).texto).toContain('no quedaste con acceso');
 
     const estado = await api('get', `/auth/intento/${intentoId}`).set(HEADER_AUTH_SECRETO, secreto);
     expect(estado.body).toMatchObject({ estado: 'rechazado' });
     await api('post', `/acudiente-invitaciones/${tokenDe(invitacion)}/ingreso`).expect(409);
     await abrir(enlace, DIANA);
-    expect(adaptador.ultimoTexto).toContain('ya no sirve');
+    expect(ultimoEn(DIANA).texto).toContain('ya no sirve');
 
     const ficha = await api('get', `/academias/${academiaId}/ninos/${tomas}`, tokenAdmin);
     expect(

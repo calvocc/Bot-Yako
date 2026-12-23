@@ -28,10 +28,6 @@ describe('facturacion', () => {
     expect(textos.comoPagar('Bancolombia 123')).toContain('Bancolombia 123');
   });
 
-  it('el recordatorio del día del vencimiento dice "hoy"', () => {
-    expect(textos.recordatorio('Academia', 5000, '2027-04-05', 0)).toContain('Hoy vence');
-  });
-
   it('el bloqueo aclara que se puede seguir consultando', () => {
     expect(textos.bloqueado()).toContain('consultar');
   });

@@ -5,6 +5,7 @@ import request from 'supertest';
 import type { App } from 'supertest/types';
 import { AcademiasService } from '../src/academias/academias.service';
 import { ApiModule } from '../src/api/api.module';
+import type { AvisoStaffVista } from '../src/api/avisos-staff.service';
 import { SesionesService } from '../src/api/sesiones.service';
 import { CobrosModule } from '../src/cobros.module';
 import { ConfigModule } from '../src/config/config.module';
@@ -91,6 +92,12 @@ describe('Campeonatos: calendario (e2e)', () => {
       .set('Authorization', `Bearer ${token}`)
       .send(cuerpo);
   const b = (r: { body: unknown }): Cuerpo => r.body as Cuerpo;
+  const avisosDe = async (deAcademia: string, token: string) =>
+    (
+      (await get(`/academias/${deAcademia}/avisos`, token).expect(200)).body as {
+        avisos: AvisoStaffVista[];
+      }
+    ).avisos;
   const cal = (r: { body: unknown }): CalendarioR => r.body as CalendarioR;
   const nuevoUsuario = async (nombre: string): Promise<string> => {
     const [u] = await db.db.insert(usuarios).values({ nombre }).returning({ id: usuarios.id });
@@ -387,6 +394,19 @@ describe('Campeonatos: calendario (e2e)', () => {
     expect(bot.texto).toContain('Tabla · Fecha');
     expect(bot.texto).toContain('Unidad Norte, Cancha');
 
+    // El personal de cada equipo lo ve en sus avisos; quien publicó, no.
+    const salio = (await avisosDe(halconesId, tokenHalcones)).filter(
+      (a) => a.tipo === 'torneo_calendario',
+    );
+    expect(salio).toHaveLength(2);
+    expect(salio[0].titulo).toBe('Salió el calendario de CAL Copa Sabatina');
+    expect(salio.map((a) => a.texto)).toContainEqual(
+      expect.stringMatching(
+        /^Halcones 2015: 4 partidos\. El primero es contra .+, el sábado .+\.$/,
+      ),
+    );
+    expect(await avisosDe(academiaId, tokenAdmin)).toEqual([]);
+
     // Regenerar después de publicar: 409.
     await enviar('post', `/torneos/${torneoId}/calendario/generar`, tokenAdmin).expect(409);
   });
@@ -402,6 +422,18 @@ describe('Campeonatos: calendario (e2e)', () => {
     }).expect(200);
     const [movida] = await db.db.select().from(partidos).where(eq(partidos.id, fila.id));
     expect(movida.fecha).toBe('2027-04-03');
+    const cambios = async () =>
+      (await avisosDe(halconesId, tokenHalcones)).filter((a) => a.tipo === 'torneo_cambio');
+    expect(await cambios()).toContainEqual(
+      expect.objectContaining({
+        nuevo: true,
+        texto: expect.stringMatching(
+          /: ahora es el sábado 3 de abril a las 11:00 a\. m\., en Unidad Norte, Cancha/,
+        ) as string,
+        destino: expect.objectContaining({ equipoId: equipoA, partidoId: fila.id }) as object,
+      }),
+    );
+    const cuantos = (await cambios()).length;
 
     // Sin programar: la fila pendiente se borra.
     await enviar('patch', `/torneos/${torneoId}/partidos/${tp.id}`, tokenAdmin, {
@@ -410,6 +442,14 @@ describe('Campeonatos: calendario (e2e)', () => {
       canchaId: null,
     }).expect(200);
     expect(await db.db.select().from(partidos).where(eq(partidos.id, fila.id))).toHaveLength(0);
+    // El equipo se entera de que quedó sin fecha.
+    expect(await cambios()).toContainEqual(
+      expect.objectContaining({
+        nuevo: true,
+        texto: expect.stringContaining('ahora no tiene fecha todavía') as string,
+        destino: expect.objectContaining({ equipoId: equipoA, partidoId: null }) as object,
+      }),
+    );
     // Y vuelve al reprogramarlo.
     await enviar('patch', `/torneos/${torneoId}/partidos/${tp.id}`, tokenAdmin, {
       fecha: '2027-04-03',
@@ -417,6 +457,8 @@ describe('Campeonatos: calendario (e2e)', () => {
       canchaId: tp.cancha?.id,
     }).expect(200);
     expect(await filasDe(equipoA)).toHaveLength(4);
+    // Moverlo otra vez no acumula avisos del mismo partido.
+    expect(await cambios()).toHaveLength(cuantos);
 
     // Si la fila de un equipo ya pasó a en_progreso, no deja mover el partido (409).
     const [recreada] = await db.db

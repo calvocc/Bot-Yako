@@ -302,3 +302,23 @@ export const motivoDenunciaFotoEnum = pgEnum('motivo_denuncia_foto', [
 
 /** Avisos de Comunidad: el partido que terminó, y las fotos y reacciones del día. */
 export const tipoAvisoEnum = pgEnum('tipo_aviso', ['partido', 'fotos', 'reacciones']);
+
+/** Avisos del personal de una academia (campana del panel y Telegram). */
+export const tipoAvisoStaffEnum = pgEnum('tipo_aviso_staff', [
+  'denuncia',
+  'partido_abierto',
+  'familias_rojo',
+  'solicitud_datos',
+  'invitacion',
+  'partido',
+  'dia',
+  'torneo_calendario',
+  'torneo_cambio',
+  'torneo_resultado',
+  'acudiente',
+  'personal',
+  'cartera',
+  'factura',
+  'solo_lectura',
+  'pago',
+]);

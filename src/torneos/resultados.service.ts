@@ -10,6 +10,7 @@ import {
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { TypedConfigService } from '../config/config.service';
 import type { EventoPartidoCerrado } from '../core/eventos-dominio/eventos-dominio.service';
+import { EventosDominio } from '../core/eventos-dominio/eventos-dominio.service';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import {
   eventos,
@@ -94,6 +95,7 @@ export class ResultadosService {
     private readonly llaves: LlavesService,
     @Optional() private readonly notificador?: NotificadorService,
     @Optional() private readonly config?: TypedConfigService,
+    @Optional() private readonly eventosDominio?: EventosDominio,
   ) {}
 
   // ---------- Escucha de cierre de partido (EventosDominio) ----------
@@ -618,6 +620,8 @@ export class ResultadosService {
         ? `${resultado.respuesta.penalesLocal}–${resultado.respuesta.penalesVisitante}`
         : null;
     await this.avisarResultadoAprobado(
+      usuarioId,
+      partidoId,
       contexto.torneoId,
       resultado.localId,
       resultado.visitanteId,
@@ -706,6 +710,8 @@ export class ResultadosService {
     });
 
     await this.avisarResultadoAprobado(
+      usuarioId,
+      partidoId,
       contexto.torneoId,
       resultado.localId,
       resultado.visitanteId,
@@ -974,6 +980,8 @@ export class ResultadosService {
   }
 
   private async avisarResultadoAprobado(
+    actorId: string,
+    partidoId: string,
     torneoId: string,
     localId: string,
     visitanteId: string,
@@ -982,7 +990,6 @@ export class ResultadosService {
     esWalkover: boolean,
     penales: string | null,
   ): Promise<void> {
-    if (!this.notificador) return;
     try {
       const [[torneo], lados] = await Promise.all([
         this.db.db
@@ -1024,8 +1031,16 @@ export class ResultadosService {
       const equipoIds = [
         ...new Set(lados.map((l) => l.equipoId).filter((id): id is string => Boolean(id))),
       ];
+      await this.eventosDominio?.emitirNovedadStaff({
+        torneo: equipoIds.map((equipoId) => ({
+          tipo: 'torneo_resultado',
+          equipoId,
+          referencia: partidoId,
+        })),
+        actorId,
+      });
+      if (!this.notificador) return;
       for (const equipoId of equipoIds) {
-        await this.notificador.avisarEquipo(equipoId, texto);
         const personasIds = await this.notificador.personasDelEquipo(equipoId);
         if (personasIds.length > 0) {
           await this.notificador.avisarTutoresVarios(

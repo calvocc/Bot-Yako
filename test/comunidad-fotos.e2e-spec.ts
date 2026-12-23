@@ -89,17 +89,12 @@ describe('Comunidad — Entrega 2: Fotos, autorización, denuncias y seguridad (
   const r2Mock = new R2MemoriaMock();
 
   const avisosYako: string[] = [];
-  const avisosAdmins: { academiaId: string; texto: string }[] = [];
   const avisosUsuarios: { usuarioIds: readonly string[]; texto: string }[] = [];
 
   const notificadorMock = {
     avisarEquipoYako: (texto: string) => {
       avisosYako.push(texto);
       return Promise.resolve(true);
-    },
-    avisarAdmins: (academiaId: string, texto: string) => {
-      avisosAdmins.push({ academiaId, texto });
-      return Promise.resolve(1);
     },
     avisarUsuarios: (usuarioIds: readonly string[], texto: string) => {
       avisosUsuarios.push({ usuarioIds, texto });
@@ -1259,17 +1254,6 @@ describe('Comunidad — Entrega 2: Fotos, autorización, denuncias y seguridad (
       bloqueos.push({ bloqueoId: b.id, fichaId: ficha.id, equipo: eqId });
     }
 
-    const enviados: string[] = [];
-    const registro = {
-      obtener: () => ({
-        enviar: (destino: { chatId: string }) => {
-          enviados.push(destino.chatId);
-          return Promise.resolve();
-        },
-      }),
-    };
-    const notificador = new NotificadorService(db, { get: () => registro } as never);
-
     for (const [i, b] of bloqueos.entries()) {
       await request(http())
         .post(`/api/v1/yako/comunidad/bloqueos/${b.bloqueoId}/levantar`)
@@ -1288,21 +1272,9 @@ describe('Comunidad — Entrega 2: Fotos, autorización, denuncias y seguridad (
         );
       expect(roles).toHaveLength(1);
 
-      // Tras levantar el primero queda el segundo: sin acceso y sin avisos hasta que caiga
+      // Tras levantar el primero queda el segundo: sin acceso (ni avisos) hasta que caiga
       const libre = i === bloqueos.length - 1;
       expect(await accesoSvc.academiasDe(profe.id)).toHaveLength(libre ? 2 : 0);
-      enviados.length = 0;
-      await notificador.avisarEquipo(equipoId, 'hola');
-      expect(enviados.includes(canalUserId)).toBe(libre);
-      await db.db
-        .update(usuariosEquipos)
-        .set({ rol: 'admin' })
-        .where(
-          and(eq(usuariosEquipos.usuarioId, profe.id), eq(usuariosEquipos.equipoId, equipoId)),
-        );
-      enviados.length = 0;
-      await notificador.avisarAdmins(academiaId, 'hola');
-      expect(enviados.includes(canalUserId)).toBe(libre);
     }
   });
 

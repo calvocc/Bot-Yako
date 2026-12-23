@@ -5,6 +5,8 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Param,
+  ParseUUIDPipe,
   Post,
   Put,
   Query,
@@ -13,7 +15,14 @@ import {
 import type { JugadorActivo } from './accesos-jugador.service';
 import { AutenticadoGuard, Sesion } from './autenticado.guard';
 import { AvisosService } from './avisos.service';
-import { AjustesAvisosDto, AvisosVistosDto, MuroQuery } from './dto';
+import { AvisosStaffService } from './avisos-staff.service';
+import {
+  AjusteAvisoStaffDto,
+  AjustesAvisosDto,
+  AvisosStaffQuery,
+  AvisosVistosDto,
+  MuroQuery,
+} from './dto';
 import { Jugador, JugadorGuard } from './jugador.guard';
 import type { SesionActiva } from './sesiones.service';
 
@@ -72,6 +81,60 @@ export class AvisosJugadorController {
   vistos(@Jugador() jugador: JugadorActivo, @Body() cuerpo: AvisosVistosDto): Promise<void> {
     return this.avisos.marcarVistos({ personaId: jugador.personaId }, new Date(cuerpo.hasta));
   }
+}
+
+/** Los avisos del personal: cada quien ve lo de sus equipos y sus permisos. */
+@Controller('api/v1/academias/:academiaId/avisos')
+@UseGuards(AutenticadoGuard)
+export class AvisosStaffController {
+  constructor(private readonly avisos: AvisosStaffService) {}
+
+  @Get()
+  listar(
+    @Sesion() sesion: SesionActiva,
+    @Param('academiaId', ParseUUIDPipe) academiaId: string,
+    @Query() query: AvisosStaffQuery,
+  ) {
+    return this.avisos.listar(staff(sesion), academiaId, query);
+  }
+
+  /** El número de la campana. */
+  @Get('sin-ver')
+  sinVer(@Sesion() sesion: SesionActiva, @Param('academiaId', ParseUUIDPipe) academiaId: string) {
+    return this.avisos.sinVer(staff(sesion), academiaId);
+  }
+
+  @Post('vistos')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  vistos(
+    @Sesion() sesion: SesionActiva,
+    @Param('academiaId', ParseUUIDPipe) academiaId: string,
+    @Body() cuerpo: AvisosVistosDto,
+  ): Promise<void> {
+    return this.avisos.marcarVistos(staff(sesion), academiaId, new Date(cuerpo.hasta));
+  }
+
+  @Get('ajustes')
+  ajustes(@Sesion() sesion: SesionActiva, @Param('academiaId', ParseUUIDPipe) academiaId: string) {
+    return this.avisos.ajustes(staff(sesion), academiaId);
+  }
+
+  @Put('ajustes')
+  guardarAjuste(
+    @Sesion() sesion: SesionActiva,
+    @Param('academiaId', ParseUUIDPipe) academiaId: string,
+    @Body() { id, activo }: AjusteAvisoStaffDto,
+  ) {
+    return this.avisos.guardarAjuste(staff(sesion), academiaId, id, activo);
+  }
+}
+
+function staff(sesion: SesionActiva): string {
+  if (sesion.cara !== 'academia' || sesion.equipoInvitadoId) {
+    throw new ForbiddenException('Entra con la cara de academia para ver esto');
+  }
+
+  return sesion.usuarioId;
 }
 
 function padre(sesion: SesionActiva): string {
