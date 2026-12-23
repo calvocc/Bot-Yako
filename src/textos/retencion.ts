@@ -23,32 +23,6 @@ export function etiquetaTendencia(tendencia: TendenciaSemaforo): string {
 }
 
 export const textosRetencion = {
-  /** Aviso al director por chat privado cuando una familia entra o empeora en rojo. */
-  avisoDirectorRojo: (datos: {
-    academiaNombre: string;
-    familiaNombre: string;
-    hijos: readonly string[];
-    equipos: readonly string[];
-    score: number;
-    tendencia: TendenciaSemaforo;
-    causaPrincipal: string;
-    accionSugerida: string;
-  }): string => {
-    const quienes = datos.hijos.length > 0 ? datos.hijos.join(', ') : datos.familiaNombre;
-    const eqTexto = datos.equipos.length > 0 ? ` (${datos.equipos.join(', ')})` : '';
-
-    return [
-      `🚨 Alerta de retención — ${datos.academiaNombre}`,
-      '',
-      `🔴 ${quienes}${eqTexto}`,
-      `Riesgo: ${datos.score}/100 (${etiquetaTendencia(datos.tendencia)})`,
-      `Motivo principal: ${datos.causaPrincipal}`,
-      `👉 Acción sugerida: ${datos.accionSugerida}`,
-      '',
-      'Cuando hables con la familia, márcalo en la sección Retención del panel para apagar este aviso.',
-    ].join('\n');
-  },
-
   /** Bloque adicional de retención al final de `/alertas` para directores (admin). */
   bloqueAlertasBot: (
     familias: readonly {

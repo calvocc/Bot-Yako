@@ -4,9 +4,11 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { TypedConfigService } from '../config/config.service';
+import { EventosDominio } from '../core/eventos-dominio/eventos-dominio.service';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import {
   academiaPersonal,
@@ -153,6 +155,7 @@ export class PersonalService {
     private readonly db: DbService,
     private readonly membresias: MembresiasService,
     private readonly config: TypedConfigService,
+    @Optional() private readonly eventosDominio?: EventosDominio,
   ) {}
 
   private enlaceInvitacion(token: string): string {
@@ -1048,7 +1051,7 @@ export class PersonalService {
     filtro: { token?: string; codigo?: string },
     usuarioId: string,
   ): Promise<ResultadoCanjePersonal> {
-    return this.db.db.transaction(async (tx): Promise<ResultadoCanjePersonal> => {
+    const canje = await this.db.db.transaction(async (tx): Promise<ResultadoCanjePersonal> => {
       const condicion = filtro.token
         ? eq(academiaPersonalInvitaciones.token, filtro.token)
         : eq(academiaPersonalInvitaciones.codigo, filtro.codigo ?? '');
@@ -1138,6 +1141,11 @@ export class PersonalService {
         todosLosEquipos: miembro.todosLosEquipos,
       };
     });
+    if (canje.estado === 'ok_personal') {
+      await this.eventosDominio?.emitirNovedadStaff({ academiaId: canje.academiaId });
+    }
+
+    return canje;
   }
 
   private async crearInvitacionTx(tx: EjecutorDb, personalId: string, creadoPor: string) {

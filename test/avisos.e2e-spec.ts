@@ -502,7 +502,12 @@ describe('Avisos de Comunidad (e2e)', () => {
 
   it('la tarea de cada hora los corre', async () => {
     const { resultados, fallidas } = await app.get(TareasDiarias).correrCadaHora(new Date());
-    expect(Object.keys(resultados)).toEqual(['avisos_del_dia', 'avisos_por_telegram']);
+    expect(Object.keys(resultados)).toEqual([
+      'avisos_staff',
+      'avisos_staff_por_telegram',
+      'avisos_del_dia',
+      'avisos_por_telegram',
+    ]);
     expect(fallidas).toEqual([]);
   });
 

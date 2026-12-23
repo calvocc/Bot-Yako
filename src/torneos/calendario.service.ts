@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { and, asc, eq, inArray, isNotNull, ne, or, sql } from 'drizzle-orm';
 import { TypedConfigService } from '../config/config.service';
+import { EventosDominio } from '../core/eventos-dominio/eventos-dominio.service';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import {
   academias,
@@ -67,7 +68,9 @@ const hhmm = (h: string | null): string | null => (h ? h.slice(0, 5) : null);
 interface Aviso {
   equipoId: string;
   texto: string;
-  familias: boolean;
+  tipo: 'torneo_calendario' | 'torneo_cambio';
+  /** El torneo o el partido del torneo, según el tipo. */
+  referencia: string;
 }
 
 export interface GenerarCalendario {
@@ -108,6 +111,7 @@ export class CalendarioService {
     private readonly membresias: MembresiasService,
     private readonly notificador: NotificadorService,
     @Optional() private readonly config?: TypedConfigService,
+    @Optional() private readonly eventosDominio?: EventosDominio,
   ) {}
 
   // ---------- Disponibilidad de canchas ----------
@@ -670,7 +674,7 @@ export class CalendarioService {
         );
       }
     });
-    await this.enviarAvisos(avisos);
+    await this.enviarAvisos(avisos, usuarioId);
     const [partido] = await this.partidosDelTorneo(this.db.db, torneoId, partidoId);
     const grilla = await this.grilla(this.db.db, torneoId);
     return {
@@ -722,22 +726,24 @@ export class CalendarioService {
         {
           equipoId: l.equipoId,
           texto: textos.avisos.movido(torneoNombre, l.nombre, rival, previo, ahora),
-          familias: true,
+          tipo: 'torneo_cambio' as const,
+          referencia: partidoId,
         },
       ];
     });
   }
 
-  private async enviarAvisos(avisos: Aviso[]): Promise<void> {
+  private async enviarAvisos(avisos: Aviso[], actorId: string): Promise<void> {
+    await this.eventosDominio?.emitirNovedadStaff({
+      torneo: avisos.map(({ tipo, equipoId, referencia }) => ({ tipo, equipoId, referencia })),
+      actorId,
+    });
     for (const a of avisos) {
       try {
-        await this.notificador.avisarEquipo(a.equipoId, a.texto);
-        if (a.familias) {
-          const personas = await this.notificador.personasDelEquipo(a.equipoId);
-          await this.notificador.avisarTutoresVarios(
-            personas.map((personaId) => ({ personaId, texto: a.texto })),
-          );
-        }
+        const personas = await this.notificador.personasDelEquipo(a.equipoId);
+        await this.notificador.avisarTutoresVarios(
+          personas.map((personaId) => ({ personaId, texto: a.texto })),
+        );
       } catch (error) {
         this.logger.warn(
           `No salió el aviso del torneo al equipo ${a.equipoId}: ${error instanceof Error ? error.message : String(error)}`,
@@ -839,7 +845,8 @@ export class CalendarioService {
         avisos.push({
           equipoId,
           texto: textos.avisos.publicado(torneo.nombre, e.nombre, e.partidos, e.primero, enlace),
-          familias: true,
+          tipo: 'torneo_calendario',
+          referencia: torneoId,
         });
       }
       return {
@@ -849,7 +856,7 @@ export class CalendarioService {
         filasDeEquipos: filas,
       };
     });
-    await this.enviarAvisos(avisos);
+    await this.enviarAvisos(avisos, usuarioId);
     return resultado;
   }
 

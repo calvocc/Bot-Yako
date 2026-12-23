@@ -323,7 +323,7 @@ Va en su propio PR, encima del PR #69 (sprint 1). Se respeta la sección 0: migr
 - Muestra el estado de la cuenta, la factura estimada del mes en curso y las facturas anteriores, con su detalle por niño y los días activos.
 - Mientras no esté Wompi, explica cómo pagar (datos de transferencia configurables en `parametros_facturacion.instrucciones_pago`).
 
-**Avisos a los admins**: un `NotificadorService` (`src/facturacion/notificador.service.ts`) busca los admins de la academia (`usuarios_equipos` con `rol = 'admin'`) y su `chat_id` en `identidades_usuario`, y envía con `ChannelRegistry.obtener(canal).enviar(...)`, igual que `procesador-mensajes.service.ts`. Avisa cuando:
+**Avisos**: salen a quien tiene el permiso `facturacion_yako`, por la campana del panel y Telegram (`src/api/avisos-staff.service.ts`). Avisa cuando:
 
 - se genera la factura;
 - quedan 3 días para el vencimiento, y vence hoy;

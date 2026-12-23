@@ -2,6 +2,8 @@ import { NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { AcademiasService } from '../src/academias/academias.service';
+import { ApiModule } from '../src/api/api.module';
+import { CobrosModule } from '../src/cobros.module';
 import { ChannelRegistry } from '../src/channels/channel.registry';
 import { ProcesadorMensajes } from '../src/channels/procesador-mensajes.service';
 import {
@@ -28,6 +30,7 @@ import { OrganizacionModule } from '../src/organizacion.module';
 import { CorridaDiariaService } from '../src/tareas/corrida-diaria.service';
 import { TareasController } from '../src/tareas/tareas.controller';
 import { TareasDiarias } from '../src/tareas/tareas-diarias';
+import { hoyLocal, sumarDias } from '../src/partidos/fechas';
 import { textos as textosEquipos } from '../src/textos/equipos';
 import { textos } from '../src/textos/facturacion';
 import { textos as textosJugadores } from '../src/textos/jugadores';
@@ -66,6 +69,8 @@ describe('Facturación de Yako (e2e)', () => {
         OrganizacionModule,
         FacturacionModule,
         EstadisticasModule,
+        CobrosModule,
+        ApiModule,
       ],
       providers: [ChannelRegistry, ProcesadorMensajes],
     }).compile();
@@ -144,6 +149,18 @@ describe('Facturación de Yako (e2e)', () => {
     return filas[0].persona_id as string;
   };
 
+  const avisosDe = (usuarioId: string) =>
+    db.db.execute<{ tipo: string; referencia: string }>(
+      sql`select tipo, referencia from avisos_staff where usuario_id = ${usuarioId}`,
+    );
+
+  const recordatorioDe = async (facturaId: string) => {
+    const [f] = await db.db.execute<{ dia: string }>(
+      sql`select ultimo_recordatorio_en::text as dia from facturas where id = ${facturaId}`,
+    );
+    return f.dia;
+  };
+
   const facturasDe = async (academiaId: string) =>
     db.db.execute(
       sql`select id, anio, mes, cantidad_ninos, precio_unitario, total, vence_en::text, estado
@@ -203,7 +220,9 @@ describe('Facturación de Yako (e2e)', () => {
     expect(juanAhora.estado).toBe('inactivo');
 
     // Y el admin recibió el aviso de la factura.
-    expect(textosA(admin.chatId).some((t) => t?.includes('Factura de marzo de 2027'))).toBe(true);
+    expect(await avisosDe(admin.usuarioId)).toEqual([
+      { tipo: 'factura', referencia: `${lista[0].id as string}:nueva` },
+    ]);
   });
 
   it('sin pagar: vencida el día 6, solo lectura el 10; el pago la reactiva al instante', async () => {
@@ -216,7 +235,7 @@ describe('Facturación de Yako (e2e)', () => {
 
     adaptador.limpiar();
     await facturacion.actualizarEstados('2027-04-05', academia.id);
-    expect(textosA(admin.chatId).some((t) => t?.includes('Hoy vence'))).toBe(true);
+    expect(await recordatorioDe(factura.id as string)).toBe('2027-04-05');
 
     await facturacion.actualizarEstados('2027-04-06', academia.id);
     expect((await facturacion.estadoDe(academia.id)).estado).toBe('vencida');
@@ -224,7 +243,7 @@ describe('Facturación de Yako (e2e)', () => {
     adaptador.limpiar();
     await facturacion.actualizarEstados('2027-04-10', academia.id);
     expect((await facturacion.estadoDe(academia.id)).estado).toBe('solo_lectura');
-    expect(textosA(admin.chatId).some((t) => t?.includes('quedó en solo lectura'))).toBe(true);
+    expect((await avisosDe(admin.usuarioId)).map((a) => a.tipo)).toContain('solo_lectura');
 
     // En solo lectura: crear no, consultar sí, y /facturacion siempre.
     adaptador.limpiar();
@@ -314,11 +333,16 @@ describe('Facturación de Yako (e2e)', () => {
   it('el recordatorio sale una vez por día aunque la tarea se repita', async () => {
     const { admin, academia } = await escenario('Recordatorio');
     await facturacion.cerrarPeriodo(MARZO, '2027-04-01', academia.id);
+    // El aviso solo sale el mismo día: aquí hoy es "3 días antes".
+    const hoy = hoyLocal();
+    await db.db.execute(sql`update facturas set vence_en = ${sumarDias(hoy, 3)}::date
+      where academia_id = ${academia.id}`);
 
-    adaptador.limpiar();
-    await facturacion.actualizarEstados('2027-04-02', academia.id);
-    await facturacion.actualizarEstados('2027-04-02', academia.id);
-    expect(textosA(admin.chatId).filter((t) => t?.includes('vence en 3 días')).length).toBe(1);
+    await facturacion.actualizarEstados(hoy, academia.id);
+    await facturacion.actualizarEstados(hoy, academia.id);
+    expect(
+      (await avisosDe(admin.usuarioId)).filter((a) => a.referencia.includes(':recordatorio:')),
+    ).toHaveLength(1);
   });
 
   it('no factura un mes que no terminó ni acepta pagos con datos inválidos', async () => {

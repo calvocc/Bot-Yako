@@ -2,6 +2,7 @@
  * Especificación OpenAPI 3.1 de la API del panel web (`/api/v1`), consumida
  * para generar el cliente tipado en Next.js (`openapi-typescript` u otro).
  */
+import { AJUSTES_STAFF } from '../comunidad/avisos-staff';
 import { TOPE_MAXIMO, VALORES_YAKO } from '../insignias/valores';
 import { PARENTESCOS_FAMILIAR } from './familiares-invitados.service';
 
@@ -1262,6 +1263,74 @@ export function documentoOpenApi(): DocumentoOpenApi {
             '200': { description: 'La reacción de quien mira' },
             '409': { description: 'El partido está en corrección' },
           },
+        },
+      },
+      '/academias/{academiaId}/avisos': {
+        get: {
+          summary: 'Los avisos del personal: lo pendiente por resolver y lo demás por fecha',
+          tags: ['Personal'],
+          security: SEGURIDAD_SESION,
+          parameters: [
+            paramUuid('academiaId'),
+            ANTES_DE,
+            {
+              name: 'grupo',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', enum: ['deportivo', 'familias', 'finanzas', 'academia'] },
+            },
+          ],
+          responses: {
+            '200': {
+              description:
+                'Cada quien ve lo de sus permisos y equipos. `porResolver` (solo en la primera página), `avisos`, `siguiente` para pedir más, `leidoEn` para marcarlos vistos y `grupos`',
+            },
+          },
+        },
+      },
+      '/academias/{academiaId}/avisos/sin-ver': {
+        get: {
+          summary: 'El número de la campana del personal (hasta 10)',
+          tags: ['Personal'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          responses: { '200': { description: 'Cuántos no ha visto' } },
+        },
+      },
+      '/academias/{academiaId}/avisos/vistos': {
+        post: {
+          summary: 'Marca vistos los avisos que había hasta `hasta`; lo pendiente sigue arriba',
+          tags: ['Personal'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          requestBody: AVISOS_VISTOS,
+          responses: { '204': { description: 'Listo' } },
+        },
+      },
+      '/academias/{academiaId}/avisos/ajustes': {
+        get: {
+          summary: 'Qué avisos le llegan por Telegram y cuáles puede apagar',
+          tags: ['Personal'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          responses: {
+            '200': { description: '`telegram.conectado`, `ajustes` y los que llegan `siempre`' },
+          },
+        },
+        put: {
+          summary: 'Prende o apaga un aviso de Telegram; en Yako quedan siempre',
+          tags: ['Personal'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['id', 'activo'],
+            properties: {
+              id: { type: 'string', enum: [...AJUSTES_STAFF] },
+              activo: { type: 'boolean' },
+            },
+          }),
+          responses: { '200': { description: 'Los ajustes como quedaron' } },
         },
       },
       '/familia/avisos': {

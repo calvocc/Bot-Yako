@@ -4,10 +4,12 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { and, eq, isNull, ne, sql } from 'drizzle-orm';
 import { AuthService, type IntentoCreado } from '../auth/auth.service';
 import { TypedConfigService } from '../config/config.service';
+import { EventosDominio } from '../core/eventos-dominio/eventos-dominio.service';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import {
   academias,
@@ -75,6 +77,7 @@ export class AcudientesService {
     private readonly membresias: MembresiasService,
     private readonly auth: AuthService,
     private readonly config: TypedConfigService,
+    @Optional() private readonly eventosDominio?: EventosDominio,
   ) {}
 
   async agregar(
@@ -282,7 +285,7 @@ export class AcudientesService {
 
     if (!previa) return { estado: 'no_existe' };
 
-    return this.db.db.transaction(async (tx): Promise<ResultadoCanjeAcudiente> => {
+    const canje = await this.db.db.transaction(async (tx): Promise<ResultadoCanjeAcudiente> => {
       // Primero el niño, como en editar y quitar: así no se cruzan los bloqueos.
       await tx
         .select({ id: personas.id })
@@ -331,6 +334,11 @@ export class AcudientesService {
 
       return { estado: 'ok_acudiente', personaId, ninoNombre, academiaNombre: academia };
     });
+    if (canje.estado === 'ok_acudiente' && previa.academiaId) {
+      await this.eventosDominio?.emitirNovedadStaff({ academiaId: previa.academiaId });
+    }
+
+    return canje;
   }
 
   /** Quien lo abrió dijo que no es esa persona: el enlace deja de servir. */
@@ -434,6 +442,7 @@ export class AcudientesService {
         nino: personas.nombre,
         estadoNino: personas.estado,
         academia: academias.nombre,
+        academiaId: personas.academiaId,
       })
       .from(acudientesInvitaciones)
       .innerJoin(acudientesContacto, eq(acudientesContacto.id, acudientesInvitaciones.acudienteId))

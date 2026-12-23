@@ -3,11 +3,11 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
-  Logger,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
 import { and, asc, desc, eq, gte, inArray, lte, ne, sql } from 'drizzle-orm';
+import { EventosDominio } from '../core/eventos-dominio/eventos-dominio.service';
 import { DbService } from '../db/db.service';
 import {
   academiaPersonal,
@@ -23,7 +23,6 @@ import {
   personalLiquidaciones,
   personalPagos,
 } from '../db/schema';
-import { NotificadorService } from '../facturacion/notificador.service';
 import { hoyLocal } from '../partidos/fechas';
 import type { DocumentoPdf } from '../pdf/documento';
 import { pesos } from '../textos/facturacion';
@@ -183,14 +182,6 @@ export interface MisPagosPersonal {
   })[];
 }
 
-const MEDIO_NOTIFICACION: Record<MedioPagoPersonal, string> = {
-  efectivo: 'Efectivo',
-  transferencia: 'Transferencia',
-  nequi: 'Nequi',
-  daviplata: 'Daviplata',
-  otro: 'Otro',
-};
-
 function limpiarTextoOpcional(valor: string | null | undefined, max: number): string | null {
   if (!valor) return null;
   const limpio = valor.trim();
@@ -206,11 +197,9 @@ function esFechaIsoValida(iso: string): boolean {
 
 @Injectable()
 export class PagosPersonalService {
-  private readonly logger = new Logger(PagosPersonalService.name);
-
   constructor(
     private readonly db: DbService,
-    @Optional() private readonly notificador?: NotificadorService,
+    @Optional() private readonly eventosDominio?: EventosDominio,
   ) {}
 
   async guardarEsquema(
@@ -1016,51 +1005,12 @@ export class PagosPersonalService {
         })
         .where(eq(personalLiquidaciones.id, liquidacionId));
 
-      let beneficiarioUsuarioId: string | null = null;
-      if (liq.personalId) {
-        const [per] = await tx
-          .select({ usuarioId: academiaPersonal.usuarioId })
-          .from(academiaPersonal)
-          .where(eq(academiaPersonal.id, liq.personalId))
-          .limit(1);
-        beneficiarioUsuarioId = per?.usuarioId ?? null;
-      }
-
       return {
         pagoRow,
-        academiaNombre: acad.nombre,
-        beneficiarioUsuarioId,
-        saldoRestante: Math.max(0, liq.totalNeto - nuevoPagado),
-        etiquetaPeriodo: rangoPeriodoPago(liq.anio, liq.mes, liq.periodo as PeriodoLiquidacion)
-          .etiqueta,
       };
     });
 
-    if (resultado.beneficiarioUsuarioId && this.notificador) {
-      const codigo = formatoComprobanteEgreso(resultado.pagoRow.numero);
-      const lineaSaldo =
-        resultado.saldoRestante === 0
-          ? 'Estado: Pagado completo ✅'
-          : `Saldo pendiente: ${pesos(resultado.saldoRestante)}`;
-      const mensaje = [
-        `💸 Pago registrado — ${resultado.academiaNombre}`,
-        `Comprobante: ${codigo}`,
-        `Periodo: ${resultado.etiquetaPeriodo}`,
-        `Monto: ${pesos(resultado.pagoRow.monto)} (${MEDIO_NOTIFICACION[resultado.pagoRow.medio]})`,
-        ...(resultado.pagoRow.referencia ? [`Referencia: ${resultado.pagoRow.referencia}`] : []),
-        lineaSaldo,
-        '',
-        'Puedes consultar el desglose y descargar tu comprobante PDF en el panel → Mis pagos.',
-      ].join('\n');
-
-      void this.notificador
-        .avisarUsuarios([resultado.beneficiarioUsuarioId], mensaje)
-        .catch((err: unknown) => {
-          this.logger.warn(
-            `No se pudo enviar aviso de pago al entrenador: ${err instanceof Error ? err.message : String(err)}`,
-          );
-        });
-    }
+    await this.eventosDominio?.emitirNovedadStaff({ academiaId });
 
     const liquidacion = await this.detalleLiquidacion(academiaId, liquidacionId);
     return { pago: this.mapearPago(resultado.pagoRow), liquidacion };

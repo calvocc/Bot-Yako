@@ -1,25 +1,18 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
-import { and, eq, inArray, isNull, notExists } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { ChannelRegistry } from '../channels/channel.registry';
 import { TypedConfigService } from '../config/config.service';
 import { DbService } from '../db/db.service';
-import {
-  comunidadBloqueosGraves,
-  equipos,
-  identidadesUsuario,
-  jugadores,
-  personas,
-  usuariosEquipos,
-  usuariosJugadores,
-} from '../db/schema';
+import { identidadesUsuario, jugadores, personas, usuariosJugadores } from '../db/schema';
 
 /** Envíos simultáneos de un lote: holgado frente al límite de Telegram (30 por segundo). */
 const AVISOS_EN_PARALELO = 10;
 
 /**
- * Avisos de facturación y de cobros por el canal donde cada uno habla con el
- * bot: a los admins de una academia o a los papás de un niño.
+ * Avisos por el canal donde cada uno habla con el bot: a los papás de un niño,
+ * a unas personas o al equipo de Yako. Los del personal de una academia salen
+ * de `AvisosStaffService`.
  *
  * El registro de canales lo provee el módulo del canal (Telegram), que no
  * depende de este; se busca en tiempo de ejecución para no atar los módulos.
@@ -60,31 +53,6 @@ export class NotificadorService {
     return enviados > 0;
   }
 
-  async avisarAdmins(academiaId: string, texto: string): Promise<number> {
-    const registro = this.registro();
-
-    if (!registro) return 0;
-
-    const destinos = await this.db.db
-      // Al chat PRIVADO: `canal_user_id` (en Telegram el chat privado tiene el
-      // id del usuario; en WhatsApp es el número). No `chat_id`, que guarda el
-      // último chat donde escribió y puede ser un grupo de papás: una deuda
-      // no se anuncia en público.
-      .selectDistinct({ canal: identidadesUsuario.canal, chatId: identidadesUsuario.canalUserId })
-      .from(usuariosEquipos)
-      .innerJoin(equipos, eq(equipos.id, usuariosEquipos.equipoId))
-      .innerJoin(identidadesUsuario, eq(identidadesUsuario.usuarioId, usuariosEquipos.usuarioId))
-      .where(
-        and(
-          eq(equipos.academiaId, academiaId),
-          eq(usuariosEquipos.rol, 'admin'),
-          this.sinBloqueoGrave(),
-        ),
-      );
-
-    return this.enviar(registro, destinos, `admins de ${academiaId}`, texto);
-  }
-
   /** A un conjunto específico de usuarios por su chat privado (ej. organizador y staff de un torneo). */
   async avisarUsuarios(usuarioIds: readonly string[], texto: string): Promise<number> {
     const registro = this.registro();
@@ -98,24 +66,6 @@ export class NotificadorService {
       .where(inArray(identidadesUsuario.usuarioId, unicos));
 
     return this.enviar(registro, destinos, `${unicos.length} usuario(s)`, texto);
-  }
-
-  /**
-   * A la gente del equipo (admin, editores y viewers), por su chat privado:
-   * el aviso de un partido de torneo que cambió de fecha u hora.
-   */
-  async avisarEquipo(equipoId: string, texto: string): Promise<number> {
-    const registro = this.registro();
-
-    if (!registro) return 0;
-
-    const destinos = await this.db.db
-      .selectDistinct({ canal: identidadesUsuario.canal, chatId: identidadesUsuario.canalUserId })
-      .from(usuariosEquipos)
-      .innerJoin(identidadesUsuario, eq(identidadesUsuario.usuarioId, usuariosEquipos.usuarioId))
-      .where(and(eq(usuariosEquipos.equipoId, equipoId), this.sinBloqueoGrave()));
-
-    return this.enviar(registro, destinos, `equipo ${equipoId}`, texto);
   }
 
   /** Los niños activos de un equipo con persona activa: a quiénes avisar por sus papás. */
@@ -136,8 +86,10 @@ export class NotificadorService {
   }
 
   /**
-   * A los papás vinculados a un niño (en cualquiera de sus equipos), también
-   * por el chat privado: un saldo de una familia no se anuncia en un grupo.
+   * A los papás vinculados a un niño (en cualquiera de sus equipos), por el
+   * chat PRIVADO: `canal_user_id` (en Telegram el chat privado tiene el id del
+   * usuario; en WhatsApp es el número). No `chat_id`, que guarda el último chat
+   * donde escribió y puede ser un grupo: un saldo no se anuncia en público.
    */
   async avisarTutores(personaId: string, texto: string): Promise<number> {
     const registro = this.registro();
@@ -199,21 +151,6 @@ export class NotificadorService {
     }
 
     return enviados;
-  }
-
-  /** Una cuenta con bloqueo grave conserva su rol, pero no debe recibir avisos de la academia. */
-  private sinBloqueoGrave() {
-    return notExists(
-      this.db.db
-        .select({ id: comunidadBloqueosGraves.id })
-        .from(comunidadBloqueosGraves)
-        .where(
-          and(
-            eq(comunidadBloqueosGraves.usuarioId, usuariosEquipos.usuarioId),
-            isNull(comunidadBloqueosGraves.levantadoEn),
-          ),
-        ),
-    );
   }
 
   private async enviar(

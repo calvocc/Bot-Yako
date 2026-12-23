@@ -14,6 +14,7 @@ import { RedisModule } from '../src/core/redis/redis.module';
 import { DbModule } from '../src/db/db.module';
 import { DbService } from '../src/db/db.service';
 import {
+  equipos,
   eventos,
   jugadores,
   partidos,
@@ -298,6 +299,21 @@ describe('Campeonatos: planillas, aprobación y tabla (e2e)', () => {
       enviar('post', `/torneo-partidos/${partido1Id}/aprobar`, tokenAdmin, { fuente: fuenteOrg }),
     ]);
     expect([r1.status, r2.status].sort()).toEqual([200, 409]);
+
+    // El equipo que jugó recibe el resultado oficial, una sola vez.
+    const [{ academiaId: academiaInv }] = await db.db
+      .select({ academiaId: equipos.academiaId })
+      .from(equipos)
+      .where(eq(equipos.id, equipoInv));
+    const avisos = async () =>
+      (
+        (await get(`/academias/${academiaInv}/avisos`, tokenInv).expect(200)).body as {
+          avisos: { tipo: string; texto: string }[];
+        }
+      ).avisos.filter((a) => a.tipo === 'torneo_resultado');
+    expect(await avisos()).toMatchObject([
+      { texto: 'Resultado oficial.', marcador: { propio: 1, rival: 2 } },
+    ]);
 
     // Ahora sí cuenta en tabla, goleadores y valla (accesible para participante, 404 para extraño).
     await get(`/torneos/${torneoId}/tabla`, tokenExtrano).expect(404);

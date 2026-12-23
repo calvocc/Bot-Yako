@@ -10,6 +10,7 @@ import { extraerClaveR2, R2Service, urlFotoParaPanel } from '../almacenamiento';
 import type { Boton, RespuestaBot } from '../channels/channel.types';
 import { TypedConfigService } from '../config/config.service';
 import { botonComando } from '../conversacion/comandos';
+import { EventosDominio } from '../core/eventos-dominio/eventos-dominio.service';
 import { DbService } from '../db/db.service';
 import {
   academias,
@@ -44,7 +45,6 @@ import { AutorizacionesService, TIPOS_AUTORIZACION } from '../retencion/autoriza
 import { COMANDO_AUTORIZAR_1581, compactarUuid } from '../retencion/encuestas.service';
 import {
   ETIQUETA_ESTADO_SOLICITUD,
-  ETIQUETA_TIPO_SOLICITUD,
   generarRadicadoPrivacidad,
   PLAZO_LEGAL_DIAS_HABILES,
   puedeResolverSolicitud,
@@ -205,6 +205,7 @@ export class PrivacidadService {
     @Optional() private readonly notificador?: NotificadorService,
     @Optional() private readonly config?: TypedConfigService,
     @Optional() private readonly r2?: R2Service,
+    @Optional() private readonly eventosDominio?: EventosDominio,
   ) {}
 
   /**
@@ -623,7 +624,6 @@ export class PrivacidadService {
     const hijos = await this.autorizaciones.hijosDelUsuario(entrada.usuarioId);
     let academiaId = entrada.academiaId ?? null;
     let personaId: string | null = null;
-    let nombreMenor: string | null = null;
 
     if (entrada.personaId) {
       const hijo = hijos.find((h) => h.personaId === entrada.personaId);
@@ -632,7 +632,6 @@ export class PrivacidadService {
       }
       academiaId = hijo.academiaId;
       personaId = hijo.personaId;
-      nombreMenor = hijo.nombre;
     } else {
       const academiasUsuario = [...new Set(hijos.map((h) => h.academiaId))];
       if (academiaId) {
@@ -706,18 +705,7 @@ export class PrivacidadService {
 
     const [vista] = await this.enriquecerSolicitudes([creada]);
 
-    // Aviso best-effort a los directores de la academia por Telegram
-    if (this.notificador) {
-      const etiqueta = ETIQUETA_TIPO_SOLICITUD[entrada.tipo];
-      const objetivo = nombreMenor ? `Menor: ${nombreMenor}` : 'Cuenta de acudiente';
-      const plazoIso = plazoLegalEn.toISOString().slice(0, 10);
-      const origen = this.origenPanel();
-      const enlace = origen ? `\n\nRevísala en el panel: ${origen}/a/${academiaId}/seguridad` : '';
-      void this.notificador.avisarAdmins(
-        academiaId,
-        `🛡️ Nueva solicitud Ley 1581 (${radicado})\nTipo: ${etiqueta}\n${objetivo}\nPlazo legal (15 días hábiles): ${plazoIso}${enlace}`,
-      );
-    }
+    await this.eventosDominio?.emitirNovedadStaff({ academiaId });
 
     return vista;
   }

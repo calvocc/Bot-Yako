@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { and, asc, count, desc, eq, inArray, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
 import { TypedConfigService } from '../config/config.service';
+import { EventosDominio } from '../core/eventos-dominio/eventos-dominio.service';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import {
   academias,
@@ -192,6 +193,7 @@ export class TorneosService {
     private readonly membresias: MembresiasService,
     private readonly config: TypedConfigService,
     @Optional() private readonly notificador?: NotificadorService,
+    @Optional() private readonly eventosDominio?: EventosDominio,
   ) {}
 
   // ---------- Permisos ----------
@@ -883,6 +885,9 @@ export class TorneosService {
         .set({ estado: 'inscripcion', actualizadoEn: new Date() })
         .where(eq(torneos.id, torneoId));
     }
+    for (const academiaId of academiaIds) {
+      await this.eventosDominio?.emitirNovedadStaff({ academiaId });
+    }
     return creadas;
   }
 
@@ -972,6 +977,11 @@ export class TorneosService {
     if (!(await this.membresias.esAdminDeAcademia(usuarioId, academiaId))) {
       throw new ForbiddenException('Solo un administrador de la academia ve sus invitaciones');
     }
+    return { invitaciones: await this.invitacionesPorAtender(academiaId) };
+  }
+
+  /** Las que aún le piden algo a la academia. No aplica permisos: quien lo use, sí. */
+  async invitacionesPorAtender(academiaId: string) {
     const filas = await this.db.db
       .select({
         id: torneoInvitaciones.id,
@@ -1002,7 +1012,7 @@ export class TorneosService {
         ),
       )
       .orderBy(sql`${torneos.fechaInicio} asc nulls last`, asc(torneos.nombre));
-    if (filas.length === 0) return { invitaciones: [] };
+    if (filas.length === 0) return [];
 
     const inscripciones = await this.db.db
       .select({
@@ -1023,7 +1033,7 @@ export class TorneosService {
       )
       .orderBy(asc(torneoCategorias.orden), asc(torneoCategorias.nombre));
 
-    const invitaciones = filas.flatMap((f) => {
+    return filas.flatMap((f) => {
       const propias = inscripciones.filter((i) => i.invitacionId === f.id);
       const motivo = clasificarInvitacion(f.estado, propias);
       if (!motivo) return [];
@@ -1048,7 +1058,6 @@ export class TorneosService {
         },
       ];
     });
-    return { invitaciones };
   }
 
   async actualizarInvitacion(
@@ -1849,7 +1858,7 @@ export class TorneosService {
     await this.categoria(torneoId, categoriaId);
     const formato = this.parsear(formatoSchema, entrada);
     if (sorteo !== undefined) formato.sorteo = sorteo;
-    return this.escribirFases(categoriaId, formato);
+    return this.escribirFases(categoriaId, formato, undefined, usuarioId);
   }
 
   private parsear<T>(
@@ -1879,10 +1888,11 @@ export class TorneosService {
     categoriaId: string,
     entrada: Formato,
     ejecutor: EjecutorDb = this.db.db,
+    actorId: string | null = null,
   ) {
     let esquema!: Esquema;
     let formato = entrada;
-    const avisosPendientes: { equipoId: string; texto: string }[] = [];
+    const avisosPendientes: { torneoId: string; equipoId: string; texto: string }[] = [];
 
     await ejecutor.transaction(async (tx) => {
       await tx.execute(sql`select id from torneo_categorias where id = ${categoriaId} for update`);
@@ -2081,6 +2091,7 @@ export class TorneosService {
                 .select({
                   categoria: torneoCategorias.nombre,
                   torneo: torneos.nombre,
+                  torneoId: torneos.id,
                 })
                 .from(torneoCategorias)
                 .innerJoin(torneos, eq(torneos.id, torneoCategorias.torneoId))
@@ -2100,6 +2111,7 @@ export class TorneosService {
                 if (!eqAfectado.equipoId || vistos.has(eqAfectado.equipoId)) continue;
                 vistos.add(eqAfectado.equipoId);
                 avisosPendientes.push({
+                  torneoId: infoCat.torneoId,
                   equipoId: eqAfectado.equipoId,
                   texto: textos.avisos.llavesReprogramadas(
                     infoCat.torneo,
@@ -2165,10 +2177,18 @@ export class TorneosService {
         .where(eq(torneoCategorias.id, categoriaId));
     });
 
+    await this.eventosDominio?.emitirNovedadStaff({
+      torneo: avisosPendientes.map(({ torneoId, equipoId }) => ({
+        tipo: 'torneo_calendario',
+        equipoId,
+        referencia: torneoId,
+        llaves: true,
+      })),
+      actorId,
+    });
     if (avisosPendientes.length > 0 && this.notificador) {
       for (const aviso of avisosPendientes) {
         try {
-          await this.notificador.avisarEquipo(aviso.equipoId, aviso.texto);
           const personas = await this.notificador.personasDelEquipo(aviso.equipoId);
           await this.notificador.avisarTutoresVarios(
             personas.map((personaId) => ({ personaId, texto: aviso.texto })),

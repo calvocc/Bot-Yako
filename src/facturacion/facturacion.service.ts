@@ -1,6 +1,7 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { and, asc, desc, eq, gte, inArray, isNull, lte, or } from 'drizzle-orm';
 import { CacheRapidaService } from '../core/cache/cache-rapida.service';
+import { EventosDominio } from '../core/eventos-dominio/eventos-dominio.service';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import {
   academias,
@@ -14,7 +15,6 @@ import {
 import { claveSoloLectura } from '../identidad/membresias.service';
 import { NinosService } from '../ninos/ninos.service';
 import { hoyLocal } from '../partidos/fechas';
-import { textos } from '../textos';
 import {
   diasHasta,
   estadoCuenta,
@@ -23,7 +23,6 @@ import {
   type EstadoCuenta,
 } from './cuenta';
 import { leerParametros, type ParametrosFacturacion } from './cuentas.repo';
-import { NotificadorService } from './notificador.service';
 import {
   ninosFacturables,
   periodoAnterior,
@@ -94,8 +93,8 @@ export class FacturacionService {
   constructor(
     private readonly db: DbService,
     private readonly ninos: NinosService,
-    private readonly notificador: NotificadorService,
     @Optional() private readonly cache?: CacheRapidaService,
+    @Optional() private readonly eventosDominio?: EventosDominio,
   ) {}
 
   parametros(): Promise<ParametrosFacturacion> {
@@ -268,17 +267,7 @@ export class FacturacionService {
       if (!factura) continue;
 
       creadas++;
-      await this.notificador.avisarAdmins(
-        cuenta.academiaId,
-        textos.facturacion.facturaGenerada(
-          cuenta.nombre,
-          objetivo.anio,
-          objetivo.mes,
-          ninos.length,
-          factura.total,
-          venceEn,
-        ),
-      );
+      await this.eventosDominio?.emitirNovedadStaff({ academiaId: cuenta.academiaId });
     }
 
     return creadas;
@@ -294,17 +283,13 @@ export class FacturacionService {
     const reglas = await this.parametros();
 
     for (const { academiaId: id } of await this.cuentas(academiaId)) {
-      const { avisos, cambioEstado } = await this.db.db.transaction(async (tx) => {
+      const { hayAviso, cambioEstado } = await this.db.db.transaction(async (tx) => {
         const recalculo = await this.recalcularEn(tx, id, hoy, reglas);
 
-        if (!recalculo) return { avisos: [] as string[], cambioEstado: false };
+        if (!recalculo) return { hayAviso: false, cambioEstado: false };
 
-        const { antes, nuevo, nombre } = recalculo;
-        const textosAviso: string[] = [];
-
-        if (nuevo === 'solo_lectura' && antes !== 'solo_lectura') {
-          textosAviso.push(textos.facturacion.pasoASoloLectura(nombre));
-        }
+        const { antes, nuevo } = recalculo;
+        let hayAviso = nuevo === 'solo_lectura' && antes !== 'solo_lectura';
 
         for (const factura of recalculo.pendientes) {
           const dias = diasHasta(hoy, factura.venceEn);
@@ -315,19 +300,17 @@ export class FacturacionService {
             .update(facturas)
             .set({ ultimoRecordatorioEn: hoy })
             .where(eq(facturas.id, factura.id));
-          textosAviso.push(
-            textos.facturacion.recordatorio(nombre, factura.total, factura.venceEn, dias),
-          );
+          hayAviso = true;
         }
 
-        return { avisos: textosAviso, cambioEstado: nuevo !== antes };
+        return { hayAviso, cambioEstado: nuevo !== antes };
       });
 
       if (cambioEstado) {
         await this.cache?.invalidar(claveSoloLectura(id));
       }
 
-      for (const texto of avisos) await this.notificador.avisarAdmins(id, texto);
+      if (hayAviso) await this.eventosDominio?.emitirNovedadStaff({ academiaId: id });
     }
   }
 
@@ -404,8 +387,6 @@ export class FacturacionService {
           tipo: 'registrado',
           academiaId: factura.academiaId,
           estado: recalculo?.nuevo ?? 'exenta',
-          nombre: recalculo?.nombre,
-          factura,
         };
       },
     );
@@ -414,16 +395,9 @@ export class FacturacionService {
 
     await this.cache?.invalidar(claveSoloLectura(resultado.academiaId));
 
-    const { nombre, factura, ...pago } = resultado;
+    await this.eventosDominio?.emitirNovedadStaff({ academiaId: resultado.academiaId });
 
-    if (nombre && factura) {
-      await this.notificador.avisarAdmins(
-        pago.academiaId,
-        textos.facturacion.pagoRegistrado(nombre, factura.anio, factura.mes, factura.total),
-      );
-    }
-
-    return pago;
+    return resultado;
   }
 
   /**

@@ -19,6 +19,26 @@ export interface EventoSalidaNino {
   motivo: 'programada' | 'efectiva';
 }
 
+/**
+ * Pasó algo que le interesa al personal de una academia. Con `academiaId` se
+ * buscan las novedades en la base; las de un torneo no quedan fechadas allí,
+ * así que dicen cuáles son.
+ */
+export type EventoNovedadStaff =
+  | { academiaId: string }
+  | {
+      torneo: {
+        tipo: 'torneo_calendario' | 'torneo_cambio' | 'torneo_resultado';
+        equipoId: string;
+        /** El torneo en `torneo_calendario`; en los demás, el partido del torneo. */
+        referencia: string;
+        /** Rehicieron las llaves: el calendario de esa fase queda en pausa. */
+        llaves?: true;
+      }[];
+      /** Quien lo hizo no recibe el aviso. */
+      actorId: string | null;
+    };
+
 type Oyente<T> = (evento: T) => Promise<void>;
 
 /**
@@ -34,6 +54,8 @@ export class EventosDominio {
   private readonly oyentesPartidoCerrado: Oyente<EventoPartidoCerrado>[] = [];
   private readonly oyentesSalidaNino: Oyente<EventoSalidaNino>[] = [];
 
+  private readonly oyentesNovedadStaff: Oyente<EventoNovedadStaff>[] = [];
+
   alGuardarAsistencia(oyente: Oyente<EventoAsistenciaGuardada>): void {
     this.oyentesAsistencia.push(oyente);
   }
@@ -44,6 +66,14 @@ export class EventosDominio {
 
   alSalirNino(oyente: Oyente<EventoSalidaNino>): void {
     this.oyentesSalidaNino.push(oyente);
+  }
+
+  alHaberNovedadStaff(oyente: Oyente<EventoNovedadStaff>): void {
+    this.oyentesNovedadStaff.push(oyente);
+  }
+
+  async emitirNovedadStaff(evento: EventoNovedadStaff): Promise<void> {
+    await this.despachar('novedad_staff', this.oyentesNovedadStaff, evento);
   }
 
   async emitirAsistenciaGuardada(evento: EventoAsistenciaGuardada): Promise<void> {

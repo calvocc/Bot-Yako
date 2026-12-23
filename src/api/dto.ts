@@ -1,4 +1,5 @@
 import { Transform, Type } from 'class-transformer';
+import { AJUSTES_STAFF, type AjusteStaff, type GrupoAviso } from '../comunidad/avisos-staff';
 import {
   ArrayMaxSize,
   Equals,
@@ -517,6 +518,20 @@ export class AvisosVistosDto {
   /** El `leidoEn` que trajo la lista: lo que llegó después sigue como nuevo. */
   @IsISO8601({ strict: true })
   hasta!: string;
+}
+
+export class AvisosStaffQuery extends MuroQuery {
+  @IsOptional()
+  @IsIn(['deportivo', 'familias', 'finanzas', 'academia'])
+  grupo?: GrupoAviso;
+}
+
+export class AjusteAvisoStaffDto {
+  @IsIn(AJUSTES_STAFF)
+  id!: AjusteStaff;
+
+  @IsBoolean()
+  activo!: boolean;
 }
 
 export class AjustesAvisosDto {

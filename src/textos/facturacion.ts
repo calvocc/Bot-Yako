@@ -103,25 +103,6 @@ export const textos = {
       ? `💸 Cómo pagar:\n${instrucciones}`
       : '💸 Para pagar, escríbele al equipo de Yako: te pasamos los datos de transferencia.',
 
-  // --- Avisos a los admins ---
-  facturaGenerada: (
-    academia: string,
-    anio: number,
-    mes: number,
-    cantidad: number,
-    total: number,
-    venceEn: string,
-  ) =>
-    `🧾 Factura de ${nombreMes(anio, mes)} para ${academia}: ${ninos(cantidad)} activos, ${pesos(total)}. Vence el ${describirFecha(venceEn)}. Mira el detalle con /facturacion.`,
-  recordatorio: (academia: string, total: number, venceEn: string, dias: number) =>
-    dias === 0
-      ? `⏰ Hoy vence la factura de ${academia} (${pesos(total)}). Detalle en /facturacion.`
-      : `⏰ La factura de ${academia} (${pesos(total)}) vence en ${dias} días, el ${describirFecha(venceEn)}. Detalle en /facturacion.`,
-  pasoASoloLectura: (academia: string) =>
-    `🔒 ${academia} quedó en solo lectura por una factura sin pagar. Pueden consultar todo, pero no cargar partidos ni asistencias hasta pagar. Nada se borra. Detalle en /facturacion.`,
-  pagoRegistrado: (academia: string, anio: number, mes: number, total: number) =>
-    `✅ Recibimos el pago de ${pesos(total)} de ${academia} por ${nombreMes(anio, mes)}. ¡Gracias!`,
-
   // --- Solo lectura en el bot ---
   bloqueado: () =>
     '🔒 Tu academia está en solo lectura por una factura sin pagar. Puedes consultar estadísticas y partidos, pero no cargar nada nuevo. Un admin puede ver cómo pagar con /facturacion.',
