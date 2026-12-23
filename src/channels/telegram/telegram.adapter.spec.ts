@@ -59,6 +59,28 @@ describe('TelegramAdapter', () => {
     expect(res.mensajeId).toBe('99');
   });
 
+  it('con soloEditar no manda otro mensaje si no pudo editar', async () => {
+    const { adaptador, editar, enviar } = construir();
+    editar.mockRejectedValue(new Error('400: Bad Request: message to edit not found'));
+
+    await expect(
+      adaptador.enviar(destino, { texto: 'x', editarMensajeId: '7', soloEditar: true }),
+    ).rejects.toThrow('not found');
+    expect(enviar).not.toHaveBeenCalled();
+  });
+
+  it('un botón con enlace abre la página en vez de responderle al bot', async () => {
+    const { adaptador, enviar } = construir();
+    await adaptador.enviar(destino, {
+      texto: 'x',
+      botones: [{ id: 'ver', texto: 'Ver', url: 'https://yako.co/a' }],
+    });
+
+    expect(JSON.stringify(enviar.mock.calls[0])).toContain(
+      '[{"text":"Ver","url":"https://yako.co/a"}]',
+    );
+  });
+
   it('rechaza un id de botón que Telegram truncaría', async () => {
     const { adaptador } = construir();
 

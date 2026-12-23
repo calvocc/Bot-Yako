@@ -405,12 +405,14 @@ describe('Facturación de Yako (e2e)', () => {
 
     it('sin secreto configurado no existe', async () => {
       await expect(controlador().diarias('lo-que-sea')).rejects.toBeInstanceOf(NotFoundException);
+      await expect(controlador().cadaHora('x')).rejects.toBeInstanceOf(NotFoundException);
     });
 
     it('con un secreto incorrecto o ausente, 401', async () => {
       const tareas = controlador('0123456789abcdef-secreto');
 
       await expect(tareas.diarias()).rejects.toBeInstanceOf(UnauthorizedException);
+      await expect(tareas.cadaHora()).rejects.toBeInstanceOf(UnauthorizedException);
       await expect(tareas.diarias('otro-secreto-cualquiera')).rejects.toBeInstanceOf(
         UnauthorizedException,
       );
@@ -420,6 +422,7 @@ describe('Facturación de Yako (e2e)', () => {
       const tareas = controlador('0123456789abcdef-secreto');
 
       const primera = await tareas.diarias('0123456789abcdef-secreto');
+      await tareas.cadaHora('0123456789abcdef-secreto');
       const segunda = await tareas.diarias('0123456789abcdef-secreto');
 
       expect(primera.hoy).toMatch(/^\d{4}-\d{2}-\d{2}$/);

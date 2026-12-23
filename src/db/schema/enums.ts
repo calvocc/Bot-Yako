@@ -299,3 +299,6 @@ export const motivoDenunciaFotoEnum = pgEnum('motivo_denuncia_foto', [
   'caso_grave',
   'otro',
 ]);
+
+/** Avisos de Comunidad: el partido que terminó, y las fotos y reacciones del día. */
+export const tipoAvisoEnum = pgEnum('tipo_aviso', ['partido', 'fotos', 'reacciones']);

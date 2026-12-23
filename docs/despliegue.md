@@ -205,6 +205,21 @@ día no duplica facturas, mensualidades ni recordatorios. Si alguna tarea falla,
 y el endpoint responde **500** con el nombre de la que falló: con `curl -f` el cron lo marca como
 error (el detalle queda en el log del bot).
 
+### Avisos de Comunidad: tarea de cada hora
+
+El resumen de las 7 p. m. y los mensajes que esperan a las 8 a. m. necesitan una segunda llamada, a
+`POST /tareas/cada-hora`, con el mismo secreto. Programarla en Dokploy → Schedules con `0 * * * *` en
+`America/Bogota`:
+
+```bash
+curl -fsS -X POST -H "X-Tareas-Secreto: $TAREAS_SECRETO" https://<dominio-del-bot>/tareas/cada-hora
+```
+
+Las horas las decide el bot; la llamada solo le pregunta si hay algo por hacer. Correrla de más no
+duplica nada, y también reintenta los mensajes que Telegram no aceptó (hasta tres veces). Sin ella, el
+aviso de un partido que termina de día sale igual, pero no hay resumen del día ni salen los de la
+noche. Para que los mensajes lleven el botón que abre el panel, `PANEL_ORIGEN` tiene que ser `https`.
+
 **Pagos manuales** (transferencia, mientras no esté Wompi), desde una máquina con acceso a la base:
 
 ```bash

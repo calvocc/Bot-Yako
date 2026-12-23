@@ -5,6 +5,7 @@ import {
   IsArray,
   IsBoolean,
   IsIn,
+  IsISO8601,
   IsInt,
   IsObject,
   IsOptional,
@@ -503,6 +504,20 @@ export class MuroQuery {
   @IsOptional()
   @IsUUID()
   antesDe?: string;
+}
+
+export class AvisosVistosDto {
+  /** El `leidoEn` que trajo la lista: lo que llegó después sigue como nuevo. */
+  @IsISO8601({ strict: true })
+  hasta!: string;
+}
+
+export class AjustesAvisosDto {
+  @IsBoolean()
+  partido!: boolean;
+
+  @IsBoolean()
+  dia!: boolean;
 }
 
 export class ReaccionDto {

@@ -18,7 +18,7 @@ export const EVENTO_VISIBLE: SQL = sql`(e.eliminado_en is null and e.equipo_orig
  * también en la ficha nueva.
  */
 export const SUBIDAS_DE_NIVEL: SQL = sql`(
-  select n.jugador_id, n.nivel,
+  select n.jugador_id, n.nivel, n.alcanzado_en,
     (n.alcanzado_en at time zone ${sql.raw(`'${ZONA_HORARIA}'`)})::date as fecha
   from insignias_niveles n
   join jugadores jn on jn.id = n.jugador_id

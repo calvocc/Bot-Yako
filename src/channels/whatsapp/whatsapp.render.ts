@@ -46,10 +46,13 @@ export interface OpcionesRender {
  * venga de la lista que venga, sin guardar en qué página se estaba.
  */
 export function renderizarParaWhatsApp(
-  respuesta: RespuestaBot,
+  original: RespuestaBot,
   opciones: OpcionesRender = {},
 ): MensajeWhatsApp[] {
-  const botones = respuesta.botones ?? [];
+  // Los botones de WhatsApp no abren enlaces: van escritos en el mensaje.
+  const enlaces = (original.botones ?? []).flatMap((b) => (b.url ? [`${b.texto}: ${b.url}`] : []));
+  const respuesta = { ...original, texto: [original.texto, ...enlaces].join('\n\n') };
+  const botones = (respuesta.botones ?? []).filter((b) => !b.url);
 
   if (botones.length === 0) {
     return [{ tipo: 'texto', cuerpo: respuesta.texto }];

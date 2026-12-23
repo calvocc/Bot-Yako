@@ -1,0 +1,1078 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
+import {
+  and,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  lte,
+  notInArray,
+  or,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
+import { ChannelRegistry } from '../channels/channel.registry';
+import {
+  cuandoEscribir,
+  type ContenidoAviso,
+  diaPorResumir,
+  esDeNoche,
+  horaLocal,
+  mensajeDelDia,
+  mensajeDePartido,
+  type ReaccionesDeHijo,
+  textoEnYako,
+} from '../comunidad/avisos-texto';
+import {
+  ComunidadFotosService,
+  type FotoComunidadVista,
+} from '../comunidad/comunidad-fotos.service';
+import { SUBIDAS_DE_NIVEL } from '../comunidad/publicaciones.service';
+import { resumirAportes, resumirHechos } from '../comunidad/resumen';
+import { TypedConfigService } from '../config/config.service';
+import { DbService } from '../db/db.service';
+import {
+  accesosJugador,
+  acudientesContacto,
+  avisos,
+  avisosPreferencias,
+  comunidadBloqueosGraves,
+  fotos,
+  identidadesUsuario,
+  jugadores,
+  partidos,
+  personas,
+  publicaciones,
+  reacciones,
+  usuariosJugadores,
+} from '../db/schema';
+import { nombreLogro } from '../insignias/logros';
+import { nombreNivel } from '../insignias/niveles';
+import { hoyLocal, sumarDias } from '../partidos/fechas';
+import { AutorizacionesService } from '../retencion/autorizaciones.service';
+import { FamiliaService, type NinoConFichas } from './familia.service';
+import { MuroService, type ReaccionRecibida } from './muro.service';
+import type { PartidoPanel } from './partidos-panel';
+import { PartidosPanelService } from './partidos-panel.service';
+
+/** Los avisos se borran después de esto; los partidos y las fotos no se tocan. */
+export const DIAS_AVISOS = 90;
+/** Cerrar hoy un partido de hace más de esto es cargar historia: no avisa. */
+export const DIAS_PARTIDO_RECIENTE = 7;
+const AVISOS_POR_PAGINA = 30;
+/** En la campana se lee "9+" de ahí en adelante. */
+const TOPE_CAMPANA = 10;
+const MAX_INTENTOS = 3;
+/** Quien toma un envío lo reserva este rato; si se cae, lo retoma la próxima corrida. */
+const RESERVA_MS = 10 * 60_000;
+/** Un mensaje que no pudo salir en día y medio ya no es noticia. */
+const CADUCA_MS = 36 * 60 * 60_000;
+const DIA_MS = 24 * 60 * 60_000;
+const EN_PARALELO = 10;
+/** Al cerrar un partido se guardan los niveles, y unos segundos después el aviso. */
+const MARGEN_NIVEL_MS = 5 * 60_000;
+
+export type Destinatario = { usuarioId: string } | { personaId: string };
+type Fila = typeof avisos.$inferSelect;
+type FilaNueva = typeof avisos.$inferInsert & Fila;
+
+export interface AvisoVista {
+  id: string;
+  tipo: Fila['tipo'];
+  /** Todavía no lo había visto. */
+  nuevo: boolean;
+  fecha: string;
+  creadoEn: string;
+  titulo: string;
+  texto: string;
+  /** En `partido` (marcador `null` mientras se corrige) y en `fotos`. */
+  partido: {
+    id: string;
+    marcadorPropio: number | null;
+    marcadorRival: number | null;
+    competencia: string | null;
+  } | null;
+  /** A dónde lleva: el partido, o el muro del niño si no hay partido. */
+  destino: { personaId: string; equipoId: string; jugadorId: string; partidoId: string | null };
+}
+
+interface Armado {
+  fila: Fila;
+  contenido: ContenidoAviso;
+  partido: PartidoPanel | null;
+  destino: AvisoVista['destino'];
+}
+
+/** Un niño en uno de sus equipos. */
+interface HijoEnEquipo {
+  nino: NinoConFichas;
+  nombre: string;
+  equipoId: string;
+  jugadorIds: ReadonlySet<string>;
+  jugadorId: string;
+}
+
+/**
+ * Los avisos de Comunidad (docs/yako-comunidad.md, sección 8): el partido que
+ * terminó, y las fotos y reacciones del día. Se guardan sin texto y se arman al
+ * leerlos con los permisos de ese momento, igual que el muro. A los acudientes
+ * también se les escribe por Telegram; al niño y a los familiares invitados, no.
+ */
+@Injectable()
+export class AvisosService implements OnModuleDestroy {
+  private readonly logger = new Logger(AvisosService.name);
+  private readonly enCurso = new Set<Promise<unknown>>();
+
+  constructor(
+    private readonly db: DbService,
+    private readonly moduleRef: ModuleRef,
+    private readonly config: TypedConfigService,
+    private readonly familia: FamiliaService,
+    private readonly muro: MuroService,
+    private readonly partidosPanel: PartidosPanelService,
+    private readonly fotosComunidad: ComunidadFotosService,
+    private readonly autorizaciones: AutorizacionesService,
+  ) {}
+
+  async onModuleDestroy(): Promise<void> {
+    await this.terminarEnvios();
+  }
+
+  /** Espera los envíos que quedaron en segundo plano. */
+  async terminarEnvios(): Promise<void> {
+    await Promise.allSettled([...this.enCurso]);
+  }
+
+  // -------------------------------------------------------------- En Yako
+
+  async listar(quien: Destinatario, antesDe?: string) {
+    const leidoEn = new Date();
+    const filas = await this.db.db
+      .select()
+      .from(avisos)
+      .where(
+        and(
+          this.suyos(quien, leidoEn),
+          antesDe
+            ? sql`(${avisos.creadoEn}, ${avisos.id}) < (
+                select a.creado_en, a.id from avisos a where a.id = ${antesDe})`
+            : undefined,
+        ),
+      )
+      .orderBy(desc(avisos.creadoEn), desc(avisos.id))
+      .limit(AVISOS_POR_PAGINA + 1);
+    const pagina = filas.slice(0, AVISOS_POR_PAGINA);
+    const hijos = await this.hijosDe(quien);
+    const armados = await this.armar(quien, pagina, hijos);
+    const cara = 'usuarioId' in quien ? 'familia' : 'jugador';
+
+    return {
+      avisos: armados.map((a) => vista(a, cara)),
+      siguiente: filas.length > pagina.length ? (pagina.at(-1)?.id ?? null) : null,
+      /** Se manda en `hasta` para marcarlos vistos. */
+      leidoEn: leidoEn.toISOString(),
+      /** Hijos que no aparecen en el muro: de ellos solo llega lo suyo. */
+      sinMuro: cara === 'familia' ? await this.sinMuro(hijos) : [],
+    };
+  }
+
+  /** Cuántos no ha visto, con tope. Se arman para no contar los que ya no se pueden mostrar. */
+  async sinVer(quien: Destinatario): Promise<{ sinVer: number }> {
+    const filas = await this.db.db
+      .select()
+      .from(avisos)
+      .where(and(this.suyos(quien, new Date()), isNull(avisos.vistoEn)))
+      .orderBy(desc(avisos.creadoEn))
+      .limit(TOPE_CAMPANA);
+    if (filas.length === 0) return { sinVer: 0 };
+
+    return { sinVer: (await this.armar(quien, filas, await this.hijosDe(quien))).length };
+  }
+
+  async marcarVistos(quien: Destinatario, hasta: Date): Promise<void> {
+    await this.db.db
+      .update(avisos)
+      .set({ vistoEn: new Date() })
+      .where(and(this.deQuien(quien), isNull(avisos.vistoEn), lte(avisos.creadoEn, hasta)));
+  }
+
+  async ajustes(usuarioId: string) {
+    const [[prefs], [identidad]] = await Promise.all([
+      this.db.db
+        .select()
+        .from(avisosPreferencias)
+        .where(eq(avisosPreferencias.usuarioId, usuarioId))
+        .limit(1),
+      this.db.db
+        .select({ canal: identidadesUsuario.canal })
+        .from(identidadesUsuario)
+        .where(
+          and(
+            eq(identidadesUsuario.usuarioId, usuarioId),
+            eq(identidadesUsuario.canal, 'telegram'),
+          ),
+        )
+        .limit(1),
+    ]);
+
+    return {
+      telegram: { conectado: identidad !== undefined },
+      partido: prefs?.telegramPartido ?? true,
+      dia: prefs?.telegramDia ?? true,
+    };
+  }
+
+  async guardarAjustes(usuarioId: string, { partido, dia }: { partido: boolean; dia: boolean }) {
+    const valores = { telegramPartido: partido, telegramDia: dia, actualizadoEn: new Date() };
+    await this.db.db
+      .insert(avisosPreferencias)
+      .values({ usuarioId, ...valores })
+      .onConflictDoUpdate({ target: avisosPreferencias.usuarioId, set: valores });
+
+    return this.ajustes(usuarioId);
+  }
+
+  // ------------------------------------------------------------- Creación
+
+  /**
+   * Al cerrar un partido. Si ya se había avisado, es una corrección: se deja el
+   * mismo aviso y se cambia el mismo mensaje. Los mensajes salen en segundo
+   * plano para no demorar a quien cerró.
+   */
+  async alCerrarPartido(partidoId: string, ahora: Date = new Date()): Promise<void> {
+    const [partido] = await this.db.db
+      .select({
+        equipoId: partidos.equipoId,
+        fecha: partidos.fecha,
+        reabiertoEn: partidos.reabiertoEn,
+      })
+      .from(partidos)
+      .where(eq(partidos.id, partidoId))
+      .limit(1);
+    if (!partido) return;
+
+    const corregidos = await this.db.db
+      .update(avisos)
+      .set({
+        intentos: 0,
+        // Editar no suena: se hace ya, aunque sea de noche.
+        enviarDesde: sql`case
+          when ${avisos.usuarioId} is null then null
+          when ${avisos.mensajeId} is not null then ${ahora.toISOString()}::timestamptz
+          when ${avisos.creadoEn} > ${new Date(ahora.getTime() - CADUCA_MS).toISOString()}::timestamptz
+            then ${cuandoEscribir(ahora).toISOString()}::timestamptz
+          end`,
+      })
+      .where(and(eq(avisos.partidoId, partidoId), eq(avisos.tipo, 'partido')))
+      .returning({ id: avisos.id });
+
+    if (corregidos.length === 0) {
+      const hoy = hoyLocal(ahora);
+      // Un partido de antes de que hubiera avisos se corrige sin avisar.
+      const esNoticia =
+        !partido.reabiertoEn &&
+        partido.fecha <= hoy &&
+        partido.fecha >= sumarDias(hoy, -DIAS_PARTIDO_RECIENTE);
+      if (!esNoticia) return;
+      const quienes = await this.destinatarios({ equipoId: partido.equipoId });
+      if (quienes.length === 0) return;
+      await this.db.db
+        .insert(avisos)
+        .values(
+          quienes.map((quien) => ({
+            tipo: 'partido' as const,
+            ...quien,
+            equipoId: partido.equipoId,
+            partidoId,
+            fecha: partido.fecha,
+            creadoEn: ahora,
+            enviarDesde: 'usuarioId' in quien ? cuandoEscribir(ahora) : null,
+          })),
+        )
+        .onConflictDoNothing();
+    }
+
+    this.enSegundoPlano(this.enviarPendientes(ahora, partidoId));
+  }
+
+  /**
+   * Los avisos de las 7 p. m.: fotos y reacciones de las últimas 24 horas. Cada
+   * quien los recibe de una sola vez, así que repetirlo no agrega nada.
+   */
+  async crearDelDia(ahora: Date = new Date()): Promise<number> {
+    const dia = diaPorResumir(ahora);
+    if (!dia) return 0;
+    const candidatos = await this.conNovedades(dia);
+    if (candidatos.length === 0) return 0;
+
+    let creados = 0;
+    let fallidos = 0;
+    for (const grupo of enGrupos(candidatos, EN_PARALELO)) {
+      await Promise.all(
+        grupo.map(async ({ quien, partidos: conFotos, reacciones: huboReacciones }) => {
+          try {
+            const base = { fecha: dia.fecha, desde: dia.desde, hasta: dia.hasta, creadoEn: ahora };
+            const filas = [
+              ...conFotos.map((p) => nueva({ ...base, ...quien, ...p, tipo: 'fotos' })),
+              ...(huboReacciones ? [nueva({ ...base, ...quien, tipo: 'reacciones' })] : []),
+            ];
+            // Solo queda lo que esa persona puede ver y no hizo ella misma.
+            const armados = await this.armar(quien, filas, await this.hijosDe(quien));
+            if (armados.length === 0) return;
+            const insertados = await this.db.db
+              .insert(avisos)
+              .values(
+                armados.map((a) => ({
+                  ...a.fila,
+                  enviarDesde: 'usuarioId' in quien ? cuandoEscribir(ahora) : null,
+                })),
+              )
+              .onConflictDoNothing()
+              .returning({ id: avisos.id });
+            creados += insertados.length;
+          } catch (error) {
+            fallidos += 1;
+            this.logger.error(`No se pudo armar un resumen del día: ${mensajeDe(error)}`);
+          }
+        }),
+      );
+    }
+    if (fallidos > 0) throw new Error(`Fallaron ${fallidos} resúmenes del día`);
+
+    return creados;
+  }
+
+  /** Tarea diaria. */
+  async borrarVencidos(ahora: Date = new Date()): Promise<number> {
+    const borrados = await this.db.db
+      .delete(avisos)
+      .where(lt(avisos.creadoEn, new Date(ahora.getTime() - DIAS_AVISOS * DIA_MS)))
+      .returning({ id: avisos.id });
+
+    return borrados.length;
+  }
+
+  /** Quién tiene algo de ese día, sin mirar todavía los permisos ni repetir a quien ya lo recibió. */
+  private async conNovedades(dia: { fecha: string; desde: Date; hasta: Date }) {
+    const enElDia = (columna: typeof fotos.creadoEn | typeof reacciones.creadoEn) =>
+      and(gt(columna, dia.desde), lte(columna, dia.hasta));
+    const [conFotos, conReacciones] = await Promise.all([
+      this.db.db
+        .selectDistinct({ partidoId: fotos.partidoId, equipoId: fotos.equipoId })
+        .from(fotos)
+        .where(and(eq(fotos.estado, 'visible'), enElDia(fotos.creadoEn))),
+      this.db.db
+        .selectDistinct({
+          jugadorId: sql<string>`coalesce(${publicaciones.jugadorId}, ${fotos.jugadorId})`,
+        })
+        .from(reacciones)
+        .leftJoin(publicaciones, eq(publicaciones.id, reacciones.publicacionId))
+        .leftJoin(fotos, eq(fotos.id, reacciones.fotoId))
+        .where(
+          and(
+            enElDia(reacciones.creadoEn),
+            or(isNotNull(publicaciones.jugadorId), isNotNull(fotos.jugadorId)),
+          ),
+        ),
+    ]);
+
+    const porQuien = new Map<
+      string,
+      {
+        quien: Destinatario;
+        partidos: { partidoId: string; equipoId: string }[];
+        reacciones: boolean;
+      }
+    >();
+    const de = (quien: Destinatario) => {
+      const clave = JSON.stringify(quien);
+      const previo = porQuien.get(clave) ?? { quien, partidos: [], reacciones: false };
+      porQuien.set(clave, previo);
+      return previo;
+    };
+    for (const partido of conFotos) {
+      for (const quien of await this.destinatarios({ equipoId: partido.equipoId })) {
+        de(quien).partidos.push(partido);
+      }
+    }
+    if (conReacciones.length > 0) {
+      const quienes = await this.destinatarios({
+        jugadorIds: conReacciones.map((r) => r.jugadorId),
+      });
+      for (const quien of quienes) de(quien).reacciones = true;
+    }
+    if (porQuien.size === 0) return [];
+
+    const yaTienen = await this.db.db
+      .selectDistinct({ usuarioId: avisos.usuarioId, personaId: avisos.personaId })
+      .from(avisos)
+      .where(and(eq(avisos.fecha, dia.fecha), inArray(avisos.tipo, ['fotos', 'reacciones'])));
+    for (const { usuarioId, personaId } of yaTienen) {
+      if (usuarioId) porQuien.delete(JSON.stringify({ usuarioId }));
+      if (personaId) porQuien.delete(JSON.stringify({ personaId }));
+    }
+
+    return [...porQuien.values()];
+  }
+
+  /** Los acudientes de esos niños, y los niños que entran a Yako con su propio acceso. */
+  private async destinatarios(
+    de: { equipoId: string } | { jugadorIds: readonly string[] },
+  ): Promise<Destinatario[]> {
+    const activos = and(
+      'equipoId' in de
+        ? eq(jugadores.equipoId, de.equipoId)
+        : inArray(jugadores.id, [...de.jugadorIds]),
+      eq(jugadores.activo, true),
+      eq(personas.estado, 'activo'),
+    );
+    const [porFicha, porContacto, ninos] = await Promise.all([
+      this.db.db
+        .selectDistinct({ id: usuariosJugadores.usuarioId })
+        .from(jugadores)
+        .innerJoin(personas, eq(personas.id, jugadores.personaId))
+        .innerJoin(usuariosJugadores, eq(usuariosJugadores.jugadorId, jugadores.id))
+        .where(activos),
+      this.db.db
+        .selectDistinct({ id: acudientesContacto.usuarioId })
+        .from(jugadores)
+        .innerJoin(personas, eq(personas.id, jugadores.personaId))
+        .innerJoin(acudientesContacto, eq(acudientesContacto.personaId, personas.id))
+        .where(activos),
+      this.db.db
+        .selectDistinct({ id: personas.id })
+        .from(jugadores)
+        .innerJoin(personas, eq(personas.id, jugadores.personaId))
+        .innerJoin(accesosJugador, eq(accesosJugador.personaId, personas.id))
+        .where(
+          and(activos, isNotNull(accesosJugador.canjeadoEn), isNull(accesosJugador.revocadoEn)),
+        ),
+    ]);
+    const adultos = new Set([...porFicha, ...porContacto].flatMap((f) => f.id ?? []));
+
+    return [
+      ...[...adultos].map((usuarioId) => ({ usuarioId })),
+      ...ninos.map((n) => ({ personaId: n.id })),
+    ];
+  }
+
+  // ------------------------------------------------------------- Telegram
+
+  /**
+   * Manda lo que ya toca, de a un mensaje por partido y uno por día. De noche
+   * solo corrige mensajes que ya existen, que no suenan.
+   */
+  async enviarPendientes(ahora: Date = new Date(), partidoId?: string): Promise<number> {
+    const registro = this.registro();
+    if (!registro) return 0;
+    // Reservarlos en el mismo UPDATE evita que dos corridas manden lo mismo.
+    const tomados = await this.db.db
+      .update(avisos)
+      .set({
+        enviarDesde: new Date(ahora.getTime() + RESERVA_MS),
+        intentos: sql`${avisos.intentos} + 1`,
+      })
+      .where(
+        and(
+          lte(avisos.enviarDesde, ahora),
+          isNotNull(avisos.usuarioId),
+          esDeNoche(ahora) ? isNotNull(avisos.mensajeId) : undefined,
+          partidoId ? and(eq(avisos.partidoId, partidoId), eq(avisos.tipo, 'partido')) : undefined,
+        ),
+      )
+      .returning();
+    if (tomados.length === 0) return 0;
+
+    const mensajes = new Map<string, { usuarioId: string; filas: Fila[] }>();
+    for (const fila of tomados) {
+      if (!fila.usuarioId) continue;
+      const clave = fila.tipo === 'partido' ? fila.id : `${fila.usuarioId}:${fila.fecha}`;
+      const previo = mensajes.get(clave) ?? { usuarioId: fila.usuarioId, filas: [] };
+      previo.filas.push(fila);
+      mensajes.set(clave, previo);
+    }
+    const lista = [...mensajes.values()];
+    const permitidos = await this.quienesReciben(lista.map((m) => m.usuarioId));
+
+    let enviados = 0;
+    for (const grupo of enGrupos(lista, EN_PARALELO)) {
+      const salieron = await Promise.all(
+        grupo.map((m) =>
+          this.enviarUno(registro, m.usuarioId, m.filas, permitidos.get(m.usuarioId), ahora),
+        ),
+      );
+      enviados += salieron.filter(Boolean).length;
+    }
+
+    return enviados;
+  }
+
+  private async enviarUno(
+    registro: ChannelRegistry,
+    usuarioId: string,
+    filas: Fila[],
+    destino: DestinoTelegram | undefined,
+    ahora: Date,
+  ): Promise<boolean> {
+    const [primera] = filas;
+    const ids = filas.map((f) => f.id);
+    const cerrar = (cambios: Partial<Fila> = {}) =>
+      this.db.db
+        .update(avisos)
+        .set({ enviarDesde: null, ...cambios })
+        .where(inArray(avisos.id, ids));
+    const editar = primera.mensajeId;
+
+    try {
+      const quiere = primera.tipo === 'partido' ? destino?.partido : destino?.dia;
+      const caduco = ahora.getTime() - primera.creadoEn.getTime() > CADUCA_MS;
+      // Corregir un mensaje que ya tiene no depende de sus ajustes.
+      if (!destino || (!editar && (!quiere || caduco))) {
+        await cerrar();
+        return false;
+      }
+
+      const quien = { usuarioId };
+      const armados = await this.armar(quien, filas, await this.hijosDe(quien));
+      const texto = (corregido: boolean) => this.textoDe(armados, primera, ahora, corregido);
+      const base = texto(false);
+      const textoHash = createHash('sha256').update(base).digest('hex');
+      // Sin nada que decir, en corrección, o corregido sin que cambiara nada.
+      if (!base || (editar && textoHash === primera.textoHash)) {
+        await cerrar();
+        return false;
+      }
+
+      const enlace = this.enlaceDe(armados, primera.tipo);
+      const { mensajeId } = await registro.obtener('telegram').enviar(
+        { canal: 'telegram', chatId: destino.chatId },
+        {
+          texto: texto(Boolean(editar)),
+          botones: enlace
+            ? [
+                {
+                  id: 'aviso',
+                  texto: primera.tipo === 'partido' ? 'Ver el partido' : 'Abrir el muro',
+                  url: enlace,
+                },
+              ]
+            : undefined,
+          ...(editar ? { editarMensajeId: editar, soloEditar: true } : {}),
+        },
+      );
+      await cerrar({ enviadoEn: primera.enviadoEn ?? ahora, mensajeId, textoHash, intentos: 0 });
+
+      return true;
+    } catch (error) {
+      this.logger.warn(`No salió un aviso para ${usuarioId}: ${mensajeDe(error)}`);
+      // Típico: bloqueó el bot. Se reintenta en la próxima corrida, con un tope.
+      if (primera.intentos >= MAX_INTENTOS) await cerrar().catch(() => undefined);
+
+      return false;
+    }
+  }
+
+  private textoDe(armados: readonly Armado[], fila: Fila, ahora: Date, corregido: boolean): string {
+    const contenidos = armados.map((a) => a.contenido);
+    const [primero] = contenidos;
+    if (!primero) return '';
+    if (primero.tipo !== 'partido') {
+      return mensajeDelDia(contenidos, fila.fecha === hoyLocal(ahora));
+    }
+    // Al corregirlo después, el mensaje sigue diciendo "Anoche" si así salió.
+    const salio = hoyLocal(fila.enviadoEn ?? ahora);
+    const cerroTarde = esDeNoche(fila.creadoEn) || horaLocal(fila.creadoEn) === 20;
+
+    return mensajeDePartido(primero, {
+      anoche: cerroTarde && salio === sumarDias(fila.fecha, 1),
+      corregido,
+    });
+  }
+
+  /** Telegram solo acepta enlaces públicos: sin `PANEL_ORIGEN` en https, va sin botón. */
+  private enlaceDe(armados: readonly Armado[], tipo: Fila['tipo']): string | null {
+    const origen = this.config.get('PANEL_ORIGEN')?.trim().replace(/\/+$/, '');
+    if (!origen?.startsWith('https://')) return null;
+    const [{ destino }] = armados;
+    const muro = `${origen}/familia/muro/${destino.personaId}/${destino.equipoId}`;
+
+    return tipo === 'partido' ? `${muro}/partidos/${destino.partidoId}` : muro;
+  }
+
+  /** El chat privado y los gustos de cada quien; no están los que no pueden recibir. */
+  private async quienesReciben(usuarioIds: readonly string[]) {
+    const filas = await this.db.db
+      .select({
+        usuarioId: identidadesUsuario.usuarioId,
+        chatId: identidadesUsuario.canalUserId,
+        partido: avisosPreferencias.telegramPartido,
+        dia: avisosPreferencias.telegramDia,
+      })
+      .from(identidadesUsuario)
+      .leftJoin(avisosPreferencias, eq(avisosPreferencias.usuarioId, identidadesUsuario.usuarioId))
+      .where(
+        and(
+          eq(identidadesUsuario.canal, 'telegram'),
+          inArray(identidadesUsuario.usuarioId, [...new Set(usuarioIds)]),
+          notInArray(
+            identidadesUsuario.usuarioId,
+            this.db.db
+              .select({ id: comunidadBloqueosGraves.usuarioId })
+              .from(comunidadBloqueosGraves)
+              .where(isNull(comunidadBloqueosGraves.levantadoEn)),
+          ),
+        ),
+      )
+      .orderBy(identidadesUsuario.creadoEn);
+
+    return new Map(
+      filas.map((f): [string, DestinoTelegram] => [
+        f.usuarioId,
+        { chatId: f.chatId, partido: f.partido ?? true, dia: f.dia ?? true },
+      ]),
+    );
+  }
+
+  private registro(): ChannelRegistry | null {
+    try {
+      return this.moduleRef.get(ChannelRegistry, { strict: false });
+    } catch {
+      return null;
+    }
+  }
+
+  private enSegundoPlano(trabajo: Promise<unknown>): void {
+    const vigilado = trabajo
+      .catch((error: unknown) =>
+        this.logger.error(`Fallaron los envíos de un partido: ${mensajeDe(error)}`),
+      )
+      .finally(() => this.enCurso.delete(vigilado));
+    this.enCurso.add(vigilado);
+  }
+
+  // -------------------------------------------------------------- Armado
+
+  private suyos(quien: Destinatario, ahora: Date): SQL | undefined {
+    return and(
+      this.deQuien(quien),
+      gt(avisos.creadoEn, new Date(ahora.getTime() - DIAS_AVISOS * DIA_MS)),
+    );
+  }
+
+  private deQuien(quien: Destinatario): SQL {
+    return 'usuarioId' in quien
+      ? eq(avisos.usuarioId, quien.usuarioId)
+      : eq(avisos.personaId, quien.personaId);
+  }
+
+  private async hijosDe(quien: Destinatario): Promise<HijoEnEquipo[]> {
+    const ninos =
+      'usuarioId' in quien
+        ? await this.familia.ninosDe(quien.usuarioId)
+        : [await this.familia.ninoActivo(quien.personaId)].filter((n) => n !== null);
+
+    return ninos.flatMap((nino) =>
+      nino.equipos.map((equipo) => {
+        const fichas = nino.fichas.filter((f) => f.equipoId === equipo.id);
+
+        return {
+          nino,
+          nombre: nino.nombre.trim().split(/\s+/)[0],
+          equipoId: equipo.id,
+          jugadorIds: new Set(fichas.map((f) => f.jugadorId)),
+          jugadorId: fichas[0].jugadorId,
+        };
+      }),
+    );
+  }
+
+  private async sinMuro(hijos: readonly HijoEnEquipo[]) {
+    const autorizados = await this.conMuro(hijos);
+    const apagados = new Map(
+      hijos
+        .filter((h) => !autorizados.has(h.nino.personaId))
+        .map((h) => [h.nino.personaId, { personaId: h.nino.personaId, nombre: h.nombre }]),
+    );
+
+    return [...apagados.values()];
+  }
+
+  /** Las personas que aparecen en el muro. */
+  private async conMuro(hijos: readonly HijoEnEquipo[]): Promise<Set<string>> {
+    const porAcademia = new Map<string, Set<string>>();
+    for (const { nino } of hijos) {
+      const previas = porAcademia.get(nino.academiaId) ?? new Set();
+      porAcademia.set(nino.academiaId, previas.add(nino.personaId));
+    }
+    const estados = await Promise.all(
+      [...porAcademia].map(([id, personaIds]) =>
+        this.autorizaciones.estadoMuro(id, [...personaIds]),
+      ),
+    );
+
+    return new Set(
+      estados.flatMap((mapa) =>
+        [...mapa].flatMap(([id, a]) => (a.estado === 'autorizada' ? [id] : [])),
+      ),
+    );
+  }
+
+  /**
+   * Lee lo que dice cada aviso, con los permisos de hoy, y deja afuera el que ya
+   * no tiene nada: el niño salió del equipo, borraron las fotos, quitaron la reacción.
+   */
+  private async armar(
+    quien: Destinatario,
+    filas: readonly Fila[],
+    hijos: readonly HijoEnEquipo[],
+  ): Promise<Armado[]> {
+    if (filas.length === 0 || hijos.length === 0) return [];
+    const equipoIds = new Set(hijos.map((h) => h.equipoId));
+    const conPartido = filas.flatMap((f) =>
+      f.partidoId && f.equipoId && equipoIds.has(f.equipoId)
+        ? [{ fila: f, partidoId: f.partidoId, equipoId: f.equipoId }]
+        : [],
+    );
+    const dePartido = conPartido.filter((p) => p.fila.tipo === 'partido');
+    const deFotos = conPartido.filter((p) => p.fila.tipo === 'fotos');
+    const deReacciones = filas.filter((f) => f.tipo === 'reacciones');
+    const [partidosPorId, hechos, ganado, fotosPorHijo, recibidas] = await Promise.all([
+      this.partidosDe(conPartido),
+      this.muro.hechosDe(dePartido.map((p) => p.partidoId)),
+      this.ganadoEnPartidos(
+        dePartido.map((p) => p.fila.id),
+        hijos.flatMap((h) => [...h.jugadorIds]),
+      ),
+      this.fotosDe(quien, deFotos, hijos),
+      this.reaccionesDe(quien, deReacciones, hijos),
+    ]);
+    // Con hijos en dos equipos hay que decir cuál; con uno, basta la academia.
+    const nombreDe = ({ nino }: HijoEnEquipo, { equipo }: PartidoPanel) =>
+      equipoIds.size === 1
+        ? nino.academiaNombre
+        : equipo.nombre.startsWith(nino.academiaNombre)
+          ? equipo.nombre
+          : `${nino.academiaNombre} ${equipo.nombre}`;
+    const resumir = 'usuarioId' in quien ? resumirHechos : resumirAportes;
+
+    return filas.flatMap((fila): Armado[] => {
+      if (fila.tipo === 'reacciones') return armarReacciones(fila, recibidas.get(fila.id) ?? []);
+      const partido = fila.partidoId ? partidosPorId.get(fila.partidoId) : undefined;
+      const suyos = hijos.filter((h) => h.equipoId === fila.equipoId);
+      if (!partido || suyos.length === 0) return [];
+      const destinoA = (h: HijoEnEquipo) => ({ ...destinoDe(h), partidoId: partido.id });
+
+      if (fila.tipo === 'fotos') {
+        const vistas = suyos.map((h) => ({
+          h,
+          ...fotosEntre(fotosPorHijo.get(h), partido.id, fila, h),
+        }));
+        const total = new Set(vistas.flatMap((v) => v.ids)).size;
+        const conFotos = vistas.find((v) => v.sale > 0) ?? vistas.find((v) => v.ids.length > 0);
+        if (!conFotos) return [];
+
+        return [
+          {
+            fila,
+            partido,
+            destino: destinoA(conFotos.h),
+            contenido: {
+              tipo: 'fotos',
+              rival: partido.rival,
+              total,
+              hijos: vistas.map((v) => ({ nombre: v.h.nombre, sale: v.sale })),
+            },
+          },
+        ];
+      }
+
+      const cerrado = partido.estado === 'cerrado';
+      const conteos = hechos.get(partido.id)?.conteos;
+
+      return [
+        {
+          fila,
+          partido,
+          destino: destinoA(suyos[0]),
+          contenido: {
+            tipo: 'partido',
+            equipo: nombreDe(suyos[0], partido),
+            rival: partido.rival,
+            marcador: cerrado
+              ? { propio: partido.marcadorPropio, rival: partido.marcadorRival }
+              : null,
+            hijos: suyos.map((h) => {
+              const suyo = [...h.jugadorIds].flatMap((id) => ganado.get(`${fila.id}:${id}`) ?? []);
+              const nivel = Math.max(0, ...suyo.map((g) => g.nivel ?? 0));
+
+              return {
+                nombre: h.nombre,
+                hechos: [...h.jugadorIds].flatMap((id) => resumir(conteos?.get(id))),
+                nivel: nivel > 0 ? nombreNivel(nivel) : null,
+                logros: suyo.flatMap((g) => g.logros).flatMap((l) => nombreLogro(l) ?? []),
+              };
+            }),
+          },
+        },
+      ];
+    });
+  }
+
+  private async partidosDe(filas: readonly { partidoId: string; equipoId: string }[]) {
+    const porEquipo = new Map<string, Set<string>>();
+    for (const { partidoId, equipoId } of filas) {
+      porEquipo.set(equipoId, (porEquipo.get(equipoId) ?? new Set()).add(partidoId));
+    }
+    const listas = await Promise.all(
+      [...porEquipo].map(([equipoId, ids]) => this.partidosPanel.porIds(equipoId, [...ids])),
+    );
+
+    return new Map(listas.flat().map((p) => [p.id, p]));
+  }
+
+  /**
+   * Lo que ganó cada niño con cada partido. La insignia dice en qué partido
+   * fue; el nivel no, así que cuenta el que se guardó al cerrarlo o al corregirlo.
+   */
+  private async ganadoEnPartidos(avisoIds: readonly string[], jugadorIds: readonly string[]) {
+    const porClave = new Map<string, { nivel: number | null; logros: string[] }[]>();
+    if (avisoIds.length === 0 || jugadorIds.length === 0) return porClave;
+    const uuids = (ids: readonly string[]) =>
+      sql.join(
+        ids.map((id) => sql`${id}::uuid`),
+        sql`, `,
+      );
+    const margen = sql.raw(`interval '${MARGEN_NIVEL_MS} milliseconds'`);
+    const filas = await this.db.db.execute<{
+      aviso_id: string;
+      jugador_id: string;
+      nivel: number | null;
+      logros: string[];
+    }>(sql`
+      select a.id as aviso_id, j.id as jugador_id,
+        (select max(s.nivel)::int from ${SUBIDAS_DE_NIVEL} s
+          where s.jugador_id = j.id and (
+            s.alcanzado_en between a.creado_en - ${margen} and a.creado_en
+            or s.alcanzado_en between p.cerrado_en and p.cerrado_en + ${margen})) as nivel,
+        coalesce((select array_agg(l.logro order by l.logro) from insignias_logros l
+          where l.jugador_id = j.id and l.partido_id = a.partido_id), '{}') as logros
+      from avisos a
+      join partidos p on p.id = a.partido_id
+      join jugadores j on j.equipo_id = a.equipo_id and j.id in (${uuids(jugadorIds)})
+      where a.id in (${uuids(avisoIds)})
+    `);
+    for (const f of filas) {
+      porClave.set(`${f.aviso_id}:${f.jugador_id}`, [{ nivel: f.nivel, logros: f.logros }]);
+    }
+
+    return porClave;
+  }
+
+  /** Las fotos que cada hijo puede ver: con el muro apagado, solo las de su familia. */
+  private async fotosDe(
+    quien: Destinatario,
+    filas: readonly { partidoId: string; equipoId: string }[],
+    hijos: readonly HijoEnEquipo[],
+  ) {
+    const porHijo = new Map<HijoEnEquipo, FotoComunidadVista[]>();
+    if (filas.length === 0) return porHijo;
+    const abiertos = await this.conMuro(hijos);
+    await Promise.all(
+      hijos.map(async (h) => {
+        const partidoIds = filas.filter((f) => f.equipoId === h.equipoId).map((f) => f.partidoId);
+        if (partidoIds.length === 0) return;
+        const { personaId, academiaId } = h.nino;
+        const porPartido = await this.fotosComunidad.listarFotosVisiblesPorPartidos(
+          academiaId,
+          [...new Set(partidoIds)],
+          'usuarioId' in quien ? '/api/v1/comunidad/fotos' : '/api/v1/jugador/fotos',
+          'usuarioId' in quien
+            ? {
+                cara: 'familia',
+                usuarioId: quien.usuarioId,
+                personasPropias: new Set([personaId]),
+              }
+            : { cara: 'jugador', personaId },
+        );
+        porHijo.set(
+          h,
+          [...porPartido.values()].flat().filter(
+            (f) =>
+              // Las que subió quien mira no son noticia para él.
+              !('usuarioId' in quien && f.subidaPorId === quien.usuarioId) &&
+              (abiertos.has(personaId) || (f.jugadorId !== null && h.jugadorIds.has(f.jugadorId))),
+          ),
+        );
+      }),
+    );
+
+    return porHijo;
+  }
+
+  /** Lo que recibió cada hijo en el rato de cada aviso. Una sola lectura por hijo y equipo. */
+  private async reaccionesDe(
+    quien: Destinatario,
+    filas: readonly Fila[],
+    hijos: readonly HijoEnEquipo[],
+  ) {
+    const porAviso = new Map<string, { h: HijoEnEquipo; recibidas: ReaccionRecibida[] }[]>();
+    const ratos = filas.flatMap((f) => (f.desde && f.hasta ? [[f.desde, f.hasta] as const] : []));
+    if (ratos.length === 0) return porAviso;
+    const desde = new Date(Math.min(...ratos.map(([d]) => d.getTime())));
+    const hasta = new Date(Math.max(...ratos.map(([, h]) => h.getTime())));
+    const leidas = await Promise.all(
+      hijos.map(async (h) => {
+        const { personaId } = h.nino;
+
+        return {
+          h,
+          todas: await this.muro.reaccionesRecibidas(
+            h.equipoId,
+            'usuarioId' in quien
+              ? { cara: 'familia', usuarioId: quien.usuarioId, personaId }
+              : { cara: 'jugador', personaId },
+            desde,
+            hasta,
+          ),
+        };
+      }),
+    );
+    for (const fila of filas) {
+      porAviso.set(
+        fila.id,
+        leidas.map(({ h, todas }) => ({
+          h,
+          recibidas: todas.filter((r) => enRato(r.creadoEn, fila)),
+        })),
+      );
+    }
+
+    return porAviso;
+  }
+}
+
+interface DestinoTelegram {
+  chatId: string;
+  partido: boolean;
+  dia: boolean;
+}
+
+function vista(a: Armado, cara: 'familia' | 'jugador'): AvisoVista {
+  const { fila, contenido, partido } = a;
+  const marcador = contenido.tipo === 'partido' ? contenido.marcador : null;
+
+  return {
+    id: fila.id,
+    tipo: fila.tipo,
+    nuevo: fila.vistoEn === null,
+    fecha: fila.fecha,
+    creadoEn: fila.creadoEn.toISOString(),
+    ...textoEnYako(contenido, cara),
+    partido: partido && {
+      id: partido.id,
+      marcadorPropio: marcador?.propio ?? null,
+      marcadorRival: marcador?.rival ?? null,
+      competencia: partido.torneo?.nombre ?? partido.competencia?.nombre ?? null,
+    },
+    destino: a.destino,
+  };
+}
+
+/** Cuenta personas, no reacciones; un hijo en dos equipos se suma una sola vez. */
+function armarReacciones(
+  fila: Fila,
+  recibidas: readonly { h: HijoEnEquipo; recibidas: ReaccionRecibida[] }[],
+): Armado[] {
+  const porNino = new Map<string, { h: HijoEnEquipo; autores: Map<string, string | null> }>();
+  for (const { h, recibidas: suyas } of recibidas) {
+    if (suyas.length === 0) continue;
+    const previo = porNino.get(h.nino.personaId) ?? { h, autores: new Map() };
+    for (const r of suyas) {
+      previo.autores.set(r.autor, previo.autores.get(r.autor) ?? r.nombre);
+    }
+    porNino.set(h.nino.personaId, previo);
+  }
+  const ninos = [...porNino.values()];
+  if (ninos.length === 0) return [];
+  const hijos: ReaccionesDeHijo[] = ninos.map(({ h, autores }) => ({
+    nombre: h.nombre,
+    total: autores.size,
+    nombres: [...new Set([...autores.values()].filter((n) => n !== null))],
+  }));
+
+  return [
+    {
+      fila,
+      partido: null,
+      destino: { ...destinoDe(ninos[0].h), partidoId: null },
+      contenido: {
+        tipo: 'reacciones',
+        total: new Set(ninos.flatMap((n) => [...n.autores.keys()])).size,
+        hijos,
+      },
+    },
+  ];
+}
+
+function fotosEntre(
+  lista: readonly FotoComunidadVista[] | undefined,
+  partidoId: string,
+  fila: Fila,
+  h: HijoEnEquipo,
+): { ids: string[]; sale: number } {
+  const suyas = (lista ?? []).filter(
+    (f) => f.partidoId === partidoId && enRato(new Date(f.creadoEn), fila),
+  );
+
+  return {
+    ids: suyas.map((f) => f.id),
+    sale: suyas.filter(
+      (f) =>
+        f.personasMarcadas.some((p) => p.personaId === h.nino.personaId) ||
+        (f.jugadorId !== null && h.jugadorIds.has(f.jugadorId)),
+    ).length,
+  };
+}
+
+const enRato = (instante: Date, { desde, hasta }: Fila): boolean =>
+  desde !== null && hasta !== null && instante > desde && instante <= hasta;
+
+const destinoDe = (h: HijoEnEquipo) => ({
+  personaId: h.nino.personaId,
+  equipoId: h.equipoId,
+  jugadorId: h.jugadorId,
+});
+
+/** Un aviso sin guardar: primero se mira si tiene algo que decir. */
+function nueva(datos: Partial<Fila> & Pick<Fila, 'tipo' | 'fecha' | 'creadoEn'>): FilaNueva {
+  return {
+    id: randomUUID(),
+    usuarioId: null,
+    personaId: null,
+    equipoId: null,
+    partidoId: null,
+    desde: null,
+    hasta: null,
+    vistoEn: null,
+    enviarDesde: null,
+    intentos: 0,
+    enviadoEn: null,
+    mensajeId: null,
+    textoHash: null,
+    ...datos,
+  };
+}
+
+function enGrupos<T>(lista: readonly T[], de: number): T[][] {
+  return Array.from({ length: Math.ceil(lista.length / de) }, (_, i) =>
+    lista.slice(i * de, (i + 1) * de),
+  );
+}
+
+const mensajeDe = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);

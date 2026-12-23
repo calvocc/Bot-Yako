@@ -10,6 +10,7 @@ import { ComunidadModule } from '../comunidad/comunidad.module';
 import { ConversacionModule } from '../conversacion/conversacion.module';
 import { FlowRegistry } from '../conversacion/flow-registry.service';
 import { Router } from '../conversacion/router.service';
+import { EventosDominio } from '../core/eventos-dominio/eventos-dominio.service';
 import { EntrenamientosModule } from '../entrenamientos.module';
 import { EstadisticasModule } from '../estadisticas.module';
 import { FacturacionModule } from '../facturacion.module';
@@ -27,12 +28,15 @@ import { PersonalService } from '../personal/personal.service';
 import { PrivacidadModule } from '../privacidad/privacidad.module';
 import { RetencionModule } from '../retencion.module';
 import { EncuestasService } from '../retencion/encuestas.service';
+import { TareasDiarias } from '../tareas/tareas-diarias';
 import { AcademiaInvitadaService } from '../torneos/invitada.service';
 import { TorneosModule } from '../torneos/torneos.module';
 import { AcademiaController } from './academia.controller';
 import { AccesoService } from './acceso.service';
 import { AccesosJugadorService } from './accesos-jugador.service';
 import { AutenticadoGuard } from './autenticado.guard';
+import { AvisosFamiliaController, AvisosJugadorController } from './avisos.controller';
+import { AvisosService } from './avisos.service';
 import { CobrosApiController } from './cobros.controller';
 import {
   ComunidadDenunciasController,
@@ -123,6 +127,8 @@ import { YoController } from './yo.controller';
     MuroFamiliaController,
     MuroStaffController,
     MuroJugadorController,
+    AvisosFamiliaController,
+    AvisosJugadorController,
     FamiliaresFamiliaController,
     FamiliaresAcademiaController,
     FamiliarAuthController,
@@ -158,6 +164,7 @@ import { YoController } from './yo.controller';
     JugadorService,
     JugadorGuard,
     MuroService,
+    AvisosService,
     FamiliaresInvitadosService,
     FamiliarGuard,
   ],
@@ -180,9 +187,21 @@ export class ApiModule implements OnModuleInit {
     private readonly invitada: AcademiaInvitadaService,
     private readonly invitaciones: InvitacionesService,
     private readonly personal: PersonalService,
+    private readonly avisos: AvisosService,
+    private readonly tareas: TareasDiarias,
+    private readonly eventosDominio: EventosDominio,
   ) {}
 
   onModuleInit(): void {
+    // Después de `ComunidadModule`: al avisar, los niveles, las insignias y las
+    // publicaciones del partido ya están guardados.
+    this.eventosDominio.alCerrarPartido((ev) => this.avisos.alCerrarPartido(ev.partidoId));
+    this.tareas.registrar('avisos_vencidos', () => this.avisos.borrarVencidos());
+    this.tareas.registrarCadaHora('avisos_del_dia', (ahora) => this.avisos.crearDelDia(ahora));
+    this.tareas.registrarCadaHora('avisos_por_telegram', (ahora) =>
+      this.avisos.enviarPendientes(ahora),
+    );
+
     this.registro.registrar(this.invitadoFlujo.construir());
     this.registro.registrar(this.autorizarIngresoFlujo.construir());
     this.router.registrarComando('invitado', { tipo: 'flujo', flujoId: FLUJO_INVITADO });

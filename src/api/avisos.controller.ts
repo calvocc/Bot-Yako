@@ -1,0 +1,83 @@
+import {
+  Body,
+  Controller,
+  ForbiddenException,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Post,
+  Put,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import type { JugadorActivo } from './accesos-jugador.service';
+import { AutenticadoGuard, Sesion } from './autenticado.guard';
+import { AvisosService } from './avisos.service';
+import { AjustesAvisosDto, AvisosVistosDto, MuroQuery } from './dto';
+import { Jugador, JugadorGuard } from './jugador.guard';
+import type { SesionActiva } from './sesiones.service';
+
+/** Los avisos de Comunidad del acudiente, y qué quiere recibir por Telegram. */
+@Controller('api/v1/familia/avisos')
+@UseGuards(AutenticadoGuard)
+export class AvisosFamiliaController {
+  constructor(private readonly avisos: AvisosService) {}
+
+  @Get()
+  listar(@Sesion() sesion: SesionActiva, @Query() query: MuroQuery) {
+    return this.avisos.listar({ usuarioId: padre(sesion) }, query.antesDe);
+  }
+
+  /** El número de la campana. */
+  @Get('sin-ver')
+  sinVer(@Sesion() sesion: SesionActiva) {
+    return this.avisos.sinVer({ usuarioId: padre(sesion) });
+  }
+
+  @Post('vistos')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  vistos(@Sesion() sesion: SesionActiva, @Body() cuerpo: AvisosVistosDto): Promise<void> {
+    return this.avisos.marcarVistos({ usuarioId: padre(sesion) }, new Date(cuerpo.hasta));
+  }
+
+  @Get('ajustes')
+  ajustes(@Sesion() sesion: SesionActiva) {
+    return this.avisos.ajustes(padre(sesion));
+  }
+
+  @Put('ajustes')
+  guardarAjustes(@Sesion() sesion: SesionActiva, @Body() cuerpo: AjustesAvisosDto) {
+    return this.avisos.guardarAjustes(padre(sesion), cuerpo);
+  }
+}
+
+/** Los avisos del niño: los ve en Yako, sin Telegram y sin quién reaccionó. */
+@Controller('api/v1/jugador/avisos')
+@UseGuards(JugadorGuard)
+export class AvisosJugadorController {
+  constructor(private readonly avisos: AvisosService) {}
+
+  @Get()
+  listar(@Jugador() jugador: JugadorActivo, @Query() query: MuroQuery) {
+    return this.avisos.listar({ personaId: jugador.personaId }, query.antesDe);
+  }
+
+  @Get('sin-ver')
+  sinVer(@Jugador() jugador: JugadorActivo) {
+    return this.avisos.sinVer({ personaId: jugador.personaId });
+  }
+
+  @Post('vistos')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  vistos(@Jugador() jugador: JugadorActivo, @Body() cuerpo: AvisosVistosDto): Promise<void> {
+    return this.avisos.marcarVistos({ personaId: jugador.personaId }, new Date(cuerpo.hasta));
+  }
+}
+
+function padre(sesion: SesionActiva): string {
+  if (sesion.cara !== 'familia') {
+    throw new ForbiddenException('Entra como acudiente para ver esto');
+  }
+
+  return sesion.usuarioId;
+}
