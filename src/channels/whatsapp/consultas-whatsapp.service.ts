@@ -282,7 +282,7 @@ export class ConsultasWhatsappService {
       equipoNombre: ficha.equipoNombre,
       pregunta,
       usuarioId: familia.usuarioId,
-      familia: { jugadorId: ficha.jugadorId, ocultarOtros: true },
+      familia: { jugadorId: ficha.jugadorId },
       anteriores,
     });
 

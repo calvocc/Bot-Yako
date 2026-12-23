@@ -715,18 +715,41 @@ describe('WhatsApp para las familias (e2e)', () => {
       expect(dicho()).toContain('Soy Yako');
     });
 
-    it('la IA contesta sobre su hijo y nunca dice el nombre de otro niño', async () => {
+    it('el ranking de la IA trae los nombres del equipo, pero a la IA no le llega ninguno', async () => {
       const q = await conectada(liam);
       guion.push({ texto: '⚽ Goleadores\n🥇 J10 · 12 goles\n🥈 J1 · 9 goles' });
 
       await escribir(q, '¿Quién es el goleador, Liam o Samuel?');
 
       expect(enviados).toHaveLength(1);
-      expect(dicho()).toContain('otro jugador · 12 goles');
+      expect(dicho()).toContain('Samuel Mora · 12 goles');
       expect(dicho()).toContain('Liam Ríos · 9 goles');
-      expect(dicho()).not.toContain('Samuel');
       expect(JSON.stringify(ia.pedidos)).not.toMatch(/Liam|Samuel/);
       expect(ia.pedidos[0].sistema).toContain('Te pregunta la familia de J1.');
+    });
+
+    it('la ficha de otro niño no se la da ni aunque la IA la pida', async () => {
+      await partido('Tigres', hoyLocal(), 'cerrado', 3, 1);
+      const q = await conectada(liam);
+      guion.push(
+        {
+          llamadas: [
+            {
+              id: 'c1',
+              nombre: 'ficha_jugador',
+              argumentos: { jugador: 'J10', ambito: 'temporada' },
+            },
+          ],
+        },
+        { texto: 'El detalle solo te lo puedo dar de J1.' },
+      );
+
+      await escribir(q, '¿Cómo le va a Samuel?');
+
+      expect(ia.pedidos[1].mensajes.at(-1)).toMatchObject({
+        resultado: expect.stringContaining('Solo puedes consultar a J1') as unknown,
+      });
+      expect(dicho()).toContain('solo te lo puedo dar de Liam Ríos');
     });
 
     it('con dos hijos pregunta por quién, recuerda la pregunta y sigue con el mismo', async () => {

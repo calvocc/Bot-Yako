@@ -8,8 +8,6 @@
  * con un dorsal.
  */
 
-export const OTRO_JUGADOR = 'otro jugador';
-
 export interface JugadorConAlias {
   id: string;
   nombre: string;
@@ -111,18 +109,12 @@ export class Seudonimos {
     return resultado;
   }
 
-  /**
-   * Lo que escribió la IA, con los nombres de vuelta. Con `soloJugadorId`
-   * vuelve solo el nombre de ese chico: los demás quedan como `OTRO_JUGADOR`.
-   */
-  revertir(texto: string, soloJugadorId?: string): string {
-    const propio = soloJugadorId ? this.alias(soloJugadorId) : null;
-
-    return texto.replace(/\b([JS]\d+)\b/g, (alias: string) => {
-      const nombre = this.nombrePorAlias.get(alias);
-
-      return nombre && propio && alias !== propio ? OTRO_JUGADOR : (nombre ?? alias);
-    });
+  /** Lo que escribió la IA, con los nombres de vuelta. */
+  revertir(texto: string): string {
+    return texto.replace(
+      /\b([JS]\d+)\b/g,
+      (alias: string) => this.nombrePorAlias.get(alias) ?? alias,
+    );
   }
 
   /** Los patrones de más palabras primero, para que "Juan Pérez" gane sobre "Juan". */

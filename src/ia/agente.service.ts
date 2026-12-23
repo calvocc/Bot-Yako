@@ -40,8 +40,6 @@ const INTERCAMBIOS_RECORDADOS = 2;
 /** Una familia pregunta sobre su hijo: el bot ya verificó el vínculo. */
 export interface PreguntaDeFamilia {
   jugadorId: string;
-  /** En la respuesta, los demás niños salen sin nombre (rankings, goleadores). */
-  ocultarOtros?: boolean;
 }
 
 /**
@@ -226,7 +224,7 @@ export class AgenteService {
 
       return {
         tipo: 'respuesta',
-        texto: seudonimos.revertir(texto, familia?.ocultarOtros ? familia.jugadorId : undefined),
+        texto: seudonimos.revertir(texto),
         consultaId,
         preguntaAnonima,
         respuestaAnonima: texto,

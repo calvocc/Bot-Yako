@@ -449,7 +449,7 @@ Decidido el 23 de diciembre de 2026. Un solo número de Yako para todas las acad
 - «¿Cuándo juega?» y «¿cuánto debo?» se contestan sin IA: ella solo ve partidos jugados, y así no gastan una de las 5 preguntas.
 - Con varios hijos pregunta de cuál, salvo que lo nombre. En la IA sigue con el mismo hasta que nombre a otro.
 - «Mis pagos» no aparece si la academia no cobra con Yako.
-- **Otros niños:** en las respuestas de la IA por WhatsApp salen como «otro jugador». Lo hace el código, no la instrucción a la IA. Por Telegram la familia todavía ve esos nombres en los rankings.
+- **Otros niños:** los rankings de la IA (goleadores, asistencias…) traen los nombres del equipo, igual que por Telegram. Es una excepción aprobada por el usuario el 23 de diciembre de 2026, e incluye a los niños de familias que no autorizaron el muro de Comunidad: revisarla con el abogado antes del piloto. La ficha detallada, los partidos y los pagos siguen siendo solo de su hijo (lo hace cumplir el código), y a la IA solo le llegan alias.
 
 Falta para encenderlo: el número, las claves, el webhook y la publicación de la app en Meta (`docs/despliegue.md`), y el botón de WhatsApp en el panel, en `/ingresar` y en la página de invitación.
 
