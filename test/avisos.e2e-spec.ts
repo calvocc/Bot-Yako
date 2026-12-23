@@ -1,6 +1,6 @@
 import { type INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import request from 'supertest';
 import type { App } from 'supertest/types';
 import { AcademiasService } from '../src/academias/academias.service';
@@ -10,11 +10,13 @@ import { SesionesService } from '../src/api/sesiones.service';
 import { AppModule } from '../src/app.module';
 import { ChannelRegistry } from '../src/channels/channel.registry';
 import { FakeChannelAdapter } from '../src/channels/testing/fake.adapter';
+import { ComunidadFotosService } from '../src/comunidad/comunidad-fotos.service';
 import { TypedConfigService } from '../src/config/config.service';
 import { DbService } from '../src/db/db.service';
 import {
   accesosJugador,
   acudientesContacto,
+  autorizacionesAcudiente,
   avisos,
   comunidadBloqueosGraves,
   fotoPersonas,
@@ -43,6 +45,9 @@ interface Lista {
 }
 
 /** Los avisos de Comunidad: a quién le llegan, cuándo, por dónde y con qué permisos. */
+const INVITA =
+  '\n\nEl resumen ya está en el muro del equipo. ¿Tomaste fotos? Súbelas y comparte los mejores momentos con todos.';
+
 describe('Avisos de Comunidad (e2e)', () => {
   let app: INestApplication;
   let db: DbService;
@@ -253,7 +258,13 @@ describe('Avisos de Comunidad (e2e)', () => {
       /^⚽ Semillas 3–1 Deportivo Norte\nTomás: 1 gol y 1 amarilla\.\n(🏅 .+\n)*🏅 Ganó .*Primer gol/,
     );
     expect(textos(papa.chat)[0]).not.toContain('Sara');
+    expect(textos(papa.chat)[0].endsWith(INVITA)).toBe(true);
     expect(para(papa.chat)[0].respuesta.botones).toEqual([
+      {
+        id: 'subir',
+        texto: 'Subir fotos',
+        url: `https://panel.prueba/familia/muro/${tomas.personaId}/${equipoId}/partidos/${primero}/subir`,
+      },
       {
         id: 'aviso',
         texto: 'Ver el partido',
@@ -261,7 +272,7 @@ describe('Avisos de Comunidad (e2e)', () => {
       },
     ]);
     // Mateo no jugó.
-    expect(textos(mamaDeMateo.chat)).toEqual(['⚽ Semillas 3–1 Deportivo Norte']);
+    expect(textos(mamaDeMateo.chat)).toEqual([`⚽ Semillas 3–1 Deportivo Norte${INVITA}`]);
 
     const { avisos: suyos, sinMuro } = await listar(papa.token);
     expect(suyos).toHaveLength(1);
@@ -339,7 +350,7 @@ describe('Avisos de Comunidad (e2e)', () => {
     expect(textos(papa.chat)[0]).toMatch(
       /^⚽ Anoche: Semillas 1–0 Real Suba\nSara: 1 gol\.\nTomás: 1 recuperación\./,
     );
-    expect(textos(mamaDeMateo.chat)).toEqual(['⚽ Anoche: Semillas 1–0 Real Suba']);
+    expect(textos(mamaDeMateo.chat)).toEqual([`⚽ Anoche: Semillas 1–0 Real Suba${INVITA}`]);
   });
 
   describe('el resumen de las 7 p. m.', () => {
@@ -492,6 +503,84 @@ describe('Avisos de Comunidad (e2e)', () => {
       await pedir('get', `/familia/avisos?antesDe=${ajeno?.id}`, papa.token).expect(200)
     ).body as Lista;
     expect(suyos.every((a) => a.destino.personaId === tomas.personaId)).toBe(true);
+  });
+
+  it('cada familia recibe la invitación que le toca según el muro y si puede subir', async () => {
+    const jugar = async (rival: string) => {
+      const id = await nuevoPartido(rival);
+      await cerrar(id, 1, 0, alas('12:30'));
+      return id;
+    };
+    const botones = (chat: string) =>
+      (para(chat)[0].respuesta.botones ?? []).map((b) => [b.texto, b.url?.split('/muro/')[1]]);
+
+    await db.db
+      .insert(identidadesUsuario)
+      .values({ usuarioId: papa.id, canal: 'telegram', canalUserId: papa.chat });
+    const contactoDeSara = and(
+      eq(acudientesContacto.personaId, sara.personaId),
+      eq(acudientesContacto.usuarioId, papa.id),
+    );
+    await db.db.delete(acudientesContacto).where(contactoDeSara);
+    await vincular(sara, papa.id);
+
+    // Con un hijo autorizado y otro no, entra por el que sí.
+    await autorizar(tomas, papa.id, false);
+    await autorizar(sara, papa.id, true);
+    let id = await jugar('Mixto FC');
+    expect(textos(papa.chat)[0].endsWith(INVITA)).toBe(true);
+    expect(botones(papa.chat)).toEqual([
+      ['Subir fotos', `${sara.personaId}/${equipoId}/partidos/${id}/subir`],
+      ['Ver el partido', `${sara.personaId}/${equipoId}/partidos/${id}`],
+    ]);
+
+    // Si dijo que no, no se le insiste.
+    await autorizar(sara, papa.id, false);
+    await jugar('Rechazo FC');
+    expect(textos(papa.chat)).toEqual(['⚽ Semillas 1–0 Rechazo FC']);
+    expect(botones(papa.chat)).toHaveLength(1);
+
+    // Si no ha respondido, se le invita a autorizarlo.
+    const muroDe = (personaId: string) =>
+      and(
+        eq(autorizacionesAcudiente.personaId, personaId),
+        eq(autorizacionesAcudiente.tipo, 'muro_equipo'),
+      );
+    await db.db.delete(autorizacionesAcudiente).where(muroDe(tomas.personaId));
+    const falta = await jugar('Pendiente FC');
+    expect(textos(papa.chat)).toEqual([
+      '⚽ Semillas 1–0 Pendiente FC\n\nAutoriza el muro para ver el resumen del equipo y subir fotos.',
+    ]);
+    expect(botones(papa.chat)).toHaveLength(1);
+
+    // Que solo cambie el permiso no toca el mensaje que ya tiene.
+    await autorizar(tomas, papa.id, true);
+    await partidosSvc.reabrir(falta);
+    await cerrar(falta, 1, 0, alas('13:00'));
+    expect(telegram.enviados).toEqual([]);
+    // Si el marcador cambió, sale corregido y con lo que hoy puede hacer.
+    await partidosSvc.reabrir(falta);
+    await cerrar(falta, 2, 0, alas('13:10'));
+    expect(para(papa.chat)[0].fueEdicion).toBe(true);
+    expect(textos(papa.chat)[0]).toBe(
+      `⚽ Semillas 2–0 Pendiente FC${INVITA}\nEl entrenador corrigió este partido.`,
+    );
+    expect(botones(papa.chat)).toHaveLength(2);
+
+    // Suspendido o con la academia en solo lectura, sabe del muro pero no se le pide subir.
+    const impedir = jest
+      .spyOn(app.get(ComunidadFotosService), 'impedimentoParaSubir')
+      .mockResolvedValue('Suspendido');
+    id = await jugar('Suspendido FC');
+    impedir.mockRestore();
+    expect(textos(papa.chat)).toEqual([
+      '⚽ Semillas 1–0 Suspendido FC\n\nEl resumen ya está en el muro del equipo.',
+    ]);
+    expect(botones(papa.chat)).toEqual([
+      ['Ver el partido', `${tomas.personaId}/${equipoId}/partidos/${id}`],
+    ]);
+    await db.db.delete(acudientesContacto).where(contactoDeSara);
+    await db.db.delete(identidadesUsuario).where(eq(identidadesUsuario.usuarioId, papa.id));
   });
 
   it('quien deja de ser acudiente deja de verlos', async () => {

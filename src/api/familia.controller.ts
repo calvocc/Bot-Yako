@@ -23,6 +23,7 @@ import {
 import type { Request, Response } from 'express';
 import { MAX_BYTES_FOTO } from '../almacenamiento';
 import { ComprobantesService } from '../cobros/comprobantes.service';
+import { ComunidadFotosService } from '../comunidad/comunidad-fotos.service';
 import { nombreDeArchivo } from '../pdf/documento';
 import { renderizarPdf } from '../pdf/render';
 import { AutorizacionesService } from '../retencion/autorizaciones.service';
@@ -107,6 +108,7 @@ export class FamiliaController {
     private readonly encuestas: EncuestasService,
     private readonly partidosPanel: PartidosPanelService,
     private readonly accesosJugador: AccesosJugadorService,
+    private readonly fotosComunidad: ComunidadFotosService,
     @Optional() private readonly invitada?: AcademiaInvitadaService,
     @Optional() private readonly torneosPublico?: TorneoPublicoService,
   ) {}
@@ -139,9 +141,17 @@ export class FamiliaController {
     @Param('personaId', uuid) personaId: string,
     @Query() query: TemporadaQuery,
   ) {
-    const { equipoIds } = await this.familia.equiposDeHijo(padre(sesion), personaId);
+    const usuarioId = padre(sesion);
+    const { equipoIds } = await this.familia.equiposDeHijo(usuarioId, personaId);
+    const partidos = await this.partidosPanel.deHijo(equipoIds, query.temporada);
 
-    return this.partidosPanel.deHijo(equipoIds, query.temporada);
+    return {
+      ...partidos,
+      jugados: await this.fotosComunidad.conCantidadDeFotos(partidos.jugados, {
+        cara: 'familia',
+        usuarioId,
+      }),
+    };
   }
 
   /** La ficha del partido para padres: el equipo y su hijo, sin otros niños. */

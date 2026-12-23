@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import type { MensajeAdicional } from '../../channels/channel.types';
 
 export interface EventoAsistenciaGuardada {
   entrenamientoId: string;
@@ -10,6 +11,9 @@ export interface EventoPartidoCerrado {
   equipoId: string;
   /** Líneas que un oyente quiere sumar al resumen que recibe quien cerró. */
   avisos?: string[];
+  cerradoPor?: string;
+  /** Mensajes para quien cerró, después de todo lo demás. */
+  alFinal?: MensajeAdicional[];
 }
 
 export interface EventoSalidaNino {

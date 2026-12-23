@@ -16,6 +16,7 @@ import {
   sql,
 } from 'drizzle-orm';
 import { ChannelRegistry } from '../channels/channel.registry';
+import type { MensajeAdicional } from '../channels/channel.types';
 import { CobrosService } from '../cobros/cobros.service';
 import {
   type AjusteStaff,
@@ -35,12 +36,17 @@ import {
 } from '../comunidad/avisos-staff';
 import {
   aLasEnPunto,
+  BOTON_SUBIR_FOTOS,
   cuandoEscribir,
   diaPorResumir,
   esDeNoche,
   HORA_RESUMEN,
   horaLocal,
+  INVITACION_AL_CERRAR,
+  TEXTO_INVITACION,
 } from '../comunidad/avisos-texto';
+import { ComunidadFotosService } from '../comunidad/comunidad-fotos.service';
+import { puedeStaffSubirFotoEnEquipo } from '../comunidad/reglas-fotos';
 import { TypedConfigService } from '../config/config.service';
 import type { EventoNovedadStaff } from '../core/eventos-dominio/eventos-dominio.service';
 import { DbService } from '../db/db.service';
@@ -51,6 +57,7 @@ import {
   type DatosCartera,
   equipos,
   identidadesUsuario,
+  partidos,
   usuariosEquipos,
 } from '../db/schema';
 import { hoyLocal, sumarDias, ZONA_HORARIA } from '../partidos/fechas';
@@ -58,7 +65,7 @@ import { rangoPeriodoPago } from '../personal/calculo-pagos';
 import { nombreMes, pesos } from '../textos/facturacion';
 import { TorneosService } from '../torneos/torneos.service';
 import { AccesoService, type AccesoAcademia } from './acceso.service';
-import { DIAS_AVISOS, DIAS_PARTIDO_RECIENTE } from './avisos.service';
+import { AvisosService, DIAS_AVISOS, DIAS_PARTIDO_RECIENTE, esNoticia } from './avisos.service';
 import { MuroService } from './muro.service';
 import type { PartidoPanel } from './partidos-panel';
 import { PartidosPanelService } from './partidos-panel.service';
@@ -69,6 +76,8 @@ const MAX_PENDIENTES = 100;
 const TOPE_CAMPANA = 10;
 /** De a cuántos se leen mientras se saltan los que ya se resolvieron. */
 const POR_TANDA = 100;
+/** Lo que abre de una vez el formulario de subir fotos de un partido. */
+const ABRIR_SUBIDA = '?tab=fotos&subir=1';
 const MAX_INTENTOS = 3;
 const RESERVA_MS = 10 * 60_000;
 /** Pasado día y medio ya no es noticia: queda en Yako, pero no se escribe. */
@@ -179,6 +188,8 @@ export class AvisosStaffService implements OnModuleDestroy {
     private readonly muro: MuroService,
     private readonly cobros: CobrosService,
     private readonly torneos: TorneosService,
+    private readonly fotosComunidad: ComunidadFotosService,
+    private readonly avisosFamilia: AvisosService,
   ) {}
 
   async onModuleDestroy(): Promise<void> {
@@ -369,6 +380,41 @@ export class AvisosStaffService implements OnModuleDestroy {
       .where(eq(equipos.id, equipoId))
       .limit(1);
     if (equipo) await this.alHaberNovedad({ academiaId: equipo.academiaId }, ahora);
+  }
+
+  /** Lo último que ve en el chat quien cierra el partido; `null` si no puede subir fotos. */
+  async invitacionAlCerrar(
+    { partidoId, equipoId, usuarioId }: { partidoId: string; equipoId: string; usuarioId: string },
+    ahora: Date = new Date(),
+  ): Promise<MensajeAdicional | null> {
+    const origen = this.origenPanel();
+    const [partido] = await this.db.db
+      .select({
+        academiaId: equipos.academiaId,
+        fecha: partidos.fecha,
+        reabiertoEn: partidos.reabiertoEn,
+      })
+      .from(partidos)
+      .innerJoin(equipos, eq(equipos.id, partidos.equipoId))
+      .where(eq(partidos.id, partidoId))
+      .limit(1);
+    if (!origen || !partido || !esNoticia(partido, hoyLocal(ahora))) return null;
+    const { academiaId } = partido;
+    const acceso = (await this.acceso.academiasDe(usuarioId)).find(
+      (a) => a.academiaId === academiaId,
+    );
+    if (!acceso || !puedeStaffSubirFotoEnEquipo({ ...acceso, equipoId })) return null;
+    const [impedimento, yaLeLlega] = await Promise.all([
+      this.fotosComunidad.impedimentoParaSubir(academiaId, usuarioId),
+      this.avisosFamilia.leInvitaASubir(usuarioId, partidoId),
+    ]);
+    if (impedimento || yaLeLlega) return null;
+    const url = `${origen}/a/${academiaId}/equipos/${equipoId}/partidos/${partidoId}${ABRIR_SUBIDA}`;
+
+    return {
+      texto: INVITACION_AL_CERRAR,
+      botones: [{ id: 'subir', texto: BOTON_SUBIR_FOTOS, url }],
+    };
   }
 
   /** Cada hora, en todas las academias; o solo en una, al momento. */
@@ -752,6 +798,7 @@ export class AvisosStaffService implements OnModuleDestroy {
             .where(inArray(avisosStaff.id, ids))
         : Promise.resolve();
     let armados: Armado[];
+    let puedeSubir: (equipoId: string | null) => boolean = () => false;
     let chatId: string | undefined;
     try {
       const [[acceso], [identidad], [prefs]] = await Promise.all([
@@ -784,6 +831,11 @@ export class AvisosStaffService implements OnModuleDestroy {
         return !caduco && (!ajuste || !prefs?.apagados.includes(ajuste));
       };
       armados = acceso && chatId ? await this.armar(usuarioId, acceso, filas.filter(quiere)) : [];
+      if (acceso && armados.some((a) => a.fila.tipo === 'partido')) {
+        const impedimento = await this.fotosComunidad.impedimentoParaSubir(academiaId, usuarioId);
+        puedeSubir = (equipoId) =>
+          !impedimento && equipoId !== null && puedeStaffSubirFotoEnEquipo({ ...acceso, equipoId });
+      }
       const conTexto = new Set(armados.map((a) => a.fila.id));
       await cerrar(filas.flatMap((f) => (conTexto.has(f.id) ? [] : [f.id])));
     } catch (error) {
@@ -807,12 +859,27 @@ export class AvisosStaffService implements OnModuleDestroy {
           continue;
         }
         const enlace = this.enlaceDe(a);
+        const invita =
+          fila.tipo !== 'partido'
+            ? null
+            : enlace && puedeSubir(a.destino.equipoId)
+              ? 'subir'
+              : 'ver';
         const { mensajeId } = await registro.obtener('telegram').enviar(
           { canal: 'telegram', chatId },
           {
-            texto: fila.mensajeId ? `${texto}\nCorrigieron este partido.` : texto,
+            texto: [
+              texto,
+              ...(invita ? ['', TEXTO_INVITACION[invita]] : []),
+              ...(fila.mensajeId ? ['Corrigieron este partido.'] : []),
+            ].join('\n'),
             botones: enlace
-              ? [{ id: 'aviso', texto: REGLAS[fila.tipo].boton, url: enlace }]
+              ? [
+                  ...(invita === 'subir'
+                    ? [{ id: 'subir', texto: BOTON_SUBIR_FOTOS, url: `${enlace}${ABRIR_SUBIDA}` }]
+                    : []),
+                  { id: 'aviso', texto: REGLAS[fila.tipo].boton, url: enlace },
+                ]
               : undefined,
             ...(fila.mensajeId ? { editarMensajeId: fila.mensajeId, soloEditar: true } : {}),
           },
@@ -830,9 +897,15 @@ export class AvisosStaffService implements OnModuleDestroy {
   }
 
   /** Telegram solo acepta enlaces públicos: sin `PANEL_ORIGEN` en https, va sin botón. */
-  private enlaceDe({ fila, destino }: Armado): string | null {
+  private origenPanel(): string | null {
     const origen = this.config.get('PANEL_ORIGEN')?.trim().replace(/\/+$/, '');
-    if (!origen?.startsWith('https://')) return null;
+
+    return origen?.startsWith('https://') ? origen : null;
+  }
+
+  private enlaceDe({ fila, destino }: Armado): string | null {
+    const origen = this.origenPanel();
+    if (!origen) return null;
     const academia = `${origen}/a/${fila.academiaId}`;
     const { equipoId, partidoId, personaId } = destino;
     const equipo = `${academia}/equipos/${equipoId}`;

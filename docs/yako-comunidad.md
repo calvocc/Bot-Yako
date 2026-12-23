@@ -125,12 +125,15 @@ El muro arranca con lo que ya está registrado, **sin enviar avisos**. Solo se c
   3. En el **muro del hijo** de quien la subió.
 - Si el papá tiene dos hijos en ese equipo, elige a cuál se enlaza.
 - **Fotos del entrenador:** quedan en el partido y en el muro del equipo, sin enlazarse al muro de un jugador. Cumplen las mismas reglas de autorización y denuncia.
-- Se espera que el entrenador sea quien más suba, para motivar al equipo: al cerrar el partido, Yako le ofrece un botón directo para subir las fotos.
+- Suben sobre todo las familias; el entrenador, casi nunca. Al terminar el partido, el mismo aviso que ya les llega dice que el resumen está en el muro y trae el botón «Subir fotos» (sección 8). No hay recordatorio.
 - Las fotos subidas durante el partido se unen a la publicación cuando esta se crea.
 
 ### 4.2 Cómo se encuentran
 
-Perfil del equipo → Partidos → partido → pestaña **Fotos**. En la lista, cada partido muestra cuántas fotos tiene.
+Perfil del equipo → Partidos → partido → pestaña **Fotos**. En la lista, cada partido jugado muestra cuántas fotos tiene: en los partidos del equipo, los del niño y la ficha del hijo.
+
+- Cada quien cuenta solo las que puede ver, con la misma regla de la galería (`ComunidadFotosService.conCantidadDeFotos`). Con el muro apagado, la familia y el niño cuentan solo las suyas.
+- Sin fotos no se muestra nada. Un enlace temporal de invitado no entra a las fotos y tampoco recibe la cantidad.
 
 ### 4.3 Autorización
 
@@ -240,6 +243,10 @@ Suscripción mensual que el invitado paga **directamente a Yako**. Sería un ing
 - El aviso no guarda su texto: se arma al leerlo con los permisos de ese momento. Con el muro apagado solo llega lo del propio hijo, y sin nombres de quién reaccionó.
 - **A quién:** a los acudientes, y al niño que entra con su propio acceso (solo en Yako y sin decirle quién reaccionó). Los familiares invitados no reciben avisos por ahora.
 - **Partido:** al cerrarlo. Si se corrige, se cambia el mismo mensaje de Telegram, sin volver a sonar. Cargar hoy un partido de hace más de 7 días no avisa.
+- **Invitación a subir fotos**, en ese mismo mensaje de Telegram:
+  - Con el muro autorizado: «El resumen ya está en el muro del equipo. ¿Tomaste fotos?…», con los botones «Subir fotos» y «Ver el partido». Quien está suspendido, o tiene la academia en solo lectura, solo lee que el resumen está en el muro.
+  - Si la familia no ha respondido la autorización, se le invita a darla. Si dijo que no, no se le insiste.
+  - Que cambie un permiso no edita un mensaje que ya salió; solo lo edita una corrección del partido.
 - **Fotos y reacciones:** a las 7 p. m., lo de las últimas 24 horas en un solo mensaje. Si no hubo nada, no llega. No cuentan las fotos ni las reacciones de quien lo recibe.
 - **De noche no se escribe:** lo que sale desde las 9 p. m. llega a las 8 a. m.
 - **Ajustes:** cada acudiente apaga por separado los de Telegram («Al terminar un partido» y «Resumen del día»). En Yako quedan siempre.
@@ -269,6 +276,8 @@ Suscripción mensual que el invitado paga **directamente a Yako**. Sería un ing
 | Pago que le registran                       | Solo esa persona                     | Al momento                                                 |
 
 - **Ajustes:** cada quien apaga los de Telegram que le corresponden. Siempre llegan las denuncias, las solicitudes de datos, el paso a solo lectura y los pagos propios.
+- **Partido terminado** lleva la misma invitación. El botón «Subir fotos» solo le sale a quien puede subir en ese equipo.
+- **Quien cierra el partido** no recibe el aviso: la invitación le llega en el chat, después del resumen. No sale al corregir, ni con un partido de hace más de 7 días, ni si su mensaje de familia ya la trae.
 - Las novedades se buscan en la base cada hora y al momento cuando un servicio llama a `EventosDominio.emitirNovedadStaff`. Repetir la búsqueda no repite avisos.
 - De noche no se escribe y a los 90 días se borran, igual que los de familia.
 

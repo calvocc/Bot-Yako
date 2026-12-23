@@ -11,6 +11,7 @@ import { SesionesService } from '../src/api/sesiones.service';
 import { AppModule } from '../src/app.module';
 import { ChannelRegistry } from '../src/channels/channel.registry';
 import { FakeChannelAdapter } from '../src/channels/testing/fake.adapter';
+import { ComunidadFotosService } from '../src/comunidad/comunidad-fotos.service';
 import { TypedConfigService } from '../src/config/config.service';
 import { DbService } from '../src/db/db.service';
 import {
@@ -48,6 +49,7 @@ import { JugadoresService } from '../src/jugadores/jugadores.service';
 import { hoyLocal, sumarDias } from '../src/partidos/fechas';
 import { PartidosService } from '../src/partidos/partidos.service';
 import type { PermisoModulo } from '../src/personal/permisos';
+import { AutorizacionesService } from '../src/retencion/autorizaciones.service';
 
 interface Lista {
   porResolver: AvisoStaffVista[];
@@ -58,6 +60,9 @@ interface Lista {
 }
 
 /** Los avisos del personal: a quién le llegan, cuándo, por dónde y hasta cuándo. */
+const INVITA =
+  '\n\nEl resumen ya está en el muro del equipo. ¿Tomaste fotos? Súbelas y comparte los mejores momentos con todos.';
+
 describe('Avisos del personal (e2e)', () => {
   let app: INestApplication;
   let db: DbService;
@@ -228,13 +233,21 @@ describe('Avisos del personal (e2e)', () => {
       forzar: true,
     });
     telegram.limpiar();
-    await partidosSvc.cerrar(partidoId, andres.id, { propio: 1, rival: 0 });
+    const cierre = await partidosSvc.cerrar(partidoId, andres.id, { propio: 1, rival: 0 });
     await svc.terminarEnvios();
 
-    expect(textos(camila)).toEqual(['⚽ Sub-11 1–0 Deportivo Norte\nGol de Tomás Herrera.']);
-    expect(mensajes(camila)[0].respuesta.botones?.[0]).toMatchObject({
-      texto: 'Ver el partido',
-      url: `https://panel.prueba/a/${academiaId}/equipos/${sub11}/partidos/${partidoId}`,
+    expect(textos(camila)).toEqual([
+      `⚽ Sub-11 1–0 Deportivo Norte\nGol de Tomás Herrera.${INVITA}`,
+    ]);
+    const url = `https://panel.prueba/a/${academiaId}/equipos/${sub11}/partidos/${partidoId}`;
+    const subir = { id: 'subir', texto: 'Subir fotos', url: `${url}?tab=fotos&subir=1` };
+    expect(mensajes(camila)[0].respuesta.botones).toEqual([
+      subir,
+      { id: 'aviso', texto: 'Ver el partido', url },
+    ]);
+    // Quien lo cerró no recibe el aviso: la invitación le llega ahí mismo, en el chat.
+    expect(cierre).toMatchObject({
+      alFinal: [{ texto: expect.stringMatching(/^📸 ¿Tomaste fotos/) as string, botones: [subir] }],
     });
     // Marta lo ve en Yako; por Telegram le llega con el resumen del día.
     expect([andres, marta, luis, rosa].flatMap(textos)).toEqual([]);
@@ -260,7 +273,10 @@ describe('Avisos del personal (e2e)', () => {
     await partidosSvc.reabrir(partidoId);
     expect((await listar(camila)).avisos[0]).toMatchObject({ texto: 'Lo están corrigiendo.' });
     telegram.limpiar();
-    await partidosSvc.cerrar(partidoId, andres.id, { propio: 2, rival: 0 });
+    // Al corregir no se vuelve a ofrecer.
+    expect(await partidosSvc.cerrar(partidoId, andres.id, { propio: 2, rival: 0 })).toMatchObject({
+      alFinal: [],
+    });
     await svc.terminarEnvios();
     expect(mensajes(camila)).toHaveLength(1);
     expect(mensajes(camila)[0]).toMatchObject({ fueEdicion: true });
@@ -421,7 +437,7 @@ describe('Avisos del personal (e2e)', () => {
     await correr(alas('08:00', ayer));
     expect(textos(camila).filter((t) => t.includes('Atlas') && t.startsWith('⚽'))).toEqual([]);
     await cerrarA(atlas, alas('09:00', ayer));
-    expect(textos(camila)).toEqual(['⚽ Sub-11 1–1 Atlas']);
+    expect(textos(camila)).toEqual([`⚽ Sub-11 1–1 Atlas${INVITA}`]);
     expect(mensajes(camila)[0]).toMatchObject({ fueEdicion: false });
     expect(textos(marta)).toEqual([]);
 
@@ -695,6 +711,55 @@ describe('Avisos del personal (e2e)', () => {
       '💵 Tu cartera de la semana\nEntraron $ 40.000. Hay 1 niño con pagos atrasados.',
     ]);
     expect(await deRosa(alas('09:00', lunes))).toEqual([]);
+  });
+
+  it('solo se ofrece subir fotos a quien puede, y una sola vez', async () => {
+    const cerrar = async (rival: string, quien: string, fecha = dia) => {
+      const id = await nuevoPartido(rival, fecha);
+      telegram.limpiar();
+      reloj = alas('12:20');
+      const cierre = await partidosSvc.cerrar(id, quien, { propio: 1, rival: 0 });
+      await svc.terminarEnvios();
+      return cierre.tipo === 'cerrado' ? (cierre.alFinal ?? []) : [];
+    };
+    // Luis es entrenador, pero de la Sub-13.
+    expect(await cerrar('Ajeno FC', luis.id)).toEqual([]);
+    expect(await cerrar('Historia FC', andres.id, sumarDias(dia, -30))).toEqual([]);
+
+    const rolDeCamila = (rol: 'viewer' | 'editor') =>
+      db.db.update(usuariosEquipos).set({ rol }).where(eq(usuariosEquipos.usuarioId, camila.id));
+    await rolDeCamila('viewer');
+    expect(await cerrar('Auxiliar FC', andres.id)).toHaveLength(1);
+    expect(textos(camila)).toEqual([
+      '⚽ Sub-11 1–0 Auxiliar FC\n\nEl resumen ya está en el muro del equipo.',
+    ]);
+    expect(mensajes(camila)[0].respuesta.botones).toHaveLength(1);
+    await rolDeCamila('editor');
+
+    const fotosSvc = app.get(ComunidadFotosService);
+    const impedir = jest.spyOn(fotosSvc, 'impedimentoParaSubir').mockResolvedValue('Solo lectura');
+    expect(await cerrar('Solo Lectura FC', andres.id)).toEqual([]);
+    expect(mensajes(camila)[0].respuesta.botones).toHaveLength(1);
+    impedir.mockRestore();
+
+    // Si además es papá del equipo y su mensaje de familia ya lo invita, sobra el del chat.
+    await db.db.insert(acudientesContacto).values({
+      personaId: tomas.personaId,
+      nombre: 'Andrés Polo',
+      celular: `+5731${Math.floor(Math.random() * 1e8)}`,
+      usuarioId: andres.id,
+      anotadoPor: marta.id,
+    });
+    expect(await cerrar('Sin Muro FC', andres.id)).toHaveLength(1);
+    await app.get(AutorizacionesService).actualizarParaUsuario({
+      usuarioId: andres.id,
+      personaId: tomas.personaId,
+      autorizado: true,
+      canal: 'panel',
+      tipo: 'muro_equipo',
+    });
+    expect(await cerrar('Con Muro FC', andres.id)).toEqual([]);
+    await db.db.delete(acudientesContacto).where(eq(acudientesContacto.usuarioId, andres.id));
   });
 
   it('apagar un aviso solo calla Telegram, y nadie ajusta lo que siempre llega', async () => {

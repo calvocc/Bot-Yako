@@ -64,6 +64,24 @@ describe('el partido', () => {
     );
   });
 
+  it('ofrece el muro al final, antes de decir que se corrigió', () => {
+    const c = partido({ hijos: [{ ...tomas, nivel: null }] });
+    const lineas = (muro: 'subir' | 'ver' | 'autorizar' | null) =>
+      mensajeDePartido(c, { anoche: false, corregido: true, muro }).split('\n').slice(2);
+    expect(lineas('subir')).toEqual([
+      '',
+      'El resumen ya está en el muro del equipo. ¿Tomaste fotos? Súbelas y comparte los mejores momentos con todos.',
+      'El entrenador corrigió este partido.',
+    ]);
+    expect(lineas('ver')[1]).toBe('El resumen ya está en el muro del equipo.');
+    expect(lineas('autorizar')[1]).toBe(
+      'Autoriza el muro para ver el resumen del equipo y subir fotos.',
+    );
+    expect(lineas(null)).toEqual(['El entrenador corrigió este partido.']);
+    // En corrección no se manda nada, tampoco la invitación.
+    expect(mensajeDePartido(partido({ marcador: null }), { ...normal, muro: 'subir' })).toBe('');
+  });
+
   it('con dos hermanos, uno por línea y con nombre en lo que ganaron', () => {
     const sara = { nombre: 'Sara', hechos: ['1 gol'], nivel: null, logros: ['Primer gol', 'Muro'] };
     expect(mensajeDePartido(partido({ hijos: [tomas, sara] }), normal).split('\n')).toEqual([

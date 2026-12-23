@@ -18,11 +18,13 @@ import {
 } from 'drizzle-orm';
 import { ChannelRegistry } from '../channels/channel.registry';
 import {
+  BOTON_SUBIR_FOTOS,
   cuandoEscribir,
   type ContenidoAviso,
   diaPorResumir,
   esDeNoche,
   horaLocal,
+  type InvitacionMuro,
   mensajeDelDia,
   mensajeDePartido,
   type ReaccionesDeHijo,
@@ -107,6 +109,15 @@ interface Armado {
   partido: PartidoPanel | null;
   destino: AvisoVista['destino'];
 }
+
+/** Se cuenta la primera vez que se cierra, y no cuando se carga historia. */
+export const esNoticia = (
+  partido: { fecha: string; reabiertoEn: Date | null },
+  hoy: string,
+): boolean =>
+  !partido.reabiertoEn &&
+  partido.fecha <= hoy &&
+  partido.fecha >= sumarDias(hoy, -DIAS_PARTIDO_RECIENTE);
 
 /** Un niño en uno de sus equipos. */
 interface HijoEnEquipo {
@@ -274,11 +285,7 @@ export class AvisosService implements OnModuleDestroy {
     if (corregidos.length === 0) {
       const hoy = hoyLocal(ahora);
       // Un partido de antes de que hubiera avisos se corrige sin avisar.
-      const esNoticia =
-        !partido.reabiertoEn &&
-        partido.fecha <= hoy &&
-        partido.fecha >= sumarDias(hoy, -DIAS_PARTIDO_RECIENTE);
-      if (!esNoticia) return;
+      if (!esNoticia(partido, hoy)) return;
       const quienes = await this.destinatarios({ equipoId: partido.equipoId });
       if (quienes.length === 0) return;
       await this.db.db
@@ -538,9 +545,10 @@ export class AvisosService implements OnModuleDestroy {
       }
 
       const quien = { usuarioId };
-      const armados = await this.armar(quien, filas, await this.hijosDe(quien));
-      const texto = (corregido: boolean) => this.textoDe(armados, primera, ahora, corregido);
-      const base = texto(false);
+      const hijos = await this.hijosDe(quien);
+      const armados = await this.armar(quien, filas, hijos);
+      // La huella es solo de lo que pasó: que cambie un permiso no corrige el mensaje.
+      const base = this.textoDe(armados, primera, ahora, { corregido: false, muro: null });
       const textoHash = createHash('sha256').update(base).digest('hex');
       // Sin nada que decir, en corrección, o corregido sin que cambiara nada.
       if (!base || (editar && textoHash === primera.textoHash)) {
@@ -548,13 +556,22 @@ export class AvisosService implements OnModuleDestroy {
         return false;
       }
 
-      const enlace = this.enlaceDe(armados, primera.tipo);
+      const muro =
+        primera.tipo === 'partido' ? await this.muroPara(usuarioId, primera.equipoId, hijos) : null;
+      const enlace = this.enlaceDe(armados, primera.tipo, muro?.personaId);
+      const invita = muro?.invita === 'subir' && !enlace ? 'ver' : (muro?.invita ?? null);
       const { mensajeId } = await registro.obtener('telegram').enviar(
         { canal: 'telegram', chatId: destino.chatId },
         {
-          texto: texto(Boolean(editar)),
+          texto: this.textoDe(armados, primera, ahora, {
+            corregido: Boolean(editar),
+            muro: invita,
+          }),
           botones: enlace
             ? [
+                ...(invita === 'subir'
+                  ? [{ id: 'subir', texto: BOTON_SUBIR_FOTOS, url: `${enlace}/subir` }]
+                  : []),
                 {
                   id: 'aviso',
                   texto: primera.tipo === 'partido' ? 'Ver el partido' : 'Abrir el muro',
@@ -577,7 +594,56 @@ export class AvisosService implements OnModuleDestroy {
     }
   }
 
-  private textoDe(armados: readonly Armado[], fila: Fila, ahora: Date, corregido: boolean): string {
+  /**
+   * Al que cerró no se le ofrece dos veces: si su mensaje de familia ya lleva el
+   * botón de subir fotos, sobra el del chat.
+   */
+  async leInvitaASubir(usuarioId: string, partidoId: string): Promise<boolean> {
+    const [aviso] = await this.db.db
+      .select({ equipoId: avisos.equipoId })
+      .from(avisos)
+      .where(
+        and(
+          eq(avisos.usuarioId, usuarioId),
+          eq(avisos.partidoId, partidoId),
+          eq(avisos.tipo, 'partido'),
+        ),
+      )
+      .limit(1);
+    if (!aviso || !(await this.quienesReciben([usuarioId])).get(usuarioId)?.partido) return false;
+    const muro = await this.muroPara(usuarioId, aviso.equipoId, await this.hijosDe({ usuarioId }));
+
+    return muro?.invita === 'subir';
+  }
+
+  /** Qué se le ofrece del muro de ese equipo, y con cuál de sus hijos entra. */
+  private async muroPara(
+    usuarioId: string,
+    equipoId: string | null,
+    hijos: readonly HijoEnEquipo[],
+  ): Promise<{ invita: InvitacionMuro; personaId?: string } | null> {
+    const suyos = hijos.filter((h) => h.equipoId === equipoId);
+    if (suyos.length === 0) return null;
+    const { academiaId } = suyos[0].nino;
+    const estados = await this.autorizaciones.estadoMuro(
+      academiaId,
+      suyos.map((h) => h.nino.personaId),
+    );
+    const con = (estado: 'autorizada' | 'falta') =>
+      suyos.find((h) => estados.get(h.nino.personaId)?.estado === estado)?.nino.personaId;
+    const personaId = con('autorizada');
+    if (!personaId) return con('falta') ? { invita: 'autorizar' } : null;
+    const impedimento = await this.fotosComunidad.impedimentoParaSubir(academiaId, usuarioId);
+
+    return { invita: impedimento ? 'ver' : 'subir', personaId };
+  }
+
+  private textoDe(
+    armados: readonly Armado[],
+    fila: Fila,
+    ahora: Date,
+    opciones: { corregido: boolean; muro: InvitacionMuro | null },
+  ): string {
     const contenidos = armados.map((a) => a.contenido);
     const [primero] = contenidos;
     if (!primero) return '';
@@ -590,16 +656,20 @@ export class AvisosService implements OnModuleDestroy {
 
     return mensajeDePartido(primero, {
       anoche: cerroTarde && salio === sumarDias(fila.fecha, 1),
-      corregido,
+      ...opciones,
     });
   }
 
   /** Telegram solo acepta enlaces públicos: sin `PANEL_ORIGEN` en https, va sin botón. */
-  private enlaceDe(armados: readonly Armado[], tipo: Fila['tipo']): string | null {
+  private enlaceDe(
+    armados: readonly Armado[],
+    tipo: Fila['tipo'],
+    personaId?: string,
+  ): string | null {
     const origen = this.config.get('PANEL_ORIGEN')?.trim().replace(/\/+$/, '');
     if (!origen?.startsWith('https://')) return null;
     const [{ destino }] = armados;
-    const muro = `${origen}/familia/muro/${destino.personaId}/${destino.equipoId}`;
+    const muro = `${origen}/familia/muro/${personaId ?? destino.personaId}/${destino.equipoId}`;
 
     return tipo === 'partido' ? `${muro}/partidos/${destino.partidoId}` : muro;
   }

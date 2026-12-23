@@ -1,3 +1,4 @@
+import type { MensajeAdicional } from '../channels/channel.types';
 import { seleccionDePrueba } from '../channels/testing/fake.adapter';
 import type { ContextoFlujo, Paso } from '../conversacion/flow.types';
 import {
@@ -160,7 +161,7 @@ describe('CargarFlujo — atajos rápidos y Carta MVP', () => {
     },
   ];
 
-  function crearFlujo() {
+  function crearFlujo(alFinal: MensajeAdicional[] = []) {
     const registrar = jest
       .fn()
       .mockImplementation((sol: { tipo: string; jugadorId: string | null }) => {
@@ -253,6 +254,7 @@ describe('CargarFlujo — atajos rápidos y Carta MVP', () => {
         cerrar: jest.fn().mockResolvedValue({
           tipo: 'cerrado' as const,
           partido: { ...partidoVivo, estado: 'cerrado' as const },
+          alFinal,
         }),
       } as unknown as PartidosService,
       {
@@ -434,6 +436,21 @@ describe('CargarFlujo — atajos rápidos y Carta MVP', () => {
 
     const desconocido = await pasoAsistencia.recibir!(ctxCon({}, 'texto-cualquiera'));
     expect(desconocido.tipo).toBe('repetir');
+  });
+
+  it('La invitación a subir fotos sale de última, después de la Carta MVP', async () => {
+    const invitacion = {
+      texto: '📸 ¿Tomaste fotos del partido?',
+      botones: [{ id: 'subir', texto: 'Subir fotos', url: 'https://panel.prueba/a' }],
+    };
+    const { pasos, ctxCon } = crearFlujo([invitacion]);
+    const cierre = await pasos.get('fin-partido')!.recibir!(ctxCon({}, ID_SI));
+
+    expect(cierre.tipo === 'finalizar' && cierre.respuesta?.adicionales).toEqual([
+      { texto: '🏆 Resumen del partido' },
+      expect.objectContaining({ texto: expect.stringMatching(/^⭐ MVP/) as string }),
+      invitacion,
+    ]);
   });
 
   it('Al confirmar finalizar partido consulta cierreDelPartido una sola vez y envía resumen + Carta MVP', async () => {

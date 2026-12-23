@@ -748,6 +748,107 @@ describe('Comunidad — Entrega 2: Fotos, autorización, denuncias y seguridad (
       .where(eq(cuentasAcademia.academiaId, academiaId));
   });
 
+  it('las listas de partidos cuentan las mismas fotos que cada quien ve en la galería', async () => {
+    const [otro] = await db.db
+      .insert(partidos)
+      .values({
+        equipoId,
+        rival: 'Sin Fotos FC',
+        fecha: '2026-12-19',
+        estado: 'cerrado',
+        cantidadTiempos: 2,
+        minutosPorTiempo: 25,
+        creadoPor: entrenadorId,
+      })
+      .returning({ id: partidos.id });
+    const enGaleria = async (token: string, ruta: string) => {
+      const res = await request(http())
+        .get(`/api/v1${ruta}/${partidoCerradoId}/fotos`)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+      return (res.body as { fotos: unknown[] }).fotos.length;
+    };
+    const enLista = async (token: string, ruta: string) => {
+      const res = await request(http())
+        .get(`/api/v1${ruta}?temporada=2026`)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+      const { jugados } = res.body as { jugados: { id: string; fotos?: number }[] };
+      const de = (id: string) => jugados.find((p) => p.id === id);
+      expect(de(otro.id)).toBeDefined();
+      return { con: de(partidoCerradoId)?.fotos, sin: de(otro.id)?.fotos };
+    };
+    const caras = [
+      ['staff', tokenEntrenador, `/equipos/${equipoId}/partidos`, '/partidos'],
+      ['director', tokenDirector, `/equipos/${equipoId}/partidos`, '/partidos'],
+      ['uno', tokenPadreUno, `/familia/hijos/${personaUnoId}/partidos`, '/partidos'],
+      ['dos', tokenPadreDosHijos, `/familia/hijos/${personaDosId}/partidos`, '/partidos'],
+      ['sinMuro', tokenPadreSinMuro, `/familia/hijos/${personaSinMuroId}/partidos`, '/partidos'],
+      ['nino', tokenJugadorUno, '/jugador/partidos', '/jugador/partidos'],
+    ] as const;
+    const contar = async () => {
+      const conteo: Record<string, number> = {};
+      for (const [quien, token, lista, galeria] of caras) {
+        const n = await enGaleria(token, galeria);
+        expect({ quien, ...(await enLista(token, lista)) }).toEqual({ quien, con: n, sin: 0 });
+        conteo[quien] = n;
+      }
+      return conteo;
+    };
+
+    await autorizarFotoComunidad(tokenPadreUno, personaUnoId, true);
+    const base = await contar();
+    expect(base.staff).toBeGreaterThan(1);
+    expect(base.sinMuro).toBe(0);
+    // Un enlace temporal ve los partidos, pero no entra a las fotos.
+    expect(await enLista(tokenInvitadoTemp, `/equipos/${equipoId}/partidos`)).toEqual({
+      con: undefined,
+      sin: undefined,
+    });
+
+    const nueva = async (jugadorId: string | null, subidaPor: string, personaId: string) => {
+      const [foto] = await db.db
+        .insert(fotos)
+        .values({
+          academiaId,
+          equipoId,
+          partidoId: partidoCerradoId,
+          jugadorId,
+          subidaPor,
+          claveR2: `prueba/${Math.random()}`,
+          mimeType: 'image/jpeg',
+        })
+        .returning({ id: fotos.id });
+      await db.db.insert(fotoPersonas).values({ fotoId: foto.id, personaId });
+      return foto.id;
+    };
+    const deUno = await nueva(jugadorUnoId, padreUnoId, personaUnoId);
+    await nueva(null, entrenadorId, personaDosId);
+    expect(await contar()).toMatchObject({ staff: base.staff + 2, uno: base.uno + 2 });
+
+    // Con el muro apagado, los demás dejan de verla y su familia y el niño ven solo la suya.
+    await autorizarMuro(tokenPadreUno, personaUnoId, false);
+    const apagado = await contar();
+    expect(apagado.staff).toBeLessThan(base.staff + 2);
+    expect(apagado.uno).toBeGreaterThan(0);
+    expect(apagado.uno).toBe(apagado.nino);
+    await autorizarMuro(tokenPadreUno, personaUnoId, true);
+
+    // Con dos hijos basta uno autorizado, como en la galería.
+    await autorizarMuro(tokenPadreDosHijos, personaDosId, false);
+    await contar();
+    await autorizarMuro(tokenPadreDosHijos, personaDosId, true);
+
+    // Sin permiso de fotos, o denunciada, no la cuenta nadie.
+    await autorizarFotoComunidad(tokenPadreDosHijos, personaDosId, false);
+    expect((await contar()).staff).toBeLessThan(base.staff + 2);
+    await autorizarFotoComunidad(tokenPadreDosHijos, personaDosId, true);
+    await db.db.update(fotos).set({ estado: 'en_revision' }).where(eq(fotos.id, deUno));
+    expect((await contar()).staff).toBe(base.staff + 1);
+    await db.db.delete(partidos).where(eq(partidos.id, otro.id));
+    await db.db.delete(fotos).where(eq(fotos.id, deUno));
+  });
+
   it('denuncias: 1 por persona (#17), dos restauraciones concurrentes (#14), autor-admin no se absuelve (#7), retiro no pisa caso grave (#11) y purga R2 (#9)', async () => {
     const img = construirJpegConExif('GPS=3,4');
 
