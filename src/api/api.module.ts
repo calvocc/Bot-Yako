@@ -181,7 +181,7 @@ import { YoController } from './yo.controller';
     FamiliaresInvitadosService,
     FamiliarGuard,
   ],
-  exports: [SesionesService, InvitadosService, AuthService, PasskeysService],
+  exports: [SesionesService, InvitadosService, AuthService, PasskeysService, AcudientesService],
 })
 export class ApiModule implements OnModuleInit {
   constructor(

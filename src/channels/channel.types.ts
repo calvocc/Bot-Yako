@@ -30,7 +30,10 @@ export interface ImagenEntrante {
 /** Un mensaje que llego de cualquier canal, ya normalizado. */
 export interface MensajeEntrante {
   canal: Canal;
-  /** Telegram: el user id como texto. WhatsApp: el numero en E.164. */
+  /**
+   * Telegram: el user id como texto. WhatsApp: el `user_id` de Meta, porque el
+   * celular puede no venir (nombres de usuario).
+   */
   canalUserId: string;
   /** A donde se responde. */
   chatId: string;
@@ -126,6 +129,11 @@ export interface RespuestaBot {
    * manda solo el texto.
    */
   foto?: ImagenAdjunta;
+  /**
+   * Pide el celular con el botón oficial del canal, que garantiza que es el de
+   * quien escribe. Solo WhatsApp; reemplaza a `botones`.
+   */
+  pedirCelular?: boolean;
 }
 
 export interface DocumentoAdjunto {

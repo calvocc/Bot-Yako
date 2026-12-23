@@ -56,6 +56,27 @@ export function deepLinkIngresoTelegram(codigo: string, usuarioBot: string): str
   return `https://t.me/${usuarioBot}?start=${PREFIJO_DEEP_LINK_INGRESO}${codigo}`;
 }
 
+/** El mensaje ya escrito con el que se entra por WhatsApp: el usuario solo toca enviar. */
+export function enlaceIngresoWhatsApp(codigo: string, numero: string): string {
+  return enlaceWhatsApp(numero, `Quiero entrar a Yako. Código: YAKO ${codigo}`);
+}
+
+export function enlaceWhatsApp(numero: string, texto: string): string {
+  return `https://wa.me/${numero}?text=${encodeURIComponent(texto)}`;
+}
+
+/**
+ * El código de ingreso de un mensaje: después de «Código:», o `YAKO AB34CD56`
+ * como único texto. Más suelto confundiría «Yako mañana…» con un código.
+ */
+export function codigoIngresoDesdeTexto(texto: string): string | null {
+  const m =
+    /c[oó]digo:?\s*yako\s+([a-z0-9]{8})\b/i.exec(texto) ??
+    /^\s*yako\s+([a-hj-km-np-z2-9]{8})\s*$/i.exec(texto);
+
+  return m ? m[1].toUpperCase() : null;
+}
+
 /**
  * Convierte un `User-Agent` o etiqueta libre en un texto corto, de una sola
  * línea y libre de caracteres de formato Markdown para mostrarlo en Telegram

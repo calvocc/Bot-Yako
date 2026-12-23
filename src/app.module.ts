@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { AlmacenamientoModule } from './almacenamiento/almacenamiento.module';
 import { ApiModule } from './api/api.module';
 import { TelegramModule } from './channels/telegram/telegram.module';
+import { WhatsappModule } from './channels/whatsapp/whatsapp.module';
 import { CobrosModule } from './cobros.module';
 import { ComunidadModule } from './comunidad/comunidad.module';
 import { ConfigModule } from './config/config.module';
@@ -41,6 +42,7 @@ import { RetencionModule } from './retencion.module';
     InsigniasModule,
     ComunidadModule,
     ApiModule,
+    WhatsappModule,
     // Va último a propósito: al arrancar publica el menú de comandos, y para
     // entonces los demás módulos ya registraron los suyos.
     TelegramModule,

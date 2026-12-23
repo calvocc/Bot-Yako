@@ -6,8 +6,9 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { and, eq, isNull, ne, sql } from 'drizzle-orm';
-import { AuthService, type IntentoCreado } from '../auth/auth.service';
+import { and, asc, eq, inArray, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
+import { AuthService, type CanalIngreso, type IntentoCreado } from '../auth/auth.service';
+import type { ReferenciaCanal } from '../channels/channel.types';
 import { TypedConfigService } from '../config/config.service';
 import { EventosDominio } from '../core/eventos-dominio/eventos-dominio.service';
 import { DbService, type EjecutorDb } from '../db/db.service';
@@ -17,11 +18,14 @@ import {
   acudientesInvitaciones,
   jugadores,
   personas,
+  usuariosJugadores,
 } from '../db/schema';
+import { IdentidadService } from '../identidad/identidad.service';
 import { MembresiasService } from '../identidad/membresias.service';
 import { generarCodigo } from '../invitaciones/invitaciones.service';
 import {
   enlaceAcudienteTelegram,
+  enlaceAcudienteWhatsApp,
   estadoInvitacion,
   type EstadoInvitacion,
   mensajeInvitacion,
@@ -61,6 +65,21 @@ export type ResultadoCanjeAcudiente =
   | { estado: 'ya_vinculado_acudiente'; personaId: string; ninoNombre: string }
   | { estado: 'no_existe' | 'expirada' | 'agotada' | 'revocada' };
 
+/** Un niño activo que tiene anotado este celular. */
+export interface ContactoDeCelular {
+  id: string;
+  personaId: string;
+  academiaId: string;
+  academia: string;
+  nombre: string;
+  nino: string;
+  usuarioId: string | null;
+}
+
+/** De quién es la cuenta que ya usa un celular, y si otro canal se le puede sumar. */
+export type CuentaDeCelular =
+  { tipo: 'ninguna' } | { tipo: 'suya'; usuarioId: string } | { tipo: 'otra' };
+
 type Llave = { token: string } | { codigo: string };
 
 /**
@@ -77,6 +96,7 @@ export class AcudientesService {
     private readonly membresias: MembresiasService,
     private readonly auth: AuthService,
     private readonly config: TypedConfigService,
+    private readonly identidad: IdentidadService,
     @Optional() private readonly eventosDominio?: EventosDominio,
   ) {}
 
@@ -234,19 +254,26 @@ export class AcudientesService {
     };
   }
 
-  /** Abre el ingreso de la página que espera; Telegram confirma las dos cosas de un toque. */
-  async abrirIngreso(token: string, dispositivo: string | null): Promise<IntentoCreado> {
+  /** Abre el ingreso de la página que espera; el chat confirma las dos cosas de un toque. */
+  async abrirIngreso(
+    token: string,
+    dispositivo: string | null,
+    canal: CanalIngreso = 'telegram',
+  ): Promise<IntentoCreado> {
     const fila = await this.buscar({ token });
 
     if (!fila) throw new NotFoundException('Invitación no encontrada');
     if (this.estadoDe(fila) !== 'vigente') throw new ConflictException('Este enlace ya no sirve');
 
-    const intento = await this.auth.crearIntento({ canal: 'telegram', dispositivo });
-    const bot = this.config.get('TELEGRAM_BOT_USERNAME');
+    const intento = await this.auth.crearIntento({ canal, dispositivo });
+    const [destino, armar] =
+      canal === 'whatsapp'
+        ? [this.config.get('WHATSAPP_NUMERO'), enlaceAcudienteWhatsApp]
+        : [this.config.get('TELEGRAM_BOT_USERNAME'), enlaceAcudienteTelegram];
 
     return {
       ...intento,
-      enlace: bot ? enlaceAcudienteTelegram(fila.inv.codigo, intento.codigo, bot) : null,
+      enlace: destino ? armar(fila.inv.codigo, intento.codigo, destino) : null,
     };
   }
 
@@ -326,11 +353,7 @@ export class AcudientesService {
         .set({ usuarioId })
         .where(eq(acudientesContacto.id, fila.inv.acudienteId));
 
-      const fichas = await tx
-        .select({ id: jugadores.id })
-        .from(jugadores)
-        .where(and(eq(jugadores.personaId, personaId), eq(jugadores.activo, true)));
-      for (const { id } of fichas) await this.membresias.vincularAJugador(usuarioId, id, tx);
+      await this.conectarFichas(tx, usuarioId, [personaId]);
 
       return { estado: 'ok_acudiente', personaId, ninoNombre, academiaNombre: academia };
     });
@@ -339,6 +362,175 @@ export class AcudientesService {
     }
 
     return canje;
+  }
+
+  async contactosDe(celular: string, tx?: EjecutorDb): Promise<ContactoDeCelular[]> {
+    const filas = await (tx ?? this.db.db)
+      .select({
+        id: acudientesContacto.id,
+        personaId: personas.id,
+        academiaId: academias.id,
+        academia: academias.nombre,
+        nombre: acudientesContacto.nombre,
+        nino: personas.nombre,
+        usuarioId: acudientesContacto.usuarioId,
+      })
+      .from(acudientesContacto)
+      .innerJoin(personas, eq(personas.id, acudientesContacto.personaId))
+      .innerJoin(academias, eq(academias.id, personas.academiaId))
+      .where(and(eq(acudientesContacto.celular, celular), eq(personas.estado, 'activo')))
+      .orderBy(asc(personas.nombre), asc(acudientesContacto.id));
+
+    return filas.map((f) => ({ ...f, nino: nombreDePila(f.nino) }));
+  }
+
+  /**
+   * Un celular mal anotado no puede abrir la cuenta de otra persona: solo se suma
+   * a una cuenta que sea únicamente de familia y en la que todos sus niños tengan
+   * anotado ese mismo celular.
+   */
+  async cuentaDe(celular: string): Promise<CuentaDeCelular> {
+    const duenos = new Set(
+      (await this.contactosDe(celular)).flatMap((c) => (c.usuarioId ? [c.usuarioId] : [])),
+    );
+
+    if (duenos.size === 0) return { tipo: 'ninguna' };
+    if (duenos.size > 1) return { tipo: 'otra' };
+
+    const [usuarioId] = duenos;
+    const [caras, bloqueada] = await Promise.all([
+      this.auth.carasDisponiblesDe(usuarioId),
+      this.identidad.estaBloqueadoGrave(usuarioId),
+    ]);
+
+    if (bloqueada || caras.length !== 1 || caras[0] !== 'familia') return { tipo: 'otra' };
+
+    const conEseCelular = this.db.db
+      .select({ id: acudientesContacto.personaId })
+      .from(acudientesContacto)
+      .where(
+        and(eq(acudientesContacto.usuarioId, usuarioId), eq(acudientesContacto.celular, celular)),
+      );
+    const [[otroContacto], [otraFicha]] = await Promise.all([
+      this.db.db
+        .select({ id: acudientesContacto.id })
+        .from(acudientesContacto)
+        .where(
+          and(eq(acudientesContacto.usuarioId, usuarioId), ne(acudientesContacto.celular, celular)),
+        )
+        .limit(1),
+      this.db.db
+        .select({ id: jugadores.id })
+        .from(usuariosJugadores)
+        .innerJoin(jugadores, eq(jugadores.id, usuariosJugadores.jugadorId))
+        .where(
+          and(
+            eq(usuariosJugadores.usuarioId, usuarioId),
+            or(isNull(jugadores.personaId), notInArray(jugadores.personaId, conEseCelular)),
+          ),
+        )
+        .limit(1),
+    ]);
+
+    return otroContacto || otraFicha ? { tipo: 'otra' } : { tipo: 'suya', usuarioId };
+  }
+
+  /**
+   * Quien escribió por WhatsApp confirmó que es la persona anotada con ese celular
+   * (que WhatsApp ya verificó): conecta los niños que se le mostraron. `null` si ya
+   * no hay nada que conectar o si el celular es de una cuenta a la que no se suma.
+   */
+  async vincularPorCelular(entrada: {
+    celular: string;
+    contactoIds: readonly string[];
+    canal: ReferenciaCanal & { chatId: string };
+  }): Promise<{ usuarioId: string; ninos: string[] } | null> {
+    const { celular, contactoIds, canal } = entrada;
+    const cuenta = await this.cuentaDe(celular);
+
+    if (cuenta.tipo === 'otra' || contactoIds.length === 0) return null;
+
+    const dueno = cuenta.tipo === 'suya' ? cuenta.usuarioId : null;
+    const res = await this.db.db.transaction(async (tx) => {
+      // Primero los niños, como en canjear, editar y quitar, y siempre en el mismo orden.
+      await tx
+        .select({ id: personas.id })
+        .from(personas)
+        .where(
+          inArray(
+            personas.id,
+            tx
+              .select({ id: acudientesContacto.personaId })
+              .from(acudientesContacto)
+              .where(inArray(acudientesContacto.id, [...contactoIds])),
+          ),
+        )
+        .orderBy(asc(personas.id))
+        .for('update');
+
+      const todos = await this.contactosDe(celular, tx);
+      const suyos = todos.filter((c) => contactoIds.includes(c.id));
+      const actual = await this.identidad.usuarioDe(canal, tx);
+
+      // Alguien más lo tomó mientras confirmaba, o este WhatsApp ya es de otra cuenta.
+      if (
+        suyos.length === 0 ||
+        todos.some((c) => c.usuarioId && c.usuarioId !== (dueno ?? actual)) ||
+        (dueno && actual && dueno !== actual)
+      ) {
+        return null;
+      }
+
+      const usuarioId =
+        actual ??
+        (await this.identidad.enlazar(
+          canal,
+          dueno ? { usuarioId: dueno } : { nombre: suyos[0].nombre },
+          tx,
+        ));
+      const nuevos = suyos.filter((c) => !c.usuarioId);
+
+      if (nuevos.length > 0) {
+        await tx
+          .update(acudientesContacto)
+          .set({ usuarioId })
+          .where(
+            inArray(
+              acudientesContacto.id,
+              nuevos.map((c) => c.id),
+            ),
+          );
+        await this.conectarFichas(
+          tx,
+          usuarioId,
+          nuevos.map((c) => c.personaId),
+        );
+      }
+
+      return { usuarioId, suyos, nuevos };
+    });
+
+    if (!res) return null;
+
+    for (const academiaId of new Set(res.nuevos.map((c) => c.academiaId))) {
+      await this.eventosDominio?.emitirNovedadStaff({ academiaId });
+    }
+
+    return { usuarioId: res.usuarioId, ninos: res.suyos.map((c) => c.nino) };
+  }
+
+  /** El vínculo con las fichas de los equipos, que es el que usa el bot. */
+  private async conectarFichas(
+    tx: EjecutorDb,
+    usuarioId: string,
+    personaIds: string[],
+  ): Promise<void> {
+    const fichas = await tx
+      .select({ id: jugadores.id })
+      .from(jugadores)
+      .where(and(inArray(jugadores.personaId, personaIds), eq(jugadores.activo, true)));
+
+    for (const { id } of fichas) await this.membresias.vincularAJugador(usuarioId, id, tx);
   }
 
   /** Quien lo abrió dijo que no es esa persona: el enlace deja de servir. */

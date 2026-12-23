@@ -23,6 +23,7 @@ import {
 import { MembresiasService } from '../identidad/membresias.service';
 import {
   deepLinkIngresoTelegram,
+  enlaceIngresoWhatsApp,
   generarCodigoIngreso,
   normalizarCodigoIngreso,
   resumirDispositivo,
@@ -80,9 +81,8 @@ export interface ResultadoAprobacion {
 /**
  * Autenticación sin contraseña para el panel web.
  *
- * Hoy el canal activo es Telegram (`/start login_<codigo>` + botón de
- * confirmación); mañana WhatsApp (`YAKO <codigo>`) reutiliza exactamente las
- * mismas tablas, estados y métodos (`aprobarPorCodigo`), sin migrar nada.
+ * Por Telegram (`/start login_<codigo>`) o por WhatsApp (`YAKO <codigo>`), con
+ * las mismas tablas y estados. En los dos se confirma con un botón.
  */
 @Injectable()
 export class AuthService {
@@ -178,6 +178,14 @@ export class AuthService {
       .orderBy(asc(organizadores.nombre));
   }
 
+  /** Por dónde se puede entrar hoy; el panel muestra solo esos botones. */
+  canales(): { telegram: boolean; whatsapp: boolean } {
+    return {
+      telegram: Boolean(this.config.get('TELEGRAM_BOT_USERNAME')),
+      whatsapp: this.config.get('WHATSAPP_ENABLED'),
+    };
+  }
+
   /** Crea un intento temporal (5 min) de ingreso sin contraseña. */
   async crearIntento(entrada: {
     canal?: CanalIngreso;
@@ -215,10 +223,15 @@ export class AuthService {
           .returning({ id: intentosIngreso.id, codigo: intentosIngreso.codigo });
 
         const botUsername = this.config.get('TELEGRAM_BOT_USERNAME');
+        const numero = this.config.get('WHATSAPP_NUMERO');
         const enlace =
-          canal === 'telegram' && botUsername
-            ? deepLinkIngresoTelegram(fila.codigo, botUsername)
-            : null;
+          canal === 'whatsapp'
+            ? numero
+              ? enlaceIngresoWhatsApp(fila.codigo, numero)
+              : null
+            : botUsername
+              ? deepLinkIngresoTelegram(fila.codigo, botUsername)
+              : null;
 
         return {
           intentoId: fila.id,
@@ -306,8 +319,8 @@ export class AuthService {
   }
 
   /**
-   * Aprueba directamente por código desde un canal verificado (preparado para
-   * el futuro webhook de WhatsApp: cuando el usuario envía `YAKO <codigo>`).
+   * Aprueba por código, cuando el usuario ya confirmó en el chat viendo en qué
+   * aparato entra (invitación de un acudiente o primer ingreso por WhatsApp).
    */
   async aprobarPorCodigo(
     codigoCrudo: string,
@@ -350,7 +363,8 @@ export class AuthService {
   /** Rechaza un intento pendiente cuando el usuario tocó "❌ No fui yo". */
   async rechazarIntento(
     intentoId: string,
-    usuarioId: string,
+    /** `null`: quien lo rechazó todavía no tiene cuenta (WhatsApp). */
+    usuarioId: string | null,
     canal: CanalIngreso,
     identificadorOrigen: string | null,
     ahora: Date = new Date(),

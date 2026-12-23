@@ -1,3 +1,5 @@
+import { enlaceWhatsApp } from '../auth/codigo-ingreso';
+
 /** Flujo del bot donde el acudiente confirma que el enlace es para él. */
 export const FLUJO_INVITACION_ACUDIENTE = 'invitacion-acudiente';
 
@@ -44,6 +46,25 @@ export function enlaceAcudienteTelegram(
 ): string {
   const corto = codigo.replace(PREFIJO_CODIGO, '');
   return `https://t.me/${usuarioBot}?start=${PREFIJO_ENLACE}${corto}_${codigoIngreso}`;
+}
+
+/** Lo mismo por WhatsApp: el mensaje ya escrito lleva los dos códigos. */
+export function enlaceAcudienteWhatsApp(
+  codigo: string,
+  codigoIngreso: string,
+  numero: string,
+): string {
+  return enlaceWhatsApp(
+    numero,
+    `Quiero entrar a Yako. Invitación: ${codigo}. Código: YAKO ${codigoIngreso}`,
+  );
+}
+
+/** El código de invitación (`YAKO-XXXXXX`) que trae un mensaje de WhatsApp. */
+export function codigoAcudienteDesdeTexto(texto: string): string | null {
+  const m = /\bYAKO-([A-Z0-9]{6})\b/i.exec(texto);
+
+  return m ? `${PREFIJO_CODIGO}${m[1].toUpperCase()}` : null;
 }
 
 export function leerEnlaceAcudiente(

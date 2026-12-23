@@ -21,7 +21,7 @@ export const identidadesUsuario = pgTable(
       .notNull()
       .references(() => usuarios.id, { onDelete: 'cascade' }),
     canal: canalMensajeriaEnum('canal').notNull(),
-    /** Telegram: el user id como texto. WhatsApp: el numero en formato E.164. */
+    /** Telegram: el user id como texto. WhatsApp: el `user_id` de Meta. */
     canalUserId: text('canal_user_id').notNull(),
     /** Destino al que se le envian mensajes en ese canal. */
     chatId: text('chat_id'),

@@ -12,13 +12,46 @@ const botones = (cantidad: number) =>
   Array.from({ length: cantidad }, (_, i) => ({ id: `b${i}`, texto: `Opción ${i}` }));
 
 describe('renderizarParaWhatsApp', () => {
-  it('un botón con enlace va escrito en el mensaje', () => {
+  it('un solo botón con enlace abre el enlace', () => {
     expect(
       renderizarParaWhatsApp({
         texto: 'Hola',
         botones: [{ id: 'ver', texto: 'Ver', url: 'https://yako.co/a' }],
       }),
-    ).toEqual([{ tipo: 'texto', cuerpo: 'Hola\n\nVer: https://yako.co/a' }]);
+    ).toEqual([{ tipo: 'enlace', cuerpo: 'Hola', rotulo: 'Ver', url: 'https://yako.co/a' }]);
+  });
+
+  it('un enlace junto a otros botones va escrito en el mensaje', () => {
+    expect(
+      renderizarParaWhatsApp({
+        texto: 'Hola',
+        botones: [
+          { id: 'ver', texto: 'Ver', url: 'https://yako.co/a' },
+          { id: 'no', texto: 'No' },
+        ],
+      }),
+    ).toEqual([
+      {
+        tipo: 'botones',
+        cuerpo: 'Hola\n\nVer: https://yako.co/a',
+        botones: [{ id: 'no', titulo: 'No' }],
+      },
+    ]);
+  });
+
+  it('pide el celular con el botón oficial', () => {
+    expect(renderizarParaWhatsApp({ texto: 'Compártelo', pedirCelular: true })).toEqual([
+      { tipo: 'pedir_celular', cuerpo: 'Compártelo' },
+    ]);
+  });
+
+  it('parte un texto que no cabe, y lo separa de los botones', () => {
+    expect(renderizarParaWhatsApp({ texto: 'a'.repeat(5000) }).map((m) => m.cuerpo.length)).toEqual(
+      [4096, 904],
+    );
+    expect(
+      renderizarParaWhatsApp({ texto: 'a'.repeat(1025), botones: botones(2) }).map((m) => m.tipo),
+    ).toEqual(['texto', 'botones']);
   });
 
   it('manda texto plano cuando no hay botones', () => {

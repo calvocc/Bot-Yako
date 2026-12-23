@@ -17,6 +17,7 @@ import { textos as resumen } from './resumen';
 import { textosRetencion as retencion } from './retencion';
 import { textos as router } from './router';
 import { textos as torneos } from './torneos';
+import { textos as whatsapp } from './whatsapp';
 
 /**
  * Catálogo centralizado de todos los textos y botones que ve un usuario.
@@ -54,4 +55,5 @@ export const textos = {
   retencion,
   router,
   torneos,
+  whatsapp,
 };

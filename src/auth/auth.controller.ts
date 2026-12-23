@@ -45,7 +45,7 @@ class SinCacheInterceptor implements NestInterceptor {
 }
 
 /**
- * Endpoints de ingreso sin contraseña (Telegram hoy, WhatsApp mañana) y
+ * Endpoints de ingreso sin contraseña (Telegram o WhatsApp) y
  * passkeys WebAuthn (huella / Face ID) en `/api/v1/auth/*`.
  */
 @Controller('api/v1/auth')
@@ -56,6 +56,11 @@ export class AuthController {
     private readonly passkeys: PasskeysService,
     private readonly config: TypedConfigService,
   ) {}
+
+  @Get('canales')
+  canales() {
+    return this.auth.canales();
+  }
 
   @Post('intento')
   @HttpCode(HttpStatus.CREATED)

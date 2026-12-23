@@ -88,7 +88,7 @@ El diseño está publicado en un artifact (lienzo de diseño): https://claude.ai
 
 ### Falta (por prioridad)
 
-1. **Canal WhatsApp (pendiente de cuenta verificada en Meta):** el ingreso sin contraseña con Telegram (confirmación por botón y QR), passkeys WebAuthn (huella / Face ID), sesión larga, cambio de cara, el portal completo de familias, las encuestas de retención y el onboarding Ley 1581 ya están en `main`. Solo falta conectar **WhatsApp** (`POST /webhook/whatsapp`, auto-vínculo de acudientes por celular en `acudientes_contacto`, notificaciones/encuestas a padres con etiquetas ya validadas `≤ 20` caracteres y respaldo pago de código) cuando haya número de empresa verificado en Meta. **Mientras tanto, los padres entran y responden por Telegram como paso intermedio.**
+1. **Canal WhatsApp (API de ingreso construida y apagada; falta el número en Meta):** el ingreso sin contraseña con Telegram (confirmación por botón y QR), passkeys WebAuthn (huella / Face ID), sesión larga, cambio de cara, el portal completo de familias, las encuestas de retención y el onboarding Ley 1581 ya están en `main`. El plan por partes está en «WhatsApp para las familias»: la parte 1 (webhook, reconocer al acudiente por su celular e ingreso) ya está en la API; faltan las consultas y la IA (parte 2), los avisos (parte 3), el botón en el panel y registrar el número. **Mientras tanto, los padres entran y responden por Telegram como paso intermedio.**
 2. **Wompi (pagos en línea):** pago en línea de la factura de Yako (cuenta de Yako), mensualidades de familias (cuenta de cada academia) e inscripciones de torneos. Se activa cuando haya cuenta verificada.
 3. **Correo transaccional:** la subida directa de fotos de menores a Cloudflare R2 privado ya está (`Bot-Yako#115`, `yako-panel#33`).
    - **Correo (ej. Resend):** envío automático de invitaciones a torneos y personal por email (hoy se comparten por enlace / WhatsApp).
@@ -129,7 +129,7 @@ La base de producción tiene **datos reales** del equipo con el que se probó el
 | 9. Niveles, insignias y Vista del jugador       | ✅ **Completado** (`Bot-Yako#118, #120, #122, #123`; `yako-panel#35, #36, #37`): 5 niveles configurables con nombres de fútbol, insignias, lista del equipo con privacidad y vista propia `/jugador` con enlace/QR autorizado por el acudiente                                                                                                                                                   | —                                                                                                                  |
 | 10. Comunidad (red privada por equipo)          | ⏳ **5 entregas; de la 1 a la 4 están en producción** (`Bot-Yako#127, #128, #131, #134, #137, #139`; `yako-panel#38, #39, #40, #45, #46, #47`; `docs/yako-comunidad.md`, sección 3n): muro automático por equipo y jugador, reacciones, fotos con autorización y denuncias, familiares invitados (base para un futuro plan premium) y avisos para la familia, el niño y el personal              | Entrega 5: el perfil viaja con el niño                                                                             |
 | Panel web                                       | ✅ **Fases 2–5 completadas** (`Bot-Yako#78` a `#139`, `yako-panel#1` a `#47`): academia completa, Personal y pagos, Retención, Campeonatos, Niveles, cara Organizador `/o`, `/invitado`, portal `/familia` con subida de fotos a R2, vista `/jugador`, `/familiar` para los invitados, avisos con campana, `/torneos/[slug]`, `/privacidad`, `/terminos`, modo claro/oscuro, Telegram + Passkeys | Sumar canal WhatsApp (Meta verificado) y las pantallas de la entrega 5 de Comunidad                                |
-| Canal                                           | Solo Telegram (WhatsApp diseñado: `whatsapp.render.ts`)                                                                                                                                                                                                                                                                                                                                          | WhatsApp para familias (decidido); primero solo la entrada y el ingreso                                            |
+| Canal                                           | Telegram; el ingreso por WhatsApp está en la API, apagado                                                                                                                                                                                                                                                                                                                                          | WhatsApp para familias (decidido); primero solo la entrada y el ingreso                                            |
 | Legal                                           | ✅ **Producto Ley 1581 completo** (`Bot-Yako#90, #91, #109, #115, #123`, `yako-panel#9, #27, #33, #37`): `/privacidad`, `/terminos`, consentimiento en onboarding, `/privacidad` en bot, R2 privado, exportación JSON y solicitudes Habeas Data con anonimización segura                                                                                                                         | Revisión legal formal con abogado de `/privacidad`, `/terminos`, autorizaciones de Comunidad y Decreto 769 de 2026 |
 
 ## 2. Orden de trabajo final
@@ -199,8 +199,8 @@ Sigue la hoja de ruta del doc (sección 12) partida en entregas que se pueden us
 > Estado: ✅ **Fase 2 completada y alineada al diseño aprobado** (`Bot-Yako#78`, `#79`, `#85`, `#87` y `yako-panel#1` a `#8`, diseño aprobado el 15 de diciembre de 2026 en https://claude.ai/artifact/84CnKL7Sd3UWCH5nTeDWsx). Solo queda pendiente conectar el canal WhatsApp cuando haya número verificado en Meta.
 
 - **API** `/api/v1` en el mismo NestJS (controladores encima de los servicios que ya existen):
-  - **Ingreso sin contraseña y sin costo por mensaje.** Los padres en Colombia usan WhatsApp, así que el ingreso es por WhatsApp (Telegram queda para registrar partidos en vivo). Se combinan tres cosas para tener respaldo:
-    1. **Código que envía el propio usuario**: la web crea un intento con un código (`YAKO 4829`) y abre `wa.me/<número de Yako>` con el mensaje ya escrito; en el computador se muestra un QR. El usuario solo toca enviar. El webhook de WhatsApp recibe el mensaje, toma el número que lo envió (ya verificado por WhatsApp) y la web entra. Como la conversación la inicia el usuario, según las reglas actuales de Meta no se cobra (confirmar la tarifa para Colombia al abrir la cuenta). El intento vence en 5 minutos.
+  - **Ingreso sin contraseña.** Los padres en Colombia usan WhatsApp, así que el ingreso es por WhatsApp (Telegram queda para registrar partidos en vivo). Se combinan tres cosas para tener respaldo:
+    1. **Código que envía el propio usuario**: la web crea un intento con un código (`YAKO 4829`) y abre `wa.me/<número de Yako>` con el mensaje ya escrito; en el computador se muestra un QR. El usuario solo toca enviar. El webhook de WhatsApp recibe el mensaje, toma el número que lo envió (ya verificado por WhatsApp) y la web entra. Lo que escribe el usuario no se cobra; lo que Yako le responde sale de los 1.000 mensajes gratis al mes del número y después se cobra (regla de Meta desde octubre de 2026; falta confirmar la tarifa para Colombia). El intento vence en 5 minutos.
     2. **Huella o Face ID** (passkey, WebAuthn) desde el segundo ingreso en ese dispositivo. Gratis.
     3. **Sesión larga**: cookie httpOnly de 90 días para padres y 30 para la academia, que se renueva al usarla.
   - **Último recurso pagado**: si lo anterior no funciona, Yako envía un código por WhatsApp (plantilla de autenticación). Máximo 3 al día por número y nunca a un dispositivo que ya tiene huella registrada.
@@ -421,7 +421,28 @@ Migración `0033_panel_api_base`, solo aditiva: tablas nuevas `sedes`, `categori
     - `GET /academias/:id/partidos/proximos?dias=14` y `/partidos/recientes?limite=6`: los bloques del Inicio, con los equipos que el usuario puede ver.
     - `GET /familia/hijos/:personaId/partidos` y `/partidos/:partidoId`: los partidos del equipo del hijo. La ficha va recortada por la Ley 1581: los goles de otros niños salen como "Gol del equipo" y solo se muestra la línea del hijo (minutos, goles, asistencias, tarjetas, nota y si fue la figura).
   - `GET /academias/:id/cartera` (admin): la misma cartera de `/cartera`.
-- Pendiente para las entregas siguientes: el canal WhatsApp en el ingreso (`POST /webhook/whatsapp`, auto-vínculo por celular y código pago de respaldo). El OpenAPI (`GET /api/v1/openapi.json`) y la asistencia por niño en el directorio los trajo #79; el ingreso por Telegram, passkeys WebAuthn y las tablas `intentos_ingreso`, `passkeys` y `retos_passkey` los trajo #85 (sección 3h).
+- Pendiente para las entregas siguientes: el código pago de respaldo (el canal WhatsApp en el ingreso está en la sección «WhatsApp para las familias»). El OpenAPI (`GET /api/v1/openapi.json`) y la asistencia por niño en el directorio los trajo #79; el ingreso por Telegram, passkeys WebAuthn y las tablas `intentos_ingreso`, `passkeys` y `retos_passkey` los trajo #85 (sección 3h).
+
+### WhatsApp para las familias
+
+Decidido el 23 de diciembre de 2026. Un solo número de Yako para todas las academias; cada mensaje dice de cuál viene. Los partidos en vivo y las tareas del personal siguen en Telegram. Tres partes, un PR por parte:
+
+1. **Recibir, responder y entrar** (API construida, apagada con `WHATSAPP_ENABLED=false` hasta tener número). Sin migración.
+2. **Consultas y preguntas a la IA:** botones de próximo partido, último resultado, mis pagos y abrir Yako, y preguntas libres sobre su hijo con el tope de 5 al día por familia.
+3. **Avisos:** partido terminado, cobros y pagos, y comunicados. Fotos y reacciones siguen solo en el panel.
+
+**Costo.** Cuando un papá escribe se abren 24 horas para contestarle sin plantilla, y cada mensaje suyo las reinicia. Esas respuestas salen de 1.000 gratis al mes por número. Una plantilla se cobra siempre, incluso dentro de las 24 horas. Por eso un aviso saldrá como mensaje normal si la ventana está abierta y como plantilla solo si está cerrada.
+
+**Reglas del ingreso (parte 1):**
+
+- El mensaje lleva un código que vence en 5 minutos. Nunca entra sin tocar «Sí, soy yo», viendo en qué aparato: el enlace se puede reenviar.
+- **Primera vez:** se reconoce por el celular que anotó la academia («¿Eres Ana, acudiente de Liam en …?») y al confirmar se conectan los niños que se le mostraron. Si después anotan a otro niño, ese entra con su enlace de invitación.
+- **Celular oculto:** se pide con el botón oficial de WhatsApp. Un contacto reenviado no sirve.
+- **Con cuenta de Telegram:** se suma a ella solo si es únicamente de familia y todos sus niños tienen anotado ese celular. Si no, entra por Telegram. Así un celular mal escrito no abre la cuenta de otra persona.
+- **Sin vínculo:** no ve nada ni se le crea cuenta.
+- No pasa por el `Router`: ningún comando del bot existe por WhatsApp. Máximo 20 respuestas por hora a cada persona.
+
+Falta para encenderlo: el número, las claves, el webhook y la publicación de la app en Meta (`docs/despliegue.md`), y el botón de WhatsApp en el panel, en `/ingresar` y en la página de invitación.
 
 ### Invitación a un acudiente
 
@@ -452,7 +473,7 @@ Entregado y funcionando en producción en **calvocc/Bot-Yako#85** y **calvocc/ya
 - **Confirmación con botón en Telegram (`src/auth/autorizar-ingreso.flujo.ts`):** `/start login_<codigo>` abre un flujo que muestra el dispositivo resumido y las caras disponibles, y exige tocar **✅ Sí, soy yo** o **❌ No fui yo** (editando el mensaje al resolver para retirar los botones). Separación estricta por canal y `aprobarPorCodigo(..., 'whatsapp', ...)` listo para el futuro webhook.
 - **API `/api/v1/auth/*` y OpenAPI 3.1 (`src/auth/`):** `POST /auth/intento`, `GET /auth/intento/:id` (`X-Auth-Secreto`), `POST /auth/intento/:id/canjear`, `POST /auth/cambiar-cara`, `POST /auth/passkey/registro/{opciones,verificar}`, `POST /auth/passkey/ingreso/{opciones,verificar}`, `GET /auth/passkeys` y `DELETE /auth/passkeys/:id`, todos con `Cache-Control: no-store`. `GET /yo` incluye `carasDisponibles`. WebAuthn toma `PANEL_ORIGEN` por defecto (con overrides opcionales `WEBAUTHN_ORIGIN` y `WEBAUTHN_RP_ID`).
 - **Panel (`calvocc/yako-panel#1`):** BFF en `/api/auth/*` (protegido con `X-Yako-Panel: 1` en escrituras autenticadas, QR generado localmente con `qrcode` y cookie httpOnly `yako_panel` sin exponer el token al navegador), pantalla `/ingresar` con Telegram + QR + polling serializado + Passkeys (`@simplewebauthn/browser`), y nueva pantalla `/a/[academiaId]/seguridad` (`Acceso y huella`) para activar, listar y quitar passkeys.
-- **Pendiente de esta entrega cuando exista cuenta verificada en Meta:** conectar `POST /webhook/whatsapp`, auto-vínculo de acudientes por celular contra `acudientes_contacto` y respaldo pago de código por WhatsApp.
+- **WhatsApp:** ver «WhatsApp para las familias». Falta el respaldo pago de código.
 
 ## 3i. Fase 2 cerrada: panel completo y alineación al diseño aprobado
 

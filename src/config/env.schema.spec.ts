@@ -61,6 +61,7 @@ describe('validarEnv', () => {
       WHATSAPP_ACCESS_TOKEN: 'token',
       WHATSAPP_VERIFY_TOKEN: 'verify',
       WHATSAPP_APP_SECRET: 'secret',
+      WHATSAPP_NUMERO: '573001234567',
     });
 
     expect(env.WHATSAPP_ENABLED).toBe(true);

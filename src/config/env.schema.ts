@@ -99,6 +99,16 @@ export const envSchema = z
     WHATSAPP_ACCESS_TOKEN: z.string().optional(),
     WHATSAPP_VERIFY_TOKEN: z.string().optional(),
     WHATSAPP_APP_SECRET: z.string().optional(),
+    /** Número público de Yako con indicativo (573001234567), para armar los enlaces `wa.me`. */
+    WHATSAPP_NUMERO: z
+      .string()
+      .regex(/^\d{8,15}$/, 'WHATSAPP_NUMERO va con indicativo y solo dígitos, como 573001234567')
+      .optional(),
+    WHATSAPP_API_URL: z.string().url().default('https://graph.facebook.com'),
+    WHATSAPP_API_VERSION: z
+      .string()
+      .regex(/^v\d+\.\d+$/)
+      .default('v27.0'),
 
     /**
      * IA (preguntas por texto libre). Todo opcional: sin la clave del proveedor elegido el
@@ -175,11 +185,12 @@ export const envSchema = z
         env.WHATSAPP_PHONE_NUMBER_ID &&
         env.WHATSAPP_ACCESS_TOKEN &&
         env.WHATSAPP_VERIFY_TOKEN &&
-        env.WHATSAPP_APP_SECRET,
+        env.WHATSAPP_APP_SECRET &&
+        env.WHATSAPP_NUMERO,
       ),
     {
       message:
-        'WHATSAPP_ENABLED=true requiere WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_ACCESS_TOKEN, WHATSAPP_VERIFY_TOKEN y WHATSAPP_APP_SECRET',
+        'WHATSAPP_ENABLED=true requiere WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_ACCESS_TOKEN, WHATSAPP_VERIFY_TOKEN, WHATSAPP_APP_SECRET y WHATSAPP_NUMERO',
       path: ['WHATSAPP_ENABLED'],
     },
   )
