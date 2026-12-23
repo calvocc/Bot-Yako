@@ -183,15 +183,17 @@ Y la prueba de verdad: escribirle `/ayuda` al bot en Telegram.
 
 ## Facturación: tarea diaria y pagos
 
-La facturación de Yako a las academias (ver `docs/yako-saas-plan.md`, sección 3b) necesita que algo
-llame una vez al día a `POST /tareas/diarias`. Esa llamada aplica las inactivaciones programadas,
-factura el mes anterior (todos los días, no solo el 1: si un día falla, el siguiente se pone al día
-sin duplicar) y recalcula el estado de cada cuenta (recordatorios, vencida, solo lectura).
+El bot tiene su propio reloj (`src/tareas/reloj-tareas.ts`): **no hay que programar nada en Dokploy**.
+Solo se enciende con `NODE_ENV=production` (ya viene en el `Dockerfile`) y `TAREAS_SECRETO`
+(`openssl rand -hex 32`) en el entorno. Sin el secreto no corre ninguna tarea y las rutas responden 404.
 
-1. Generar el secreto (`openssl rand -hex 32`) y cargarlo como `TAREAS_SECRETO` en el entorno del bot.
-   Sin esa variable el endpoint responde 404 y no se factura nada.
-2. Programar el cron diario (Dokploy → Schedules, o cualquier cron externo), a primera hora de
-   Colombia, por ejemplo `15 6 * * *` en `America/Bogota`:
+La tarea diaria corre a las 7 a. m. de Colombia: aplica las inactivaciones programadas, factura el mes
+anterior (todos los días, no solo el 1: si un día falla, el siguiente se pone al día sin duplicar) y
+recalcula el estado de cada cuenta (recordatorios, vencida, solo lectura). Si falla, se reintenta cada
+hora hasta las 7 p. m. Si el bot estuvo apagado durante toda esa hora, corre al día siguiente.
+
+El log dice `Reloj de tareas encendido` al arrancar y `Tareas del <fecha>: …` con lo que hizo. Para
+correrla a mano:
 
 ```bash
 curl -fsS -X POST -H "X-Tareas-Secreto: $TAREAS_SECRETO" https://<dominio-del-bot>/tareas/diarias
@@ -202,23 +204,21 @@ La respuesta dice qué se hizo:
 (`otras` son las tareas de otros módulos: las mensualidades de las familias y los recordatorios de
 pago a los papás). Correrlo dos veces el mismo
 día no duplica facturas, mensualidades ni recordatorios. Si alguna tarea falla, las demás igual corren
-y el endpoint responde **500** con el nombre de la que falló: con `curl -f` el cron lo marca como
-error (el detalle queda en el log del bot).
+y el endpoint responde **500** con el nombre de la que falló (el detalle queda en el log del bot). El
+recordatorio de partidos de torneo por aprobar es el único que podría repetirse, y solo si el bot se
+reinicia entre las 7 y las 8 a. m.
 
 ### Avisos de Comunidad: tarea de cada hora
 
-El resumen de las 7 p. m. y los mensajes que esperan a las 8 a. m. necesitan una segunda llamada, a
-`POST /tareas/cada-hora`, con el mismo secreto. Programarla en Dokploy → Schedules con `0 * * * *` en
-`America/Bogota`:
+El mismo reloj corre en cada hora en punto, y dos minutos después de arrancar, el resumen de las
+7 p. m., los mensajes que esperan a las 8 a. m. y los que Telegram no aceptó (hasta tres intentos). El
+aviso de un partido que termina de día no espera al reloj. Correrla de más no duplica nada; a mano:
 
 ```bash
 curl -fsS -X POST -H "X-Tareas-Secreto: $TAREAS_SECRETO" https://<dominio-del-bot>/tareas/cada-hora
 ```
 
-Las horas las decide el bot; la llamada solo le pregunta si hay algo por hacer. Correrla de más no
-duplica nada, y también reintenta los mensajes que Telegram no aceptó (hasta tres veces). Sin ella, el
-aviso de un partido que termina de día sale igual, pero no hay resumen del día ni salen los de la
-noche. Para que los mensajes lleven el botón que abre el panel, `PANEL_ORIGEN` tiene que ser `https`.
+Para que los mensajes lleven el botón que abre el panel, `PANEL_ORIGEN` tiene que ser `https`.
 
 **Pagos manuales** (transferencia, mientras no esté Wompi), desde una máquina con acceso a la base:
 

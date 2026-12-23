@@ -9,6 +9,8 @@ import { FacturacionService } from './facturacion/facturacion.service';
 import { NotificadorService } from './facturacion/notificador.service';
 import { MembresiasService } from './identidad/membresias.service';
 import { OrganizacionModule } from './organizacion.module';
+import { CorridaDiariaService } from './tareas/corrida-diaria.service';
+import { RelojTareas } from './tareas/reloj-tareas';
 import { TareasController } from './tareas/tareas.controller';
 import { TareasDiarias } from './tareas/tareas-diarias';
 import { textos } from './textos/facturacion';
@@ -44,6 +46,8 @@ const ROL_DE = new Map<string, DefinicionComando['rolMinimo']>(
     NotificadorService,
     FacturacionFlujo,
     TareasDiarias,
+    CorridaDiariaService,
+    RelojTareas,
   ],
   exports: [FacturacionService, AlertaCambiosService, NotificadorService, TareasDiarias],
 })

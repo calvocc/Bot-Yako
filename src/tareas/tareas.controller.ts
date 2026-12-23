@@ -11,29 +11,18 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { TypedConfigService } from '../config/config.service';
-import { FacturacionService } from '../facturacion/facturacion.service';
-import { periodoAnterior, periodoDe } from '../facturacion/periodos';
-import { NinosService } from '../ninos/ninos.service';
 import { hoyLocal } from '../partidos/fechas';
+import { CorridaDiariaService, type ResultadoTareas } from './corrida-diaria.service';
 import { TareasDiarias } from './tareas-diarias';
 
 const HEADER_SECRETO = 'x-tareas-secreto';
 
-export interface ResultadoTareas {
-  hoy: string;
-  inactivacionesAplicadas: number;
-  facturasCreadas: number;
-  /** Lo que hicieron las tareas de otros módulos (por ejemplo, mensualidades generadas). */
-  otras: Record<string, number>;
-}
-
 /**
- * Tareas diarias de facturación, disparadas por un cron externo (Dokploy):
- * aplicar inactivaciones vencidas, facturar el mes anterior, recalcular el
- * estado de cada cuenta y correr las tareas de otros módulos (`TareasDiarias`). Todo idempotente: correrlo dos veces no duplica.
+ * Las tareas del reloj (`RelojTareas`), para correrlas a mano o desde un cron
+ * externo. Repetirlas no duplica cobros, facturas ni avisos.
  *
- * Sin `TAREAS_SECRETO` configurado el endpoint no existe (404): así nadie lo
- * dispara en un entorno donde no se pensó facturar.
+ * Sin `TAREAS_SECRETO` configurado el endpoint no existe (404) y el reloj
+ * tampoco se enciende: así nadie factura en un entorno donde no se pensó.
  */
 @Controller('tareas')
 export class TareasController {
@@ -42,8 +31,7 @@ export class TareasController {
 
   constructor(
     config: TypedConfigService,
-    private readonly ninos: NinosService,
-    private readonly facturacion: FacturacionService,
+    private readonly diaria: CorridaDiariaService,
     private readonly otras: TareasDiarias,
   ) {
     const secreto = config.get('TAREAS_SECRETO');
@@ -55,7 +43,7 @@ export class TareasController {
   async diarias(@Headers(HEADER_SECRETO) recibido?: string): Promise<ResultadoTareas> {
     this.verificarSecreto(recibido);
 
-    return this.correr(hoyLocal());
+    return this.diaria.correr(hoyLocal());
   }
 
   /**
@@ -76,37 +64,6 @@ export class TareasController {
     }
 
     return { resultados };
-  }
-
-  /** Separado del endpoint para poder correrlo con otra fecha en las pruebas. */
-  async correr(hoy: string): Promise<ResultadoTareas> {
-    const inactivacionesAplicadas = await this.ninos.aplicarCierres(hoy);
-    // Todos los días, no solo el 1: si el cron falló el día del cierre, la
-    // corrida siguiente factura igual. Lo ya facturado no se repite.
-    const facturasCreadas = await this.facturacion.cerrarPeriodo(
-      periodoAnterior(periodoDe(hoy)),
-      hoy,
-    );
-
-    await this.facturacion.actualizarEstados(hoy);
-
-    const { resultados: otras, fallidas } = await this.otras.correr(hoy);
-
-    this.logger.log(
-      `Tareas del ${hoy}: ${inactivacionesAplicadas} inactivaciones, ${facturasCreadas} facturas, ${JSON.stringify(otras)}`,
-    );
-
-    const resultado = { hoy, inactivacionesAplicadas, facturasCreadas, otras };
-
-    // Lo demás ya quedó hecho; el 500 es para que el cron (`curl -f`) avise.
-    if (fallidas.length > 0) {
-      throw new InternalServerErrorException({
-        mensaje: `Fallaron tareas: ${fallidas.join(', ')}`,
-        ...resultado,
-      });
-    }
-
-    return resultado;
   }
 
   private verificarSecreto(recibido?: string): void {
