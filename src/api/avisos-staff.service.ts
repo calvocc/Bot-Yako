@@ -835,7 +835,7 @@ export class AvisosStaffService implements OnModuleDestroy {
     if (!origen?.startsWith('https://')) return null;
     const academia = `${origen}/a/${fila.academiaId}`;
     const { equipoId, partidoId, personaId } = destino;
-    const equipo = `${academia}/equipos/${equipoId}/partidos`;
+    const equipo = `${academia}/equipos/${equipoId}`;
 
     switch (fila.tipo) {
       case 'denuncia':
@@ -860,7 +860,8 @@ export class AvisosStaffService implements OnModuleDestroy {
       case 'dia':
         return `${academia}/avisos`;
       default:
-        return equipoId ? (partidoId ? `${equipo}/${partidoId}` : equipo) : academia;
+        if (!equipoId) return academia;
+        return partidoId ? `${equipo}/partidos/${partidoId}` : `${equipo}?tab=partidos`;
     }
   }
 
