@@ -68,6 +68,12 @@ const REACCION = jsonBody({
   },
 });
 
+const AVISOS_VISTOS = jsonBody({
+  type: 'object',
+  required: ['hasta'],
+  properties: { hasta: { type: 'string', format: 'date-time' } },
+});
+
 const SEGURIDAD_JUGADOR: Array<Record<string, string[]>> = [{ jugadorAuth: [] }];
 const SEGURIDAD_FAMILIAR: Array<Record<string, string[]>> = [{ familiarAuth: [] }];
 
@@ -1176,6 +1182,56 @@ export function documentoOpenApi(): DocumentoOpenApi {
           },
         },
       },
+      '/familia/avisos': {
+        get: {
+          summary: 'Los avisos de Comunidad del acudiente, del más nuevo al más viejo',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          parameters: [ANTES_DE],
+          responses: {
+            '200': {
+              description:
+                'Avisos con su texto, `siguiente` para pedir más y `leidoEn` para marcarlos vistos',
+            },
+          },
+        },
+      },
+      '/familia/avisos/sin-ver': {
+        get: {
+          summary: 'El número de la campana (hasta 10)',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          responses: { '200': { description: 'Cuántos no ha visto' } },
+        },
+      },
+      '/familia/avisos/vistos': {
+        post: {
+          summary: 'Marca vistos los avisos que había hasta `hasta`',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          requestBody: AVISOS_VISTOS,
+          responses: { '204': { description: 'Listo' } },
+        },
+      },
+      '/familia/avisos/ajustes': {
+        get: {
+          summary: 'Qué avisos recibe por Telegram y si lo tiene conectado',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          responses: { '200': { description: '`telegram.conectado`, `partido` y `dia`' } },
+        },
+        put: {
+          summary: 'Prende o apaga los mensajes de Telegram; en Yako los avisos quedan siempre',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['partido', 'dia'],
+            properties: { partido: { type: 'boolean' }, dia: { type: 'boolean' } },
+          }),
+          responses: { '200': { description: 'Los ajustes guardados' } },
+        },
+      },
       '/familia/hijos/{personaId}/muro/autorizacion': {
         put: {
           summary:
@@ -1353,6 +1409,37 @@ export function documentoOpenApi(): DocumentoOpenApi {
             '200': { description: 'La reacción de quien mira' },
             '409': { description: 'El partido está en corrección' },
           },
+        },
+      },
+      '/jugador/avisos': {
+        get: {
+          summary: 'Los avisos de Comunidad del niño, del más nuevo al más viejo',
+          tags: ['Jugador'],
+          security: SEGURIDAD_JUGADOR,
+          parameters: [ANTES_DE],
+          responses: {
+            '200': {
+              description:
+                'Avisos con su texto, `siguiente` para pedir más y `leidoEn` para marcarlos vistos',
+            },
+          },
+        },
+      },
+      '/jugador/avisos/sin-ver': {
+        get: {
+          summary: 'El número de la campana (hasta 10)',
+          tags: ['Jugador'],
+          security: SEGURIDAD_JUGADOR,
+          responses: { '200': { description: 'Cuántos no ha visto' } },
+        },
+      },
+      '/jugador/avisos/vistos': {
+        post: {
+          summary: 'Marca vistos los avisos que había hasta `hasta`',
+          tags: ['Jugador'],
+          security: SEGURIDAD_JUGADOR,
+          requestBody: AVISOS_VISTOS,
+          responses: { '204': { description: 'Listo' } },
         },
       },
       '/jugador/foto': {

@@ -42,6 +42,24 @@ export function resumirHechos(
   });
 }
 
+const NO_ES_APORTE: readonly TipoEvento[] = [
+  'falta_recibida',
+  'falta_cometida',
+  'tarjeta_amarilla',
+  'tarjeta_roja',
+  'autogol',
+];
+
+/** Solo lo que sumó, para contárselo al propio niño ("Hiciste 1 gol…"). */
+export function resumirAportes(
+  conteos: Readonly<Partial<Record<TipoEvento, number>>> | undefined,
+): string[] {
+  return resumirHechos({
+    ...conteos,
+    ...Object.fromEntries(NO_ES_APORTE.map((tipo) => [tipo, 0])),
+  });
+}
+
 export const GOL_DEL_EQUIPO = 'Gol del equipo';
 
 /** De quién es un gol a favor; sin permiso (o sin ficha) nunca dice el nombre. */

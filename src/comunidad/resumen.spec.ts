@@ -1,5 +1,5 @@
 import { tipoEventoEnum } from '../db/schema/enums';
-import { EVENTO_SIN_PUBLICAR, resumirHechos, textoDeGol } from './resumen';
+import { EVENTO_SIN_PUBLICAR, resumirAportes, resumirHechos, textoDeGol } from './resumen';
 
 describe('resumirHechos', () => {
   it('pone primero los aportes y al final faltas, tarjetas y autogoles', () => {
@@ -30,6 +30,12 @@ describe('resumirHechos', () => {
       expect(resumirHechos({ [tipo]: 1 })).toHaveLength(1);
     }
   });
+});
+
+it('al niño se le cuenta lo que sumó, no sus faltas ni tarjetas', () => {
+  expect(
+    resumirAportes({ gol: 1, falta_cometida: 2, falta_recibida: 1, tarjeta_roja: 1, autogol: 1 }),
+  ).toEqual(['1 gol']);
 });
 
 describe('textoDeGol', () => {

@@ -139,6 +139,8 @@ export class TelegramAdapter implements ChannelAdapter {
           return { mensajeId: respuesta.editarMensajeId };
         }
 
+        if (respuesta.soloEditar) throw error;
+
         // El resto —mensaje viejo, borrado, sin permisos— sí justifica mandar
         // uno nuevo antes que perder la respuesta.
         this.logger.debug(
@@ -282,14 +284,17 @@ export class TelegramAdapter implements ChannelAdapter {
     // Sin pedido explícito, una sola columna si algún rótulo es largo.
     const unaColumna = botones.some((boton) => boton.texto.length > LARGO_ROTULO_ANCHO);
     const porFila = columnas ?? (unaColumna ? 1 : BOTONES_POR_FILA);
-    const filas: { text: string; callback_data: string }[][] = [];
+    const filas: ({ text: string; callback_data: string } | { text: string; url: string })[][] = [];
 
     for (let i = 0; i < botones.length; i += porFila) {
       filas.push(
-        botones.slice(i, i + porFila).map((boton) => ({
-          text: boton.texto,
-          callback_data: boton.id,
-        })),
+        botones
+          .slice(i, i + porFila)
+          .map((boton) =>
+            boton.url
+              ? { text: boton.texto, url: boton.url }
+              : { text: boton.texto, callback_data: boton.id },
+          ),
       );
     }
 

@@ -63,6 +63,8 @@ export interface MensajeEntrante {
 export interface Boton {
   id: string;
   texto: string;
+  /** Abre este enlace en vez de responderle al bot. Tiene que ser `https`. */
+  url?: string;
 }
 
 export const LIMITE_BYTES_ID_BOTON = 64;
@@ -82,6 +84,11 @@ export interface RespuestaBot {
    * sepa editar (WhatsApp) simplemente envia uno nuevo.
    */
   editarMensajeId?: string;
+  /**
+   * Con `editarMensajeId`: si ya no se puede editar, no manda otro. Para una
+   * corrección que no debe volver a sonar. `enviar` falla si no pudo.
+   */
+  soloEditar?: boolean;
   /**
    * Mensajes que acompanan a este y siempre se envian como mensajes nuevos.
    *

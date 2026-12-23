@@ -400,6 +400,13 @@
       "when": 1797977230904,
       "tag": "0056_familiares_invitados",
       "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1797987044036,
+      "tag": "0057_comunidad_avisos",
+      "breakpoints": true
     }
   ]
 }

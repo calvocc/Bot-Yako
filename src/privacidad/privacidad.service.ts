@@ -15,6 +15,7 @@ import {
   academias,
   accesosJugador,
   acudientesContacto,
+  avisos,
   autorizacionesAcudiente,
   cuentasCobro,
   denunciasFoto,
@@ -850,6 +851,7 @@ export class PrivacidadService {
 
         await tx.delete(acudientesContacto).where(eq(acudientesContacto.personaId, pid));
         await tx.delete(accesosJugador).where(eq(accesosJugador.personaId, pid));
+        await tx.delete(avisos).where(eq(avisos.personaId, pid));
         // Se lleva sus reacciones; sus denuncias quedan sin autor.
         await tx.delete(familiaresInvitados).where(eq(familiaresInvitados.personaId, pid));
         await tx.delete(reacciones).where(eq(reacciones.personaId, pid));

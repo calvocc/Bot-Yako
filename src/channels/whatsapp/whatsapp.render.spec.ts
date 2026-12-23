@@ -12,6 +12,15 @@ const botones = (cantidad: number) =>
   Array.from({ length: cantidad }, (_, i) => ({ id: `b${i}`, texto: `Opción ${i}` }));
 
 describe('renderizarParaWhatsApp', () => {
+  it('un botón con enlace va escrito en el mensaje', () => {
+    expect(
+      renderizarParaWhatsApp({
+        texto: 'Hola',
+        botones: [{ id: 'ver', texto: 'Ver', url: 'https://yako.co/a' }],
+      }),
+    ).toEqual([{ tipo: 'texto', cuerpo: 'Hola\n\nVer: https://yako.co/a' }]);
+  });
+
   it('manda texto plano cuando no hay botones', () => {
     expect(renderizarParaWhatsApp({ texto: 'Hola' })).toEqual([{ tipo: 'texto', cuerpo: 'Hola' }]);
   });

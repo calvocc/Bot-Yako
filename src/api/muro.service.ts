@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
-import { and, asc, eq, inArray, isNotNull, isNull, or, type SQL, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, or, type SQL, sql } from 'drizzle-orm';
 import {
   ComunidadFotosService,
   type FotoComunidadVista,
@@ -20,6 +20,7 @@ import {
   acudientesContacto,
   equipos,
   familiaresInvitados,
+  fotos,
   jugadores,
   partidos,
   personas,
@@ -91,6 +92,22 @@ export interface PublicacionMuro {
   reaccionaron: { nombre: string; tipo: TipoReaccion }[] | null;
   /** Fotos visibles del partido (en `partido`) o del hijo en ese partido (en `jugador_partido`). */
   fotos: FotoComunidadVista[];
+}
+
+interface AutorReaccion {
+  usuarioId: string | null;
+  personaId: string | null;
+  nombre: string | null;
+  /** El nombre del familiar invitado. */
+  invitado: string | null;
+}
+
+export interface ReaccionRecibida {
+  /** Para contar una sola vez a quien reaccionó varias veces. No sale de la API. */
+  autor: string;
+  nombre: string | null;
+  tipo: TipoReaccion;
+  creadoEn: Date;
 }
 
 interface Ficha extends JugadorMuro {
@@ -504,7 +521,8 @@ export class MuroService {
     });
   }
 
-  private async hechosDe(partidoIds: readonly string[]): Promise<Map<string, HechosPartido>> {
+  /** Lo que hizo cada niño y los goles, por partido. No aplica permisos: quien lo use, sí. */
+  async hechosDe(partidoIds: readonly string[]): Promise<Map<string, HechosPartido>> {
     const porPartido = new Map<string, HechosPartido>();
     if (partidoIds.length === 0) return porPartido;
     const de = (id: string): HechosPartido => {
@@ -636,7 +654,85 @@ export class MuroService {
         ),
       )
       .orderBy(asc(reacciones.creadoEn));
-    const adultos = [...new Set(todas.flatMap((r) => r.usuarioId ?? []))];
+    const nombreDe = await this.nombrador(ctx, todas);
+
+    for (const r of todas) {
+      if (!r.publicacionId || r.usuarioId === usuarioId) continue;
+      const nombre = nombreDe(r);
+      if (!nombre) continue;
+      const previas = porPublicacion.get(r.publicacionId) ?? [];
+      porPublicacion.set(r.publicacionId, [...previas, { nombre, tipo: r.tipo }]);
+    }
+
+    return porPublicacion;
+  }
+
+  /**
+   * Lo que recibió el hijo (o el niño) en su equipo en ese rato, en sus
+   * publicaciones y en las fotos de su familia. No cuenta lo que puso quien
+   * mira ni el propio niño. Los nombres, solo para su familia y con el muro abierto.
+   */
+  async reaccionesRecibidas(
+    equipoId: string,
+    mirada: Extract<Mirada, { cara: 'familia' | 'jugador' }>,
+    desde: Date,
+    hasta: Date,
+  ): Promise<ReaccionRecibida[]> {
+    const ctx = await this.contexto(equipoId, mirada);
+    const propias = activas(ctx)
+      .filter((f) => f.esPropio)
+      .map((f) => f.jugadorId);
+    if (propias.length === 0) return [];
+    const filas = await this.db.db
+      .select({
+        usuarioId: reacciones.usuarioId,
+        personaId: reacciones.personaId,
+        invitadoId: reacciones.invitadoId,
+        tipo: reacciones.tipo,
+        creadoEn: reacciones.creadoEn,
+        nombre: usuarios.nombre,
+        invitado: familiaresInvitados.nombre,
+        parentesco: familiaresInvitados.parentesco,
+      })
+      .from(reacciones)
+      .leftJoin(publicaciones, eq(publicaciones.id, reacciones.publicacionId))
+      .leftJoin(fotos, eq(fotos.id, reacciones.fotoId))
+      .leftJoin(usuarios, eq(usuarios.id, reacciones.usuarioId))
+      .leftJoin(familiaresInvitados, eq(familiaresInvitados.id, reacciones.invitadoId))
+      .where(
+        and(
+          gt(reacciones.creadoEn, desde),
+          lte(reacciones.creadoEn, hasta),
+          isNull(familiaresInvitados.revocadoEn),
+          or(
+            and(inArray(publicaciones.jugadorId, propias), isNull(publicaciones.ocultaEn)),
+            and(inArray(fotos.jugadorId, propias), eq(fotos.estado, 'visible')),
+          ),
+        ),
+      )
+      .orderBy(asc(reacciones.creadoEn));
+    const ajenas = filas.filter(
+      (r) =>
+        r.personaId !== mirada.personaId &&
+        !(mirada.cara === 'familia' && r.usuarioId === mirada.usuarioId),
+    );
+    const conNombres = mirada.cara === 'familia' && ctx.abierto;
+    const nombreDe = conNombres ? await this.nombrador(ctx, ajenas) : () => null;
+
+    return ajenas.map((r) => ({
+      autor: r.usuarioId ?? r.personaId ?? r.invitadoId ?? '',
+      nombre:
+        r.invitadoId && r.parentesco && r.parentesco !== 'Otro' && conNombres
+          ? `${r.invitado} (${r.parentesco.toLowerCase()})`
+          : nombreDe(r),
+      tipo: r.tipo,
+      creadoEn: r.creadoEn,
+    }));
+  }
+
+  /** Cómo se llama ante la familia cada quien que reaccionó; `null` si no se puede decir. */
+  private async nombrador(ctx: Contexto, autores: readonly AutorReaccion[]) {
+    const adultos = [...new Set(autores.flatMap((r) => r.usuarioId ?? []))];
     const [staff, familias] = await Promise.all([
       this.cuerpoTecnico(ctx.equipo.academiaId, adultos),
       this.familiasDe(ctx, adultos),
@@ -647,19 +743,11 @@ export class MuroService {
       ),
     );
 
-    for (const r of todas) {
-      if (!r.publicacionId || r.usuarioId === usuarioId) continue;
-      let nombre: string | null | undefined;
-      if (r.personaId) nombre = ninos.get(r.personaId);
-      else if (r.usuarioId) {
-        nombre = staff.has(r.usuarioId) ? r.nombre : familias.get(r.usuarioId);
-      } else nombre = r.invitado;
-      if (!nombre) continue;
-      const previas = porPublicacion.get(r.publicacionId) ?? [];
-      porPublicacion.set(r.publicacionId, [...previas, { nombre, tipo: r.tipo }]);
-    }
-
-    return porPublicacion;
+    return (r: AutorReaccion): string | null => {
+      if (r.personaId) return ninos.get(r.personaId) ?? null;
+      if (!r.usuarioId) return r.invitado;
+      return (staff.has(r.usuarioId) ? r.nombre : familias.get(r.usuarioId)) ?? null;
+    };
   }
 
   private async cuerpoTecnico(

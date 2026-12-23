@@ -235,6 +235,17 @@ Suscripción mensual que el invitado paga **directamente a Yako**. Sería un ing
 - **Reacciones:** un resumen diario, no una por una.
 - **Por dónde:** en el panel, y por Telegram para quien lo tenga vinculado. Por WhatsApp cuando esté conectado.
 
+**Cómo quedó en la API** (entrega 4, migración `0057_comunidad_avisos`; `src/api/avisos.service.ts`)
+
+- El aviso no guarda su texto: se arma al leerlo con los permisos de ese momento. Con el muro apagado solo llega lo del propio hijo, y sin nombres de quién reaccionó.
+- **A quién:** a los acudientes, y al niño que entra con su propio acceso (solo en Yako y sin decirle quién reaccionó). Los familiares invitados no reciben avisos por ahora.
+- **Partido:** al cerrarlo. Si se corrige, se cambia el mismo mensaje de Telegram, sin volver a sonar. Cargar hoy un partido de hace más de 7 días no avisa.
+- **Fotos y reacciones:** a las 7 p. m., lo de las últimas 24 horas en un solo mensaje. Si no hubo nada, no llega. No cuentan las fotos ni las reacciones de quien lo recibe.
+- **De noche no se escribe:** lo que sale desde las 9 p. m. llega a las 8 a. m.
+- **Ajustes:** cada acudiente apaga por separado los de Telegram («Al terminar un partido» y «Resumen del día»). En Yako quedan siempre.
+- Se borran a los 90 días. Los partidos y las fotos no se tocan.
+- Necesita la tarea de cada hora (`docs/despliegue.md`).
+
 ---
 
 ## 9. Datos

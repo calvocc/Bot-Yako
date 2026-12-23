@@ -58,6 +58,26 @@ export class TareasController {
     return this.correr(hoyLocal());
   }
 
+  /**
+   * Los avisos de Comunidad: el resumen de las 7 p. m. y lo que quedó de
+   * anoche. Va cada hora para reintentar lo que falle; repetirlo no duplica.
+   */
+  @Post('cada-hora')
+  @HttpCode(HttpStatus.OK)
+  async cadaHora(@Headers(HEADER_SECRETO) recibido?: string) {
+    this.verificarSecreto(recibido);
+    const { resultados, fallidas } = await this.otras.correrCadaHora(new Date());
+
+    if (fallidas.length > 0) {
+      throw new InternalServerErrorException({
+        mensaje: `Fallaron tareas: ${fallidas.join(', ')}`,
+        resultados,
+      });
+    }
+
+    return { resultados };
+  }
+
   /** Separado del endpoint para poder correrlo con otra fecha en las pruebas. */
   async correr(hoy: string): Promise<ResultadoTareas> {
     const inactivacionesAplicadas = await this.ninos.aplicarCierres(hoy);

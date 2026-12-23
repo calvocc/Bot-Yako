@@ -21,3 +21,4 @@ export * from './pagos-personal';
 export * from './privacidad';
 export * from './insignias';
 export * from './comunidad';
+export * from './avisos';

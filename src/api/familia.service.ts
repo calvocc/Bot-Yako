@@ -706,6 +706,11 @@ export class FamiliaService {
     return this.cargarNinos(ids, incluirInactivos);
   }
 
+  /** Los hijos activos de un acudiente, con sus equipos y fichas. */
+  ninosDe(usuarioId: string): Promise<NinoConFichas[]> {
+    return this.hijosVinculados(usuarioId);
+  }
+
   /** El niño con sus equipos, para su propia vista; `null` si ya no está activo. */
   async ninoActivo(personaId: string): Promise<NinoConFichas | null> {
     return (await this.cargarNinos([personaId], false))[0] ?? null;

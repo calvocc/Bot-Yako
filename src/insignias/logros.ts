@@ -14,6 +14,21 @@ export const LOGROS = [
 ] as const;
 export type Logro = (typeof LOGROS)[number];
 
+const NOMBRES: Record<Logro, string> = {
+  primer_gol: 'Primer gol',
+  hat_trick: 'Hat-trick',
+  muro: 'Muro',
+  figura: 'Figura del partido',
+  racha_10: 'Racha de 10',
+  mes_perfecto: 'Mes perfecto',
+  juego_limpio: 'Juego limpio',
+  debut_torneo: 'Debut en torneo',
+  campeon_copa: 'Campeón de copa',
+};
+
+/** El nombre que se lee; `null` si ya no existe. */
+export const nombreLogro = (logro: string): string | null => NOMBRES[logro as Logro] ?? null;
+
 export const GOLES_HAT_TRICK = 3;
 export const ATAJADAS_MURO = 5;
 export const ENTRENAMIENTOS_RACHA_LARGA = 10;
