@@ -1166,9 +1166,10 @@ export class EncuestasService {
         .orderBy(asc(identidadesUsuario.usuarioId)),
     ]);
 
-    const combinados = [...porJugador, ...porContacto].sort((a, b) =>
-      a.usuarioId.localeCompare(b.usuarioId),
-    );
+    // Por WhatsApp todavía no salen mensajes: quien solo entra por ahí la ve en el panel.
+    const combinados = [...porJugador, ...porContacto]
+      .filter((d) => d.canal === 'telegram')
+      .sort((a, b) => a.usuarioId.localeCompare(b.usuarioId));
     return combinados[0] ?? null;
   }
 

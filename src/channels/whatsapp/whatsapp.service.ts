@@ -1,0 +1,72 @@
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { IngresoWhatsappService } from '../../auth/ingreso-whatsapp.service';
+import { CacheRapidaService } from '../../core/cache/cache-rapida.service';
+import { reservarUnaVez } from '../../core/cache/reservar-una-vez';
+import { RedisService } from '../../core/redis/redis.service';
+import { textos } from '../../textos/whatsapp';
+import { WhatsappAdapter } from './whatsapp.adapter';
+import type { MensajeWhatsAppEntrante } from './whatsapp.mapper';
+
+/** Meta reintenta hasta 7 días: lo viejo no se contesta, y lo reciente se recuerda más que eso. */
+const MAX_EDAD_MS = 10 * 60 * 1000;
+const TTL_DEDUP_SEGUNDOS = 20 * 60;
+
+/** Cada respuesta gasta de los mensajes del mes, y los códigos no se pueden adivinar a la fuerza. */
+export const MAX_RESPUESTAS_POR_HORA = 20;
+const HORA_MS = 60 * 60 * 1000;
+
+/** Recibe los mensajes ya normalizados, pide la respuesta y la manda. */
+@Injectable()
+export class WhatsappService {
+  private readonly logger = new Logger(WhatsappService.name);
+  private readonly respuestas = new Map<string, { desde: number; cuantas: number }>();
+
+  constructor(
+    private readonly ingreso: IngresoWhatsappService,
+    private readonly adaptador: WhatsappAdapter,
+    private readonly redis: RedisService,
+    @Optional() private readonly cache?: CacheRapidaService,
+  ) {}
+
+  async procesar(mensajes: readonly MensajeWhatsAppEntrante[]): Promise<void> {
+    // En orden: dos mensajes de la misma persona no se pueden cruzar.
+    for (const mensaje of mensajes) await this.procesarUno(mensaje);
+  }
+
+  private async procesarUno(mensaje: MensajeWhatsAppEntrante): Promise<void> {
+    if (Date.now() - mensaje.recibidoEn.getTime() > MAX_EDAD_MS) return;
+
+    const clave = `update:whatsapp:${mensaje.mensajeId}`;
+    if (!(await reservarUnaVez(this.redis, this.cache, clave, TTL_DEDUP_SEGUNDOS))) return;
+    if (this.pasoElTope(mensaje.canalUserId)) return;
+
+    const destino = { canal: mensaje.canal, chatId: mensaje.chatId };
+
+    try {
+      const respuesta = await this.ingreso.atender(mensaje);
+
+      if (respuesta) await this.adaptador.enviar(destino, respuesta);
+    } catch (error) {
+      this.logger.error(
+        'Error procesando un mensaje de WhatsApp',
+        error instanceof Error ? error.stack : String(error),
+      );
+      await this.adaptador
+        .enviar(destino, { texto: textos.error() })
+        .catch(() => this.logger.warn('Tampoco se pudo avisar del error por WhatsApp'));
+    }
+  }
+
+  /** En memoria: hay una sola instancia, y tras un reinicio empezar de cero no hace daño. */
+  private pasoElTope(quien: string, ahora = Date.now()): boolean {
+    for (const [id, r] of this.respuestas) {
+      if (ahora - r.desde >= HORA_MS) this.respuestas.delete(id);
+    }
+
+    const actual = this.respuestas.get(quien) ?? { desde: ahora, cuantas: 0 };
+    actual.cuantas += 1;
+    this.respuestas.set(quien, actual);
+
+    return actual.cuantas > MAX_RESPUESTAS_POR_HORA;
+  }
+}

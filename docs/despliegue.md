@@ -232,6 +232,22 @@ de gracia, día de vencimiento y de solo lectura, instrucciones de pago) están 
 `parametros_facturacion` y se cambian sin desplegar. Las academias que existían al aplicar la
 migración 0026 quedaron `exentas`: nunca se facturan ni se bloquean.
 
+## WhatsApp (ingreso de las familias)
+
+Apagado mientras `WHATSAPP_ENABLED` no sea `true`: `/webhook/whatsapp` responde 404 y el panel no
+debe ofrecerlo (`GET /api/v1/auth/canales`). Para encenderlo:
+
+1. Registrar en Meta un número que no esté en uso en la app de WhatsApp, con método de pago.
+2. Poner en el servidor `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_APP_SECRET`,
+   `WHATSAPP_VERIFY_TOKEN` (una palabra larga inventada) y `WHATSAPP_NUMERO` (con indicativo y solo
+   dígitos), y después `WHATSAPP_ENABLED=true`. Si falta una, el servicio no arranca.
+3. En la app de Meta, apuntar el webhook a `https://<dominio del bot>/webhook/whatsapp` con esa misma
+   palabra, y suscribir el campo `messages`.
+4. Publicar la app de Meta: en desarrollo solo llegan los mensajes de los números de prueba.
+
+Nada de esto va en el repositorio ni en un chat. Por WhatsApp hoy solo se responde a quien escribe:
+el adaptador no está en `ChannelRegistry`, así que ningún aviso sale por ahí.
+
 ## API del panel (`/api/v1`)
 
 La API del panel web vive en el mismo proceso que el bot. Toda ruta pide sesión: el token va en
@@ -239,8 +255,7 @@ La API del panel web vive en el mismo proceso que el bot. Toda ruta pide sesión
 escriben deben llevar además `X-Yako-Panel: 1` (defensa contra CSRF). La base guarda solo el hash
 del token. La sesión dura 30 días (academia) o 90 (familia) y se renueva al usarla.
 
-Mientras no esté el ingreso con WhatsApp (Fase 2, entrega 2), una sesión se abre a mano desde una
-máquina con acceso a la base:
+Para soporte, una sesión también se abre a mano desde una máquina con acceso a la base:
 
 ```bash
 pnpm build && pnpm admin:sesion <usuarioId | telegram:<id de Telegram>> [academia|familia]

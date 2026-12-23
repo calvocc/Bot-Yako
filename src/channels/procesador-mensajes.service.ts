@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { CacheRapidaService } from '../core/cache/cache-rapida.service';
+import { reservarUnaVez } from '../core/cache/reservar-una-vez';
 import { RedisService } from '../core/redis/redis.service';
 import { comandosDisponibles, comandosParaUsuario } from '../conversacion/comandos';
 import { RESOLVEDOR_USUARIO, type ResolvedorUsuario } from '../conversacion/resolvedor-usuario';
@@ -138,23 +139,7 @@ export class ProcesadorMensajes {
   private async yaProcesado(canal: Canal, updateId: number): Promise<boolean> {
     const clave = `update:${canal}:${updateId}`;
 
-    // Sin Redis configurado (p. ej. despliegue en VPS de 1 instancia), la L1
-    // descarta reentregas de Telegram en 0 ms sin depender de caché externa.
-    if (this.redis.configurado === false && this.cache?.activa) {
-      return !this.cache.reservarLocalSiNoExiste(clave, TTL_DEDUP_UPDATE_SEGUNDOS);
-    }
-
-    const resultado = await this.redis.ejecutar((redis) =>
-      redis.set(clave, '1', 'EX', TTL_DEDUP_UPDATE_SEGUNDOS, 'NX'),
-    );
-
-    // Si Redis no respondió, se deja pasar. Descartar por un fallo de la caché
-    // dejaría al usuario sin respuesta y sin rastro visible; procesar de más,
-    // en cambio, lo cubre el chequeo de duplicados del dominio.
-    if (!resultado.ok) return false;
-
-    // Con el comando ejecutado, `null` sí es inequívoco: la clave ya existía.
-    return resultado.valor === null;
+    return !(await reservarUnaVez(this.redis, this.cache, clave, TTL_DEDUP_UPDATE_SEGUNDOS));
   }
 
   /**

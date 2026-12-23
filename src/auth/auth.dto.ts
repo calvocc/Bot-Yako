@@ -14,6 +14,12 @@ export class CrearIntentoDto {
   dispositivo?: string;
 }
 
+export class CanalIngresoDto {
+  @IsOptional()
+  @IsIn(['telegram', 'whatsapp'])
+  canal?: CanalIngreso;
+}
+
 export class CanjearIntentoDto {
   @IsString()
   @Length(43, 43)

@@ -1,4 +1,5 @@
 import {
+  Body,
   Controller,
   ForbiddenException,
   Get,
@@ -12,6 +13,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import { CanalIngresoDto } from '../auth/auth.dto';
 import { AcudientesService } from './acudientes.service';
 import { AutenticadoGuard, Sesion } from './autenticado.guard';
 import type { SesionActiva } from './sesiones.service';
@@ -42,11 +44,12 @@ export class AcudientePublicoController {
   @HttpCode(HttpStatus.CREATED)
   ingreso(
     @Param('token') crudo: string,
+    @Body() cuerpo: CanalIngresoDto,
     @Headers('user-agent') userAgent: string | undefined,
     @Res({ passthrough: true }) respuesta: Response,
   ) {
     respuesta.setHeader('Cache-Control', 'no-store');
-    return this.acudientes.abrirIngreso(token(crudo), userAgent ?? null);
+    return this.acudientes.abrirIngreso(token(crudo), userAgent ?? null, cuerpo.canal);
   }
 
   @Post(':token/aceptar')

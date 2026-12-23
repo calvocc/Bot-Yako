@@ -11,6 +11,7 @@ describe('documentoOpenApi', () => {
     const rutasEsperadas = [
       '/yo',
       '/auth/salir',
+      '/auth/canales',
       '/auth/intento',
       '/auth/intento/{intentoId}',
       '/auth/intento/{intentoId}/canjear',

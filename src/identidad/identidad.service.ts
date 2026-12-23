@@ -1,8 +1,8 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { and, eq, isNull } from 'drizzle-orm';
-import type { MensajeEntrante } from '../channels/channel.types';
+import type { MensajeEntrante, ReferenciaCanal } from '../channels/channel.types';
 import { CacheRapidaService } from '../core/cache/cache-rapida.service';
-import { DbService } from '../db/db.service';
+import { DbService, type EjecutorDb } from '../db/db.service';
 import { comunidadBloqueosGraves, identidadesUsuario, usuarios } from '../db/schema';
 
 const TTL_IDENTIDAD_SEGUNDOS = 15 * 60;
@@ -142,11 +142,42 @@ export class IdentidadService {
     }
   }
 
+  /** Quién es, sin crearle cuenta si no la tiene. */
+  async usuarioDe(ref: ReferenciaCanal, tx?: EjecutorDb): Promise<string | null> {
+    return (await this.buscarPorIdentidad(ref.canal, ref.canalUserId, tx))?.usuarioId ?? null;
+  }
+
+  /**
+   * Suma este canal a una cuenta, o a una nueva con ese nombre. Falla si el
+   * canal ya era de alguien: quien llama comprueba antes con `usuarioDe`.
+   */
+  async enlazar(
+    ref: ReferenciaCanal & { chatId: string },
+    cuenta: { usuarioId: string } | { nombre: string },
+    tx?: EjecutorDb,
+  ): Promise<string> {
+    const ejecutor = tx ?? this.db.db;
+    const usuarioId =
+      'usuarioId' in cuenta
+        ? cuenta.usuarioId
+        : (await ejecutor.insert(usuarios).values(cuenta).returning({ id: usuarios.id }))[0].id;
+
+    await ejecutor.insert(identidadesUsuario).values({
+      usuarioId,
+      canal: ref.canal,
+      canalUserId: ref.canalUserId,
+      chatId: ref.chatId,
+    });
+
+    return usuarioId;
+  }
+
   private async buscarPorIdentidad(
     canal: MensajeEntrante['canal'],
     canalUserId: string,
+    tx?: EjecutorDb,
   ): Promise<IdentidadCacheada | null> {
-    const [fila] = await this.db.db
+    const [fila] = await (tx ?? this.db.db)
       .select({
         usuarioId: identidadesUsuario.usuarioId,
         chatId: identidadesUsuario.chatId,

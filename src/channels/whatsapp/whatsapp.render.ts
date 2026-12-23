@@ -3,20 +3,19 @@ import type { Boton, RespuestaBot } from '../channel.types';
 /**
  * Traducción de una RespuestaBot al formato interactivo de WhatsApp Cloud API.
  *
- * Está escrita y probada ahora, aunque el canal se implemente más adelante,
- * porque es donde se verifica la afirmación central del diseño multicanal: que
- * un flujo pensado para Telegram funciona en WhatsApp sin tocarlo.
- *
  * Los límites son de la plataforma, no elegidos por nosotros:
  *  - hasta 3 botones de respuesta rápida por mensaje;
  *  - hasta 10 filas en un mensaje de lista;
  *  - 20 caracteres en el rótulo de un botón, 24 en el título de una fila;
- *  - 256 bytes en el id que viaja de ida y vuelta.
+ *  - 256 bytes en el id que viaja de ida y vuelta;
+ *  - 4096 caracteres en un texto suelto y 1024 en el de un mensaje con botones.
  */
 export const MAX_BOTONES_RESPUESTA = 3;
 export const MAX_FILAS_LISTA = 10;
 export const MAX_CARACTERES_ROTULO_BOTON = 20;
 export const MAX_CARACTERES_TITULO_FILA = 24;
+export const MAX_CARACTERES_TEXTO = 4096;
+export const MAX_CARACTERES_CUERPO = 1024;
 
 export type MensajeWhatsApp =
   | { tipo: 'texto'; cuerpo: string }
@@ -26,7 +25,9 @@ export type MensajeWhatsApp =
       cuerpo: string;
       rotuloBoton: string;
       filas: { id: string; titulo: string }[];
-    };
+    }
+  | { tipo: 'enlace'; cuerpo: string; rotulo: string; url: string }
+  | { tipo: 'pedir_celular'; cuerpo: string };
 
 export interface OpcionesRender {
   /** Rótulo del botón que despliega la lista. */
@@ -49,7 +50,43 @@ export function renderizarParaWhatsApp(
   original: RespuestaBot,
   opciones: OpcionesRender = {},
 ): MensajeWhatsApp[] {
-  // Los botones de WhatsApp no abren enlaces: van escritos en el mensaje.
+  const mensajes = armar(original, opciones);
+  const [primero] = mensajes;
+
+  // Un texto largo no cabe junto a los botones: va antes, en mensajes aparte.
+  if (primero.tipo === 'texto') return trozos(primero.cuerpo);
+  if (primero.cuerpo.length <= MAX_CARACTERES_CUERPO) return mensajes;
+
+  return [...trozos(primero.cuerpo), { ...primero, cuerpo: 'Elige aquí:' }, ...mensajes.slice(1)];
+}
+
+function trozos(texto: string): MensajeWhatsApp[] {
+  const partes: MensajeWhatsApp[] = [];
+
+  for (let i = 0; i === 0 || i < texto.length; i += MAX_CARACTERES_TEXTO) {
+    partes.push({ tipo: 'texto', cuerpo: texto.slice(i, i + MAX_CARACTERES_TEXTO) });
+  }
+
+  return partes;
+}
+
+function armar(original: RespuestaBot, opciones: OpcionesRender): MensajeWhatsApp[] {
+  if (original.pedirCelular) return [{ tipo: 'pedir_celular', cuerpo: original.texto }];
+
+  const [unico, ...resto] = original.botones ?? [];
+
+  if (unico?.url && resto.length === 0) {
+    return [
+      {
+        tipo: 'enlace',
+        cuerpo: original.texto,
+        rotulo: recortar(unico.texto, MAX_CARACTERES_ROTULO_BOTON),
+        url: unico.url,
+      },
+    ];
+  }
+
+  // Un enlace no se puede mezclar con otros botones: va escrito en el mensaje.
   const enlaces = (original.botones ?? []).flatMap((b) => (b.url ? [`${b.texto}: ${b.url}`] : []));
   const respuesta = { ...original, texto: [original.texto, ...enlaces].join('\n\n') };
   const botones = (respuesta.botones ?? []).filter((b) => !b.url);

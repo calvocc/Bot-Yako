@@ -193,6 +193,13 @@ export function documentoOpenApi(): DocumentoOpenApi {
           responses: { '204': { description: 'Sesión cerrada' } },
         },
       },
+      '/auth/canales': {
+        get: {
+          summary: 'Por dónde se puede entrar hoy: Telegram, WhatsApp o ambos',
+          tags: ['Autenticación'],
+          responses: { '200': { description: '`{ telegram, whatsapp }`' } },
+        },
+      },
       '/auth/intento': {
         post: {
           summary:
@@ -751,12 +758,23 @@ export function documentoOpenApi(): DocumentoOpenApi {
       },
       '/acudiente-invitaciones/{token}/ingreso': {
         post: {
-          summary: 'Abre el ingreso con Telegram; sigue con /auth/intento/{intentoId}',
+          summary: 'Abre el ingreso con Telegram o WhatsApp; sigue con /auth/intento/{intentoId}',
           tags: ['Familia'],
+          requestBody: {
+            required: false,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: { canal: { type: 'string', enum: ['telegram', 'whatsapp'] } },
+                },
+              },
+            },
+          },
           parameters: [
             { name: 'token', in: 'path' as const, required: true, schema: { type: 'string' } },
           ],
-          responses: { '201': { description: 'Intento con el enlace al bot' } },
+          responses: { '201': { description: 'Intento con el enlace al chat' } },
         },
       },
       '/acudiente-invitaciones/{token}/aceptar': {

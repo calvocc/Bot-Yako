@@ -10,6 +10,8 @@ import {
   normalizarCodigoIngreso,
   resolverConfigWebAuthn,
   resumirDispositivo,
+  codigoIngresoDesdeTexto,
+  enlaceIngresoWhatsApp,
 } from './codigo-ingreso';
 
 describe('codigo-ingreso y helpers de auth', () => {
@@ -128,5 +130,20 @@ describe('codigo-ingreso y helpers de auth', () => {
   it('mantiene los botones de confirmación dentro del límite de 20 caracteres', () => {
     expect(textos.botonAutorizar.length).toBeLessThanOrEqual(LIMITE_CARACTERES_TEXTO_BOTON);
     expect(textos.botonRechazar.length).toBeLessThanOrEqual(LIMITE_CARACTERES_TEXTO_BOTON);
+  });
+});
+
+describe('codigoIngresoDesdeTexto', () => {
+  it('lee el mensaje de la página y el código suelto', () => {
+    const enlace = new URL(enlaceIngresoWhatsApp('AB34CD56', '573000000000'));
+
+    expect(codigoIngresoDesdeTexto(enlace.searchParams.get('text')!)).toBe('AB34CD56');
+    expect(codigoIngresoDesdeTexto(' yako ab34cd56 ')).toBe('AB34CD56');
+  });
+
+  it('no confunde una frase con un código', () => {
+    for (const texto of ['Yako invitado', 'Hola Yako, cuándo juega Liam', 'YAKO-ABC234', '']) {
+      expect(codigoIngresoDesdeTexto(texto)).toBeNull();
+    }
   });
 });
