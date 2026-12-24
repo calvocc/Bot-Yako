@@ -37,15 +37,15 @@ export const nombreDePila = (nombre: string): string => nombre.trim().split(/\s+
 
 /**
  * `t.me/Bot?start=acu_XXXXXX_YYYYYYYY`: el código de la invitación y el del
- * intento de ingreso de la página que está esperando.
+ * intento de ingreso de la página que está esperando, si hay una.
  */
 export function enlaceAcudienteTelegram(
   codigo: string,
-  codigoIngreso: string,
+  codigoIngreso: string | null,
   usuarioBot: string,
 ): string {
   const corto = codigo.replace(PREFIJO_CODIGO, '');
-  return `https://t.me/${usuarioBot}?start=${PREFIJO_ENLACE}${corto}_${codigoIngreso}`;
+  return `https://t.me/${usuarioBot}?start=${PREFIJO_ENLACE}${corto}${codigoIngreso ? `_${codigoIngreso}` : ''}`;
 }
 
 /** Lo mismo por WhatsApp: el mensaje ya escrito lleva los dos códigos. */

@@ -13,10 +13,15 @@ import { DbService, type EjecutorDb } from '../db/db.service';
 import {
   academiaPersonal,
   academias,
+  acudientesContacto,
   identidadesUsuario,
   intentosIngreso,
   passkeys,
   usuarios,
+  usuariosEquipos,
+  usuariosJugadores,
+  usuariosOrganizadores,
+  usuariosTorneos,
   whatsappPermisos,
 } from '../db/schema';
 import { IdentidadService } from '../identidad/identidad.service';
@@ -277,11 +282,16 @@ export class ChatsService {
         )
         .returning({ canalUserId: identidadesUsuario.canalUserId });
 
+      if (filas.length === 0) return filas;
+
       // El permiso era para ese celular: si conecta otro, se le vuelve a preguntar.
+      // Sin `acepta` pero con fecha queda anotado que lo quitó: ese celular ya no
+      // vuelve a entrar solo por estar anotado (`AcudientesService.cuentaDe`).
+      const quitado = { acepta: null, ultimoMensajeEn: null, respondidoEn: new Date() };
       await tx
-        .update(whatsappPermisos)
-        .set({ acepta: null, ultimoMensajeEn: null })
-        .where(eq(whatsappPermisos.usuarioId, usuarioId));
+        .insert(whatsappPermisos)
+        .values({ usuarioId, ...quitado })
+        .onConflictDoUpdate({ target: whatsappPermisos.usuarioId, set: quitado });
 
       return filas;
     });
@@ -294,8 +304,8 @@ export class ChatsService {
   }
 
   /**
-   * Un chat solo cambia de cuenta si la suya no abre nada: el bot de Telegram le
-   * crea una vacía a cualquiera que le escriba por primera vez.
+   * Un chat solo cambia de cuenta si la suya está vacía: el bot de Telegram le
+   * crea una así a cualquiera que le escriba por primera vez.
    */
   private async impedimento(
     usuarioId: string,
@@ -308,13 +318,39 @@ export class ChatsService {
     if (await this.tieneChat(usuarioId, chat.canal, tx)) return { estado: 'tiene_otro' };
     if (!actual) return null;
 
-    const [caras, bloqueada, conHuella] = await Promise.all([
-      this.auth.carasDisponiblesDe(actual),
+    const [enUso, bloqueada, conHuella] = await Promise.all([
+      this.enUso(actual, tx),
       this.identidad.estaBloqueadoGrave(actual),
       this.tieneHuella(actual),
     ]);
 
-    return caras.length > 0 || bloqueada || conHuella ? { estado: 'otra_cuenta' } : null;
+    return enUso || bloqueada || conHuella ? { estado: 'otra_cuenta' } : null;
+  }
+
+  /**
+   * Si la cuenta es o fue de alguien, aunque hoy no abra nada: a quien suspendieron,
+   * o tiene a su hijo inactivo, lo pueden volver a activar y necesita su chat.
+   */
+  private async enUso(usuarioId: string, tx: EjecutorDb): Promise<boolean> {
+    const vinculos = [
+      academiaPersonal,
+      usuariosEquipos,
+      usuariosJugadores,
+      acudientesContacto,
+      usuariosOrganizadores,
+      usuariosTorneos,
+    ];
+    const encontrados = await Promise.all(
+      vinculos.map((tabla) =>
+        tx
+          .select({ uno: sql`1` })
+          .from(tabla)
+          .where(eq(tabla.usuarioId, usuarioId))
+          .limit(1),
+      ),
+    );
+
+    return encontrados.some((filas) => filas.length > 0);
   }
 
   /** «Carolina Ruiz, tesorera de Semillas FC». */

@@ -76,7 +76,7 @@ export const textos = {
     'Ninguna academia tiene anotado este celular. Pídele a la tuya que lo ponga en la ficha de tu hijo, o que te mande el enlace de invitación. Si trabajas en ella, abre tu invitación o entra con Telegram y conecta tu WhatsApp en Seguridad.',
 
   usaTelegram: (): string =>
-    'Este celular ya tiene una cuenta en Yako que no podemos abrir por WhatsApp. Entra con Telegram, como siempre, y conecta tu WhatsApp en Seguridad.',
+    'Este celular ya tiene una cuenta en Yako que no podemos abrir por este WhatsApp. Entra como siempre, con Telegram o tu huella, y conéctalo en Seguridad.',
 
   invitacionYaNoSirve: (): string =>
     '⏳ Este enlace ya no sirve. Pídele a la academia que te mande otro.',

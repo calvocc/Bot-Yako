@@ -420,6 +420,22 @@ describe('invitación a un acudiente (e2e)', () => {
           or nombre = 'ACU Paula'`);
     });
 
+    it('quien ya es del equipo entra igual con otra invitación', async () => {
+      const abrirIngreso = async () => {
+        const token = await invitarPersonal('Paula Gómez');
+        const r = await api('post', `/personal-invitaciones/${token}/ingreso`).expect(201);
+        const intento = r.body as { intentoId: string; secreto: string; enlace: string };
+        await abrir(intento.enlace, PAULA);
+        await tocar('Sí, soy Paula', PAULA);
+        return intento;
+      };
+
+      await abrirIngreso();
+      const { intentoId, secreto } = await abrirIngreso();
+      expect(ultimoEn(PAULA).texto).toContain('Ya haces parte');
+      await api('post', `/auth/intento/${intentoId}/canjear`).send({ secreto }).expect(200);
+    });
+
     it('acepta su invitación en Telegram y entra de una', async () => {
       const token = await invitarPersonal('Paula Gómez');
       const r = await api('post', `/personal-invitaciones/${token}/ingreso`).expect(201);

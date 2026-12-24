@@ -6,7 +6,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { and, asc, eq, inArray, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
 import { AuthService, type CanalIngreso, type IntentoCreado } from '../auth/auth.service';
 import type { ReferenciaCanal } from '../channels/channel.types';
 import { TypedConfigService } from '../config/config.service';
@@ -16,9 +16,11 @@ import {
   academias,
   acudientesContacto,
   acudientesInvitaciones,
+  identidadesUsuario,
   jugadores,
   personas,
   usuariosJugadores,
+  whatsappPermisos,
 } from '../db/schema';
 import { IdentidadService } from '../identidad/identidad.service';
 import { MembresiasService } from '../identidad/membresias.service';
@@ -376,7 +378,8 @@ export class AcudientesService {
   /**
    * Un celular mal anotado no puede abrir la cuenta de otra persona: solo se suma
    * a una cuenta que sea únicamente de familia y en la que todos sus niños tengan
-   * anotado ese mismo celular.
+   * anotado ese mismo celular. Tampoco si su dueño desconectó WhatsApp o usa otro
+   * número: puede haber perdido ese teléfono, y solo lo suma desde Seguridad.
    */
   async cuentaDe(celular: string): Promise<CuentaDeCelular> {
     const duenos = new Set(
@@ -387,12 +390,14 @@ export class AcudientesService {
     if (duenos.size > 1) return { tipo: 'otra' };
 
     const [usuarioId] = duenos;
-    const [caras, bloqueada] = await Promise.all([
+    const [caras, bloqueada, dejado] = await Promise.all([
       this.auth.carasDisponiblesDe(usuarioId),
       this.identidad.estaBloqueadoGrave(usuarioId),
+      this.dejoEseWhatsapp(usuarioId, celular),
     ]);
 
-    if (bloqueada || caras.length !== 1 || caras[0] !== 'familia') return { tipo: 'otra' };
+    if (bloqueada || dejado || caras.length !== 1 || caras[0] !== 'familia')
+      return { tipo: 'otra' };
 
     const conEseCelular = this.db.db
       .select({ id: acudientesContacto.personaId })
@@ -422,6 +427,33 @@ export class AcudientesService {
     ]);
 
     return otroContacto || otraFicha ? { tipo: 'otra' } : { tipo: 'suya', usuarioId };
+  }
+
+  private async dejoEseWhatsapp(usuarioId: string, celular: string): Promise<boolean> {
+    const [[quitado], chats] = await Promise.all([
+      this.db.db
+        .select({ usuarioId: whatsappPermisos.usuarioId })
+        .from(whatsappPermisos)
+        .where(
+          and(
+            eq(whatsappPermisos.usuarioId, usuarioId),
+            isNull(whatsappPermisos.acepta),
+            isNotNull(whatsappPermisos.respondidoEn),
+          ),
+        ),
+      this.db.db
+        .select({ chatId: identidadesUsuario.chatId })
+        .from(identidadesUsuario)
+        .where(
+          and(
+            eq(identidadesUsuario.usuarioId, usuarioId),
+            eq(identidadesUsuario.canal, 'whatsapp'),
+          ),
+        ),
+    ]);
+    const numeros = chats.flatMap((c) => (/^\d{8,15}$/.test(c.chatId ?? '') ? [c.chatId] : []));
+
+    return Boolean(quitado) || (numeros.length > 0 && !numeros.includes(celular.replace('+', '')));
   }
 
   /**

@@ -270,6 +270,7 @@ describe('WhatsApp para las familias (e2e)', () => {
       WHATSAPP_VERIFY_TOKEN: 'palabra-de-meta',
       WHATSAPP_APP_SECRET: SECRETO,
       WHATSAPP_NUMERO: '573000000000',
+      TELEGRAM_BOT_USERNAME: 'YakoPruebaBot',
       WHATSAPP_API_URL: `http://127.0.0.1:${(meta.address() as AddressInfo).port}`,
     };
     jest.spyOn(config, 'get').mockImplementation(
@@ -558,7 +559,7 @@ describe('WhatsApp para las familias (e2e)', () => {
       const intento = await pedirEntrar();
 
       await escribir(q, mensajeDe(intento));
-      expect(dicho()).toContain('Entra con Telegram');
+      expect(dicho()).toContain('no podemos abrir por este WhatsApp');
       expect(await cuentaDe(q)).toBeNull();
       expect((await estadoDe(intento)).estado).toBe('pendiente');
     });
@@ -571,7 +572,7 @@ describe('WhatsApp para las familias (e2e)', () => {
       const q = persona(ANA);
 
       await escribir(q, mensajeDe(await pedirEntrar()));
-      expect(dicho()).toContain('Entra con Telegram');
+      expect(dicho()).toContain('no podemos abrir por este WhatsApp');
       expect(await cuentaDe(q)).toBeNull();
     });
 
@@ -583,7 +584,7 @@ describe('WhatsApp para las familias (e2e)', () => {
       await app.get(MembresiasService).asignarRol(usuarioId, equipoId, 'admin');
       await tocar(q, 'Sí, soy yo');
 
-      expect(dicho()).toContain('Entra con Telegram');
+      expect(dicho()).toContain('no podemos abrir por este WhatsApp');
       expect(await cuentaDe(q)).toBeNull();
       expect((await estadoDe(intento)).estado).toBe('pendiente');
     });
@@ -783,6 +784,9 @@ describe('WhatsApp para las familias (e2e)', () => {
       expect(dicho()).toContain('¿Eres Carolina Ruiz?');
       expect(await cuentaDe(q)).toBeNull();
       await tocar(q, 'Sí, soy Carolina');
+      expect(dicho()).toContain('¿Ya entras a Yako con Telegram?');
+      expect(await cuentaDe(q)).toBeNull();
+      await tocar(q, 'No, soy nuevo aquí');
       expect(dicho()).toContain('Listo, Carolina');
 
       const sesion = await entrar(intento);
@@ -802,6 +806,79 @@ describe('WhatsApp para las familias (e2e)', () => {
       // Es lo único con lo que entra: no lo puede quitar.
       await conToken('delete', '/auth/chats/whatsapp', sesion.token).expect(409);
       expect(await cuentaDe(q)).toBe(sesion.usuario.id);
+    });
+
+    it('si ya entra con Telegram, acepta allá y no queda con dos cuentas', async () => {
+      const { invitacion } = await invitar('Carolina Ruiz');
+      const q = persona(NADIE);
+      const intento = await abrirInvitacion(invitacion.token);
+
+      await escribir(q, mensajeDe(intento));
+      await tocar(q, 'Sí, soy Carolina');
+      await tocar(q, 'Sí, con Telegram');
+      expect(ultimo().interactive?.action.parameters?.url).toBe(
+        `https://t.me/YakoPruebaBot?start=acu_${invitacion.codigo.replace('YAKO-', '')}`,
+      );
+      expect(await cuentaDe(q)).toBeNull();
+      expect((await estadoDe(intento)).estado).toBe('rechazado');
+      // El enlace sigue sirviendo para Telegram.
+      await abrirInvitacion(invitacion.token);
+    });
+
+    it('quien ya es del equipo entra aunque la invitación no cambie nada', async () => {
+      const q = persona(NADIE);
+      const primera = await invitar('Carolina Ruiz');
+      await escribir(q, mensajeDe(await abrirInvitacion(primera.invitacion.token)));
+      await tocar(q, 'Sí, soy Carolina');
+      await tocar(q, 'No, soy nuevo aquí');
+
+      const segunda = await invitar('Carolina Ruiz');
+      const intento = await abrirInvitacion(segunda.invitacion.token);
+      await escribir(q, mensajeDe(intento));
+      await tocar(q, 'Sí, soy Carolina');
+      expect(dicho()).toContain('Ya haces parte');
+      expect(dicho()).toContain('Vuelve a la página');
+      expect((await entrar(intento)).usuario.id).toBe(await cuentaDe(q));
+    });
+
+    it('el chat de alguien suspendido no se pasa a otra cuenta', async () => {
+      const q = persona(NADIE);
+      const { invitacion, id } = await invitar('Carolina Ruiz');
+      await escribir(q, mensajeDe(await abrirInvitacion(invitacion.token)));
+      await tocar(q, 'Sí, soy Carolina');
+      await tocar(q, 'No, soy nuevo aquí');
+      const suya = await cuentaDe(q);
+      await db.db.execute(sql`update academia_personal set estado = 'suspendido' where id = ${id}`);
+
+      const { token } = await entrenadora('988037');
+      await escribir(q, textoDe(await conectar(token)));
+      expect(dicho()).toContain('ya entra con otra cuenta');
+      expect(await cuentaDe(q)).toBe(suya);
+    });
+
+    it('un WhatsApp desconectado no vuelve a entrar por el celular anotado', async () => {
+      const usuarioId = await conTelegram('988021', ANA, [liam]);
+      const token = (await app.get(SesionesService).crear(usuarioId, 'familia')).token;
+      const q = persona(ANA);
+      await escribir(q, textoDe(await conectar(token)));
+      await tocar(q, 'Sí, conectar');
+      await conToken('delete', '/auth/chats/whatsapp', token).expect(204);
+
+      const intento = await pedirEntrar();
+      await escribir(q, mensajeDe(intento));
+      expect(dicho()).toContain('no podemos abrir por este WhatsApp');
+      expect(await cuentaDe(q)).toBeNull();
+      expect((await estadoDe(intento)).estado).toBe('pendiente');
+
+      // Con otro número conectado, aunque ya haya aceptado avisos, el viejo tampoco.
+      const nuevo = persona(LUIS);
+      await escribir(nuevo, textoDe(await conectar(token)));
+      await tocar(nuevo, 'Sí, conectar');
+      await app.get(AvisosWhatsappService).responder(usuarioId, true);
+      await escribir(q, mensajeDe(await pedirEntrar()));
+      expect(dicho()).toContain('no podemos abrir por este WhatsApp');
+      expect(await cuentaDe(nuevo)).toBe(usuarioId);
+      expect(await cuentaDe(q)).toBeNull();
     });
 
     it('«No soy yo» anula la invitación del personal', async () => {

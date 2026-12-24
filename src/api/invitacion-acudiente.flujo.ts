@@ -93,14 +93,16 @@ export class InvitacionAcudienteFlujo {
             ? await this.personal.canjearPorCodigo(codigo, ctx.usuarioId)
             : await this.acudientes.canjear({ codigo }, ctx.usuarioId);
 
-          if (res.estado === 'ya_vinculado_acudiente' || res.estado === 'ya_vinculado_personal') {
-            return cerrar(mensajeDeCanje(res));
-          }
-          if (res.estado !== 'ok_acudiente' && res.estado !== 'ok_personal')
+          const yaEstaba =
+            res.estado === 'ya_vinculado_acudiente' || res.estado === 'ya_vinculado_personal';
+
+          if (!yaEstaba && res.estado !== 'ok_acudiente' && res.estado !== 'ok_personal') {
             return cerrar({ texto: textos.noSirve() });
+          }
 
           // Si la página ya no espera (5 minutos), igual queda conectado y entra por su cuenta.
           if (ingreso) await this.auth.aprobarPorCodigo(ingreso, ctx.usuarioId, canal, canalUserId);
+          if (yaEstaba) return cerrar(mensajeDeCanje(res));
 
           const abrir = this.botonAbrir(esPersonal ? '/ingresar' : '/familia');
           return cerrar({ ...mensajeDeCanje(res), ...(abrir ? { botones: [abrir] } : {}) });

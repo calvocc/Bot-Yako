@@ -445,9 +445,9 @@ Decidido el 23 de diciembre de 2026. Un solo número de Yako para todas las acad
 **El personal por WhatsApp** (aprobado el 23 de diciembre de 2026; solo para entrar al panel):
 
 - **Conectar:** quien ya entra con Telegram pide sumar su WhatsApp en Seguridad, manda el código y confirma en el chat, que le dice a qué cuenta. También al revés: quien solo usa WhatsApp suma su Telegram para registrar partidos. Nunca se reconoce a alguien del personal solo por el celular anotado.
-- **Desconectar:** solo WhatsApp, y no si es lo único con lo que puede entrar.
-- **Invitación:** el enlace se acepta desde WhatsApp o Telegram y de una entra, con el cargo y los equipos que le dio la academia. «No soy yo» anula el enlace.
-- Un chat que ya abre otra cuenta no se cambia. La cuenta vacía que el bot de Telegram le crea a cualquiera no cuenta.
+- **Desconectar:** solo WhatsApp, y no si es lo único con lo que puede entrar. Después ese celular no vuelve a entrar por estar anotado en la ficha del niño: solo se suma otra vez desde Seguridad. Tampoco un celular anotado distinto del WhatsApp que la cuenta ya usa.
+- **Invitación:** el enlace se acepta desde WhatsApp o Telegram y de una entra, con el cargo y los equipos que le dio la academia. «No soy yo» anula el enlace. Por WhatsApp, a quien no tiene cuenta se le pregunta si ya entra con Telegram, para que no quede con dos. Quien ya era del equipo entra igual.
+- Un chat de una cuenta en uso no se cambia, aunque hoy esté suspendida o su hijo inactivo. La cuenta vacía que el bot de Telegram le crea a cualquiera no cuenta.
 - La conexión usa `intentos_ingreso` con dueño desde el comienzo, sin migración: nunca se puede canjear por una sesión.
 
 **Reglas de las consultas (parte 2):**
