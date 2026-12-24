@@ -20,6 +20,11 @@ export class CanalIngresoDto {
   canal?: CanalIngreso;
 }
 
+export class ConectarChatDto {
+  @IsIn(['telegram', 'whatsapp'])
+  canal!: CanalIngreso;
+}
+
 export class CanjearIntentoDto {
   @IsString()
   @Length(43, 43)

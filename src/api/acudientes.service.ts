@@ -24,8 +24,6 @@ import { IdentidadService } from '../identidad/identidad.service';
 import { MembresiasService } from '../identidad/membresias.service';
 import { generarCodigo } from '../invitaciones/invitaciones.service';
 import {
-  enlaceAcudienteTelegram,
-  enlaceAcudienteWhatsApp,
   estadoInvitacion,
   type EstadoInvitacion,
   mensajeInvitacion,
@@ -265,16 +263,7 @@ export class AcudientesService {
     if (!fila) throw new NotFoundException('Invitación no encontrada');
     if (this.estadoDe(fila) !== 'vigente') throw new ConflictException('Este enlace ya no sirve');
 
-    const intento = await this.auth.crearIntento({ canal, dispositivo });
-    const [destino, armar] =
-      canal === 'whatsapp'
-        ? [this.config.get('WHATSAPP_NUMERO'), enlaceAcudienteWhatsApp]
-        : [this.config.get('TELEGRAM_BOT_USERNAME'), enlaceAcudienteTelegram];
-
-    return {
-      ...intento,
-      enlace: destino ? armar(fila.inv.codigo, intento.codigo, destino) : null,
-    };
+    return this.auth.crearIntentoConInvitacion(fila.inv.codigo, dispositivo, canal);
   }
 
   /** Para preguntar en el bot; `null` si el enlace ya no sirve. */

@@ -172,6 +172,27 @@ export class IdentidadService {
     return usuarioId;
   }
 
+  /** Deja este chat en esta cuenta, aunque fuera de otra. Después de guardar, `olvidar`. */
+  async pasarA(
+    ref: ReferenciaCanal & { chatId: string },
+    usuarioId: string,
+    tx: EjecutorDb,
+  ): Promise<void> {
+    const { canal, canalUserId, chatId } = ref;
+    await tx
+      .insert(identidadesUsuario)
+      .values({ usuarioId, canal, canalUserId, chatId })
+      .onConflictDoUpdate({
+        target: [identidadesUsuario.canal, identidadesUsuario.canalUserId],
+        set: { usuarioId, chatId, creadoEn: new Date() },
+      });
+  }
+
+  /** Que el próximo mensaje de este chat vuelva a mirar de quién es. */
+  async olvidar(ref: ReferenciaCanal): Promise<void> {
+    await this.cache?.invalidar(this.claveIdentidad(ref.canal, ref.canalUserId));
+  }
+
   private async buscarPorIdentidad(
     canal: MensajeEntrante['canal'],
     canalUserId: string,

@@ -271,6 +271,50 @@ export function documentoOpenApi(): DocumentoOpenApi {
           },
         },
       },
+      '/auth/chats': {
+        get: {
+          summary: 'Con qué chats entra la cuenta actual',
+          tags: ['Sesión'],
+          security: SEGURIDAD_SESION,
+          responses: { '200': { description: 'Telegram y WhatsApp: disponible y conectado' } },
+        },
+      },
+      '/auth/chats/conexion': {
+        post: {
+          summary: 'Empieza a conectar Telegram o WhatsApp a la cuenta actual (5 minutos)',
+          tags: ['Sesión'],
+          security: SEGURIDAD_SESION,
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['canal'],
+            properties: { canal: { type: 'string', enum: ['telegram', 'whatsapp'] } },
+          }),
+          responses: {
+            '201': { description: 'Código y enlace al chat, donde se confirma' },
+            '409': { description: 'Ese chat ya está conectado o no está disponible' },
+          },
+        },
+      },
+      '/auth/chats/conexion/{conexionId}': {
+        get: {
+          summary: 'Si el chat ya confirmó',
+          tags: ['Sesión'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('conexionId')],
+          responses: { '200': { description: 'pendiente, conectado, rechazado o vencido' } },
+        },
+      },
+      '/auth/chats/whatsapp': {
+        delete: {
+          summary: 'Desconecta WhatsApp de la cuenta actual',
+          tags: ['Sesión'],
+          security: SEGURIDAD_SESION,
+          responses: {
+            '204': { description: 'Desconectado' },
+            '409': { description: 'Es lo único con lo que puede entrar' },
+          },
+        },
+      },
       '/auth/cambiar-cara': {
         post: {
           summary: 'Cambia la cara activa de la sesión (academia ↔ familia) rotando el token',
@@ -3208,6 +3252,27 @@ export function documentoOpenApi(): DocumentoOpenApi {
             { name: 'token', in: 'path' as const, required: true, schema: { type: 'string' } },
           ],
           responses: { '200': { description: 'Resumen de la invitación' } },
+        },
+      },
+      '/personal-invitaciones/{token}/ingreso': {
+        post: {
+          summary: 'Abre el ingreso con Telegram o WhatsApp; sigue con /auth/intento/{intentoId}',
+          tags: ['Personal'],
+          requestBody: {
+            required: false,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: { canal: { type: 'string', enum: ['telegram', 'whatsapp'] } },
+                },
+              },
+            },
+          },
+          parameters: [
+            { name: 'token', in: 'path' as const, required: true, schema: { type: 'string' } },
+          ],
+          responses: { '201': { description: 'Intento con el enlace al chat' } },
         },
       },
       '/personal-invitaciones/{token}/aceptar': {

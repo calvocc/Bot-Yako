@@ -11,6 +11,7 @@ import type { EnlaceAcudiente } from '../src/api/acudientes.service';
 import { AvisosService } from '../src/api/avisos.service';
 import { AvisosStaffService } from '../src/api/avisos-staff.service';
 import { ApiModule } from '../src/api/api.module';
+import { AuthService } from '../src/auth/auth.service';
 import { SesionesService } from '../src/api/sesiones.service';
 import { HEADER_AUTH_SECRETO } from '../src/auth/codigo-ingreso';
 import { ChannelRegistry } from '../src/channels/channel.registry';
@@ -622,6 +623,197 @@ describe('WhatsApp para las familias (e2e)', () => {
       expect(await cuentaDe(q)).toBeNull();
       expect((await estadoDe(intento)).estado).toBe('rechazado');
       await escribir(q, `Invitación: ${inv.codigo}`);
+      expect(dicho()).toContain('ya no sirve');
+    });
+  });
+
+  describe('personal de la academia', () => {
+    const conToken = (metodo: 'get' | 'post' | 'delete', ruta: string, token: string) =>
+      request(servidor())[metodo](`/api/v1${ruta}`).set('Authorization', `Bearer ${token}`);
+    const sesionDe = async (usuarioId: string) =>
+      (await app.get(SesionesService).crear(usuarioId, 'academia')).token;
+    /** Una entrenadora que hoy solo entra por Telegram. */
+    const entrenadora = async (id: string) => {
+      const usuarioId = await app
+        .get(IdentidadService)
+        .resolverUsuario(textoDePrueba('', { canalUserId: id, chatId: id, nombre: 'Caro' }));
+      await app.get(MembresiasService).asignarRol(usuarioId, equipoId, 'editor');
+      return { usuarioId, token: await sesionDe(usuarioId) };
+    };
+    const conectar = async (token: string) =>
+      (
+        await conToken('post', '/auth/chats/conexion', token)
+          .send({ canal: 'whatsapp' })
+          .expect(201)
+      ).body as { conexionId: string; codigo: string; enlace: string };
+    const textoDe = (c: { enlace: string }) => new URL(c.enlace).searchParams.get('text')!;
+    const estadoConexion = async (token: string, id: string) =>
+      (
+        (await conToken('get', `/auth/chats/conexion/${id}`, token).expect(200)).body as {
+          estado: string;
+        }
+      ).estado;
+    const entrar = async (i: Intento) =>
+      (
+        await request(servidor())
+          .post(`/api/v1/auth/intento/${i.intentoId}/canjear`)
+          .send({ secreto: i.secreto })
+          .expect(200)
+      ).body as { token: string; cara: string; usuario: { id: string } };
+    const invitar = async (nombre: string) => {
+      const r = await conToken('post', `/academias/${academiaId}/personal`, tokenAdmin)
+        .send({
+          nombre,
+          cargo: 'Tesorera',
+          rolBase: 'viewer',
+          todosLosEquipos: true,
+          permisos: ['cobros_cartera'],
+        })
+        .expect(201);
+      return (r.body as { miembro: { id: string; invitacion: { token: string; codigo: string } } })
+        .miembro;
+    };
+    const abrirInvitacion = async (token: string) =>
+      (
+        await request(servidor())
+          .post(`/api/v1/personal-invitaciones/${token}/ingreso`)
+          .set('User-Agent', 'WaTest')
+          .send({ canal: 'whatsapp' })
+          .expect(201)
+      ).body as Intento;
+
+    afterEach(() =>
+      db.db.execute(sql`delete from academia_personal where academia_id = ${academiaId}`),
+    );
+
+    it('conecta su WhatsApp desde el panel, entra por ahí y lo desconecta', async () => {
+      const { usuarioId, token } = await entrenadora('988031');
+      const q = persona(ANA);
+      const conexion = await conectar(token);
+
+      await escribir(q, textoDe(conexion));
+      expect(dicho()).toContain('¿Conectar este WhatsApp a tu cuenta?');
+      expect(await cuentaDe(q)).toBeNull();
+      expect(await estadoConexion(token, conexion.conexionId)).toBe('pendiente');
+
+      await tocar(q, 'Sí, conectar');
+      expect(dicho()).toContain('Desde ahora entras');
+      expect(await estadoConexion(token, conexion.conexionId)).toBe('conectado');
+      expect(await cuentaDe(q)).toBe(usuarioId);
+      expect((await conToken('get', '/auth/chats', token).expect(200)).body).toMatchObject({
+        telegram: { conectado: { terminaEn: null } },
+        whatsapp: { disponible: true, conectado: { terminaEn: ANA.slice(-4) } },
+        puedeQuitarWhatsapp: true,
+      });
+
+      const intento = await pedirEntrar();
+      await escribir(q, mensajeDe(intento));
+      await tocar(q, 'Sí, soy yo');
+      expect(await entrar(intento)).toMatchObject({ cara: 'academia', usuario: { id: usuarioId } });
+
+      await conToken('delete', '/auth/chats/whatsapp', token).expect(204);
+      expect(await cuentaDe(q)).toBeNull();
+      await conToken('delete', '/auth/chats/whatsapp', token).expect(404);
+    });
+
+    it('el código de conectar no abre una sesión ni sirve dos veces', async () => {
+      const { token } = await entrenadora('988032');
+      const q = persona(ANA);
+      const conexion = await conectar(token);
+
+      expect(Object.keys(conexion)).not.toContain('secreto');
+      const auth = app.get(AuthService);
+      expect(await auth.buscarPendientePorCodigo(conexion.codigo, 'whatsapp')).toBeNull();
+      const { usuarioId } = await entrenadora('988033');
+      expect(await auth.aprobarPorCodigo(conexion.codigo, usuarioId, 'whatsapp', q.id)).toBeNull();
+      expect(
+        await auth.aprobarIntento(conexion.conexionId, usuarioId, 'whatsapp', q.id),
+      ).toBeNull();
+
+      // Solo la ve quien la pidió.
+      await conToken(
+        'get',
+        `/auth/chats/conexion/${conexion.conexionId}`,
+        await sesionDe(usuarioId),
+      ).expect(404);
+
+      await escribir(q, textoDe(conexion));
+      await tocar(q, 'Sí, conectar');
+      await escribir(persona(LUIS), textoDe(conexion));
+      expect(dicho()).toContain('venció');
+    });
+
+    it('«No fui yo» no conecta nada, y otra petición anula la anterior', async () => {
+      const { token } = await entrenadora('988034');
+      const q = persona(ANA);
+      const vieja = await conectar(token);
+      const nueva = await conectar(token);
+
+      await escribir(q, textoDe(vieja));
+      expect(dicho()).toContain('venció');
+      await escribir(q, textoDe(nueva));
+      await tocar(q, 'No fui yo');
+      expect(await estadoConexion(token, nueva.conexionId)).toBe('rechazado');
+      expect(await cuentaDe(q)).toBeNull();
+    });
+
+    it('no le quita el WhatsApp a otra cuenta ni conecta dos', async () => {
+      const una = await entrenadora('988035');
+      const otra = await entrenadora('988036');
+      const q = persona(ANA);
+      const deUna = await conectar(una.token);
+      await escribir(q, textoDe(deUna));
+      await tocar(q, 'Sí, conectar');
+
+      await escribir(q, textoDe(await conectar(otra.token)));
+      expect(dicho()).toContain('ya entra con otra cuenta');
+      expect(await cuentaDe(q)).toBe(una.usuarioId);
+      await conToken('post', '/auth/chats/conexion', una.token)
+        .send({ canal: 'whatsapp' })
+        .expect(409);
+    });
+
+    it('acepta su invitación por WhatsApp sin tener Telegram', async () => {
+      const { invitacion } = await invitar('Carolina Ruiz');
+      const q = persona(NADIE);
+      const intento = await abrirInvitacion(invitacion.token);
+
+      await escribir(q, mensajeDe(intento));
+      expect(dicho()).toContain('te sumó como tesorera');
+      expect(dicho()).toContain('¿Eres Carolina Ruiz?');
+      expect(await cuentaDe(q)).toBeNull();
+      await tocar(q, 'Sí, soy Carolina');
+      expect(dicho()).toContain('Listo, Carolina');
+
+      const sesion = await entrar(intento);
+      expect(sesion.cara).toBe('academia');
+      await conToken('get', `/academias/${academiaId}/cartera`, sesion.token).expect(200);
+      await conToken('get', `/academias/${academiaId}/personal`, sesion.token).expect(403);
+
+      await escribir(persona(LUIS), `Invitación: ${invitacion.codigo}`);
+      expect(dicho()).toContain('ya no sirve');
+      await request(servidor())
+        .post(`/api/v1/personal-invitaciones/${invitacion.token}/ingreso`)
+        .send({ canal: 'whatsapp' })
+        .expect(409);
+
+      await escribir(q, 'hola');
+      expect(dicho()).toContain('Por aquí entras al panel');
+      // Es lo único con lo que entra: no lo puede quitar.
+      await conToken('delete', '/auth/chats/whatsapp', sesion.token).expect(409);
+      expect(await cuentaDe(q)).toBe(sesion.usuario.id);
+    });
+
+    it('«No soy yo» anula la invitación del personal', async () => {
+      const { invitacion } = await invitar('Carolina Ruiz');
+      const q = persona(NADIE);
+      const intento = await abrirInvitacion(invitacion.token);
+
+      await escribir(q, mensajeDe(intento));
+      await tocar(q, 'No soy yo');
+      expect(await cuentaDe(q)).toBeNull();
+      expect((await estadoDe(intento)).estado).toBe('rechazado');
+      await escribir(q, `Invitación: ${invitacion.codigo}`);
       expect(dicho()).toContain('ya no sirve');
     });
   });
@@ -1246,7 +1438,7 @@ describe('WhatsApp para las familias (e2e)', () => {
 
     it('partido terminado: solo lo de su hijo, y una corrección por aparte', async () => {
       const q = await conectada([liam]);
-      await conectarTelegram(q.usuarioId);
+      const chat = await conectarTelegram(q.usuarioId);
       const partidos = app.get(PartidosService);
       const svc = app.get(AvisosService);
       const alCerrar = svc.alCerrarPartido.bind(svc);
@@ -1280,7 +1472,8 @@ describe('WhatsApp para las familias (e2e)', () => {
       await cerrar(4);
       expect(plantillas()).toHaveLength(2);
       expect(datos(1)[0]).toBe('WA Semillas 4–1 Tigres (corregido)');
-      expect(telegram.enviados).toHaveLength(0);
+      // Los entrenadores sí reciben el suyo por Telegram; la familia, no por los dos.
+      expect(telegram.enviados.filter((e) => e.destino.chatId === chat)).toHaveLength(0);
       await verMas(q, 1);
       expect(dicho()).toContain('Tigres');
       espia.mockRestore();

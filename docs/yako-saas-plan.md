@@ -425,7 +425,7 @@ Migración `0033_panel_api_base`, solo aditiva: tablas nuevas `sedes`, `categori
 
 ### WhatsApp para las familias
 
-Decidido el 23 de diciembre de 2026. Un solo número de Yako para todas las academias; cada mensaje dice de cuál viene. Los partidos en vivo y las tareas del personal siguen en Telegram. Tres partes, un PR por parte:
+Decidido el 23 de diciembre de 2026. Un solo número de Yako para todas las academias; cada mensaje dice de cuál viene. Los partidos en vivo y los avisos del personal siguen en Telegram. Tres partes, un PR por parte:
 
 1. **Recibir, responder y entrar** (API construida, apagada con `WHATSAPP_ENABLED=false` hasta tener número). Sin migración.
 2. **Consultas y preguntas a la IA** (API construida, apagada con la parte 1): botones de próximo partido, último resultado, mis pagos y abrir Yako, y preguntas libres sobre su hijo con el tope de 5 al día por persona. Sin migración.
@@ -441,6 +441,14 @@ Decidido el 23 de diciembre de 2026. Un solo número de Yako para todas las acad
 - **Con cuenta de Telegram:** se suma a ella solo si es únicamente de familia y todos sus niños tienen anotado ese celular. Si no, entra por Telegram. Así un celular mal escrito no abre la cuenta de otra persona.
 - **Sin vínculo:** no ve nada ni se le crea cuenta.
 - No pasa por el `Router`: ningún comando del bot existe por WhatsApp. Máximo 20 respuestas por hora a cada persona.
+
+**El personal por WhatsApp** (aprobado el 23 de diciembre de 2026; solo para entrar al panel):
+
+- **Conectar:** quien ya entra con Telegram pide sumar su WhatsApp en Seguridad, manda el código y confirma en el chat, que le dice a qué cuenta. También al revés: quien solo usa WhatsApp suma su Telegram para registrar partidos. Nunca se reconoce a alguien del personal solo por el celular anotado.
+- **Desconectar:** solo WhatsApp, y no si es lo único con lo que puede entrar.
+- **Invitación:** el enlace se acepta desde WhatsApp o Telegram y de una entra, con el cargo y los equipos que le dio la academia. «No soy yo» anula el enlace.
+- Un chat que ya abre otra cuenta no se cambia. La cuenta vacía que el bot de Telegram le crea a cualquiera no cuenta.
+- La conexión usa `intentos_ingreso` con dueño desde el comienzo, sin migración: nunca se puede canjear por una sesión.
 
 **Reglas de las consultas (parte 2):**
 

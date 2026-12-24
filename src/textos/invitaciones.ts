@@ -122,6 +122,24 @@ export const textos = {
     fin: 'Listo.',
   },
 
+  /** Enlace para que alguien del equipo de trabajo entre con su cuenta. */
+  personal: {
+    confirmar: (d: {
+      academia: string;
+      nombre: string;
+      cargo: string | null;
+      dispositivo: string | null;
+    }): string =>
+      [
+        `*${d.academia}* te sumó ${d.cargo ? `como ${d.cargo.toLocaleLowerCase('es')}` : 'a su equipo de trabajo'}.`,
+        '',
+        `¿Eres ${d.nombre}?`,
+        ...(d.dispositivo ? ['', `Al confirmar también entras a Yako en: ${d.dispositivo}`] : []),
+      ].join('\n'),
+    listo: (pila: string, entro: boolean): string =>
+      `✅ *Listo, ${pila}.* ${entro ? 'Vuelve a la página: Yako ya se está abriendo.' : 'Abre Yako y entra por aquí cuando quieras.'}`,
+  },
+
   /** Enlace para que un acudiente anotado en la ficha conecte su cuenta. */
   acudiente: {
     confirmar: (d: {

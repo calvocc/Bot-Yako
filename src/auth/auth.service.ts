@@ -6,8 +6,9 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { and, asc, eq, gt } from 'drizzle-orm';
+import { and, asc, eq, gt, isNull } from 'drizzle-orm';
 import { AccesoService, type AccesoAcademia } from '../api/acceso.service';
+import { enlaceAcudienteTelegram, enlaceAcudienteWhatsApp } from '../api/acudiente-invitacion';
 import { type Cara, generarToken, hashToken } from '../api/sesion';
 import { type SesionActiva, SesionesService } from '../api/sesiones.service';
 import { TypedConfigService } from '../config/config.service';
@@ -31,6 +32,9 @@ import {
 } from './codigo-ingreso';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Con dueño desde el comienzo es una conexión de chat (`ChatsService`), que no abre sesión. */
+const ES_INGRESO = isNull(intentosIngreso.usuarioId);
 
 export type CanalIngreso = 'telegram' | 'whatsapp';
 
@@ -206,41 +210,55 @@ export class AuthService {
     const secretoHash = hashToken(secreto);
     const dispositivo = resumirDispositivo(entrada.dispositivo);
 
-    for (let intento = 0; intento < 3; intento++) {
-      const codigo = generarCodigoIngreso();
+    const fila = await this.insertarIntento({ canal, secretoHash, dispositivo, venceEn });
+    const botUsername = this.config.get('TELEGRAM_BOT_USERNAME');
+    const numero = this.config.get('WHATSAPP_NUMERO');
+    const enlace =
+      canal === 'whatsapp'
+        ? numero
+          ? enlaceIngresoWhatsApp(fila.codigo, numero)
+          : null
+        : botUsername
+          ? deepLinkIngresoTelegram(fila.codigo, botUsername)
+          : null;
 
+    return {
+      intentoId: fila.id,
+      secreto,
+      codigo: fila.codigo,
+      canal,
+      enlace,
+      venceEn: venceEn.toISOString(),
+    };
+  }
+
+  /** El ingreso de la página de una invitación: su chat confirma las dos cosas de un toque. */
+  async crearIntentoConInvitacion(
+    invitacion: string,
+    dispositivo: string | null,
+    canal: CanalIngreso = 'telegram',
+  ): Promise<IntentoCreado> {
+    const intento = await this.crearIntento({ canal, dispositivo });
+    const [destino, armar] =
+      canal === 'whatsapp'
+        ? [this.config.get('WHATSAPP_NUMERO'), enlaceAcudienteWhatsApp]
+        : [this.config.get('TELEGRAM_BOT_USERNAME'), enlaceAcudienteTelegram];
+
+    return { ...intento, enlace: destino ? armar(invitacion, intento.codigo, destino) : null };
+  }
+
+  /** Guarda un intento pendiente con un código libre. */
+  async insertarIntento(
+    valores: Omit<typeof intentosIngreso.$inferInsert, 'codigo' | 'estado'>,
+  ): Promise<typeof intentosIngreso.$inferSelect> {
+    for (let intento = 0; intento < 3; intento++) {
       try {
         const [fila] = await this.db.db
           .insert(intentosIngreso)
-          .values({
-            canal,
-            codigo,
-            secretoHash,
-            estado: 'pendiente',
-            dispositivo,
-            venceEn,
-          })
-          .returning({ id: intentosIngreso.id, codigo: intentosIngreso.codigo });
+          .values({ ...valores, codigo: generarCodigoIngreso(), estado: 'pendiente' })
+          .returning();
 
-        const botUsername = this.config.get('TELEGRAM_BOT_USERNAME');
-        const numero = this.config.get('WHATSAPP_NUMERO');
-        const enlace =
-          canal === 'whatsapp'
-            ? numero
-              ? enlaceIngresoWhatsApp(fila.codigo, numero)
-              : null
-            : botUsername
-              ? deepLinkIngresoTelegram(fila.codigo, botUsername)
-              : null;
-
-        return {
-          intentoId: fila.id,
-          secreto,
-          codigo: fila.codigo,
-          canal,
-          enlace,
-          venceEn: venceEn.toISOString(),
-        };
+        return fila;
       } catch (error) {
         if (!esCodigoDuplicado(error) || intento === 2) throw error;
       }
@@ -273,6 +291,7 @@ export class AuthService {
           eq(intentosIngreso.codigo, codigo),
           eq(intentosIngreso.canal, canal),
           eq(intentosIngreso.estado, 'pendiente'),
+          ES_INGRESO,
           gt(intentosIngreso.venceEn, ahora),
         ),
       )
@@ -308,6 +327,7 @@ export class AuthService {
           eq(intentosIngreso.id, intentoId),
           eq(intentosIngreso.canal, canal),
           eq(intentosIngreso.estado, 'pendiente'),
+          ES_INGRESO,
           gt(intentosIngreso.venceEn, ahora),
         ),
       )
@@ -350,6 +370,7 @@ export class AuthService {
           eq(intentosIngreso.codigo, codigo),
           eq(intentosIngreso.canal, canal),
           eq(intentosIngreso.estado, 'pendiente'),
+          ES_INGRESO,
           gt(intentosIngreso.venceEn, ahora),
         ),
       )
@@ -384,6 +405,7 @@ export class AuthService {
           eq(intentosIngreso.id, intentoId),
           eq(intentosIngreso.canal, canal),
           eq(intentosIngreso.estado, 'pendiente'),
+          ES_INGRESO,
           gt(intentosIngreso.venceEn, ahora),
         ),
       )

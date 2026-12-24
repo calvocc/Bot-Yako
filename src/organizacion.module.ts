@@ -1,7 +1,12 @@
 import { Module, type OnModuleInit } from '@nestjs/common';
 import { AcademiasService } from './academias/academias.service';
 import { CLAVE_CODIGO_INGRESO } from './auth/autorizar-ingreso.flujo';
-import { codigoIngresoDesdeDeepLink, FLUJO_AUTORIZAR_INGRESO } from './auth/codigo-ingreso';
+import {
+  codigoConectarDesdeDeepLink,
+  codigoIngresoDesdeDeepLink,
+  FLUJO_AUTORIZAR_INGRESO,
+  FLUJO_CONECTAR_CHAT,
+} from './auth/codigo-ingreso';
 import { FLUJO_INVITACION_ACUDIENTE, leerEnlaceAcudiente } from './api/acudiente-invitacion';
 import { EquiposHandler } from './equipos/equipos.handler';
 import { EquiposService } from './equipos/equipos.service';
@@ -79,8 +84,9 @@ export class OrganizacionModule implements OnModuleInit {
     this.registro.registrar(this.permisos.construir());
     this.registro.registrar(this.ninos.construir());
 
-    // `/start` admite tres deep links:
-    // - `t.me/Bot?start=acu_XXX_YYY`: el acudiente confirma que es él y entra al panel.
+    // `/start` admite cuatro deep links:
+    // - `t.me/Bot?start=acu_XXX_YYY`: quien fue invitado (acudiente o personal) confirma y entra al panel.
+    // - `t.me/Bot?start=con_XXX`: suma este Telegram a la cuenta que lo pidió en el panel.
     // - `t.me/Bot?start=login_XXX`: abre confirmación con botón para el panel web.
     // - `t.me/Bot?start=inv_XXX`: canjea invitación a equipo/jugador en onboarding.
     this.router.registrarComando('start', {
@@ -93,6 +99,16 @@ export class OrganizacionModule implements OnModuleInit {
             tipo: 'delegar' as const,
             flujoId: FLUJO_AUTORIZAR_INGRESO,
             datos: { [CLAVE_CODIGO_INGRESO]: codigoIngreso },
+          });
+        }
+
+        const conectar = ctx.argumento ? codigoConectarDesdeDeepLink(ctx.argumento) : null;
+
+        if (conectar) {
+          return Promise.resolve({
+            tipo: 'delegar' as const,
+            flujoId: FLUJO_CONECTAR_CHAT,
+            datos: { codigoConectar: conectar },
           });
         }
 

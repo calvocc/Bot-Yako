@@ -78,7 +78,13 @@ export class NotificadorService {
     const destinos = await this.db.db
       .selectDistinct({ canal: identidadesUsuario.canal, chatId: identidadesUsuario.canalUserId })
       .from(identidadesUsuario)
-      .where(inArray(identidadesUsuario.usuarioId, unicos));
+      // Al personal se le avisa por Telegram: WhatsApp es solo para entrar.
+      .where(
+        and(
+          inArray(identidadesUsuario.usuarioId, unicos),
+          eq(identidadesUsuario.canal, 'telegram'),
+        ),
+      );
 
     return this.enviar(registro, destinos, `${unicos.length} usuario(s)`, texto);
   }

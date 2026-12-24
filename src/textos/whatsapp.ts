@@ -73,10 +73,10 @@ export const textos = {
     'Ese contacto no nos sirve: tiene que ser tu propio número. Compártelo con el botón.',
 
   noAnotado: (): string =>
-    'Ninguna academia tiene anotado este celular. Pídele a la tuya que lo ponga en la ficha de tu hijo, o que te mande el enlace de invitación.',
+    'Ninguna academia tiene anotado este celular. Pídele a la tuya que lo ponga en la ficha de tu hijo, o que te mande el enlace de invitación. Si trabajas en ella, abre tu invitación o entra con Telegram y conecta tu WhatsApp en Seguridad.',
 
   usaTelegram: (): string =>
-    'Este celular ya tiene una cuenta en Yako que no podemos abrir por WhatsApp. Entra con Telegram, como siempre.',
+    'Este celular ya tiene una cuenta en Yako que no podemos abrir por WhatsApp. Entra con Telegram, como siempre, y conecta tu WhatsApp en Seguridad.',
 
   invitacionYaNoSirve: (): string =>
     '⏳ Este enlace ya no sirve. Pídele a la academia que te mande otro.',
@@ -86,6 +86,10 @@ export const textos = {
 
   ayuda: (): string =>
     '👋 Soy Yako. Por aquí entras a ver a tu hijo: abre la página, elige WhatsApp y envía el mensaje que aparece escrito.',
+
+  /** A quien trabaja en la academia y no tiene hijos en ella. */
+  ayudaPersonal: (): string =>
+    '👋 Soy Yako. Por aquí entras al panel: abre la página, elige WhatsApp y envía el mensaje que aparece escrito.',
 
   // ---- Permiso para los avisos ----
 
