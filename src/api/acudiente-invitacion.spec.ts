@@ -31,6 +31,9 @@ describe('invitación a un acudiente', () => {
       codigoAcudiente: 'YAKO-K7P4QX',
       codigoIngreso: 'ABCD2345',
     });
+    expect(enlaceAcudienteTelegram('YAKO-K7P4QX', null, 'YakoBot')).toBe(
+      'https://t.me/YakoBot?start=acu_K7P4QX',
+    );
     expect(leerEnlaceAcudiente('acu_k7p4qx')).toEqual({
       codigoAcudiente: 'YAKO-K7P4QX',
       codigoIngreso: '',

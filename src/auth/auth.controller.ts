@@ -25,11 +25,13 @@ import { TypedConfigService } from '../config/config.service';
 import {
   CambiarCaraDto,
   CanjearIntentoDto,
+  ConectarChatDto,
   CrearIntentoDto,
   VerificarIngresoPasskeyDto,
   VerificarRegistroPasskeyDto,
 } from './auth.dto';
 import { AuthService } from './auth.service';
+import { ChatsService } from './chats.service';
 import { HEADER_AUTH_SECRETO } from './codigo-ingreso';
 import { PasskeysService } from './passkeys.service';
 
@@ -54,6 +56,7 @@ export class AuthController {
   constructor(
     private readonly auth: AuthService,
     private readonly passkeys: PasskeysService,
+    private readonly chats: ChatsService,
     private readonly config: TypedConfigService,
   ) {}
 
@@ -122,6 +125,36 @@ export class AuthController {
     );
 
     return nueva;
+  }
+
+  @Get('chats')
+  @UseGuards(AutenticadoGuard)
+  listarChats(@Sesion() sesion: SesionActiva) {
+    return this.chats.listar(sesion);
+  }
+
+  @Post('chats/conexion')
+  @UseGuards(AutenticadoGuard)
+  @HttpCode(HttpStatus.CREATED)
+  conectarChat(
+    @Sesion() sesion: SesionActiva,
+    @Body() cuerpo: ConectarChatDto,
+    @Headers('user-agent') userAgent: string | undefined,
+  ) {
+    return this.chats.iniciar(sesion, cuerpo.canal, userAgent ?? null);
+  }
+
+  @Get('chats/conexion/:conexionId')
+  @UseGuards(AutenticadoGuard)
+  consultarConexion(@Sesion() sesion: SesionActiva, @Param('conexionId') conexionId: string) {
+    return this.chats.consultar(sesion, conexionId);
+  }
+
+  @Delete('chats/whatsapp')
+  @UseGuards(AutenticadoGuard)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  quitarWhatsapp(@Sesion() sesion: SesionActiva): Promise<void> {
+    return this.chats.quitarWhatsapp(sesion);
   }
 
   @Post('passkey/registro/opciones')

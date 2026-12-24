@@ -6,7 +6,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull } from 'drizzle-orm';
 import { TypedConfigService } from '../config/config.service';
 import { EventosDominio } from '../core/eventos-dominio/eventos-dominio.service';
 import { DbService, type EjecutorDb } from '../db/db.service';
@@ -1045,6 +1045,46 @@ export class PersonalService {
   /** Canjea una invitación de personal por código `YAKO-XXXXXX` (bot `/unirme` o panel). */
   async canjearPorCodigo(codigo: string, usuarioId: string): Promise<ResultadoCanjePersonal> {
     return this.canjearInvitacion({ codigo: codigo.trim().toUpperCase() }, usuarioId);
+  }
+
+  /** Para preguntar en el chat; `null` si el enlace ya no sirve. */
+  async porConfirmar(
+    codigo: string,
+  ): Promise<{ academia: string; nombre: string; cargo: string | null } | null> {
+    const [fila] = await this.db.db
+      .select({
+        academia: academias.nombre,
+        nombre: academiaPersonal.nombre,
+        cargo: academiaPersonal.cargo,
+      })
+      .from(academiaPersonalInvitaciones)
+      .innerJoin(academiaPersonal, eq(academiaPersonal.id, academiaPersonalInvitaciones.personalId))
+      .innerJoin(academias, eq(academias.id, academiaPersonal.academiaId))
+      .where(
+        and(
+          eq(academiaPersonalInvitaciones.codigo, codigo),
+          isNull(academiaPersonalInvitaciones.canjeadaEn),
+          isNull(academiaPersonalInvitaciones.revocadaEn),
+          gt(academiaPersonalInvitaciones.expiraEn, new Date()),
+          isNull(academiaPersonal.usuarioId),
+        ),
+      );
+
+    return fila ?? null;
+  }
+
+  /** «No soy yo»: el enlace le llegó a otra persona y deja de servir. */
+  async rechazar(codigo: string): Promise<void> {
+    await this.db.db
+      .update(academiaPersonalInvitaciones)
+      .set({ revocadaEn: new Date() })
+      .where(
+        and(
+          eq(academiaPersonalInvitaciones.codigo, codigo),
+          isNull(academiaPersonalInvitaciones.canjeadaEn),
+          isNull(academiaPersonalInvitaciones.revocadaEn),
+        ),
+      );
   }
 
   private async canjearInvitacion(

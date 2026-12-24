@@ -122,6 +122,33 @@ export const textos = {
     fin: 'Listo.',
   },
 
+  volver: 'Vuelve a la página: Yako ya se está abriendo.',
+
+  /** Enlace para que alguien del equipo de trabajo entre con su cuenta. */
+  personal: {
+    preguntarTelegram: (): string =>
+      '¿Ya entras a Yako con Telegram? Si es así, acepta la invitación por allá para que todo quede en la misma cuenta.',
+    botonUsaTelegram: 'Sí, con Telegram',
+    botonEsNuevo: 'No, soy nuevo aquí',
+    seguirEnTelegram: (): string =>
+      'Abre Telegram y confirma allá la invitación. Después, si quieres entrar también por WhatsApp, conéctalo en Seguridad.',
+    botonAbrirTelegram: 'Abrir Telegram',
+    confirmar: (d: {
+      academia: string;
+      nombre: string;
+      cargo: string | null;
+      dispositivo: string | null;
+    }): string =>
+      [
+        `*${d.academia}* te sumó ${d.cargo ? `como ${d.cargo.toLocaleLowerCase('es')}` : 'a su equipo de trabajo'}.`,
+        '',
+        `¿Eres ${d.nombre}?`,
+        ...(d.dispositivo ? ['', `Al confirmar también entras a Yako en: ${d.dispositivo}`] : []),
+      ].join('\n'),
+    listo: (pila: string, entro: boolean): string =>
+      `✅ *Listo, ${pila}.* ${entro ? 'Vuelve a la página: Yako ya se está abriendo.' : 'Abre Yako y entra por aquí cuando quieras.'}`,
+  },
+
   /** Enlace para que un acudiente anotado en la ficha conecte su cuenta. */
   acudiente: {
     confirmar: (d: {

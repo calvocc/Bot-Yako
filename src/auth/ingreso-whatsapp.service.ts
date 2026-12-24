@@ -1,5 +1,9 @@
 import { Injectable, Optional } from '@nestjs/common';
-import { codigoAcudienteDesdeTexto, nombreDePila } from '../api/acudiente-invitacion';
+import {
+  codigoAcudienteDesdeTexto,
+  enlaceAcudienteTelegram,
+  nombreDePila,
+} from '../api/acudiente-invitacion';
 import { AcudientesService, type ContactoDeCelular } from '../api/acudientes.service';
 import type { RespuestaBot } from '../channels/channel.types';
 import { ConsultasWhatsappService } from '../channels/whatsapp/consultas-whatsapp.service';
@@ -11,10 +15,14 @@ import { CacheRapidaService } from '../core/cache/cache-rapida.service';
 import { reservarUnaVez } from '../core/cache/reservar-una-vez';
 import { RedisService } from '../core/redis/redis.service';
 import { IdentidadService } from '../identidad/identidad.service';
+import { PersonalService } from '../personal/personal.service';
+import { textos as chats } from '../textos/chats';
 import { textos as invitaciones } from '../textos/invitaciones';
 import { textos } from '../textos/whatsapp';
 import { AuthService } from './auth.service';
+import { ChatsService } from './chats.service';
 import { codigoIngresoDesdeTexto } from './codigo-ingreso';
+import { describirConexion } from './describir-conexion';
 
 const FLUJO = 'ingreso-whatsapp';
 /** La ayuda general, a lo sumo una vez por hora a cada quien. */
@@ -25,13 +33,18 @@ const ID = {
   noFui: 'wa:no:',
   invitacionSi: 'wa:acu:si:',
   invitacionNo: 'wa:acu:no:',
+  usaTelegram: 'wa:per:tg:',
+  esNuevo: 'wa:per:nuevo:',
+  conectarSi: 'wa:con:si:',
+  conectarNo: 'wa:con:no:',
   soyYo: 'wa:cel:si',
   noSoy: 'wa:cel:no',
 } as const;
 
 /**
  * Qué se le contesta a quien escribe por WhatsApp: entrar al panel, reconocer
- * al acudiente por su celular y aceptar una invitación. Lo demás que escribe una
+ * al acudiente por su celular, aceptar una invitación (de acudiente o del equipo
+ * de trabajo) y sumar este WhatsApp a una cuenta. Lo demás que escribe una
  * familia ya conectada lo contesta `ConsultasWhatsappService`.
  *
  * Nada se conecta ni se abre sin confirmar con un botón, porque el enlace se
@@ -41,7 +54,9 @@ const ID = {
 export class IngresoWhatsappService {
   constructor(
     private readonly auth: AuthService,
+    private readonly chats: ChatsService,
     private readonly acudientes: AcudientesService,
+    private readonly personal: PersonalService,
     private readonly identidad: IdentidadService,
     private readonly consultas: ConsultasWhatsappService,
     private readonly sesiones: SesionStore,
@@ -98,9 +113,24 @@ export class IngresoWhatsappService {
     }
     if (id.startsWith(ID.invitacionNo)) {
       const [invitacion, codigo] = id.slice(ID.invitacionNo.length).split(':');
-      await this.acudientes.rechazar(invitacion);
+      await Promise.all([this.acudientes.rechazar(invitacion), this.personal.rechazar(invitacion)]);
       await this.rechazarCodigo(m, codigo, usuarioId);
       return { texto: invitaciones.acudiente.noEra() };
+    }
+    if (id.startsWith(ID.esNuevo)) {
+      const [invitacion, codigo] = id.slice(ID.esNuevo.length).split(':');
+      return this.aceptarInvitacion(m, invitacion, codigo, usuarioId, true);
+    }
+    if (id.startsWith(ID.usaTelegram)) {
+      const [invitacion, codigo] = id.slice(ID.usaTelegram.length).split(':');
+      return this.seguirEnTelegram(m, invitacion, codigo, usuarioId);
+    }
+    if (id.startsWith(ID.conectarSi)) {
+      return this.conectarChat(m, id.slice(ID.conectarSi.length));
+    }
+    if (id.startsWith(ID.conectarNo)) {
+      const ok = await this.chats.rechazar(id.slice(ID.conectarNo.length), m);
+      return { texto: ok ? chats.rechazado() : chats.vencido() };
     }
     if (id === ID.soyYo || id === ID.noSoy) {
       return this.alReconocer(m, id === ID.soyYo, usuarioId);
@@ -116,7 +146,7 @@ export class IngresoWhatsappService {
   ): Promise<RespuestaBot | null> {
     const respuesta = usuarioId ? await this.consultas.atender(m, usuarioId) : undefined;
 
-    return respuesta === undefined ? this.ayuda(m) : respuesta;
+    return respuesta === undefined ? this.ayuda(m, usuarioId) : respuesta;
   }
 
   // ---- Entrar con el código de la página ----
@@ -128,7 +158,7 @@ export class IngresoWhatsappService {
   ): Promise<RespuestaBot> {
     const intento = await this.auth.buscarPendientePorCodigo(codigo, m.canal);
 
-    if (!intento) return { texto: textos.vencido() };
+    if (!intento) return this.preguntarConexion(m, codigo);
 
     const acceso = usuarioId ? await this.auth.describirAccesoDe(usuarioId) : null;
 
@@ -148,6 +178,38 @@ export class IngresoWhatsappService {
     return m.celular
       ? this.preguntarQuienEs(m, m.celular, codigo)
       : this.pedirCelular(m, codigo, textos.pedirCelular());
+  }
+
+  // ---- Sumar este WhatsApp a una cuenta ----
+
+  private async preguntarConexion(
+    m: MensajeWhatsAppEntrante,
+    codigo: string,
+  ): Promise<RespuestaBot> {
+    const res = await this.chats.preguntar(codigo, m);
+
+    if (res.estado === 'no_existe') return { texto: textos.vencido() };
+
+    return {
+      texto: describirConexion(res, m.canal),
+      ...(res.estado === 'pregunta'
+        ? {
+            botones: [
+              { id: `${ID.conectarSi}${res.id}`, texto: chats.botonSi },
+              { id: `${ID.conectarNo}${res.id}`, texto: chats.botonNo },
+            ],
+          }
+        : {}),
+    };
+  }
+
+  private async conectarChat(m: MensajeWhatsAppEntrante, id: string): Promise<RespuestaBot> {
+    const res = await this.chats.confirmar(id, m);
+    const texto = describirConexion(res, m.canal);
+    const pregunta =
+      res.estado === 'conectado' ? await this.consultas.preguntaAvisos(res.usuarioId) : null;
+
+    return pregunta ? { ...pregunta, texto: `${texto}\n\n${pregunta.texto}` } : { texto };
   }
 
   // ---- Primera vez: reconocerlo por el celular que anotó la academia ----
@@ -260,24 +322,31 @@ export class IngresoWhatsappService {
     codigo: string,
     codigoIngreso: string | null,
   ): Promise<RespuestaBot> {
-    const [invitacion, intento] = await Promise.all([
+    const [invitacion, personal, intento] = await Promise.all([
       this.acudientes.porConfirmar(codigo),
+      this.personal.porConfirmar(codigo),
       codigoIngreso ? this.auth.buscarPendientePorCodigo(codigoIngreso, 'whatsapp') : null,
     ]);
 
-    if (!invitacion) return { texto: textos.invitacionYaNoSirve() };
+    const quien = invitacion ?? personal;
 
+    if (!quien) return { texto: textos.invitacionYaNoSirve() };
+
+    const dispositivo = intento?.dispositivo ?? null;
     const llave = `${codigo}:${intento?.codigo ?? ''}`;
 
     return {
-      texto: invitaciones.acudiente.confirmar({
-        ...invitacion,
-        dispositivo: intento?.dispositivo ?? null,
-      }),
+      texto: invitacion
+        ? invitaciones.acudiente.confirmar({ ...invitacion, dispositivo })
+        : invitaciones.personal.confirmar({
+            ...quien,
+            cargo: personal?.cargo ?? null,
+            dispositivo,
+          }),
       botones: [
         {
           id: `${ID.invitacionSi}${llave}`,
-          texto: invitaciones.acudiente.botonSi(nombreDePila(invitacion.nombre)),
+          texto: invitaciones.acudiente.botonSi(nombreDePila(quien.nombre)),
         },
         { id: `${ID.invitacionNo}${llave}`, texto: textos.botonNoSoy },
       ],
@@ -289,8 +358,10 @@ export class IngresoWhatsappService {
     codigo: string,
     codigoIngreso: string,
     usuarioActual: string | null,
+    esNuevo = false,
   ): Promise<RespuestaBot> {
-    const invitacion = await this.acudientes.porConfirmar(codigo);
+    const personal = await this.personal.porConfirmar(codigo);
+    const invitacion = personal ?? (await this.acudientes.porConfirmar(codigo));
 
     if (!invitacion) return { texto: textos.invitacionYaNoSirve() };
 
@@ -300,16 +371,53 @@ export class IngresoWhatsappService {
         : await this.acudientes.cuentaDe(m.celular);
 
     if (cuenta.tipo === 'otra') return { texto: textos.usaTelegram() };
+    // Con una cuenta nueva quedaría en dos, y ya no se pueden juntar.
+    if (personal && !usuarioActual && cuenta.tipo === 'ninguna' && !esNuevo && this.telegram()) {
+      const llave = `${codigo}:${codigoIngreso}`;
+
+      return {
+        texto: invitaciones.personal.preguntarTelegram(),
+        botones: [
+          { id: `${ID.usaTelegram}${llave}`, texto: invitaciones.personal.botonUsaTelegram },
+          { id: `${ID.esNuevo}${llave}`, texto: invitaciones.personal.botonEsNuevo },
+        ],
+      };
+    }
 
     const usuarioId =
       usuarioActual ??
       (cuenta.tipo === 'suya'
         ? await this.identidad.enlazar(m, { usuarioId: cuenta.usuarioId })
         : await this.identidad.resolverUsuario({ ...m, nombre: invitacion.nombre }));
+
+    if (personal) {
+      const canje = await this.personal.canjearPorCodigo(codigo, usuarioId);
+
+      const yaEstaba = canje.estado === 'ya_vinculado_personal';
+
+      if (!yaEstaba && canje.estado !== 'ok_personal') {
+        return { texto: textos.invitacionYaNoSirve() };
+      }
+
+      const entro = await this.entrar(m, codigoIngreso, usuarioId);
+
+      if (yaEstaba) {
+        return this.yaEstaba(invitaciones.canje.yaVinculadoPersonal(canje.academiaNombre), entro);
+      }
+
+      return {
+        texto: invitaciones.personal.listo(nombreDePila(personal.nombre), entro),
+        ...(entro ? {} : this.botonAbrir()),
+      };
+    }
+
     const canje = await this.acudientes.canjear({ codigo }, usuarioId);
 
     if (canje.estado === 'ya_vinculado_acudiente') {
-      return { texto: invitaciones.acudiente.yaLoSigues(canje.ninoNombre) };
+      return this.yaEstaba(
+        invitaciones.acudiente.yaLoSigues(canje.ninoNombre),
+        await this.entrar(m, codigoIngreso, usuarioId),
+      );
     }
     if (canje.estado !== 'ok_acudiente') return { texto: textos.invitacionYaNoSirve() };
 
@@ -320,7 +428,43 @@ export class IngresoWhatsappService {
     );
   }
 
+  /** Ya tiene cuenta con Telegram: acepta allá, y la página deja de esperar este chat. */
+  private async seguirEnTelegram(
+    m: MensajeWhatsAppEntrante,
+    codigo: string,
+    codigoIngreso: string,
+    usuarioId: string | null,
+  ): Promise<RespuestaBot> {
+    const bot = this.telegram();
+
+    if (!bot || !(await this.personal.porConfirmar(codigo))) {
+      return { texto: textos.invitacionYaNoSirve() };
+    }
+
+    await this.rechazarCodigo(m, codigoIngreso, usuarioId);
+
+    return {
+      texto: invitaciones.personal.seguirEnTelegram(),
+      botones: [
+        {
+          id: 'wa:telegram',
+          texto: invitaciones.personal.botonAbrirTelegram,
+          url: enlaceAcudienteTelegram(codigo, null, bot),
+        },
+      ],
+    };
+  }
+
   // ---- Comunes ----
+
+  private telegram(): string | undefined {
+    return this.config.get('TELEGRAM_BOT_USERNAME');
+  }
+
+  /** La invitación no cambió nada, pero la página que espera sí abre. */
+  private yaEstaba(texto: string, entro: boolean): RespuestaBot {
+    return { texto: entro ? `${texto}\n\n${invitaciones.volver}` : texto };
+  }
 
   private async entrar(
     m: MensajeWhatsAppEntrante,
@@ -362,12 +506,20 @@ export class IngresoWhatsappService {
     };
   }
 
-  private async ayuda(m: MensajeWhatsAppEntrante): Promise<RespuestaBot | null> {
+  private async ayuda(
+    m: MensajeWhatsAppEntrante,
+    usuarioId: string | null,
+  ): Promise<RespuestaBot | null> {
     const clave = `wa:ayuda:${m.canalUserId}`;
 
     if (!(await reservarUnaVez(this.redis, this.cache, clave, TTL_AYUDA_SEGUNDOS))) return null;
 
-    return { texto: textos.ayuda(), ...this.botonAbrir() };
+    const caras = usuarioId ? await this.auth.carasDisponiblesDe(usuarioId) : [];
+
+    return {
+      texto: caras.includes('academia') ? textos.ayudaPersonal() : textos.ayuda(),
+      ...this.botonAbrir(),
+    };
   }
 
   private botonAbrir(): Pick<RespuestaBot, 'botones'> {

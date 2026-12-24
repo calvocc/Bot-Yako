@@ -1,4 +1,5 @@
 import { textos as auth } from './auth';
+import { textos as chats } from './chats';
 import { textos as cobros } from './cobros';
 import { textos as comunes } from './comunes';
 import { textos as entrenamientos } from './entrenamientos';
@@ -37,6 +38,7 @@ import { textos as whatsapp } from './whatsapp';
  */
 export const textos = {
   auth,
+  chats,
   comunes,
   pasosComunes,
   onboarding,

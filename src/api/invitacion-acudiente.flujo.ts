@@ -5,6 +5,7 @@ import { TypedConfigService } from '../config/config.service';
 import type { ContextoFlujo, Entrada, Flujo, Paso, Transicion } from '../conversacion/flow.types';
 import { leerTexto } from '../conversacion/flow.types';
 import { mensajeDeCanje } from '../invitaciones/mensajes-canje';
+import { PersonalService } from '../personal/personal.service';
 import { textos as todos } from '../textos/invitaciones';
 import { FLUJO_INVITACION_ACUDIENTE, nombreDePila } from './acudiente-invitacion';
 import { AcudientesService } from './acudientes.service';
@@ -15,7 +16,7 @@ const SI = 'acu:si:';
 const NO = 'acu:no:';
 
 /**
- * El acudiente abrió su enlace en Telegram. Nada se conecta hasta que confirma:
+ * El acudiente, o alguien del equipo de trabajo, abrió su enlace en Telegram. Nada se conecta hasta que confirma:
  * el enlace se puede haber reenviado, y al confirmar también entra la página
  * que espera, así que se le dice en qué aparato.
  */
@@ -23,6 +24,7 @@ const NO = 'acu:no:';
 export class InvitacionAcudienteFlujo {
   constructor(
     private readonly acudientes: AcudientesService,
+    private readonly personal: PersonalService,
     private readonly auth: AuthService,
     private readonly config: TypedConfigService,
   ) {}
@@ -38,19 +40,29 @@ export class InvitacionAcudienteFlujo {
       entrar: async (ctx: ContextoFlujo): Promise<Entrada> => {
         const codigo = leerTexto(ctx.datos, 'codigoAcudiente');
         const ingreso = leerTexto(ctx.datos, 'codigoIngreso');
-        const [invitacion, intento] = await Promise.all([
+        const [invitacion, personal, intento] = await Promise.all([
           this.acudientes.porConfirmar(codigo),
+          this.personal.porConfirmar(codigo),
           ingreso ? this.auth.buscarPendientePorCodigo(ingreso, ctx.mensaje.canal) : null,
         ]);
 
-        if (!invitacion) {
+        const quien = invitacion ?? personal;
+        const dispositivo = intento?.dispositivo ?? null;
+
+        if (!quien) {
           return { transicion: { tipo: 'finalizar', respuesta: { texto: textos.noSirve() } } };
         }
 
         return {
           respuesta: {
-            texto: textos.confirmar({ ...invitacion, dispositivo: intento?.dispositivo ?? null }),
-            botones: botones(codigo, nombreDePila(invitacion.nombre)),
+            texto: invitacion
+              ? textos.confirmar({ ...invitacion, dispositivo })
+              : todos.personal.confirmar({
+                  ...quien,
+                  cargo: personal?.cargo ?? null,
+                  dispositivo,
+                }),
+            botones: botones(codigo, nombreDePila(quien.nombre)),
           },
         };
       },
@@ -67,7 +79,7 @@ export class InvitacionAcudienteFlujo {
         if (!ctx.usuarioId) return cerrar({ texto: textos.noSirve() });
 
         if (seleccionId === `${NO}${codigo}`) {
-          await this.acudientes.rechazar(codigo);
+          await Promise.all([this.acudientes.rechazar(codigo), this.personal.rechazar(codigo)]);
           const intento = ingreso ? await this.auth.buscarPendientePorCodigo(ingreso, canal) : null;
           if (intento) {
             await this.auth.rechazarIntento(intento.id, ctx.usuarioId, canal, canalUserId);
@@ -76,15 +88,23 @@ export class InvitacionAcudienteFlujo {
         }
 
         if (seleccionId === `${SI}${codigo}`) {
-          const res = await this.acudientes.canjear({ codigo }, ctx.usuarioId);
+          const esPersonal = (await this.personal.porConfirmar(codigo)) !== null;
+          const res = esPersonal
+            ? await this.personal.canjearPorCodigo(codigo, ctx.usuarioId)
+            : await this.acudientes.canjear({ codigo }, ctx.usuarioId);
 
-          if (res.estado === 'ya_vinculado_acudiente') return cerrar(mensajeDeCanje(res));
-          if (res.estado !== 'ok_acudiente') return cerrar({ texto: textos.noSirve() });
+          const yaEstaba =
+            res.estado === 'ya_vinculado_acudiente' || res.estado === 'ya_vinculado_personal';
+
+          if (!yaEstaba && res.estado !== 'ok_acudiente' && res.estado !== 'ok_personal') {
+            return cerrar({ texto: textos.noSirve() });
+          }
 
           // Si la página ya no espera (5 minutos), igual queda conectado y entra por su cuenta.
           if (ingreso) await this.auth.aprobarPorCodigo(ingreso, ctx.usuarioId, canal, canalUserId);
+          if (yaEstaba) return cerrar(mensajeDeCanje(res));
 
-          const abrir = this.botonAbrir();
+          const abrir = this.botonAbrir(esPersonal ? '/ingresar' : '/familia');
           return cerrar({ ...mensajeDeCanje(res), ...(abrir ? { botones: [abrir] } : {}) });
         }
 
@@ -97,11 +117,11 @@ export class InvitacionAcudienteFlujo {
   }
 
   /** Telegram solo acepta enlaces públicos. */
-  private botonAbrir(): Boton | null {
+  private botonAbrir(ruta: string): Boton | null {
     const origen = this.config.get('PANEL_ORIGEN')?.trim().replace(/\/+$/, '');
 
     return origen?.startsWith('https://')
-      ? { id: 'acu:abrir', texto: textos.botonAbrir, url: `${origen}/familia` }
+      ? { id: 'acu:abrir', texto: textos.botonAbrir, url: `${origen}${ruta}` }
       : null;
   }
 }

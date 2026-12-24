@@ -1,6 +1,8 @@
 import { Module, type OnModuleInit } from '@nestjs/common';
 import { AuthController } from '../auth/auth.controller';
 import { AuthService } from '../auth/auth.service';
+import { ChatsService } from '../auth/chats.service';
+import { ConectarChatFlujo } from '../auth/conectar-chat.flujo';
 import { AutorizarIngresoFlujo } from '../auth/autorizar-ingreso.flujo';
 import { PasskeysService } from '../auth/passkeys.service';
 import { AvisosWhatsappModule } from '../channels/whatsapp/avisos-whatsapp.module';
@@ -164,8 +166,10 @@ import { YoController } from './yo.controller';
     SesionesService,
     AccesoService,
     AuthService,
+    ChatsService,
     PasskeysService,
     AutorizarIngresoFlujo,
+    ConectarChatFlujo,
     PanelService,
     AcudientesService,
     InvitacionAcudienteFlujo,
@@ -188,6 +192,7 @@ import { YoController } from './yo.controller';
     SesionesService,
     InvitadosService,
     AuthService,
+    ChatsService,
     PasskeysService,
     AcudientesService,
     FamiliaService,
@@ -200,6 +205,7 @@ export class ApiModule implements OnModuleInit {
     private readonly router: Router,
     private readonly invitadoFlujo: InvitadoFlujo,
     private readonly autorizarIngresoFlujo: AutorizarIngresoFlujo,
+    private readonly conectarChatFlujo: ConectarChatFlujo,
     private readonly invitacionAcudienteFlujo: InvitacionAcudienteFlujo,
     private readonly acudientes: AcudientesService,
     private readonly acceso: AccesoService,
@@ -265,6 +271,7 @@ export class ApiModule implements OnModuleInit {
 
     this.registro.registrar(this.invitadoFlujo.construir());
     this.registro.registrar(this.autorizarIngresoFlujo.construir());
+    this.registro.registrar(this.conectarChatFlujo.construir());
     this.registro.registrar(this.invitacionAcudienteFlujo.construir());
     this.router.registrarComando('invitado', { tipo: 'flujo', flujoId: FLUJO_INVITADO });
 

@@ -7,6 +7,12 @@ export const FLUJO_AUTORIZAR_INGRESO = 'autorizar-ingreso';
 /** Payload del deep link `t.me/Bot?start=login_XXXXXXXX`. */
 export const PREFIJO_DEEP_LINK_INGRESO = 'login_';
 
+/** Flujo del bot que suma este Telegram a la cuenta que lo pidió en el panel. */
+export const FLUJO_CONECTAR_CHAT = 'conectar-chat';
+
+/** Payload del deep link `t.me/Bot?start=con_XXXXXXXX`. */
+const PREFIJO_CONECTAR = 'con_';
+
 /** Encabezado con el secreto efímero del intento de ingreso (evita enviarlo en query string). */
 export const HEADER_AUTH_SECRETO = 'x-auth-secreto';
 
@@ -59,6 +65,21 @@ export function deepLinkIngresoTelegram(codigo: string, usuarioBot: string): str
 /** El mensaje ya escrito con el que se entra por WhatsApp: el usuario solo toca enviar. */
 export function enlaceIngresoWhatsApp(codigo: string, numero: string): string {
   return enlaceWhatsApp(numero, `Quiero entrar a Yako. Código: YAKO ${codigo}`);
+}
+
+/** El mensaje con el que una cuenta suma su WhatsApp. */
+export function enlaceConectarWhatsApp(codigo: string, numero: string): string {
+  return enlaceWhatsApp(numero, `Quiero conectar mi WhatsApp a Yako. Código: YAKO ${codigo}`);
+}
+
+export function enlaceConectarTelegram(codigo: string, usuarioBot: string): string {
+  return `https://t.me/${usuarioBot}?start=${PREFIJO_CONECTAR}${codigo}`;
+}
+
+export function codigoConectarDesdeDeepLink(payload: string): string | null {
+  const m = /^con_([A-Z0-9]{6,16})$/i.exec(payload.trim());
+
+  return m ? m[1].toUpperCase() : null;
 }
 
 export function enlaceWhatsApp(numero: string, texto: string): string {

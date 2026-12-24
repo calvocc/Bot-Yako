@@ -86,6 +86,19 @@ describe('invitación a un acudiente (e2e)', () => {
   };
   const abrir = (enlace: string, c: typeof ADMIN) =>
     decir(`/start ${new URL(enlace).searchParams.get('start')}`, c);
+  /** Una tesorera que aceptó su invitación en Telegram, o que ya entraba por otro lado. */
+  const invitarPersonal = async (nombre: string) => {
+    const r = await api('post', `/academias/${academiaId}/personal`, tokenAdmin)
+      .send({
+        nombre,
+        cargo: 'Tesorera',
+        rolBase: 'viewer',
+        todosLosEquipos: true,
+        permisos: ['cobros_cartera'],
+      })
+      .expect(201);
+    return (r.body as { miembro: { invitacion: { token: string } } }).miembro.invitacion.token;
+  };
   const limpiar = async () => {
     await db.db.execute(
       sql`delete from acudientes_contacto where persona_id in (${tomas}, ${sara})`,
@@ -393,5 +406,79 @@ describe('invitación a un acudiente (e2e)', () => {
       .expect(404);
     await api('delete', `${rutaDe(sara)}/${id}`, tokenAdmin).expect(404);
     await api('get', `/acudiente-invitaciones/${'x'.repeat(32)}`).expect(404);
+  });
+
+  describe('personal de la academia', () => {
+    const PAULA = { canalUserId: '977061', chatId: '977061', nombre: 'Pau' };
+    const NUEVO = { canalUserId: '977062', chatId: '977062', nombre: 'Otro' };
+
+    afterEach(async () => {
+      await db.db.execute(sql`delete from academia_personal where academia_id = ${academiaId}`);
+      await db.db.execute(sql`
+        delete from usuarios where id in (
+          select usuario_id from identidades_usuario where canal_user_id in ('977061', '977062', 'CO.acu1'))
+          or nombre = 'ACU Paula'`);
+    });
+
+    it('quien ya es del equipo entra igual con otra invitación', async () => {
+      const abrirIngreso = async () => {
+        const token = await invitarPersonal('Paula Gómez');
+        const r = await api('post', `/personal-invitaciones/${token}/ingreso`).expect(201);
+        const intento = r.body as { intentoId: string; secreto: string; enlace: string };
+        await abrir(intento.enlace, PAULA);
+        await tocar('Sí, soy Paula', PAULA);
+        return intento;
+      };
+
+      await abrirIngreso();
+      const { intentoId, secreto } = await abrirIngreso();
+      expect(ultimoEn(PAULA).texto).toContain('Ya haces parte');
+      await api('post', `/auth/intento/${intentoId}/canjear`).send({ secreto }).expect(200);
+    });
+
+    it('acepta su invitación en Telegram y entra de una', async () => {
+      const token = await invitarPersonal('Paula Gómez');
+      const r = await api('post', `/personal-invitaciones/${token}/ingreso`).expect(201);
+      const { intentoId, secreto, enlace } = r.body as {
+        intentoId: string;
+        secreto: string;
+        enlace: string;
+      };
+
+      await abrir(enlace, PAULA);
+      expect(ultimoEn(PAULA).texto).toContain('te sumó como tesorera');
+      await tocar('Sí, soy Paula', PAULA);
+      expect(ultimoEn(PAULA).texto).toContain('Quedaste activo');
+
+      const canje = await api('post', `/auth/intento/${intentoId}/canjear`)
+        .send({ secreto })
+        .expect(200);
+      expect((canje.body as { cara: string }).cara).toBe('academia');
+    });
+
+    it('quien solo usa WhatsApp suma su Telegram, pero no el de otra cuenta', async () => {
+      const usuarioId = await app
+        .get(IdentidadService)
+        .enlazar(
+          { canal: 'whatsapp', canalUserId: 'CO.acu1', chatId: '573001112233' },
+          { nombre: 'ACU Paula' },
+        );
+      await membresias.asignarRol(usuarioId, equipoId, 'viewer');
+      const { token } = await app.get(SesionesService).crear(usuarioId, 'academia');
+      const conexion = (
+        await api('post', '/auth/chats/conexion', token).send({ canal: 'telegram' }).expect(201)
+      ).body as { conexionId: string; enlace: string };
+
+      await abrir(conexion.enlace, ADMIN);
+      expect(ultimoEn(ADMIN).texto).toContain('ya entra con otra cuenta');
+
+      // Al escribirle al bot por primera vez ya se le creó una cuenta vacía.
+      await abrir(conexion.enlace, NUEVO);
+      expect(ultimoEn(NUEVO).texto).toContain('¿Conectar este Telegram a tu cuenta?');
+      expect(await usuario(NUEVO)).not.toBe(usuarioId);
+      await tocar('Sí, conectar', NUEVO);
+      expect(ultimoEn(NUEVO).texto).toContain('Listo');
+      expect(await usuario(NUEVO)).toBe(usuarioId);
+    });
   });
 });
