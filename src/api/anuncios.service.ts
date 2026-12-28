@@ -147,7 +147,7 @@ export class AnunciosService {
     this.exigirActivo();
     const destino = await this.comunicados.validarDestino(academiaId, entrada);
     const [{ todos, aceptan }, saldo] = await Promise.all([
-      this.destinatarios(academiaId, entrada.alcance, destino),
+      this.destinatarios(academiaId, entrada, destino),
       this.bolsa.saldoAnuncios(academiaId),
     ]);
 
@@ -279,7 +279,7 @@ export class AnunciosService {
     const textos = this.textosDe(entrada.imagenes);
     const [subidas, { aceptan }, saldo] = await Promise.all([
       this.sueltasDe(academiaId, usuarioId, [...textos.keys()]),
-      this.destinatarios(academiaId, entrada.alcance, destino),
+      this.destinatarios(academiaId, entrada, destino),
       this.bolsa.saldoAnuncios(academiaId, ahora),
     ]);
     if (aceptan.length === 0) {
@@ -596,11 +596,11 @@ export class AnunciosService {
 
   private async destinatarios(
     academiaId: string,
-    alcance: AlcanceComunicado,
+    { alcance, soloPrincipal }: DestinoComunicado,
     destino: { sedeId: string | null; categoriaId: string | null; equipoId: string | null },
   ): Promise<{ todos: string[]; aceptan: string[] }> {
     const personaIds = await this.comunicados.personasAlcanzadas(academiaId, alcance, destino);
-    const tutores = personaIds.length > 0 ? await this.notificador.tutoresDe(personaIds) : [];
+    const tutores = await this.notificador.tutoresDe(personaIds, soloPrincipal);
     const todos = [...new Set(tutores.map((t) => t.usuarioId))];
     const aceptan = await this.whatsapp.quienesReciben(todos, 'anuncio');
 

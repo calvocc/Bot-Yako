@@ -391,6 +391,42 @@ describe('Anuncios por WhatsApp (e2e)', () => {
     expect(await bolsa.saldo(academiaId)).toMatchObject({ usados: 0 });
   });
 
+  it('solo al principal: uno por niño, y si no ha entrado le llega al otro', async () => {
+    porNino = 10;
+    const mama = await familia(ninos[0]);
+    const papa = await familia(ninos[0]);
+    const alcance = async (solo: string) =>
+      (await api('get', `${base()}/alcance?alcance=academia&soloPrincipal=${solo}`).expect(200))
+        .body as object;
+    const llega = async () => {
+      enviados = [];
+      const r = await publicar({ soloPrincipal: true });
+      expect(r).toMatchObject({ status: 201, body: { destinatarios: 1 } });
+      await mandar();
+      return enviados.map((e) => e.to);
+    };
+    expect(await alcance('false')).toMatchObject({ personas: 2, aceptan: 2 });
+    expect(await alcance('true')).toMatchObject({ personas: 1, aceptan: 1 });
+    await api('get', `${base()}/alcance?alcance=academia&soloPrincipal=quizas`).expect(400);
+
+    // Nadie lo ha escogido: es el primero anotado.
+    expect(await llega()).toEqual([mama.celular]);
+    await db.db.execute(sql`
+      update acudientes_contacto set principal = true
+      where persona_id = ${ninos[0]} and usuario_id = ${papa.id}`);
+    expect(await llega()).toEqual([papa.celular]);
+    expect(await saldo()).toMatchObject({ usados: 2 });
+
+    // El otro lo lee en Yako aunque no le llegó.
+    const suyos = await anuncios.listarParaFamilia(mama.id);
+    expect(suyos).toHaveLength(2);
+
+    await db.db.execute(sql`
+      update acudientes_contacto set usuario_id = null
+      where persona_id = ${ninos[0]} and usuario_id = ${papa.id}`);
+    expect(await llega()).toEqual([mama.celular]);
+  });
+
   it('aunque haya escrito hace poco sale con plantilla y gasta', async () => {
     const q = await familia(ninos[0]);
     await db.db.execute(sql`

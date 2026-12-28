@@ -442,6 +442,13 @@
       "when": 1798475327009,
       "tag": "0062_anuncios",
       "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1798475930083,
+      "tag": "0063_acudiente_principal",
+      "breakpoints": true
     }
   ]
 }

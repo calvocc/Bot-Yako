@@ -64,6 +64,8 @@ export interface AcudientePanel {
   nombre: string;
   celular: string;
   parentesco: string | null;
+  /** Uno por niño: el escogido o, si no han escogido, el primero anotado. */
+  principal: boolean;
   /** Ya conectó su cuenta de Yako. */
   vinculado: boolean;
   /** El último enlace para entrar; `null` si no se ha invitado o ya entró. */
@@ -1039,6 +1041,7 @@ export class PanelService {
         nombre: acudientesContacto.nombre,
         celular: acudientesContacto.celular,
         parentesco: acudientesContacto.parentesco,
+        principal: acudientesContacto.principal,
         usuarioId: acudientesContacto.usuarioId,
       })
       .from(acudientesContacto)
@@ -1071,6 +1074,9 @@ export class PanelService {
         invitacion: invitaciones.get(a.id) ?? null,
       });
       mapa.set(personaId, lista);
+    }
+    for (const lista of mapa.values()) {
+      if (!lista.some((a) => a.principal)) lista[0].principal = true;
     }
 
     return mapa;

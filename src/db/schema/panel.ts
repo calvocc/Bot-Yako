@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  boolean,
   check,
   index,
   integer,
@@ -32,6 +33,8 @@ export const acudientesContacto = pgTable(
     celular: text('celular').notNull(),
     nombre: text('nombre').notNull(),
     parentesco: text('parentesco'),
+    /** El que recibe lo que va solo al principal. Si ninguno está marcado, es el primero anotado. */
+    principal: boolean('principal').notNull().default(false),
     usuarioId: uuid('usuario_id').references(() => usuarios.id, { onDelete: 'set null' }),
     anotadoPor: uuid('anotado_por').references(() => usuarios.id, { onDelete: 'set null' }),
     creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
@@ -40,6 +43,9 @@ export const acudientesContacto = pgTable(
     unique('acudientes_contacto_persona_celular_key').on(t.personaId, t.celular),
     // Para vincular al entrar: "¿este número es acudiente de algún niño?".
     index('idx_acudientes_contacto_celular').on(t.celular),
+    uniqueIndex('uq_acudientes_contacto_principal')
+      .on(t.personaId)
+      .where(sql`${t.principal}`),
   ],
 );
 

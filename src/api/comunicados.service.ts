@@ -71,6 +71,8 @@ export interface DestinoComunicado {
   sedeId?: string;
   categoriaId?: string;
   equipoId?: string;
+  /** Solo al acudiente principal de cada niño. Los demás lo leen en Yako. */
+  soloPrincipal?: boolean;
 }
 
 export interface CrearComunicadoEntrada extends DestinoComunicado {
@@ -125,11 +127,16 @@ export class ComunicadosService {
     return this.alcanceDe(
       academiaId,
       await this.personasAlcanzadas(academiaId, entrada.alcance, destino),
+      entrada.soloPrincipal,
     );
   }
 
-  private async alcanceDe(academiaId: string, personaIds: string[]): Promise<AlcanceEnvio> {
-    const tutores = await this.notificador.tutoresDe(personaIds);
+  private async alcanceDe(
+    academiaId: string,
+    personaIds: string[],
+    soloPrincipal?: boolean,
+  ): Promise<AlcanceEnvio> {
+    const tutores = await this.notificador.tutoresDe(personaIds, soloPrincipal);
     const conTelegram = new Set(
       tutores.flatMap((t) => (t.telegram.length > 0 ? [t.usuarioId] : [])),
     );
@@ -388,11 +395,12 @@ export class ComunicadosService {
 
     if (personaIds.length > 0) {
       try {
-        ({ whatsapp } = await this.alcanceDe(academiaId, personaIds));
+        ({ whatsapp } = await this.alcanceDe(academiaId, personaIds, entrada.soloPrincipal));
         notificados = await this.notificador.avisarFamilias(
           personaIds,
           textoDe(academia.nombre, { titulo, cuerpo }),
           { tipo: 'comunicado', academiaId, referencia: creado.id },
+          entrada.soloPrincipal,
         );
         await this.db.db
           .update(comunicados)

@@ -57,6 +57,19 @@ const ACUDIENTE = {
   },
 };
 
+const SOLO_PRINCIPAL = {
+  type: 'boolean',
+  description:
+    'Solo al acudiente principal de cada niño (o al otro, si ese no ha entrado). Los demás lo leen en Yako',
+};
+
+const PARAM_SOLO_PRINCIPAL = {
+  name: 'soloPrincipal',
+  in: 'query' as const,
+  required: false,
+  schema: { type: 'boolean' },
+};
+
 const SEGURIDAD_SESION: Array<Record<string, string[]>> = [{ bearerAuth: [] }, { cookieAuth: [] }];
 
 const paramUuid = (name: string) => ({
@@ -760,7 +773,10 @@ export function documentoOpenApi(): DocumentoOpenApi {
           tags: ['Niños'],
           security: SEGURIDAD_SESION,
           parameters: [paramUuid('academiaId'), paramUuid('personaId')],
-          requestBody: jsonBody(ACUDIENTE),
+          requestBody: jsonBody({
+            ...ACUDIENTE,
+            properties: { ...ACUDIENTE.properties, principal: { type: 'boolean' } },
+          }),
           responses: {
             '201': { description: 'Lista de acudientes y enlace; sin enlace si no está activo' },
             '409': { description: 'Ya hay 2 o el celular está repetido' },
@@ -782,6 +798,15 @@ export function documentoOpenApi(): DocumentoOpenApi {
           security: SEGURIDAD_SESION,
           parameters: [paramUuid('academiaId'), paramUuid('personaId'), paramUuid('acudienteId')],
           responses: { '204': { description: 'Quitado' } },
+        },
+      },
+      '/academias/{academiaId}/ninos/{personaId}/acudientes/{acudienteId}/principal': {
+        post: {
+          summary: 'Lo deja como acudiente principal del niño; el que estaba deja de serlo',
+          tags: ['Niños'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('personaId'), paramUuid('acudienteId')],
+          responses: { '200': { description: 'Lista de acudientes' } },
         },
       },
       '/academias/{academiaId}/ninos/{personaId}/acudientes/{acudienteId}/invitacion': {
@@ -1122,6 +1147,7 @@ export function documentoOpenApi(): DocumentoOpenApi {
               sedeId: { type: 'string', format: 'uuid' },
               categoriaId: { type: 'string', format: 'uuid' },
               equipoId: { type: 'string', format: 'uuid' },
+              soloPrincipal: SOLO_PRINCIPAL,
             },
           }),
           responses: {
@@ -1165,6 +1191,7 @@ export function documentoOpenApi(): DocumentoOpenApi {
               required: false,
               schema: { type: 'string', format: 'uuid' },
             })),
+            PARAM_SOLO_PRINCIPAL,
           ],
           responses: { '200': { description: '`personas` y `whatsapp` (`null` si está apagado)' } },
         },
@@ -1197,6 +1224,7 @@ export function documentoOpenApi(): DocumentoOpenApi {
               sedeId: { type: 'string', format: 'uuid' },
               categoriaId: { type: 'string', format: 'uuid' },
               equipoId: { type: 'string', format: 'uuid' },
+              soloPrincipal: SOLO_PRINCIPAL,
               imagenes: {
                 type: 'array',
                 minItems: 1,
@@ -1243,6 +1271,7 @@ export function documentoOpenApi(): DocumentoOpenApi {
               required: false,
               schema: { type: 'string', format: 'uuid' },
             })),
+            PARAM_SOLO_PRINCIPAL,
           ],
           responses: {
             '200': { description: '`personas`, cuántas `aceptan` anuncios, y el `saldo`' },

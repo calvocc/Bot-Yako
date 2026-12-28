@@ -92,6 +92,13 @@ export class AcudienteDto {
   parentesco?: string | null;
 }
 
+export class AgregarAcudienteDto extends AcudienteDto {
+  /** Deja de serlo el que estaba. El primero que se anota lo es sin decirlo. */
+  @IsOptional()
+  @IsBoolean()
+  principal?: boolean;
+}
+
 export class InvitarAcudienteDto {
   /** Anula el enlace que haya y saca otro. */
   @IsOptional()
@@ -215,6 +222,14 @@ export class DestinoComunicadoDto {
   @IsOptional()
   @IsUUID()
   equipoId?: string;
+
+  /** Solo al acudiente principal de cada niño, y no a todos. */
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    value === 'true' ? true : value === 'false' ? false : value,
+  )
+  @IsBoolean()
+  soloPrincipal?: boolean;
 }
 
 export class CrearComunicadoDto extends DestinoComunicadoDto {

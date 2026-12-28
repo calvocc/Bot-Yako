@@ -13,6 +13,7 @@ import { AvisosStaffService } from '../src/api/avisos-staff.service';
 import { ApiModule } from '../src/api/api.module';
 import { AuthService } from '../src/auth/auth.service';
 import { diaEscrito } from '../src/api/comunicados-tipos';
+import { ComunicadosService } from '../src/api/comunicados.service';
 import { SesionesService } from '../src/api/sesiones.service';
 import { HEADER_AUTH_SECRETO } from '../src/auth/codigo-ingreso';
 import { ChannelRegistry } from '../src/channels/channel.registry';
@@ -1516,6 +1517,39 @@ describe('WhatsApp para las familias (e2e)', () => {
         titulo: 'Entrenamiento cancelado',
         notificados: 1,
       });
+    });
+
+    it('un comunicado solo al principal no le escribe al otro, y el otro lo lee en Yako', async () => {
+      const mama = await conectada([liam]);
+      const papa = await conectada([liam], { celular: LUIS });
+      await db.db.execute(sql`
+        update acudientes_contacto set principal = true
+        where persona_id = ${liam} and usuario_id = ${papa.usuarioId}`);
+      const chat = await conectarTelegram(mama.usuarioId);
+      await avisos.responder(mama.usuarioId, false);
+      const ruta = `/academias/${academiaId}/comunicados`;
+      const cuantos = async (extra: string) =>
+        (await api('get', `${ruta}/alcance?alcance=academia${extra}`, tokenAdmin).expect(200))
+          .body as { personas: number };
+      expect(await cuantos('')).toMatchObject({ personas: 2, whatsapp: { cobrados: 1 } });
+      expect(await cuantos('&soloPrincipal=true')).toMatchObject({
+        personas: 1,
+        whatsapp: { cobrados: 1 },
+      });
+
+      const publicado = await api('post', ruta, tokenAdmin, {
+        ...CANCELADO,
+        alcance: 'academia',
+        soloPrincipal: true,
+      }).expect(201);
+      expect(publicado.body).toMatchObject({ notificados: 1 });
+      await mandar();
+      expect(enviados.map((e) => e.to)).toEqual([LUIS]);
+      expect(telegram.enviados).toHaveLength(0);
+      expect(await app.get(ComunicadosService).listarParaFamilia(mama.usuarioId)).toHaveLength(1);
+
+      await api('post', ruta, tokenAdmin, { ...CANCELADO, alcance: 'academia' }).expect(201);
+      expect(telegram.enviados.map((e) => e.destino.chatId)).toEqual([chat]);
     });
 
     it('una citación sale con los datos del partido, y solo del equipo que lo juega', async () => {

@@ -33,6 +33,7 @@ import { ComunicadosService } from './comunicados.service';
 import {
   ActualizarEntrenamientoDto,
   AcudienteDto,
+  AgregarAcudienteDto,
   AsignarEquipoDto,
   BuscarEquiposQuery,
   CrearCategoriaDto,
@@ -481,7 +482,7 @@ export class AcademiaController {
     @Sesion() sesion: SesionActiva,
     @Param('academiaId', uuid) academiaId: string,
     @Param('personaId', uuid) personaId: string,
-    @Body() cuerpo: AcudienteDto,
+    @Body() cuerpo: AgregarAcudienteDto,
   ) {
     const usuarioId = staff(sesion);
     await this.acceso.exigirEscrituraNino(usuarioId, academiaId, personaId);
@@ -504,6 +505,26 @@ export class AcademiaController {
         { academiaId, personaId, acudienteId },
         cuerpo,
       ),
+    };
+  }
+
+  /** El que recibe lo que la academia envía solo al principal. */
+  @Post('academias/:academiaId/ninos/:personaId/acudientes/:acudienteId/principal')
+  @HttpCode(HttpStatus.OK)
+  async hacerPrincipal(
+    @Sesion() sesion: SesionActiva,
+    @Param('academiaId', uuid) academiaId: string,
+    @Param('personaId', uuid) personaId: string,
+    @Param('acudienteId', uuid) acudienteId: string,
+  ) {
+    await this.acceso.exigirEscrituraNino(staff(sesion), academiaId, personaId);
+
+    return {
+      acudientes: await this.acudientesService.hacerPrincipal({
+        academiaId,
+        personaId,
+        acudienteId,
+      }),
     };
   }
 
