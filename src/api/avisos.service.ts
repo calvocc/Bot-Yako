@@ -21,7 +21,7 @@ import {
   type AvisoArmado,
   AvisosWhatsappService,
 } from '../channels/whatsapp/avisos-whatsapp.service';
-import { dato } from '../channels/whatsapp/plantillas';
+import { dato, PLANTILLAS, textoDePlantilla } from '../channels/whatsapp/plantillas';
 import {
   BOTON_SUBIR_FOTOS,
   cuandoEscribir,
@@ -34,6 +34,7 @@ import {
   mensajeDelDia,
   mensajeDePartido,
   type ReaccionesDeHijo,
+  TEXTO_INVITACION,
   textoEnYako,
 } from '../comunidad/avisos-texto';
 import {
@@ -59,6 +60,7 @@ import {
   reacciones,
   usuariosJugadores,
 } from '../db/schema';
+import { AmbitoService, type DatosAmbito } from '../estadisticas/ambito';
 import { nombreLogro } from '../insignias/logros';
 import { nombreNivel } from '../insignias/niveles';
 import { hoyLocal, sumarDias } from '../partidos/fechas';
@@ -128,6 +130,9 @@ export const esNoticia = (
   partido.fecha <= hoy &&
   partido.fecha >= sumarDias(hoy, -DIAS_PARTIDO_RECIENTE);
 
+/** 7.4 → "7,4". */
+const cifra = (n: number) => n.toFixed(1).replace('.', ',');
+
 /** Un niño en uno de sus equipos. */
 interface HijoEnEquipo {
   nino: NinoConFichas;
@@ -147,6 +152,7 @@ interface HijoEnEquipo {
 export class AvisosService implements OnModuleDestroy {
   private readonly logger = new Logger(AvisosService.name);
   private readonly enCurso = new Set<Promise<unknown>>();
+  private readonly temporadas = new Map<string, Promise<DatosAmbito>>();
 
   constructor(
     private readonly db: DbService,
@@ -158,6 +164,7 @@ export class AvisosService implements OnModuleDestroy {
     private readonly fotosComunidad: ComunidadFotosService,
     private readonly autorizaciones: AutorizacionesService,
     private readonly whatsapp: AvisosWhatsappService,
+    private readonly ambitos: AmbitoService,
   ) {}
 
   async onModuleDestroy(): Promise<void> {
@@ -591,6 +598,37 @@ export class AvisosService implements OnModuleDestroy {
     }
   }
 
+  /** La nota de quienes jugaron, con su promedio de la temporada. */
+  private async notasDe(partido: PartidoPanel, hijos: readonly HijoEnEquipo[]) {
+    const { filas, porPartido } = await this.temporadaDe(
+      partido.equipo.id,
+      Number(partido.fecha.slice(0, 4)),
+    );
+    const notas = porPartido.find((r) => r.partidoId === partido.id)?.notas ?? [];
+
+    return hijos.flatMap((h) => {
+      const nota = notas.find((n) => h.jugadorIds.has(n.jugadorId))?.nota;
+      const promedio = filas.find((f) => h.jugadorIds.has(f.jugadorId))?.promedio;
+
+      return nota === undefined || promedio === undefined || promedio === null
+        ? []
+        : [{ nombre: h.nombre, personaId: h.nino.personaId, nota, promedio }];
+    });
+  }
+
+  /** Al terminar un partido la piden todas sus familias a la vez: se calcula una sola. */
+  private temporadaDe(equipoId: string, temporada: number): Promise<DatosAmbito> {
+    const clave = `${equipoId}:${temporada}`;
+    const enCurso = this.temporadas.get(clave);
+    if (enCurso) return enCurso;
+    const datos = this.ambitos
+      .datosDe(equipoId, temporada, { tipo: 'temporada' })
+      .finally(() => this.temporadas.delete(clave));
+    this.temporadas.set(clave, datos);
+
+    return datos;
+  }
+
   /** Lo que dice el aviso de cada partido al salir por WhatsApp. */
   async armarWhatsapp(
     usuarioId: string,
@@ -615,39 +653,50 @@ export class AvisosService implements OnModuleDestroy {
       armados.flatMap((armado) => {
         const { fila, contenido, partido } = armado;
         const referencia = pedidos.get(partido?.id ?? '');
-        if (contenido.tipo !== 'partido' || !contenido.marcador || !referencia) return [];
+        if (contenido.tipo !== 'partido' || !contenido.marcador || !partido || !referencia) {
+          return [];
+        }
         const { equipo, rival, marcador, hijos: suyos } = contenido;
         const corregido = referencia.endsWith(CORREGIDO);
 
         return [
           (async (): Promise<AvisoArmado> => {
-            const muro = await this.muroPara(usuarioId, fila.equipoId, hijos);
-            const enlace = this.enlaceDe([armado], 'partido', muro?.personaId);
-            const invita = muro?.invita === 'subir' && !enlace ? 'ver' : (muro?.invita ?? null);
+            const enEquipo = hijos.filter((h) => h.equipoId === fila.equipoId);
+            const [muro, notas] = await Promise.all([
+              this.muroPara(usuarioId, fila.equipoId, hijos),
+              this.notasDe(partido, enEquipo),
+            ]);
+            const plantilla = notas.length > 0 ? 'partido' : 'partido_sin_nota';
+            const parametros = [
+              enumerar(suyos.map((h) => h.nombre)),
+              `${equipo} ${marcador.propio}–${marcador.rival} ${rival}${corregido ? ' (corregido)' : ''}`,
+              ...(notas.length > 0
+                ? [
+                    enumerar(notas.map((n) => n.nombre)),
+                    enumerar(notas.map((n) => cifra(n.nota))),
+                    enumerar(notas.map((n) => cifra(n.promedio))),
+                  ]
+                : []),
+            ].map((p) => dato(p));
+            const deQuien = notas[0]?.personaId ?? armado.destino.personaId;
+            const ruta = `${deQuien}/partidos/${partido.id}`;
+            const { boton, url } = PLANTILLAS[plantilla];
+            const enMuro = muro ? this.enlaceDe([armado], 'partido', muro.personaId) : null;
+            // El botón ya abre el partido: solo se invita a lo que se hace en el muro.
+            const invita =
+              enMuro && muro && muro.invita !== 'ver'
+                ? `\n\n${TEXTO_INVITACION[muro.invita]}\n${muro.invita === 'subir' ? `${enMuro}/subir` : enMuro}`
+                : '';
 
             return {
               referencias: [referencia],
               normal: {
-                texto: this.textoDe([armado], fila, ahora, { corregido, muro: invita }),
-                // WhatsApp solo admite un enlace: desde el partido también se suben fotos.
-                botones: enlace
-                  ? [{ id: 'aviso', texto: 'Ver el partido', url: enlace }]
-                  : undefined,
+                texto: textoDePlantilla(plantilla, parametros) + invita,
+                botones: [{ id: 'aviso', texto: boton, url: url?.replace('{{1}}', ruta) }],
               },
-              parametros: [
-                dato(
-                  `${equipo} ${marcador.propio}–${marcador.rival} ${rival}${corregido ? ' (corregido)' : ''}`,
-                ),
-                dato(
-                  enumerar(
-                    suyos.map((h) =>
-                      h.hechos.length > 0
-                        ? `${h.nombre}: ${enumerar(h.hechos)}`
-                        : `el resumen de ${h.nombre} ya está listo`,
-                    ),
-                  ),
-                ),
-              ],
+              plantilla,
+              enlace: ruta,
+              parametros,
               telegram: () => this.devolverATelegram(usuarioId, fila, ahora),
             };
           })(),

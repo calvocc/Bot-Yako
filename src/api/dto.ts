@@ -20,7 +20,8 @@ import {
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
-import { tipoReaccionEnum } from '../db/schema';
+import { tipoComunicadoEnum, tipoReaccionEnum } from '../db/schema';
+import type { TipoComunicado } from './comunicados-tipos';
 import { PARENTESCOS_FAMILIAR, type ParentescoFamiliar } from './familiares-invitados.service';
 import { MAX_DIAS_INVITADO, MIN_DIAS_INVITADO } from './invitados.service';
 
@@ -210,15 +211,12 @@ export class DestinoComunicadoDto {
 }
 
 export class CrearComunicadoDto extends DestinoComunicadoDto {
-  @Recortar()
-  @IsString()
-  @Length(1, 120)
-  titulo!: string;
+  @IsIn(tipoComunicadoEnum.enumValues)
+  tipo!: TipoComunicado;
 
-  @Recortar()
-  @IsString()
-  @Length(1, 2000)
-  cuerpo!: string;
+  /** Los campos de ese tipo: los valida `leerDatos`. */
+  @IsObject()
+  datos!: Record<string, unknown>;
 }
 
 export class CrearInvitadoDto {

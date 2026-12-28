@@ -624,6 +624,20 @@ export class AcademiaController {
     return this.comunicadosService.crear(academiaId, cuerpo, usuarioId);
   }
 
+  /** Lo que se escoge al armar uno: listas, sedes, próximos partidos y torneos. */
+  @Get('academias/:academiaId/comunicados/opciones')
+  async opcionesComunicado(
+    @Sesion() sesion: SesionActiva,
+    @Param('academiaId', uuid) academiaId: string,
+  ) {
+    const acceso = await this.acceso.exigirPermiso(staff(sesion), academiaId, 'comunicados_enviar');
+
+    return this.comunicadosService.opciones(
+      academiaId,
+      acceso.todosLosEquipos ? null : acceso.equipoIds,
+    );
+  }
+
   /** A cuántos les llegaría, y cuántos mensajes de WhatsApp gasta. */
   @Get('academias/:academiaId/comunicados/alcance')
   async alcanceComunicado(

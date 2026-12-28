@@ -2,6 +2,7 @@
  * Especificación OpenAPI 3.1 de la API del panel web (`/api/v1`), consumida
  * para generar el cliente tipado en Next.js (`openapi-typescript` u otro).
  */
+import { tipoComunicadoEnum } from '../db/schema';
 import { AJUSTES_STAFF } from '../comunidad/avisos-staff';
 import { TOPE_MAXIMO, VALORES_YAKO } from '../insignias/valores';
 import { PARENTESCOS_FAMILIAR } from './familiares-invitados.service';
@@ -1096,16 +1097,21 @@ export function documentoOpenApi(): DocumentoOpenApi {
           responses: { '200': { description: 'Comunicados' } },
         },
         post: {
-          summary: 'Publica un comunicado para toda la academia, sede, categoría o equipo',
+          summary:
+            'Envía un comunicado de los preestablecidos a toda la academia, una sede, una categoría o un equipo',
           tags: ['Comunicados'],
           security: SEGURIDAD_SESION,
           parameters: [paramUuid('academiaId')],
           requestBody: jsonBody({
             type: 'object',
-            required: ['titulo', 'cuerpo', 'alcance'],
+            required: ['tipo', 'datos', 'alcance'],
             properties: {
-              titulo: { type: 'string', minLength: 1, maxLength: 120 },
-              cuerpo: { type: 'string', minLength: 1, maxLength: 2000 },
+              tipo: { type: 'string', enum: [...tipoComunicadoEnum.enumValues] },
+              datos: {
+                type: 'object',
+                description:
+                  'cambio: fecha, hora, lugar, motivo · cancelado: fecha, motivo · citacion: partidoId, hora, llegada, lugar, uniforme · aplazado: partidoId, cambio, motivo · reunion: fecha, hora, lugar, tema · receso: desde, vuelven, motivo · documento: documento, fecha · torneo: torneo, desde, hasta, lugar, inscripcion (pesos por niño) · entrega: entrega, fecha, hora, lugar. Lo que se escoge sale de `/comunicados/opciones`',
+              },
               alcance: { type: 'string', enum: ['academia', 'sede', 'categoria', 'equipo'] },
               sedeId: { type: 'string', format: 'uuid' },
               categoriaId: { type: 'string', format: 'uuid' },
@@ -1116,6 +1122,20 @@ export function documentoOpenApi(): DocumentoOpenApi {
             '201': {
               description:
                 'Comunicado enviado. `whatsapp.sinSaldo`: a cuántos no les llega por WhatsApp porque se acabaron los mensajes del mes',
+            },
+          },
+        },
+      },
+      '/academias/{academiaId}/comunicados/opciones': {
+        get: {
+          summary: 'Lo que se escoge al armar un comunicado',
+          tags: ['Comunicados'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          responses: {
+            '200': {
+              description:
+                '`listas` (motivos, temas, documentos…), `sedes`, los próximos `partidos` y los `torneos` donde está inscrito alguno de sus equipos, con sus fechas y lugar',
             },
           },
         },

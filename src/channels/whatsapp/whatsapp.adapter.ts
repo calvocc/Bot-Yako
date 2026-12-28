@@ -36,8 +36,11 @@ export function noAlcanzoASalir(error: unknown): boolean {
 export interface EnvioPlantilla {
   nombre: string;
   parametros: readonly string[];
-  /** Vuelve en el webhook cuando toca el botón. */
-  botonId: string;
+  /**
+   * Con `id`, vuelve en el webhook cuando toca el botón; con `url`, es el final de
+   * la dirección que abre. Sin él, el botón siempre abre la misma página.
+   */
+  boton?: { id: string } | { url: string };
 }
 
 /**
@@ -73,12 +76,7 @@ export class WhatsappAdapter implements ChannelAdapter {
             type: 'body',
             parameters: plantilla.parametros.map((text) => ({ type: 'text', text })),
           },
-          {
-            type: 'button',
-            sub_type: 'quick_reply',
-            index: '0',
-            parameters: [{ type: 'payload', payload: plantilla.botonId }],
-          },
+          ...botonDe(plantilla.boton),
         ],
       },
     });
@@ -122,6 +120,26 @@ export class WhatsappAdapter implements ChannelAdapter {
 
     return datos?.messages?.[0]?.id ?? '';
   }
+}
+
+function botonDe(boton: EnvioPlantilla['boton']): object[] {
+  if (!boton) return [];
+
+  return [
+    'id' in boton
+      ? {
+          type: 'button',
+          sub_type: 'quick_reply',
+          index: '0',
+          parameters: [{ type: 'payload', payload: boton.id }],
+        }
+      : {
+          type: 'button',
+          sub_type: 'url',
+          index: '0',
+          parameters: [{ type: 'text', text: boton.url }],
+        },
+  ];
 }
 
 function cuerpoDe(m: MensajeWhatsApp): object {

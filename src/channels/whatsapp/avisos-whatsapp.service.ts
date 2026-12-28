@@ -13,7 +13,7 @@ import { ChannelRegistry } from '../channel.registry';
 import type { RespuestaBot } from '../channel.types';
 import { BolsaWhatsappService, VENTANA_MS } from './bolsa-whatsapp.service';
 import { esBaja } from './consultas-texto';
-import { PLANTILLAS, type TipoEnvioWhatsapp } from './plantillas';
+import { type ClavePlantilla, PLANTILLAS, type TipoEnvioWhatsapp } from './plantillas';
 import { ErrorWhatsapp, noAlcanzoASalir, WhatsappAdapter } from './whatsapp.adapter';
 import type { EstadoWhatsApp, MensajeWhatsAppEntrante } from './whatsapp.mapper';
 
@@ -57,6 +57,9 @@ export interface AvisoArmado {
   referencias: string[];
   /** Lo que se manda si escribió en las últimas 24 horas, y al tocar el botón. */
   normal: RespuestaBot;
+  plantilla: ClavePlantilla;
+  /** El final de la dirección del botón, si cambia en cada mensaje. */
+  enlace?: string;
   /** Los datos de la plantilla, ya limpios. */
   parametros: string[];
   /** Lo que se manda si por WhatsApp no se puede. */
@@ -404,10 +407,15 @@ export class AvisosWhatsappService implements OnModuleDestroy {
         return await this.porTelegram(usuarioId, aviso, filas);
       }
       entregado = true;
+      const { nombre, url } = PLANTILLAS[aviso.plantilla];
       const mensajeId = await this.adaptador.enviarPlantilla(chatId, {
-        nombre: PLANTILLAS[tipo].nombre,
+        nombre,
         parametros: aviso.parametros,
-        botonId: `${ID_VER_MAS}${lider.id}`,
+        boton: !url
+          ? { id: `${ID_VER_MAS}${lider.id}` }
+          : aviso.enlace
+            ? { url: aviso.enlace }
+            : undefined,
       });
       await salio('plantilla', mensajeId);
 

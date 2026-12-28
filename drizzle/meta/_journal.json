@@ -428,6 +428,13 @@
       "when": 1798058587858,
       "tag": "0060_whatsapp_avisos",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1798471641354,
+      "tag": "0061_comunicados_por_tipo",
+      "breakpoints": true
     }
   ]
 }

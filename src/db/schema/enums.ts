@@ -141,6 +141,19 @@ export const tipoDescuentoNinoEnum = pgEnum('tipo_descuento_nino', [
 export const caraSesionEnum = pgEnum('cara_sesion', ['academia', 'familia']);
 
 /** A qué destinatarios apunta un comunicado enviado desde el panel. */
+/** Lo que una academia les puede avisar a las familias; cada uno tiene su plantilla. */
+export const tipoComunicadoEnum = pgEnum('tipo_comunicado', [
+  'cambio',
+  'cancelado',
+  'citacion',
+  'aplazado',
+  'reunion',
+  'receso',
+  'documento',
+  'torneo',
+  'entrega',
+]);
+
 export const alcanceComunicadoEnum = pgEnum('alcance_comunicado', [
   'academia',
   'sede',

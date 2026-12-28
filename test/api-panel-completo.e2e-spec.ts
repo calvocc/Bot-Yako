@@ -33,6 +33,7 @@ import { IdentidadModule } from '../src/identidad/identidad.module';
 import { MembresiasService } from '../src/identidad/membresias.service';
 import { JugadoresService } from '../src/jugadores/jugadores.service';
 import { OrganizacionModule } from '../src/organizacion.module';
+import { hoyLocal } from '../src/partidos/fechas';
 import { PartidosModule } from '../src/partidos.module';
 
 /**
@@ -535,8 +536,8 @@ describe('API del panel completa (e2e)', () => {
       expect(listaEnt.some((e) => e.usuarioId === entrenadorId)).toBe(true);
 
       await enviar('post', `/academias/${academiaId}/comunicados`, tokenAdmin, {
-        titulo: 'Partido sábado',
-        cuerpo: 'Llegar 8:00 AM con uniforme verde',
+        tipo: 'entrega',
+        datos: { entrega: 'carné', fecha: hoyLocal(), hora: '08:00', lugar: 'Sede Norte' },
         alcance: 'equipo',
         equipoId: sub11,
       }).expect(201);
@@ -546,7 +547,7 @@ describe('API del panel completa (e2e)', () => {
       );
       expect(
         (comsAcad.body as { comunicados: Array<{ titulo: string }> }).comunicados[0].titulo,
-      ).toBe('Partido sábado');
+      ).toBe('Entrega de carné');
 
       // Portal familia bloqueado para sesión de academia.
       await get('/familia/hijos', tokenAdmin).expect(403);
@@ -589,7 +590,7 @@ describe('API del panel completa (e2e)', () => {
         (comsFam.body as { comunicados: Array<{ titulo: string }> }).comunicados.map(
           (c) => c.titulo,
         ),
-      ).toContain('Partido sábado');
+      ).toContain('Entrega de carné');
     });
   });
 
@@ -717,16 +718,16 @@ describe('API del panel completa (e2e)', () => {
     it('filtra comunicados para entrenadores por sus equipos, rechaza alcances ambiguos y borra equipo en cascada', async () => {
       // Destino ambiguo en comunicado → 400.
       await enviar('post', `/academias/${academiaId}/comunicados`, tokenAdmin, {
-        titulo: 'Ambiguo',
-        cuerpo: 'No debería guardarse',
+        tipo: 'cancelado',
+        datos: { fecha: hoyLocal(), motivo: 'por lluvia' },
         alcance: 'academia',
         equipoId: sub11,
       }).expect(400);
 
       // Comunicado exclusivo de sub13 NO lo ve el entrenador que solo tiene rol en sub11.
       await enviar('post', `/academias/${academiaId}/comunicados`, tokenAdmin, {
-        titulo: 'Solo Sub-13',
-        cuerpo: 'Entrenamiento especial',
+        tipo: 'cancelado',
+        datos: { fecha: hoyLocal(), motivo: 'por lluvia' },
         alcance: 'equipo',
         equipoId: sub13,
       }).expect(201);
@@ -739,14 +740,14 @@ describe('API del panel completa (e2e)', () => {
         (comsEntrenador.body as { comunicados: Array<{ titulo: string }> }).comunicados.map(
           (c) => c.titulo,
         ),
-      ).not.toContain('Solo Sub-13');
+      ).not.toContain('Entrenamiento cancelado');
 
       // Crear un equipo temporal con comunicado dirigido a él y borrarlo sin violar CHECK.
       const eqTemp = (await app.get(EquiposService).crear(academiaId, 'Sub-Temp', formato, adminId))
         .id;
       await enviar('post', `/academias/${academiaId}/comunicados`, tokenAdmin, {
-        titulo: 'Aviso temporal',
-        cuerpo: 'Se borra en cascada',
+        tipo: 'cancelado',
+        datos: { fecha: hoyLocal(), motivo: 'por lluvia' },
         alcance: 'equipo',
         equipoId: eqTemp,
       }).expect(201);

@@ -2,6 +2,8 @@ import { sql } from 'drizzle-orm';
 import {
   check,
   index,
+  integer,
+  jsonb,
   pgTable,
   text,
   timestamp,
@@ -9,7 +11,8 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { alcanceComunicadoEnum, caraSesionEnum } from './enums';
+import type { DatosComunicado } from '../../api/comunicados-tipos';
+import { alcanceComunicadoEnum, caraSesionEnum, tipoComunicadoEnum } from './enums';
 import { usuarios } from './identidad';
 import { academias, categorias, equipos, personas, sedes } from './organizacion';
 
@@ -185,6 +188,11 @@ export const comunicados = pgTable(
       .references(() => academias.id, { onDelete: 'cascade' }),
     titulo: text('titulo').notNull(),
     cuerpo: text('cuerpo').notNull(),
+    /** Con `datos`, de dónde salen el título y el cuerpo. Nulos en los que se escribían a mano. */
+    tipo: tipoComunicadoEnum('tipo'),
+    datos: jsonb('datos').$type<DatosComunicado>(),
+    /** A cuántos acudientes les llegó al enviarlo. */
+    notificados: integer('notificados'),
     alcance: alcanceComunicadoEnum('alcance').notNull(),
     sedeId: uuid('sede_id').references(() => sedes.id, { onDelete: 'cascade' }),
     categoriaId: uuid('categoria_id').references(() => categorias.id, { onDelete: 'cascade' }),
