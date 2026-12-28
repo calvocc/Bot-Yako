@@ -335,7 +335,14 @@ export function evaluarNino(
   }
 
   // --- PILAR 3: PAGOS Y CARTERA ---
-  if (datos.pagos.cobrosActivos && !datos.pagos.becado) {
+  // También cuenta cobros puntuales vencidos (p. ej. uniformes o torneos) aunque
+  // la academia todavía no haya activado mensualidades recurrentes.
+  if (
+    !datos.pagos.becado &&
+    (datos.pagos.cobrosActivos ||
+      datos.pagos.cuentasVencidas > 0 ||
+      datos.pagos.diasAtrasoMaximo > 0)
+  ) {
     if (datos.pagos.cuentasVencidas >= 2) {
       senalesPagos.push(
         senal(

@@ -56,6 +56,7 @@ export interface FiltrosNinos {
   equipoId?: string;
   categoriaId?: string;
   pagos?: EstadoPagos;
+  sinAcudiente?: boolean;
   pagina?: number;
 }
 
@@ -155,7 +156,7 @@ export interface EntrenadorPanel {
 }
 
 export interface DirectorioNinos extends Pagina<NinoPanel> {
-  conteos: Record<PestanaNinos, number>;
+  conteos: Record<PestanaNinos, number> & { sinAcudiente: number };
 }
 
 export interface AcudienteEntrada {
@@ -291,9 +292,18 @@ export class PanelService {
       ? todosCrudos.filter((n) => n.equipos.some((e) => permitidosSet.has(e.id)))
       : todosCrudos;
     const pestana = filtros.pestana ?? 'activos';
-    const conteos: Record<PestanaNinos, number> = { activos: 0, salida: 0, inactivos: 0 };
+    const conteos: Record<PestanaNinos, number> & { sinAcudiente: number } = {
+      activos: 0,
+      salida: 0,
+      inactivos: 0,
+      sinAcudiente: 0,
+    };
 
-    for (const n of todos) conteos[pestanaDe(n)]++;
+    for (const n of todos) {
+      const p = pestanaDe(n);
+      conteos[p]++;
+      if (p === 'activos' && n.acudientes.length === 0) conteos.sinAcudiente++;
+    }
 
     const equiposCategoria = filtros.categoriaId
       ? new Set(
@@ -317,6 +327,7 @@ export class PanelService {
         (!filtros.equipoId || n.equipos.some((e) => e.id === filtros.equipoId)) &&
         (!equiposCategoria || n.equipos.some((e) => equiposCategoria.has(e.id))) &&
         (!filtros.pagos || n.pagos.estado === filtros.pagos) &&
+        (!filtros.sinAcudiente || n.acudientes.length === 0) &&
         coincide(
           filtros.q,
           n.nombre,

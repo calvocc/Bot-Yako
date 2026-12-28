@@ -418,6 +418,24 @@ describe('motor de cálculo de riesgo de retiro', () => {
     ).toBe(true);
   });
 
+  it('refleja mora en cobros puntuales aunque las mensualidades recurrentes no estén activas', () => {
+    const res = evaluarNino(
+      ninoBase({
+        pagos: {
+          cobrosActivos: false,
+          becado: false,
+          cuentasVencidas: 1,
+          diasAtrasoMaximo: 6,
+          suelePagarTarde: false,
+          regresionProntoPago: false,
+        },
+      }),
+    );
+
+    expect(res.score).toBe(10);
+    expect(res.senales.map((s) => s.codigo)).toContain('mora_reciente');
+  });
+
   it('detecta alerta estructural por equipo cuando >=3 familias y >=25% están en riesgo', () => {
     const alertas = detectarAlertasEstructuralesEquipo(
       [

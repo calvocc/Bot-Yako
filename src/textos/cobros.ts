@@ -323,6 +323,8 @@ export const textos = {
         tardio: number;
         descuentos: number;
         recaudado: number;
+        recaudadoMensualidades?: number;
+        recaudadoOtros?: number;
       };
     },
     maximo: number,
@@ -347,7 +349,11 @@ export const textos = {
       ...lineas,
       ...(resto > 0 ? [`… y ${resto} más.`] : []),
       '',
-      `📅 ${mes(c.mes.periodo)}: ${c.mes.pagadas} de ${c.mes.generadas} mensualidades pagadas, ${pesos(c.mes.recaudado)} recaudado.`,
+      `📅 ${mes(c.mes.periodo)}: ${c.mes.pagadas} de ${c.mes.generadas} mensualidades pagadas, ${pesos(c.mes.recaudado)} recaudado${
+        (c.mes.recaudadoOtros ?? 0) > 0
+          ? ` (${pesos(c.mes.recaudadoMensualidades ?? 0)} mensualidades · ${pesos(c.mes.recaudadoOtros ?? 0)} otros cobros)`
+          : ''
+      }.`,
       `Con pronto pago: ${c.mes.prontoPago} · en fecha: ${c.mes.enFecha} · después del vencimiento: ${c.mes.tardio}`,
       ...(c.mes.descuentos > 0 ? [`Descuentos por pronto pago: ${pesos(c.mes.descuentos)}`] : []),
       ...(tarde.length > 0

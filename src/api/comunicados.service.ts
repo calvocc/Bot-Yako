@@ -83,6 +83,10 @@ export interface CrearComunicadoEntrada extends DestinoComunicado {
 /** A cuántos les llega un comunicado, y qué gasta de la bolsa de WhatsApp. */
 export interface AlcanceEnvio {
   personas: number;
+  /** Total de niños activos dentro del destino elegido. */
+  ninos: number;
+  /** Niños activos del destino que todavía no tienen ningún acudiente registrado. */
+  sinAcudiente: number;
   whatsapp: {
     personas: number;
     /** Los que no han escrito en 24 horas: cada uno gasta un mensaje. */
@@ -136,11 +140,23 @@ export class ComunicadosService {
     personaIds: string[],
     soloPrincipal?: boolean,
   ): Promise<AlcanceEnvio> {
-    const tutores = await this.notificador.tutoresDe(personaIds, soloPrincipal);
+    const [tutores, conAcudienteFilas] = await Promise.all([
+      this.notificador.tutoresDe(personaIds, soloPrincipal),
+      personaIds.length > 0
+        ? this.db.db
+            .selectDistinct({ personaId: acudientesContacto.personaId })
+            .from(acudientesContacto)
+            .where(inArray(acudientesContacto.personaId, personaIds))
+        : Promise.resolve([]),
+    ]);
+    const ninos = personaIds.length;
+    const sinAcudiente = Math.max(0, ninos - conAcudienteFilas.length);
     const conTelegram = new Set(
       tutores.flatMap((t) => (t.telegram.length > 0 ? [t.usuarioId] : [])),
     );
-    if (!this.whatsapp.activo) return { personas: conTelegram.size, whatsapp: null };
+    if (!this.whatsapp.activo) {
+      return { personas: conTelegram.size, ninos, sinAcudiente, whatsapp: null };
+    }
     const usuarioIds = [...new Set(tutores.map((t) => t.usuarioId))];
     const [reciben, previsto, saldo] = await Promise.all([
       this.whatsapp.quienesReciben(usuarioIds, 'comunicado'),
@@ -150,6 +166,8 @@ export class ComunicadosService {
 
     return {
       personas: new Set([...conTelegram, ...reciben]).size,
+      ninos,
+      sinAcudiente,
       whatsapp: { ...previsto, sinSaldo: Math.max(0, previsto.cobrados - saldo.quedan), saldo },
     };
   }
