@@ -116,6 +116,22 @@ export const envSchema = z
      */
     YAKO_ALERTAS_CHAT_ID: z.string().min(1).optional(),
 
+    /**
+     * Precio al mes por niño activo y días de prueba de una academia nueva. Son los que se
+     * facturan y los que muestra la página de inicio. Sin ellos valen los de la tabla
+     * `parametros_facturacion`.
+     */
+    YAKO_PRECIO_POR_NINO: z.coerce.number().int().min(0).optional(),
+    YAKO_DIAS_PRUEBA: z.coerce.number().int().min(1).max(365).optional(),
+
+    /** Correo que recibe las solicitudes de las páginas públicas. */
+    SOLICITUDES_CORREO: z.email().default('hola@yako.futbol'),
+    /** Clave de Resend para mandar correos. Sin ella las solicitudes solo quedan guardadas. */
+    RESEND_API_KEY: z.string().min(1).optional(),
+    RESEND_API_URL: z.string().url().default('https://api.resend.com'),
+    /** Quién firma el correo: su dominio debe estar verificado en Resend. */
+    CORREO_REMITENTE: z.string().min(3).default('Yako <avisos@yako.futbol>'),
+
     WHATSAPP_ENABLED: booleanoDesdeTexto,
     WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
     WHATSAPP_ACCESS_TOKEN: z.string().optional(),

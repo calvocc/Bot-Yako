@@ -3327,6 +3327,37 @@ export function documentoOpenApi(): DocumentoOpenApi {
           },
         },
       },
+      '/sitio/plan': {
+        get: {
+          summary: 'Valores vigentes de Yako para sus páginas públicas (sin sesión)',
+          tags: ['Sitio'],
+          responses: {
+            '200': { description: 'Precio por niño, días de prueba y día de pago' },
+          },
+        },
+      },
+      '/sitio/solicitudes': {
+        post: {
+          summary: 'Solicitud desde las páginas públicas: probar Yako u organizar un torneo',
+          tags: ['Sitio'],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['tipo', 'organizacion', 'nombre', 'whatsapp'],
+            properties: {
+              tipo: { type: 'string', enum: ['academia', 'torneo'] },
+              organizacion: { type: 'string', minLength: 2, maxLength: 80 },
+              nombre: { type: 'string', minLength: 2, maxLength: 80 },
+              whatsapp: { type: 'string' },
+              cantidad: { type: 'integer', minimum: 1, maximum: 9999 },
+            },
+          }),
+          responses: {
+            '202': { description: 'Recibida' },
+            '400': { description: 'Falta un dato o el número no es válido' },
+            '429': { description: 'Demasiadas solicitudes en la última hora' },
+          },
+        },
+      },
       '/familia/torneos': {
         get: {
           summary:

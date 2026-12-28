@@ -24,3 +24,4 @@ export * from './comunidad';
 export * from './avisos';
 export * from './anuncios';
 export * from './whatsapp';
+export * from './sitio';

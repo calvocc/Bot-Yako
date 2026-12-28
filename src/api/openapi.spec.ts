@@ -165,6 +165,8 @@ describe('documentoOpenApi', () => {
       '/organizadores/{id}/torneos/{torneoId}/canjear-creditos',
       '/torneos/{id}/inscripciones/{iid}/pagos/{pagoId}/comprobante',
       '/torneos-publicos/{slug}',
+      '/sitio/plan',
+      '/sitio/solicitudes',
       '/familia/torneos',
       '/academias/{academiaId}/personal',
       '/academias/{academiaId}/personal/{personalId}',

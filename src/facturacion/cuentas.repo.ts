@@ -23,6 +23,13 @@ const POR_DEFECTO: ParametrosFacturacion = {
   instruccionesPago: null,
 };
 
+/** `env.schema.ts` ya lo validó al arrancar. */
+function delEntorno(clave: 'YAKO_PRECIO_POR_NINO' | 'YAKO_DIAS_PRUEBA'): number | undefined {
+  const valor = process.env[clave]?.trim();
+  return valor ? Number(valor) : undefined;
+}
+
+/** El precio y los días de prueba del `.env` mandan sobre los de la tabla. */
 export async function leerParametros(ejecutor: EjecutorDb): Promise<ParametrosFacturacion> {
   const [fila] = await ejecutor
     .select({
@@ -36,7 +43,13 @@ export async function leerParametros(ejecutor: EjecutorDb): Promise<ParametrosFa
     .where(eq(parametrosFacturacion.id, 1))
     .limit(1);
 
-  return fila ?? POR_DEFECTO;
+  const base = fila ?? POR_DEFECTO;
+
+  return {
+    ...base,
+    precioPorNino: delEntorno('YAKO_PRECIO_POR_NINO') ?? base.precioPorNino,
+    diasGracia: delEntorno('YAKO_DIAS_PRUEBA') ?? base.diasGracia,
+  };
 }
 
 /**
