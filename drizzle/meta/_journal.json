@@ -449,6 +449,13 @@
       "when": 1798475930083,
       "tag": "0063_acudiente_principal",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1798486757237,
+      "tag": "0064_invitado_secciones",
+      "breakpoints": true
     }
   ]
 }

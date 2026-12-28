@@ -11,6 +11,7 @@ import {
 import { tipoComunicadoEnum } from '../db/schema';
 import { AJUSTES_STAFF } from '../comunidad/avisos-staff';
 import { TOPE_MAXIMO, VALORES_YAKO } from '../insignias/valores';
+import { SECCIONES_INVITADO } from './invitado-secciones';
 import { PARENTESCOS_FAMILIAR } from './familiares-invitados.service';
 
 export interface OperacionOpenApi {
@@ -1365,6 +1366,12 @@ export function documentoOpenApi(): DocumentoOpenApi {
               equipoId: { type: 'string', format: 'uuid' },
               nombre: { type: 'string', minLength: 1, maxLength: 80 },
               dias: { type: 'integer', minimum: 1, maximum: 7 },
+              secciones: {
+                type: 'array',
+                minItems: 1,
+                items: { type: 'string', enum: [...SECCIONES_INVITADO] },
+                description: 'Qué ve del equipo. Sin esto, todo.',
+              },
             },
           }),
           responses: { '201': { description: 'Enlace de invitado creado' } },

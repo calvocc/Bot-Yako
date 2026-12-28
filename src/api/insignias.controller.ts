@@ -90,7 +90,7 @@ export class InsigniasController {
 
   @Get('equipos/:equipoId/niveles')
   async equipo(@Sesion() sesion: SesionActiva, @Param('equipoId', uuid) equipoId: string) {
-    await this.acceso.exigirEquipoSesion(sesion, equipoId, 'viewer');
+    await this.acceso.exigirEquipoSesion(sesion, equipoId, 'viewer', { seccion: 'cifras' });
 
     return this.insignias.nivelesParaStaff(equipoId);
   }

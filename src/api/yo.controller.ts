@@ -12,7 +12,13 @@ import type { Response } from 'express';
 import { eq, inArray } from 'drizzle-orm';
 import { TypedConfigService } from '../config/config.service';
 import { DbService } from '../db/db.service';
-import { cuentasAcademia, invitadosAcceso, usuarios } from '../db/schema';
+import {
+  academias as tablaAcademias,
+  cuentasAcademia,
+  equipos,
+  invitadosAcceso,
+  usuarios,
+} from '../db/schema';
 import { AuthService } from '../auth/auth.service';
 import { AliadosService } from '../torneos/aliados.service';
 import { AccesoService } from './acceso.service';
@@ -37,19 +43,31 @@ export class YoController {
   async yo(@Sesion() sesion: SesionActiva) {
     if (sesion.invitadoId && sesion.equipoInvitadoId) {
       const [invitado] = await this.db.db
-        .select({ id: invitadosAcceso.id, nombre: invitadosAcceso.nombre })
+        .select({
+          id: invitadosAcceso.id,
+          nombre: invitadosAcceso.nombre,
+          equipoNombre: equipos.nombre,
+          academiaNombre: tablaAcademias.nombre,
+        })
         .from(invitadosAcceso)
+        .innerJoin(equipos, eq(equipos.id, invitadosAcceso.equipoId))
+        .innerJoin(tablaAcademias, eq(tablaAcademias.id, invitadosAcceso.academiaId))
         .where(eq(invitadosAcceso.id, sesion.invitadoId))
         .limit(1);
 
       if (!invitado) throw new UnauthorizedException('El acceso de invitado ya no existe');
 
       return {
-        usuario: invitado,
+        usuario: { id: invitado.id, nombre: invitado.nombre },
         cara: sesion.cara,
         carasDisponibles: [],
         venceEn: sesion.venceEn.toISOString(),
         equipoInvitadoId: sesion.equipoInvitadoId,
+        invitado: {
+          equipoNombre: invitado.equipoNombre,
+          academiaNombre: invitado.academiaNombre,
+          secciones: sesion.seccionesInvitado ?? [],
+        },
         academias: [],
         organizadores: [],
       };

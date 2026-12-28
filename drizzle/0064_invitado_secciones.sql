@@ -1,0 +1,1 @@
+ALTER TABLE "invitados_acceso" ADD COLUMN "secciones" text[] DEFAULT '{plantilla,partidos,cifras,alertas,entrenos}'::text[] NOT NULL;

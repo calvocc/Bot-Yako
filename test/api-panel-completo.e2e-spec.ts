@@ -18,10 +18,12 @@ import {
   cuentasCobro,
   entrenamientoPresentes,
   entrenamientos,
+  eventos,
   facturas,
   facturasDetalle,
   pagosCobro,
   pagosYako,
+  partidos,
   personas,
   usuarios,
 } from '../src/db/schema';
@@ -642,6 +644,159 @@ describe('API del panel completa (e2e)', () => {
         tokenAdmin,
       ).expect(204);
       await get(`/equipos/${sub11}/asistencia`, tokenInvitado).expect(401);
+    });
+
+    it('solo entra a las partes del equipo que eligió la academia, y sin «cifras» no recibe notas', async () => {
+      const [cerrado] = await db.db
+        .insert(partidos)
+        .values({
+          equipoId: sub11,
+          rival: 'Deportivo Norte',
+          fecha: hoyLocal(),
+          estado: 'cerrado',
+          marcadorPropio: 1,
+          cantidadTiempos: 2,
+          minutosPorTiempo: 25,
+          creadoPor: adminId,
+        })
+        .returning({ id: partidos.id });
+      await db.db.insert(eventos).values({
+        partidoId: cerrado.id,
+        tipo: 'gol',
+        equipoOrigen: 'propio',
+        jugadorId: juanJugador,
+        tiempo: 1,
+        minutoCalculado: 8,
+        origen: 'post_partido',
+        reportadoPor: adminId,
+      });
+
+      const abrir = async (secciones?: string[]) => {
+        const creado = await enviar('post', `/academias/${academiaId}/invitados`, tokenAdmin, {
+          equipoId: sub11,
+          nombre: 'Carlos\u200b Mejía',
+          dias: 3,
+          ...(secciones ? { secciones } : {}),
+        }).expect(201);
+        const { token, invitado } = creado.body as {
+          token: string;
+          invitado: { id: string; nombre: string; secciones: string[] };
+        };
+        const canje = await request(servidor())
+          .post('/api/v1/auth/invitado')
+          .send({ token })
+          .expect(200);
+        return { invitado, token: (canje.body as { token: string }).token };
+      };
+      const jugadoresDe = async (token: string) =>
+        (
+          (await get(`/equipos/${sub11}/jugadores`, token).expect(200)).body as {
+            jugadores: { nombre: string; goles: number; promedio: number | null }[];
+          }
+        ).jugadores;
+      const fichaDe = async (token: string) =>
+        (
+          (await get(`/equipos/${sub11}/partidos/${cerrado.id}`, token).expect(200)).body as {
+            ficha: { goles: { texto: string }[]; figura: unknown; plantel: unknown[] };
+          }
+        ).ficha;
+
+      const parcial = await abrir(['partidos', 'plantilla']);
+      expect(parcial.invitado).toMatchObject({
+        nombre: 'Carlos Mejía',
+        secciones: ['plantilla', 'partidos'],
+      });
+      expect((await get('/yo', parcial.token).expect(200)).body).toMatchObject({
+        invitado: {
+          equipoNombre: 'Sub-11',
+          academiaNombre: 'Academia API Completa',
+          secciones: ['plantilla', 'partidos'],
+        },
+      });
+      expect(await jugadoresDe(parcial.token)).toEqual([
+        expect.objectContaining({ nombre: 'Juan Morales', goles: 0, promedio: null }),
+      ]);
+      const recortada = await fichaDe(parcial.token);
+      expect(recortada.goles).toHaveLength(1);
+      expect(recortada).toMatchObject({ figura: null, plantel: [] });
+      for (const ruta of [
+        'estadisticas',
+        'alertas',
+        'asistencia',
+        'entrenamientos',
+        'niveles',
+        `partidos/${cerrado.id}/pdf`,
+      ]) {
+        await get(`/equipos/${sub11}/${ruta}`, parcial.token).expect(403);
+      }
+
+      // Sin «plantilla» no hay lista de niños ni sus fotos.
+      const soloPartidos = await abrir(['partidos']);
+      await get(`/equipos/${sub11}/partidos`, soloPartidos.token).expect(200);
+      await get(`/equipos/${sub11}/jugadores`, soloPartidos.token).expect(403);
+
+      // El PDF es la ficha con notas: con «cifras» pero sin «partidos» tampoco sale.
+      const soloCifras = await abrir(['cifras']);
+      await get(`/equipos/${sub11}/estadisticas`, soloCifras.token).expect(200);
+      await get(`/equipos/${sub11}/partidos/${cerrado.id}/pdf`, soloCifras.token).expect(403);
+      const conPdf = await abrir(['partidos', 'cifras']);
+      await get(`/equipos/${sub11}/partidos/${cerrado.id}/pdf`, conPdf.token).expect(200);
+
+      // Sin elegir nada (el bot y los enlaces de antes) se ve todo, como siempre.
+      const completo = await abrir();
+      expect(completo.invitado.secciones).toHaveLength(5);
+      expect((await jugadoresDe(completo.token))[0].promedio).not.toBeNull();
+      expect((await fichaDe(completo.token)).plantel.length).toBeGreaterThan(0);
+
+      await enviar('post', `/academias/${academiaId}/invitados`, tokenAdmin, {
+        equipoId: sub11,
+        nombre: 'Nadie',
+        dias: 3,
+        secciones: [],
+      }).expect(400);
+      await enviar('post', `/academias/${academiaId}/invitados`, tokenAdmin, {
+        equipoId: sub11,
+        nombre: 'Nadie',
+        dias: 3,
+        secciones: ['cobros'],
+      }).expect(400);
+
+      await db.db.delete(partidos).where(eq(partidos.id, cerrado.id));
+    });
+
+    it('quien tiene equipos asignados solo ve y quita los enlaces de esos equipos', async () => {
+      const ruta = `/academias/${academiaId}/invitados`;
+      const crear = async (equipoId: string, token: string) =>
+        (
+          (await enviar('post', ruta, token, { equipoId, nombre: 'Veedor', dias: 1 }).expect(201))
+            .body as { invitado: { id: string } }
+        ).invitado.id;
+      const listar = async (token: string) =>
+        (
+          (await get(ruta, token).expect(200)).body as {
+            invitados: { id: string; equipoId: string }[];
+          }
+        ).invitados;
+
+      // El entrenador solo tiene la Sub-11.
+      const ajeno = await crear(sub13, tokenAdmin);
+      const propio = await crear(sub11, tokenEntrenador);
+      await enviar('post', ruta, tokenEntrenador, {
+        equipoId: sub13,
+        nombre: 'Veedor',
+        dias: 1,
+      }).expect(403);
+
+      const suyos = await listar(tokenEntrenador);
+      expect(suyos.map((i) => i.id)).toContain(propio);
+      expect(suyos.every((i) => i.equipoId === sub11)).toBe(true);
+      expect((await listar(tokenAdmin)).map((i) => i.id)).toEqual(
+        expect.arrayContaining([ajeno, propio]),
+      );
+
+      await enviar('delete', `${ruta}/${ajeno}`, tokenEntrenador).expect(404);
+      await enviar('delete', `${ruta}/${propio}`, tokenEntrenador).expect(204);
+      await enviar('delete', `${ruta}/${ajeno}`, tokenAdmin).expect(204);
     });
   });
 
