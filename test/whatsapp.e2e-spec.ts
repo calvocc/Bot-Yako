@@ -12,6 +12,7 @@ import { AvisosService } from '../src/api/avisos.service';
 import { AvisosStaffService } from '../src/api/avisos-staff.service';
 import { ApiModule } from '../src/api/api.module';
 import { AuthService } from '../src/auth/auth.service';
+import { diaEscrito } from '../src/api/comunicados-tipos';
 import { SesionesService } from '../src/api/sesiones.service';
 import { HEADER_AUTH_SECRETO } from '../src/auth/codigo-ingreso';
 import { ChannelRegistry } from '../src/channels/channel.registry';
@@ -32,6 +33,7 @@ import { RedisModule } from '../src/core/redis/redis.module';
 import { DbModule } from '../src/db/db.module';
 import { DbService } from '../src/db/db.service';
 import { EquiposService } from '../src/equipos/equipos.service';
+import { EventosService } from '../src/eventos/eventos.service';
 import { ProveedorIaFalso } from '../src/ia/adaptadores/falso.adaptador';
 import { ProveedorIa } from '../src/ia/proveedor-ia';
 import { IdentidadModule } from '../src/identidad/identidad.module';
@@ -1121,7 +1123,7 @@ describe('WhatsApp para las familias (e2e)', () => {
     /** Ana conectada con estos niños; `acepta` como si hubiera tocado el botón. */
     const conectada = async (
       ninos: string[],
-      { acepta = true, horas = 48, celular = ANA } = {},
+      { acepta = true, horas = 72, celular = ANA } = {},
     ): Promise<Quien & { usuarioId: string }> => {
       for (const nino of ninos) await anotar(nino, 'Ana Ríos', celular);
       const q = persona(celular);
@@ -1150,6 +1152,8 @@ describe('WhatsApp para las familias (e2e)', () => {
         valor,
         venceEn: vence,
       });
+    const MANANA = sumarDias(hoyLocal(), 1);
+    const CANCELADO = { tipo: 'cancelado', datos: { fecha: MANANA, motivo: 'por lluvia' } };
     const mandar = (ahora = mediodia) => avisos.enviarPendientes(ahora);
     const envios = async () =>
       (await db.db.execute(
@@ -1157,6 +1161,7 @@ describe('WhatsApp para las familias (e2e)', () => {
       )) as unknown as { estado: string; forma: string; gastado_en: string; mensaje_id: string }[];
     const plantillas = () => enviados.flatMap((e) => e.template ?? []);
     const datos = (n = 0) => plantillas()[n].components[0].parameters.map((p) => p.text as string);
+    const boton = (n = 0) => plantillas()[n].components[1];
     const verMas = (q: Quien, n = 0) =>
       recibir(
         cuerpoDe(q, {
@@ -1388,8 +1393,7 @@ describe('WhatsApp para las familias (e2e)', () => {
       const q = await conectada([liam], { horas: 1 });
       const publicar = async () => {
         const r = await api('post', `/academias/${academiaId}/comunicados`, tokenAdmin, {
-          titulo: 'Entreno',
-          cuerpo: 'A las 8',
+          ...CANCELADO,
           alcance: 'academia',
         }).expect(201);
         return (r.body as { whatsapp: { sinSaldo: number } }).whatsapp;
@@ -1398,7 +1402,7 @@ describe('WhatsApp para las familias (e2e)', () => {
       expect((await saldo()).usados).toBe(0);
       await db.db.execute(sql`delete from whatsapp_envios where academia_id = ${academiaId}`);
 
-      await escribioHace(q.usuarioId, 48);
+      await escribioHace(q.usuarioId, 72);
       porNino = 1;
       const { total } = await saldo();
       await db.db.execute(sql`
@@ -1440,8 +1444,7 @@ describe('WhatsApp para las familias (e2e)', () => {
 
       // Dos a la vez por el último: solo sale uno.
       const publicado = await api('post', `/academias/${academiaId}/comunicados`, tokenAdmin, {
-        titulo: 'Entreno',
-        cuerpo: 'A las 8.\nEn la cancha',
+        ...CANCELADO,
         alcance: 'academia',
       }).expect(201);
       expect(publicado.body).toMatchObject({
@@ -1450,7 +1453,8 @@ describe('WhatsApp para las familias (e2e)', () => {
       });
       await mandar();
       expect(plantillas()).toHaveLength(1);
-      expect(datos()).toEqual(['WA Semillas', 'Entreno', 'A las 8. En la cancha']);
+      expect(datos()[0]).toMatch(/^(Liam|Sara) en WA Semillas$/);
+      expect(datos().slice(1)).toEqual([diaEscrito(MANANA), 'por lluvia']);
       expect(await saldo()).toMatchObject({ usados: total, quedan: 0 });
       expect(telegram.enviados.every((e) => e.destino.chatId === chat)).toBe(true);
 
@@ -1471,36 +1475,104 @@ describe('WhatsApp para las familias (e2e)', () => {
       ).toHaveLength(1);
     });
 
-    it('un comunicado le llega una vez a quien tiene dos hijos, y lo abre completo', async () => {
+    it('un comunicado le llega una vez a quien tiene dos hijos, y nombra a los suyos', async () => {
       const q = await conectada([liam, sara]);
-      const cuerpo = `Nos vemos a las 8. ${'Traer hidratación. '.repeat(30)}Fin.`;
       const antes = await api(
         'get',
         `/academias/${academiaId}/comunicados/alcance?alcance=academia`,
         tokenAdmin,
       ).expect(200);
       expect(antes.body).toMatchObject({ personas: 1, whatsapp: { cobrados: 1, sinSaldo: 0 } });
-      await api('post', `/academias/${academiaId}/comunicados`, tokenAdmin, {
-        titulo: 'Entreno del sábado',
-        cuerpo,
-        alcance: 'academia',
-      }).expect(201);
+      const publicar = () =>
+        api('post', `/academias/${academiaId}/comunicados`, tokenAdmin, {
+          ...CANCELADO,
+          alcance: 'academia',
+        }).expect(201);
+      await publicar();
       await mandar();
       expect(enviados).toHaveLength(1);
-      expect(datos()[2].length).toBeLessThanOrEqual(300);
-      expect(datos()[2]).toMatch(/…$/);
-      await verMas(q);
-      expect(dicho()).toContain('Fin.');
+      expect(plantillas()[0].name).toBe('comunicado_cancelado');
+      expect(datos()[0]).toBe('Liam y Sara en WA Semillas');
+      // El botón siempre abre la misma página: Meta ya la tiene.
+      expect(boton()).toBeUndefined();
+
+      // Si escribió hace poco, lo mismo sin gastar y con su botón.
+      await escribioHace(q.usuarioId, 1);
+      enviados = [];
+      await publicar();
+      await mandar();
+      expect(plantillas()).toHaveLength(0);
+      expect(dicho()).toContain('El entrenamiento de Liam y Sara en WA Semillas del');
+      expect(JSON.stringify(enviados)).toContain('https://yako.futbol/familia/mensajes');
 
       // Por Telegram, también una sola vez.
       const chat = await conectarTelegram(q.usuarioId);
       await avisos.responder(q.usuarioId, false);
-      await api('post', `/academias/${academiaId}/comunicados`, tokenAdmin, {
-        titulo: 'Otro',
-        cuerpo: 'Hola',
-        alcance: 'academia',
-      }).expect(201);
+      await publicar();
       expect(telegram.enviados.map((e) => e.destino.chatId)).toEqual([chat]);
+      const lista = await api('get', `/academias/${academiaId}/comunicados`, tokenAdmin);
+      expect((lista.body as { comunicados: object[] }).comunicados[0]).toMatchObject({
+        tipo: 'cancelado',
+        titulo: 'Entrenamiento cancelado',
+        notificados: 1,
+      });
+    });
+
+    it('una citación sale con los datos del partido, y solo del equipo que lo juega', async () => {
+      await conectada([liam]);
+      const partidos = app.get(PartidosService);
+      const crear = (fecha: string, rival: string) =>
+        partidos.crear({
+          equipoId,
+          rival,
+          fecha,
+          formato: { cantidadTiempos: 2, minutosPorTiempo: 25 },
+          creadoPor: adminId,
+        });
+      const { id } = await crear(MANANA, 'Tigres');
+      const jugado = await crear(hoyLocal(), 'Halcones');
+      await partidos.cerrar(jugado.id, adminId, { propio: 1, rival: 0 });
+
+      const opciones = await api(
+        'get',
+        `/academias/${academiaId}/comunicados/opciones`,
+        tokenAdmin,
+      ).expect(200);
+      expect(opciones.body).toMatchObject({
+        partidos: [{ id, equipoId, rival: 'Tigres', fecha: MANANA, hora: null, lugar: null }],
+        torneos: [],
+        listas: { uniformes: ['de local', 'de visitante', 'de entrenamiento'] },
+      });
+
+      const citar = (partidoId: string, destino: object) =>
+        api('post', `/academias/${academiaId}/comunicados`, tokenAdmin, {
+          tipo: 'citacion',
+          datos: {
+            partidoId,
+            hora: '09:00',
+            llegada: '08:15',
+            lugar: 'Sede Norte',
+            uniforme: 'de local',
+          },
+          ...destino,
+        });
+      await citar(jugado.id, { alcance: 'equipo', equipoId }).expect(400);
+      await citar(id, { alcance: 'academia' }).expect(400);
+      await citar(id, { alcance: 'equipo', equipoId }).expect(201);
+      await api('post', `/academias/${academiaId}/comunicados`, tokenAdmin, {
+        titulo: 'Matrículas abiertas',
+        cuerpo: 'Con descuento',
+        alcance: 'academia',
+      }).expect(400);
+
+      await mandar();
+      const citacion = plantillas().find((p) => p.name === 'comunicado_citacion');
+      expect(citacion?.components[0].parameters.map((p) => p.text)).toEqual([
+        'Liam',
+        `WA Semillas vs. Tigres, ${diaEscrito(MANANA)}, a las 9:00 a. m., en Sede Norte`,
+        'a las 8:15 a. m.',
+        'de local',
+      ]);
     });
 
     it('el botón de un aviso no le sirve a otra persona', async () => {
@@ -1536,23 +1608,43 @@ describe('WhatsApp para las familias (e2e)', () => {
         await mandar();
       };
       await cerrar(3);
-      expect(plantillas().map((p) => p.name)).toEqual(['partido_terminado']);
-      expect(datos()[0]).toBe('WA Semillas 3–1 Tigres');
-      expect(datos()[1]).toContain('Liam');
-      expect(datos()[1]).not.toContain('Sara');
+      // No jugó: solo el resultado.
+      expect(plantillas().map((p) => p.name)).toEqual(['partido_resultado']);
+      expect(datos()).toEqual(['Liam', 'WA Semillas 3–1 Tigres']);
+      expect(boton()).toMatchObject({
+        sub_type: 'url',
+        parameters: [{ type: 'text', text: `${liam}/partidos/${id}` }],
+      });
 
       // Reabrir y cerrar igual no avisa; con otro marcador, sí.
       await partidos.reabrir(id);
       await cerrar(3);
       expect(plantillas()).toHaveLength(1);
       await partidos.reabrir(id);
+      const [ficha] = (await db.db.execute(sql`
+        select id from jugadores where persona_id = ${liam} and equipo_id = ${equipoId}`)) as unknown as {
+        id: string;
+      }[];
+      await app.get(EventosService).registrar({
+        partidoId: id,
+        tipo: 'gol',
+        equipoOrigen: 'propio',
+        jugadorId: ficha.id,
+        reportadoPor: adminId,
+        forzar: true,
+      });
       await cerrar(4);
-      expect(plantillas()).toHaveLength(2);
-      expect(datos(1)[0]).toBe('WA Semillas 4–1 Tigres (corregido)');
+      expect(plantillas().map((p) => p.name)).toEqual(['partido_resultado', 'partido_nota']);
+      const [ninos, marcador, quien, nota, promedio] = datos(1);
+      expect([ninos, marcador, quien]).toEqual([
+        'Liam',
+        'WA Semillas 4–1 Tigres (corregido)',
+        'Liam',
+      ]);
+      expect(nota).toMatch(/^\d{1,2},\d$/);
+      expect(promedio).toBe(nota);
       // Los entrenadores sí reciben el suyo por Telegram; la familia, no por los dos.
       expect(telegram.enviados.filter((e) => e.destino.chatId === chat)).toHaveLength(0);
-      await verMas(q, 1);
-      expect(dicho()).toContain('Tigres');
       espia.mockRestore();
     });
 

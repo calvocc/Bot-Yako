@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
-import { and, desc, eq, inArray, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, notInArray, or } from 'drizzle-orm';
 import {
   type AvisoArmado,
   AvisosWhatsappService,
@@ -8,7 +8,8 @@ import {
   BolsaWhatsappService,
   type SaldoWhatsapp,
 } from '../channels/whatsapp/bolsa-whatsapp.service';
-import { dato, MAX_PRIMERAS_LINEAS } from '../channels/whatsapp/plantillas';
+import { dato, PLANTILLAS, textoDePlantilla } from '../channels/whatsapp/plantillas';
+import { enumerar } from '../comunidad/avisos-texto';
 import { DbService } from '../db/db.service';
 import {
   academias,
@@ -17,12 +18,30 @@ import {
   comunicados,
   equipos,
   jugadores,
+  partidos,
   sedes,
+  torneoCategorias,
+  torneoInscripciones,
+  torneoPartidos,
+  torneos,
+  torneoSedesCanchas,
   usuarios,
   usuariosJugadores,
 } from '../db/schema';
 import { NotificadorService } from '../facturacion/notificador.service';
 import { condicionJugadorVisible } from '../jugadores/visibilidad';
+import { hoyLocal } from '../partidos/fechas';
+import {
+  cuerpoGeneral,
+  type DatosComunicado,
+  diaEscrito,
+  type EntradaComunicado,
+  leerDatos,
+  LISTAS_COMUNICADOS,
+  parametrosDe,
+  type TipoComunicado,
+  tituloDe,
+} from './comunicados-tipos';
 
 export type AlcanceComunicado = 'academia' | 'sede' | 'categoria' | 'equipo';
 
@@ -30,12 +49,20 @@ export interface ComunicadoPanel {
   id: string;
   academiaId: string;
   academiaNombre?: string;
+  /** `null` en los que se escribían a mano. */
+  tipo: TipoComunicado | null;
   titulo: string;
   cuerpo: string;
   alcance: AlcanceComunicado;
   destino: { id: string; nombre: string } | null;
   creadoPor: string | null;
   creadoEn: string;
+}
+
+/** Lo que ve quien los envía. */
+export interface ComunicadoEnviado extends ComunicadoPanel {
+  /** A cuántos acudientes les llegó; `null` si no se contó. */
+  notificados: number | null;
 }
 
 export interface DestinoComunicado {
@@ -46,8 +73,8 @@ export interface DestinoComunicado {
 }
 
 export interface CrearComunicadoEntrada extends DestinoComunicado {
-  titulo: string;
-  cuerpo: string;
+  tipo: TipoComunicado;
+  datos: Record<string, unknown>;
 }
 
 /** A cuántos les llega un comunicado, y qué gasta de la bolsa de WhatsApp. */
@@ -61,6 +88,17 @@ export interface AlcanceEnvio {
     sinSaldo: number;
     saldo: SaldoWhatsapp;
   } | null;
+}
+
+const MAX_OPCIONES = 60;
+const FUERA_DEL_TORNEO = ['no_participa', 'retirada', 'descalificada'] as const;
+
+interface HijoEnEquipo {
+  nombre: string;
+  academiaId: string;
+  equipoId: string;
+  sedeId: string | null;
+  categoriaId: string | null;
 }
 
 /**
@@ -108,17 +146,123 @@ export class ComunicadosService {
     };
   }
 
+  /** Lo que se escoge al armar uno. `equipoIds` en `null`: todos los de la academia. */
+  async opciones(academiaId: string, equipoIds: readonly string[] | null, hoy = hoyLocal()) {
+    const suyos = and(
+      eq(equipos.academiaId, academiaId),
+      equipoIds === null ? undefined : inArray(equipos.id, [...equipoIds]),
+    );
+    const [susSedes, proximos, inscritos] = await Promise.all([
+      this.db.db
+        .select({ id: sedes.id, nombre: sedes.nombre })
+        .from(sedes)
+        .where(eq(sedes.academiaId, academiaId))
+        .orderBy(asc(sedes.nombre)),
+      this.db.db
+        .select({
+          id: partidos.id,
+          equipoId: equipos.id,
+          equipo: equipos.nombre,
+          rival: partidos.rival,
+          fecha: partidos.fecha,
+          hora: torneoPartidos.hora,
+          sede: torneoSedesCanchas.sede,
+          cancha: torneoSedesCanchas.cancha,
+        })
+        .from(partidos)
+        .innerJoin(equipos, eq(equipos.id, partidos.equipoId))
+        .leftJoin(torneoPartidos, eq(torneoPartidos.id, partidos.torneoPartidoId))
+        .leftJoin(torneoSedesCanchas, eq(torneoSedesCanchas.id, torneoPartidos.canchaId))
+        .where(and(suyos, eq(partidos.estado, 'pendiente'), gte(partidos.fecha, hoy)))
+        .orderBy(asc(partidos.fecha), asc(equipos.nombre))
+        .limit(MAX_OPCIONES),
+      this.db.db
+        .select({
+          id: torneoInscripciones.id,
+          torneoId: torneos.id,
+          equipoId: equipos.id,
+          equipo: equipos.nombre,
+          nombre: torneos.nombre,
+          categoria: torneoCategorias.nombre,
+          desde: torneos.fechaInicio,
+          hasta: torneos.fechaFin,
+        })
+        .from(torneoInscripciones)
+        .innerJoin(torneoCategorias, eq(torneoCategorias.id, torneoInscripciones.categoriaId))
+        .innerJoin(torneos, eq(torneos.id, torneoCategorias.torneoId))
+        .innerJoin(equipos, eq(equipos.id, torneoInscripciones.equipoId))
+        .where(
+          and(
+            suyos,
+            notInArray(torneoInscripciones.estado, [...FUERA_DEL_TORNEO]),
+            inArray(torneos.estado, ['inscripcion', 'en_curso']),
+            or(isNull(torneos.fechaFin), gte(torneos.fechaFin, hoy)),
+          ),
+        )
+        .orderBy(asc(torneos.fechaInicio), asc(equipos.nombre))
+        .limit(MAX_OPCIONES),
+    ]);
+    const canchas =
+      inscritos.length > 0
+        ? await this.db.db
+            .selectDistinct({
+              torneoId: torneoSedesCanchas.torneoId,
+              sede: torneoSedesCanchas.sede,
+            })
+            .from(torneoSedesCanchas)
+            .where(
+              inArray(
+                torneoSedesCanchas.torneoId,
+                inscritos.map((t) => t.torneoId),
+              ),
+            )
+        : [];
+
+    return {
+      listas: LISTAS_COMUNICADOS,
+      sedes: susSedes,
+      partidos: proximos.map(({ sede, cancha, hora, ...p }) => ({
+        ...p,
+        hora: hora?.slice(0, 5) ?? null,
+        lugar: sede ? lugarDe(sede, cancha) : null,
+      })),
+      torneos: inscritos.map(({ torneoId, ...t }) => {
+        const lugares = canchas.filter((c) => c.torneoId === torneoId);
+
+        // El valor del torneo es por equipo: lo que paga cada niño lo pone la academia.
+        return { ...t, lugar: lugares.length === 1 ? lugares[0].sede : null };
+      }),
+    };
+  }
+
   /** Lo que dice cada comunicado al salir por WhatsApp, si esa persona aún lo puede ver. */
   async armarWhatsapp(usuarioId: string, ids: readonly string[]): Promise<AvisoArmado[]> {
-    return (await this.listarParaFamilia(usuarioId, ids.length, ids)).map((c) => {
-      const academia = c.academiaNombre ?? 'Yako';
+    const hijos = await this.hijosEnEquipos(usuarioId);
+    const filas = await this.paraHijos(hijos, ids.length, ids);
 
-      return {
-        referencias: [c.id],
-        normal: { texto: `📣 ${academia} · *${c.titulo}*\n\n${c.cuerpo}` },
-        parametros: [dato(academia), dato(c.titulo), dato(c.cuerpo, MAX_PRIMERAS_LINEAS)],
-        telegram: textoDe(academia, c),
-      };
+    return filas.flatMap(({ comunicado: c, datos }): AvisoArmado[] => {
+      if (!datos) return [];
+      const academia = c.academiaNombre ?? 'Yako';
+      const ninos = [
+        ...new Set(hijos.filter((h) => leToca(c, h)).map((h) => h.nombre.trim().split(/\s+/)[0])),
+      ];
+      const plantilla = `comunicado_${datos.tipo}` as const;
+      const parametros = parametrosDe(datos, enumerar(ninos), academia).map((p) => dato(p));
+
+      return [
+        {
+          referencias: [c.id],
+          normal: {
+            texto: textoDePlantilla(plantilla, parametros),
+            botones: [
+              { id: 'aviso', texto: PLANTILLAS[plantilla].boton, url: PLANTILLAS[plantilla].url },
+            ],
+          },
+          plantilla,
+          parametros,
+          telegram: textoDe(academia, c),
+        },
+      ];
     });
   }
 
@@ -131,7 +275,7 @@ export class ComunicadosService {
     academiaId: string,
     equipoIds: readonly string[] | null = null,
     limite = 50,
-  ): Promise<ComunicadoPanel[]> {
+  ): Promise<ComunicadoEnviado[]> {
     let filtroAlcance = undefined;
 
     if (equipoIds !== null) {
@@ -172,6 +316,7 @@ export class ComunicadosService {
       .select({
         id: comunicados.id,
         academiaId: comunicados.academiaId,
+        tipo: comunicados.tipo,
         titulo: comunicados.titulo,
         cuerpo: comunicados.cuerpo,
         alcance: comunicados.alcance,
@@ -183,6 +328,7 @@ export class ComunicadosService {
         equipoNombre: equipos.nombre,
         creadoPor: usuarios.nombre,
         creadoEn: comunicados.creadoEn,
+        notificados: comunicados.notificados,
       })
       .from(comunicados)
       .leftJoin(sedes, eq(sedes.id, comunicados.sedeId))
@@ -193,7 +339,7 @@ export class ComunicadosService {
       .orderBy(desc(comunicados.creadoEn))
       .limit(limite);
 
-    return filas.map(mapearComunicado);
+    return filas.map((f) => ({ ...mapearComunicado(f), notificados: f.notificados }));
   }
 
   async crear(
@@ -205,19 +351,26 @@ export class ComunicadosService {
     notificados: number;
     whatsapp: AlcanceEnvio['whatsapp'];
   }> {
-    const titulo = entrada.titulo.trim();
-    const cuerpo = entrada.cuerpo.trim();
-
-    if (!titulo || !cuerpo) {
-      throw new BadRequestException('El título y el cuerpo del comunicado son obligatorios');
-    }
-
-    const destino = await this.validarDestino(academiaId, entrada);
+    const leido = leerDatos(entrada.tipo, entrada.datos, hoyLocal());
+    if ('error' in leido) throw new BadRequestException(leido.error);
+    const [destino, [academia]] = await Promise.all([
+      this.validarDestino(academiaId, entrada),
+      this.db.db
+        .select({ nombre: academias.nombre })
+        .from(academias)
+        .where(eq(academias.id, academiaId))
+        .limit(1),
+    ]);
+    const datos = await this.conPartido(leido.entrada, destino.equipoId, academia.nombre);
+    const titulo = tituloDe(datos);
+    const cuerpo = cuerpoGeneral(datos, academia.nombre);
 
     const [creado] = await this.db.db
       .insert(comunicados)
       .values({
         academiaId,
+        tipo: datos.tipo,
+        datos,
         titulo,
         cuerpo,
         alcance: entrada.alcance,
@@ -228,12 +381,6 @@ export class ComunicadosService {
       })
       .returning({ id: comunicados.id, creadoEn: comunicados.creadoEn });
 
-    const [academia] = await this.db.db
-      .select({ nombre: academias.nombre })
-      .from(academias)
-      .where(eq(academias.id, academiaId))
-      .limit(1);
-
     const personaIds = await this.personasAlcanzadas(academiaId, entrada.alcance, destino);
     let notificados = 0;
     let whatsapp: AlcanceEnvio['whatsapp'] = null;
@@ -243,9 +390,13 @@ export class ComunicadosService {
         ({ whatsapp } = await this.alcanceDe(academiaId, personaIds));
         notificados = await this.notificador.avisarFamilias(
           personaIds,
-          textoDe(academia?.nombre ?? 'Yako', { titulo, cuerpo }),
+          textoDe(academia.nombre, { titulo, cuerpo }),
           { tipo: 'comunicado', academiaId, referencia: creado.id },
         );
+        await this.db.db
+          .update(comunicados)
+          .set({ notificados })
+          .where(eq(comunicados.id, creado.id));
       } catch (error) {
         this.logger.warn(
           `El comunicado ${creado.id} se guardó pero falló el envío de avisos: ${error instanceof Error ? error.message : String(error)}`,
@@ -263,6 +414,7 @@ export class ComunicadosService {
       comunicado: {
         id: creado.id,
         academiaId,
+        tipo: datos.tipo,
         titulo,
         cuerpo,
         alcance: entrada.alcance,
@@ -276,26 +428,17 @@ export class ComunicadosService {
   }
 
   /** Comunicados relevantes para los hijos vinculados del padre/acudiente. */
-  async listarParaFamilia(
-    usuarioId: string,
-    limite = 50,
+  async listarParaFamilia(usuarioId: string, limite = 50): Promise<ComunicadoPanel[]> {
+    const filas = await this.paraHijos(await this.hijosEnEquipos(usuarioId), limite);
+
+    return filas.map((f) => f.comunicado);
+  }
+
+  private async paraHijos(
+    contextos: readonly HijoEnEquipo[],
+    limite: number,
     ids?: readonly string[],
-  ): Promise<ComunicadoPanel[]> {
-    const personaIds = await this.hijosDeUsuario(usuarioId);
-
-    if (personaIds.length === 0) return [];
-
-    const contextos = await this.db.db
-      .select({
-        academiaId: equipos.academiaId,
-        equipoId: equipos.id,
-        sedeId: equipos.sedeId,
-        categoriaId: equipos.categoriaId,
-      })
-      .from(jugadores)
-      .innerJoin(equipos, eq(equipos.id, jugadores.equipoId))
-      .where(and(inArray(jugadores.personaId, personaIds), condicionJugadorVisible()));
-
+  ): Promise<{ comunicado: ComunicadoPanel; datos: DatosComunicado | null }[]> {
     if (contextos.length === 0) return [];
 
     const academiaIds = [...new Set(contextos.map((c) => c.academiaId))];
@@ -328,6 +471,8 @@ export class ComunicadosService {
         id: comunicados.id,
         academiaId: comunicados.academiaId,
         academiaNombre: academias.nombre,
+        datos: comunicados.datos,
+        tipo: comunicados.tipo,
         titulo: comunicados.titulo,
         cuerpo: comunicados.cuerpo,
         alcance: comunicados.alcance,
@@ -350,7 +495,38 @@ export class ComunicadosService {
       .orderBy(desc(comunicados.creadoEn))
       .limit(limite);
 
-    return filas.map((f) => ({ ...mapearComunicado(f), academiaNombre: f.academiaNombre }));
+    return filas.map((f) => ({
+      comunicado: { ...mapearComunicado(f), academiaNombre: f.academiaNombre },
+      datos: f.datos,
+    }));
+  }
+
+  /** Los de un partido van a su equipo, y guardan cuál era. */
+  private async conPartido(
+    entrada: EntradaComunicado,
+    equipoId: string | null,
+    academia: string,
+  ): Promise<DatosComunicado> {
+    if (entrada.tipo !== 'citacion' && entrada.tipo !== 'aplazado') return entrada;
+    const [partido] = await this.db.db
+      .select({ equipoId: partidos.equipoId, rival: partidos.rival, fecha: partidos.fecha })
+      .from(partidos)
+      .where(
+        and(
+          eq(partidos.id, entrada.partidoId),
+          eq(partidos.estado, 'pendiente'),
+          gte(partidos.fecha, hoyLocal()),
+        ),
+      )
+      .limit(1);
+    if (!partido || partido.equipoId !== equipoId) {
+      throw new BadRequestException('Escoge un partido pendiente de ese equipo');
+    }
+
+    return {
+      ...entrada,
+      partido: `${academia} vs. ${partido.rival}, ${diaEscrito(partido.fecha)}`,
+    };
   }
 
   private async validarDestino(
@@ -434,6 +610,25 @@ export class ComunicadosService {
     return filas.map((f) => f.personaId).filter((id): id is string => Boolean(id));
   }
 
+  /** Sus hijos, una vez por cada equipo donde juegan. */
+  private async hijosEnEquipos(usuarioId: string): Promise<HijoEnEquipo[]> {
+    const personaIds = await this.hijosDeUsuario(usuarioId);
+    if (personaIds.length === 0) return [];
+
+    return this.db.db
+      .select({
+        nombre: jugadores.nombre,
+        academiaId: equipos.academiaId,
+        equipoId: equipos.id,
+        sedeId: equipos.sedeId,
+        categoriaId: equipos.categoriaId,
+      })
+      .from(jugadores)
+      .innerJoin(equipos, eq(equipos.id, jugadores.equipoId))
+      .where(and(inArray(jugadores.personaId, personaIds), condicionJugadorVisible()))
+      .orderBy(asc(jugadores.nombre));
+  }
+
   private async hijosDeUsuario(usuarioId: string): Promise<string[]> {
     const [porFicha, porAcudiente] = await Promise.all([
       this.db.db
@@ -456,12 +651,29 @@ export class ComunicadosService {
   }
 }
 
+function leToca(c: ComunicadoPanel, h: HijoEnEquipo): boolean {
+  switch (c.alcance) {
+    case 'academia':
+      return h.academiaId === c.academiaId;
+    case 'sede':
+      return h.sedeId === c.destino?.id;
+    case 'categoria':
+      return h.categoriaId === c.destino?.id;
+    case 'equipo':
+      return h.equipoId === c.destino?.id;
+  }
+}
+
+const lugarDe = (sede: string, cancha: string | null) =>
+  cancha && cancha !== sede ? `${sede}, ${cancha}` : sede;
+
 const textoDe = (academia: string, { titulo, cuerpo }: { titulo: string; cuerpo: string }) =>
   `📣 ${academia} · ${titulo}\n\n${cuerpo}`;
 
 function mapearComunicado(f: {
   id: string;
   academiaId: string;
+  tipo: TipoComunicado | null;
   titulo: string;
   cuerpo: string;
   alcance: AlcanceComunicado;
@@ -486,6 +698,7 @@ function mapearComunicado(f: {
   return {
     id: f.id,
     academiaId: f.academiaId,
+    tipo: f.tipo,
     titulo: f.titulo,
     cuerpo: f.cuerpo,
     alcance: f.alcance,

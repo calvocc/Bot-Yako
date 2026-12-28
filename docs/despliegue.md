@@ -249,9 +249,11 @@ Nada de esto va en el repositorio ni en un chat.
 
 **Avisos.** Con lo anterior solo se responde a quien escribe. Para que también salgan los avisos:
 
-1. Crear en Meta las cinco plantillas de `src/channels/whatsapp/plantillas.ts`, tal cual: idioma
-   español (`es`), categoría de utilidad y un botón de respuesta rápida. Si alguna no está aprobada,
-   Meta rechaza ese aviso y vuelve a Telegram.
+1. Crear en Meta las plantillas de `src/channels/whatsapp/plantillas.ts`, tal cual: idioma español
+   (`es`) y categoría de utilidad. Las que tienen `url` llevan un botón que abre esa dirección; las
+   demás, uno de respuesta rápida. Si alguna no está aprobada, Meta rechaza ese aviso y vuelve a
+   Telegram. La dirección queda guardada en Meta: si cambia el dominio del panel, hay que crearlas
+   de nuevo con otro nombre.
 2. Revisar cuántos mensajes cobrados puede mandar cada academia al mes: sus niños activos por
    `WHATSAPP_MENSAJES_POR_NINO` (50 si no se pone; el mismo para todas).
 3. Poner `WHATSAPP_AVISOS_ENABLED=true`. Solo le llegan a quien dijo que sí en el chat o en el panel.

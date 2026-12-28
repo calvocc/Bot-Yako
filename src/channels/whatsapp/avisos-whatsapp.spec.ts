@@ -1,6 +1,6 @@
 import { calcularSaldo, mesSiguiente, nivelDe } from './bolsa-whatsapp.service';
 import { esBaja, pideAvisos } from './consultas-texto';
-import { dato, MAX_PRIMERAS_LINEAS, PLANTILLAS } from './plantillas';
+import { type ClavePlantilla, dato, PLANTILLAS, textoDePlantilla } from './plantillas';
 import { mapearEstados } from './whatsapp.mapper';
 
 describe('la bolsa de mensajes', () => {
@@ -28,16 +28,28 @@ describe('las plantillas', () => {
     const palabras = p.cuerpo.replace(/\{\{\d\}\}/g, '').match(/[\p{L}\d]+/gu) ?? [];
     expect(palabras.length).toBeGreaterThanOrEqual(huecos.length * 3);
     expect(p.boton.length).toBeLessThanOrEqual(25);
-    expect(
-      p.cuerpo.length + 160 * huecos.length + (p.nombre === 'comunicado' ? 140 : 0),
-    ).toBeLessThanOrEqual(1024);
+    expect(p.cuerpo.length + 160 * huecos.length).toBeLessThanOrEqual(1024);
+    expect(p.nombre).toMatch(/^[a-z_]+$/);
+  });
+
+  it('se leen como se aprobaron, sin la frase del botón', () => {
+    const leer = (clave: ClavePlantilla) => textoDePlantilla(clave, PLANTILLAS[clave].ejemplo);
+    expect(leer('partido')).toBe(
+      'El partido del equipo de Tomás terminó: Semillas FC 3–1 Tigres. La nota de Tomás fue 7,8 de 10 y su promedio de la temporada es 7,4.',
+    );
+    expect(leer('partido_sin_nota')).toBe(
+      'El partido del equipo de Tomás terminó: Semillas FC 3–1 Tigres. Este es el resultado final.',
+    );
+    expect(leer('comunicado_cambio')).toBe(
+      'El entrenamiento de Tomás en Semillas FC cambió. Será el sábado 9 de enero a las 10:00 a. m., en Cancha El Tunal, por lluvia.',
+    );
   });
 
   it('un dato va en una sola línea, sin cortar palabras ni quedar vacío', () => {
     expect(dato(' Hola\n\n a    todos\t ')).toBe('Hola a todos');
     expect(dato('  \n')).toBe('-');
     expect(dato('Nos vemos el sábado', 14)).toBe('Nos vemos el…');
-    expect(dato('x'.repeat(900), MAX_PRIMERAS_LINEAS)).toHaveLength(MAX_PRIMERAS_LINEAS);
+    expect(dato('x'.repeat(900))).toHaveLength(160);
   });
 });
 

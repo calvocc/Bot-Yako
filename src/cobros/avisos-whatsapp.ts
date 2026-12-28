@@ -23,6 +23,7 @@ const sinComando = (texto: string): string =>
 const cuentaDe = (c: CuentaConEstado) => `${enFrase(c)} de ${nombreDePila(c.nombre)}`;
 
 function armado(
+  plantilla: 'cobro_nuevo' | 'cobro_recordatorio' | 'pago',
   partes: readonly { referencia: string; personaId: string; texto: string }[],
   boton: string,
   parametros: readonly string[],
@@ -36,6 +37,7 @@ function armado(
       texto: partes.map((p) => sinComando(p.texto)).join('\n\n'),
       botones: [{ id: `${ID_CONSULTA}pagos${personaId ? `:${personaId}` : ''}`, texto: boton }],
     },
+    plantilla,
     parametros: parametros.map((p) => dato(p)),
     telegram: partes.map((p) => p.texto).join('\n\n'),
     personaId,
@@ -56,6 +58,7 @@ export function armarCobrosNuevos(
     const [{ academia, venceEn }] = grupo;
 
     return armado(
+      'cobro_nuevo',
       grupo.map((c) => ({ referencia: c.id, personaId: c.personaId, texto: textoNuevo(c) })),
       'Cómo pagar',
       [
@@ -111,6 +114,7 @@ export function armarRecordatorios(
           : `${varias ? 'tienen' : 'tiene'} ${diasDeAtraso(primera.venceEn, hoy)} días de atraso`;
 
     return armado(
+      'cobro_recordatorio',
       grupo.map((c) => ({
         referencia: `${c.id}:${c.recordatorio}`,
         personaId: c.personaId,
@@ -144,6 +148,7 @@ export function armarPagos(
 ): AvisoArmado[] {
   return pagos.map(({ id, monto, cuenta }) =>
     armado(
+      'pago',
       [
         {
           referencia: id,
