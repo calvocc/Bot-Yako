@@ -33,6 +33,7 @@ import { ComunicadosService } from './comunicados.service';
 import {
   ActualizarEntrenamientoDto,
   AcudienteDto,
+  AgregarAcudienteDto,
   AsignarEquipoDto,
   BuscarEquiposQuery,
   CrearCategoriaDto,
@@ -58,7 +59,10 @@ import type { SesionActiva } from './sesiones.service';
 const uuid = new ParseUUIDPipe();
 
 /** Quien no tiene todos los equipos solo les escribe a los suyos. */
-function exigirDestino(acceso: AccesoAcademia, { alcance, equipoId }: DestinoComunicadoDto): void {
+export function exigirDestino(
+  acceso: AccesoAcademia,
+  { alcance, equipoId }: DestinoComunicadoDto,
+): void {
   if (acceso.todosLosEquipos) return;
   if (alcance !== 'equipo' || !equipoId || !acceso.equipoIds.includes(equipoId)) {
     throw new ForbiddenException('Solo puedes enviar comunicados a tus equipos asignados');
@@ -69,7 +73,7 @@ function exigirDestino(acceso: AccesoAcademia, { alcance, equipoId }: DestinoCom
  * El usuario de una sesión de staff de la academia. Una sesión de familia o de
  * invitado temporal no entra a rutas administrativas/generales de la academia.
  */
-function staff(sesion: SesionActiva): string {
+export function staff(sesion: SesionActiva): string {
   if (sesion.cara !== 'academia' || sesion.equipoInvitadoId) {
     throw new ForbiddenException('Entra con la cara de academia');
   }
@@ -478,7 +482,7 @@ export class AcademiaController {
     @Sesion() sesion: SesionActiva,
     @Param('academiaId', uuid) academiaId: string,
     @Param('personaId', uuid) personaId: string,
-    @Body() cuerpo: AcudienteDto,
+    @Body() cuerpo: AgregarAcudienteDto,
   ) {
     const usuarioId = staff(sesion);
     await this.acceso.exigirEscrituraNino(usuarioId, academiaId, personaId);
@@ -501,6 +505,26 @@ export class AcademiaController {
         { academiaId, personaId, acudienteId },
         cuerpo,
       ),
+    };
+  }
+
+  /** El que recibe lo que la academia envía solo al principal. */
+  @Post('academias/:academiaId/ninos/:personaId/acudientes/:acudienteId/principal')
+  @HttpCode(HttpStatus.OK)
+  async hacerPrincipal(
+    @Sesion() sesion: SesionActiva,
+    @Param('academiaId', uuid) academiaId: string,
+    @Param('personaId', uuid) personaId: string,
+    @Param('acudienteId', uuid) acudienteId: string,
+  ) {
+    await this.acceso.exigirEscrituraNino(staff(sesion), academiaId, personaId);
+
+    return {
+      acudientes: await this.acudientesService.hacerPrincipal({
+        academiaId,
+        personaId,
+        acudienteId,
+      }),
     };
   }
 

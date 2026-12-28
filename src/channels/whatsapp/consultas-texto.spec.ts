@@ -1,4 +1,11 @@
-import { consultaDeTexto, esCortesia, esSaludo, mencionados } from './consultas-texto';
+import {
+  consultaDeTexto,
+  esBaja,
+  esBajaAnuncios,
+  esCortesia,
+  esSaludo,
+  mencionados,
+} from './consultas-texto';
 
 describe('lo que se entiende sin la IA', () => {
   it.each([
@@ -13,6 +20,14 @@ describe('lo que se entiende sin la IA', () => {
     ['¿Cuántos goles lleva?', null],
   ])('%s → %s', (texto, esperado) => {
     expect(consultaDeTexto(texto)).toBe(esperado);
+  });
+
+  it('«no más anuncios» no es lo mismo que «no más avisos»', () => {
+    const anuncios = ['No más anuncios', 'no quiero más publicidad', 'quitar los anuncios'];
+    expect(anuncios.map((t) => [esBajaAnuncios(t), esBaja(t)])).toEqual(
+      anuncios.map(() => [true, false]),
+    );
+    expect(['No más avisos', 'parar', '¿qué anuncios hay?'].some(esBajaAnuncios)).toBe(false);
   });
 
   it('reconoce saludos y cortesías, pero no una pregunta que empieza con hola', () => {

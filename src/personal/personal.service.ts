@@ -30,6 +30,7 @@ import {
   type ResumenAdminMiembro,
   dejariaSinAdministradorActivo,
   normalizarPermisos,
+  permisosDeFicha,
   permisosPorRolHeredado,
   rolParaEquipoAsignado,
 } from './permisos';
@@ -357,7 +358,7 @@ export class PersonalService {
         estado: p.estado,
         rolBase: p.rolBase,
         todosLosEquipos: p.todosLosEquipos,
-        permisos: normalizarPermisos(Array.isArray(p.permisos) ? p.permisos : []),
+        permisos: permisosDeFicha(p),
         equipos: (asignacionesPorPersonal.get(p.id) ?? []).sort((a, b) =>
           a.nombre.localeCompare(b.nombre, 'es'),
         ),

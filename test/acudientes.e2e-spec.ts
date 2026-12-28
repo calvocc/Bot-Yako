@@ -391,6 +391,41 @@ describe('invitación a un acudiente (e2e)', () => {
     expect(canjes.map((c) => c.status).sort()).toEqual([200, 409]);
   });
 
+  it('hay un solo principal: el primero, o el que se escoja', async () => {
+    const principal = (lista: AcudientePanel[]) =>
+      lista.flatMap((a) => (a.principal ? [a.nombre] : []));
+    const uno = await agregar(tomas, 'Diana Herrera', '3102342281');
+    expect(principal(uno.acudientes)).toEqual(['Diana Herrera']);
+    const dos = await agregar(tomas, 'Carlos Pérez', '3158804412');
+    expect(principal(dos.acudientes)).toEqual(['Diana Herrera']);
+
+    const [diana, carlos] = dos.acudientes;
+    const hacer = async (id: string) =>
+      (
+        (await api('post', `${rutaDe(tomas)}/${id}/principal`, tokenAdmin).expect(200))
+          .body as Respuesta
+      ).acudientes;
+    expect(principal(await hacer(carlos.id))).toEqual(['Carlos Pérez']);
+    // Editarlo no se lo quita.
+    const editado = await api('patch', `${rutaDe(tomas)}/${carlos.id}`, tokenAdmin)
+      .send({ nombre: 'Carlos P.', celular: '3158804412' })
+      .expect(200);
+    expect(principal((editado.body as Respuesta).acudientes)).toEqual(['Carlos P.']);
+    await Promise.all([hacer(diana.id), hacer(carlos.id)]);
+
+    // Al quitarlo vuelve a ser el que queda, y uno nuevo puede entrar como principal.
+    await hacer(carlos.id);
+    await api('delete', `${rutaDe(tomas)}/${carlos.id}`, tokenAdmin).expect(204);
+    await hacer(diana.id);
+    const nuevo = await api('post', rutaDe(tomas), tokenAdmin)
+      .send({ nombre: 'Rosa', celular: '3158804413', principal: true })
+      .expect(201);
+    expect(principal((nuevo.body as Respuesta).acudientes)).toEqual(['Rosa']);
+
+    await api('post', `${rutaDe(tomas)}/${diana.id}/principal`, tokenEntrenador).expect(403);
+    await api('post', `${rutaDe(sara)}/${diana.id}/principal`, tokenAdmin).expect(404);
+  });
+
   it('solo quien administra la academia los maneja, y nunca los de otro niño', async () => {
     const { acudientes } = await agregar(tomas, 'Diana Herrera', '3102342281');
     const { id } = acudientes[0];

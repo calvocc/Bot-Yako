@@ -335,6 +335,7 @@ export const tipoAvisoStaffEnum = pgEnum('tipo_aviso_staff', [
   'solo_lectura',
   'pago',
   'whatsapp_mensajes',
+  'anuncios_paquete',
 ]);
 
 /** Lo que Yako avisa por WhatsApp; cada uno tiene su plantilla. */
@@ -344,6 +345,7 @@ export const tipoEnvioWhatsappEnum = pgEnum('tipo_envio_whatsapp', [
   'cobro_recordatorio',
   'pago',
   'comunicado',
+  'anuncio',
 ]);
 
 /** `sin_enviar`: ya no hacía falta, o le llegó por Telegram. */
@@ -354,6 +356,12 @@ export const estadoEnvioWhatsappEnum = pgEnum('estado_envio_whatsapp', [
   'leido',
   'fallido',
   'sin_enviar',
+]);
+
+export const estadoPaqueteAnunciosEnum = pgEnum('estado_paquete_anuncios', [
+  'pendiente',
+  'activo',
+  'cancelado',
 ]);
 
 export const formaEnvioWhatsappEnum = pgEnum('forma_envio_whatsapp', [

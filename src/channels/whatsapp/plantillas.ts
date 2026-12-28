@@ -8,7 +8,7 @@ const MAX_DATO = 160;
 
 /** Los comunicados tienen una por tipo, y el partido una para quien no jugó. */
 export type ClavePlantilla =
-  | Exclude<TipoEnvioWhatsapp, 'comunicado'>
+  | Exclude<TipoEnvioWhatsapp, 'comunicado' | 'anuncio'>
   | 'partido_sin_nota'
   | `comunicado_${(typeof tipoComunicadoEnum.enumValues)[number]}`;
 

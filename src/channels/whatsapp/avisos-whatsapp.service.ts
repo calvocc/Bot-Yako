@@ -1,6 +1,19 @@
 import { Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
-import { and, eq, inArray, isNull, lt, lte, notInArray, or, type SQL, sql } from 'drizzle-orm';
+import {
+  and,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  lte,
+  ne,
+  notInArray,
+  or,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
 import { cuandoEscribir, esDeNoche } from '../../comunidad/avisos-texto';
 import { DbService } from '../../db/db.service';
 import {
@@ -11,17 +24,27 @@ import {
 } from '../../db/schema';
 import { ChannelRegistry } from '../channel.registry';
 import type { RespuestaBot } from '../channel.types';
+import { type AnuncioParaEnviar, ID_SIN_ANUNCIOS, plantillaDeAnuncio } from './anuncio-plantilla';
 import { BolsaWhatsappService, VENTANA_MS } from './bolsa-whatsapp.service';
-import { esBaja } from './consultas-texto';
+import { esBaja, esBajaAnuncios } from './consultas-texto';
 import { type ClavePlantilla, PLANTILLAS, type TipoEnvioWhatsapp } from './plantillas';
-import { ErrorWhatsapp, noAlcanzoASalir, WhatsappAdapter } from './whatsapp.adapter';
+import {
+  type EnvioPlantilla,
+  ErrorWhatsapp,
+  noAlcanzoASalir,
+  WhatsappAdapter,
+} from './whatsapp.adapter';
 import type { EstadoWhatsApp, MensajeWhatsAppEntrante } from './whatsapp.mapper';
 
 /** El texto que se le muestra al pedir permiso (`textos.pedirAvisos`). Súbelo si cambia. */
 export const VERSION_PERMISO = 1;
+/** El de `textos.pedirAnuncios`. */
+export const VERSION_ANUNCIOS = 1;
 export const ID_VER_MAS = 'wa:mas:';
 
 const DIAS_ENVIOS = 90;
+/** Si el teléfono no aparece en este tiempo, el mensaje vuelve al saldo. */
+const DIAS_SIN_CONFIRMAR = 3;
 const MAX_INTENTOS = 3;
 /** Quien toma un envío lo reserva este rato; si se cae, lo retoma la próxima corrida. */
 const RESERVA_MS = 10 * 60_000;
@@ -31,10 +54,11 @@ const EN_PARALELO = 10;
 /** Un rato de espera junta en un mensaje lo de dos hermanos. */
 const ESPERA_MS = 3_000;
 /** Meta dice que las 24 horas ya habían pasado. */
+const LIMITE_PUBLICIDAD = 131049;
 const VENTANA_CERRADA = 131047;
 
 type Fila = typeof whatsappEnvios.$inferSelect;
-export type AjusteWhatsapp = 'partido' | 'cobros' | 'comunicados';
+export type AjusteWhatsapp = 'partido' | 'cobros' | 'comunicados' | 'anuncios';
 
 const AJUSTE: Record<TipoEnvioWhatsapp, AjusteWhatsapp> = {
   partido: 'partido',
@@ -42,6 +66,7 @@ const AJUSTE: Record<TipoEnvioWhatsapp, AjusteWhatsapp> = {
   cobro_recordatorio: 'cobros',
   pago: 'cobros',
   comunicado: 'comunicados',
+  anuncio: 'anuncios',
 };
 
 export interface NovedadWhatsapp {
@@ -57,13 +82,15 @@ export interface AvisoArmado {
   referencias: string[];
   /** Lo que se manda si escribió en las últimas 24 horas, y al tocar el botón. */
   normal: RespuestaBot;
-  plantilla: ClavePlantilla;
+  plantilla: ClavePlantilla | 'anuncio';
   /** El final de la dirección del botón, si cambia en cada mensaje. */
   enlace?: string;
   /** Los datos de la plantilla, ya limpios. */
   parametros: string[];
-  /** Lo que se manda si por WhatsApp no se puede. */
-  telegram: string | (() => Promise<unknown>);
+  /** Publicidad: siempre con plantilla y gasta de su propio saldo, ya apartado. */
+  anuncio?: AnuncioParaEnviar;
+  /** Lo que se manda si por WhatsApp no se puede; `null` = nada. */
+  telegram: string | (() => Promise<unknown>) | null;
   /** En los cobros, de qué niño, si es uno solo. */
   personaId?: string;
 }
@@ -84,6 +111,7 @@ interface Destino {
   partido: boolean;
   cobros: boolean;
   comunicados: boolean;
+  anuncios: boolean;
   ultimoMensajeEn: Date | null;
 }
 
@@ -140,8 +168,12 @@ export class AvisosWhatsappService implements OnModuleDestroy {
           set ultimo_mensaje_en = greatest(whatsapp_permisos.ultimo_mensaje_en, excluded.ultimo_mensaje_en)
         returning usuario_id`);
       const usuarioId = filas[0]?.usuario_id as string | undefined;
-      if (usuarioId && !m.seleccionId && esBaja(m.texto ?? '')) {
+      const texto = m.seleccionId ? '' : (m.texto ?? '');
+      if (usuarioId && esBaja(texto)) {
         await this.responder(usuarioId, false, m.recibidoEn);
+        await this.responderAnuncios(usuarioId, false, m.recibidoEn);
+      } else if (usuarioId && (m.seleccionId === ID_SIN_ANUNCIOS || esBajaAnuncios(texto))) {
+        await this.responderAnuncios(usuarioId, false, m.recibidoEn);
       }
 
       return usuarioId !== undefined;
@@ -177,6 +209,43 @@ export class AvisosWhatsappService implements OnModuleDestroy {
       });
   }
 
+  get anunciosActivos(): boolean {
+    return this.bolsa.anunciosActivos;
+  }
+
+  /** `null` si nunca ha dicho si quiere anuncios. */
+  async quiereAnuncios(usuarioId: string): Promise<boolean | null> {
+    const [fila] = await this.db.db
+      .select({ anuncios: whatsappPermisos.anuncios })
+      .from(whatsappPermisos)
+      .where(eq(whatsappPermisos.usuarioId, usuarioId));
+
+    return fila?.anuncios ?? null;
+  }
+
+  async responderAnuncios(
+    usuarioId: string,
+    acepta: boolean,
+    cuando: Date = new Date(),
+  ): Promise<void> {
+    const valores = {
+      anuncios: acepta,
+      anunciosRespondidoEn: cuando,
+      anunciosVersion: VERSION_ANUNCIOS,
+    };
+    await this.db.db
+      .insert(whatsappPermisos)
+      .values({ usuarioId, ...valores })
+      .onConflictDoUpdate({
+        target: whatsappPermisos.usuarioId,
+        set: valores,
+        setWhere: or(
+          isNull(whatsappPermisos.anunciosRespondidoEn),
+          lte(whatsappPermisos.anunciosRespondidoEn, cuando),
+        ),
+      });
+  }
+
   async ajustes(usuarioId: string) {
     const destino = (await this.destinos([usuarioId])).get(usuarioId);
 
@@ -188,16 +257,29 @@ export class AvisosWhatsappService implements OnModuleDestroy {
       partido: destino?.partido ?? true,
       cobros: destino?.cobros ?? true,
       comunicados: destino?.comunicados ?? true,
+      anuncios: destino?.anuncios ?? false,
+      /** Apagados en Yako, el panel no muestra ese interruptor. */
+      hayAnuncios: this.anunciosActivos,
     };
   }
 
   async guardarAjustes(
     usuarioId: string,
-    { activo, ...cuales }: { activo: boolean } & Record<AjusteWhatsapp, boolean>,
+    {
+      activo,
+      anuncios,
+      ...cuales
+    }: { activo: boolean; anuncios?: boolean } & Record<
+      Exclude<AjusteWhatsapp, 'anuncios'>,
+      boolean
+    >,
   ): Promise<void> {
     // A quien no ha contestado no se le anota un «no»: el chat le pregunta al conectar.
     if (((await this.acepta(usuarioId)) ?? false) !== activo) {
       await this.responder(usuarioId, activo);
+    }
+    if (anuncios !== undefined && ((await this.quiereAnuncios(usuarioId)) ?? false) !== anuncios) {
+      await this.responderAnuncios(usuarioId, anuncios);
     }
     await this.db.db
       .insert(whatsappPermisos)
@@ -339,6 +421,7 @@ export class AvisosWhatsappService implements OnModuleDestroy {
       await this.cerrar(
         filas.filter((f) => f.intentos >= MAX_INTENTOS),
         { estado: 'fallido' },
+        true,
       ).catch(() => undefined);
 
       return 0;
@@ -386,7 +469,8 @@ export class AvisosWhatsappService implements OnModuleDestroy {
         return await this.porTelegram(usuarioId, aviso, filas);
       }
       const { chatId } = destino;
-      const soloPlantilla = filas.some((f) => f.forma === 'plantilla');
+      const soloPlantilla =
+        aviso.anuncio !== undefined || filas.some((f) => f.forma === 'plantilla');
 
       if (!soloPlantilla && ventanaAbierta(destino, ahora)) {
         entregado = true;
@@ -403,20 +487,11 @@ export class AvisosWhatsappService implements OnModuleDestroy {
         }
         entregado = false;
       }
-      if (!(await this.bolsa.reservar(lider.id, lider.academiaId, ahora))) {
+      if (!aviso.anuncio && !(await this.bolsa.reservar(lider.id, lider.academiaId, ahora))) {
         return await this.porTelegram(usuarioId, aviso, filas);
       }
       entregado = true;
-      const { nombre, url } = PLANTILLAS[aviso.plantilla];
-      const mensajeId = await this.adaptador.enviarPlantilla(chatId, {
-        nombre,
-        parametros: aviso.parametros,
-        boton: !url
-          ? { id: `${ID_VER_MAS}${lider.id}` }
-          : aviso.enlace
-            ? { url: aviso.enlace }
-            : undefined,
-      });
+      const mensajeId = await this.adaptador.enviarPlantilla(chatId, envioDe(aviso, lider.id));
       await salio('plantilla', mensajeId);
 
       return true;
@@ -429,8 +504,10 @@ export class AvisosWhatsappService implements OnModuleDestroy {
           await this.cerrar(filas, { estado: 'fallido' });
           return false;
         }
-        await this.bolsa.devolver(lider.id);
-        if (Math.max(...filas.map((f) => f.intentos)) < MAX_INTENTOS) return false;
+        if (!aviso.anuncio) await this.bolsa.devolver(lider.id);
+        // La publicidad no se insiste cuando la persona ya recibió la que Meta permite.
+        const insistir = !(aviso.anuncio && rechazado && error.codigo === LIMITE_PUBLICIDAD);
+        if (insistir && Math.max(...filas.map((f) => f.intentos)) < MAX_INTENTOS) return false;
         return await this.porTelegram(usuarioId, aviso, filas);
       } catch (otro) {
         this.logger.warn(`Quedó pendiente un aviso de WhatsApp: ${mensajeDe(otro)}`);
@@ -448,6 +525,7 @@ export class AvisosWhatsappService implements OnModuleDestroy {
   ): Promise<boolean> {
     // Antes de mandarlo: si se cae a la mitad, no se repite.
     await this.cerrar(filas, { estado: 'sin_enviar', forma: 'telegram' });
+    if (aviso.telegram === null) return false;
     if (typeof aviso.telegram === 'function') {
       await aviso.telegram();
       return true;
@@ -517,8 +595,16 @@ export class AvisosWhatsappService implements OnModuleDestroy {
         }
         continue;
       }
-      if (!e.cobrado) await this.db.db.update(whatsappEnvios).set({ gastadoEn: null }).where(este);
+      if (!e.cobrado) {
+        // Un anuncio gasta uno de los suyos aunque Meta no lo cobre.
+        await this.db.db
+          .update(whatsappEnvios)
+          .set({ gastadoEn: null })
+          .where(and(este, ne(whatsappEnvios.tipo, 'anuncio')));
+      }
       if (e.estado === 'enviado') continue;
+      // Llegó después de devolverlo: ahí sí se cuenta.
+      if (e.cobrado) await this.bolsa.contarTardio(e.mensajeId);
       await this.db.db
         .update(whatsappEnvios)
         .set({ estado: e.estado })
@@ -536,6 +622,11 @@ export class AvisosWhatsappService implements OnModuleDestroy {
 
   /** No le llegó: no gasta, y se intenta por el otro camino. */
   private async alFallar(este: SQL, codigo: number | null): Promise<boolean> {
+    // La publicidad no se insiste: Meta limita cuánta recibe cada persona.
+    if ((await this.bolsa.devolverAnuncios(este)) > 0) {
+      this.logger.warn(`WhatsApp no entregó un anuncio (código ${codigo ?? '?'})`);
+      return true;
+    }
     const fallidos = await this.db.db
       .update(whatsappEnvios)
       .set({
@@ -549,13 +640,34 @@ export class AvisosWhatsappService implements OnModuleDestroy {
         mensajeId: null,
         enviarDesde: cuandoEscribir(new Date()),
       })
-      .where(and(este, eq(whatsappEnvios.estado, 'enviado')))
+      .where(and(este, eq(whatsappEnvios.estado, 'enviado'), ne(whatsappEnvios.tipo, 'anuncio')))
       .returning({ id: whatsappEnvios.id });
     if (fallidos.length === 0) return false;
     this.logger.warn(`WhatsApp no entregó un aviso (código ${codigo ?? '?'})`);
     this.programar();
 
     return true;
+  }
+
+  /**
+   * Tarea diaria: solo se cuenta lo entregado. Meta reintenta hasta 30 días y no
+   * avisa cuando se rinde, así que lo que lleva días sin confirmar vuelve al saldo.
+   */
+  async liberarSinConfirmar(ahora: Date = new Date()): Promise<number> {
+    const viejos = and(
+      eq(whatsappEnvios.estado, 'enviado'),
+      eq(whatsappEnvios.forma, 'plantilla'),
+      isNotNull(whatsappEnvios.gastadoEn),
+      lt(whatsappEnvios.enviadoEn, new Date(ahora.getTime() - DIAS_SIN_CONFIRMAR * DIA_MS)),
+    ) as SQL;
+    const anuncios = await this.bolsa.devolverAnuncios(viejos, 'enviado');
+    const avisos = await this.db.db
+      .update(whatsappEnvios)
+      .set({ gastadoEn: null })
+      .where(and(viejos, ne(whatsappEnvios.tipo, 'anuncio')))
+      .returning({ id: whatsappEnvios.id });
+
+    return anuncios + avisos.length;
   }
 
   /** Tarea diaria. El gasto solo se cuenta en el mes en curso. */
@@ -568,7 +680,22 @@ export class AvisosWhatsappService implements OnModuleDestroy {
     return borrados.length;
   }
 
-  private async cerrar(filas: readonly Fila[], cambios: Partial<Fila>): Promise<void> {
+  /** Los anuncios que no salieron devuelven su mensaje. */
+  private async cerrar(
+    todas: readonly Fila[],
+    cambios: Partial<Fila>,
+    noSalio = cambios.estado === 'sin_enviar',
+  ): Promise<void> {
+    const devolver = todas.filter((f) => noSalio && f.tipo === 'anuncio');
+    const filas = todas.filter((f) => !devolver.includes(f));
+    if (devolver.length > 0) {
+      await this.bolsa.devolverAnuncios(
+        inArray(
+          whatsappEnvios.id,
+          devolver.map((f) => f.id),
+        ),
+      );
+    }
     if (filas.length === 0) return;
     await this.db.db
       .update(whatsappEnvios)
@@ -592,6 +719,7 @@ export class AvisosWhatsappService implements OnModuleDestroy {
         partido: whatsappPermisos.partido,
         cobros: whatsappPermisos.cobros,
         comunicados: whatsappPermisos.comunicados,
+        anuncios: whatsappPermisos.anuncios,
         ultimoMensajeEn: whatsappPermisos.ultimoMensajeEn,
       })
       .from(identidadesUsuario)
@@ -619,6 +747,7 @@ export class AvisosWhatsappService implements OnModuleDestroy {
           partido: f.partido ?? true,
           cobros: f.cobros ?? true,
           comunicados: f.comunicados ?? true,
+          anuncios: f.anuncios ?? false,
         },
       ]),
     );
@@ -631,6 +760,24 @@ export class AvisosWhatsappService implements OnModuleDestroy {
       return null;
     }
   }
+}
+
+function envioDe(aviso: AvisoArmado, liderId: string): EnvioPlantilla {
+  if (aviso.plantilla === 'anuncio') {
+    if (!aviso.anuncio) throw new Error('Un anuncio sin contenido');
+    return plantillaDeAnuncio(aviso.anuncio);
+  }
+  const { nombre, url } = PLANTILLAS[aviso.plantilla];
+
+  return {
+    nombre,
+    parametros: aviso.parametros,
+    boton: !url
+      ? { id: `${ID_VER_MAS}${liderId}` }
+      : aviso.enlace
+        ? { url: aviso.enlace }
+        : undefined,
+  };
 }
 
 const quiere = (d: Destino, tipo: TipoEnvioWhatsapp): boolean =>

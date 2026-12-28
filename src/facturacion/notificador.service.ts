@@ -1,12 +1,19 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { ChannelRegistry } from '../channels/channel.registry';
+import type { ImagenAdjunta } from '../channels/channel.types';
 import { AvisosWhatsappService } from '../channels/whatsapp/avisos-whatsapp.service';
 import type { TipoEnvioWhatsapp } from '../channels/whatsapp/plantillas';
 import { TypedConfigService } from '../config/config.service';
 import { DbService } from '../db/db.service';
-import { identidadesUsuario, jugadores, personas, usuariosJugadores } from '../db/schema';
+import {
+  acudientesContacto,
+  identidadesUsuario,
+  jugadores,
+  personas,
+  usuariosJugadores,
+} from '../db/schema';
 
 /** Envíos simultáneos de un lote: holgado frente al límite de Telegram (30 por segundo). */
 const AVISOS_EN_PARALELO = 10;
@@ -47,10 +54,13 @@ export class NotificadorService {
    * Aviso interno al equipo de Yako (chat configurado en `YAKO_ALERTAS_CHAT_ID`).
    * Siempre queda trazado en el log aunque no haya chat configurado.
    */
-  async avisarEquipoYako(texto: string, chatIdOverride?: string): Promise<boolean> {
+  async avisarEquipoYako(
+    texto: string,
+    { chatId: otroChat, foto }: { chatId?: string; foto?: ImagenAdjunta } = {},
+  ): Promise<boolean> {
     this.logger.warn(`Alerta interna Yako: ${texto.replace(/\s+/g, ' ').trim()}`);
 
-    const chatId = chatIdOverride ?? this.config?.get('YAKO_ALERTAS_CHAT_ID');
+    const chatId = otroChat ?? this.config?.get('YAKO_ALERTAS_CHAT_ID');
 
     if (!chatId) return false;
 
@@ -63,6 +73,7 @@ export class NotificadorService {
       [{ canal: 'telegram', chatId }],
       'equipo interno de Yako',
       texto,
+      foto,
     );
 
     return enviados > 0;
@@ -165,8 +176,10 @@ export class NotificadorService {
     personaIds: readonly string[],
     texto: string,
     trata: TrataDe & { referencia: string },
+    soloPrincipal = false,
   ): Promise<number> {
-    const tutores = new Map((await this.tutoresDe(personaIds)).map((t) => [t.usuarioId, t]));
+    const filas = await this.tutoresDe(personaIds, soloPrincipal);
+    const tutores = new Map(filas.map((t) => [t.usuarioId, t]));
     const pendientes = [...tutores.values()].map((t) => ({
       ...t,
       texto,
@@ -182,8 +195,12 @@ export class NotificadorService {
     return enviados;
   }
 
-  /** Quiénes siguen a esos niños por el bot, y su chat privado de Telegram si lo tienen. */
-  async tutoresDe(personaIds: readonly string[]): Promise<Tutor[]> {
+  /**
+   * Quiénes siguen a esos niños por el bot, y su chat privado de Telegram si lo
+   * tienen. Con `soloPrincipal`, uno por niño: el principal o, si no ha entrado
+   * a Yako, el otro.
+   */
+  async tutoresDe(personaIds: readonly string[], soloPrincipal = false): Promise<Tutor[]> {
     if (personaIds.length === 0) return [];
     const filas = await this.db.db
       .select({
@@ -202,9 +219,34 @@ export class NotificadorService {
         ),
       )
       .where(inArray(jugadores.personaId, [...personaIds]))
-      .groupBy(jugadores.personaId, usuariosJugadores.usuarioId);
+      .groupBy(jugadores.personaId, usuariosJugadores.usuarioId)
+      // Quien entró antes de que la academia anotara acudientes no está en la ficha.
+      .orderBy(sql`min(${usuariosJugadores.creadoEn})`, usuariosJugadores.usuarioId);
+    if (!soloPrincipal) return filas;
 
-    return filas;
+    const anotados = await this.db.db
+      .select({ personaId: acudientesContacto.personaId, usuarioId: acudientesContacto.usuarioId })
+      .from(acudientesContacto)
+      .where(
+        and(
+          inArray(acudientesContacto.personaId, [...personaIds]),
+          isNotNull(acudientesContacto.usuarioId),
+        ),
+      )
+      .orderBy(
+        desc(acudientesContacto.principal),
+        asc(acudientesContacto.creadoEn),
+        asc(acudientesContacto.nombre),
+      );
+    const uno = new Map<string, Tutor>();
+    for (const a of anotados) {
+      if (uno.has(a.personaId)) continue;
+      const tutor = filas.find((t) => t.personaId === a.personaId && t.usuarioId === a.usuarioId);
+      if (tutor) uno.set(a.personaId, tutor);
+    }
+    for (const t of filas) if (!uno.has(t.personaId)) uno.set(t.personaId, t);
+
+    return [...uno.values()];
   }
 
   private async porWhatsapp<T extends Tutor & { referencia?: string }>(
@@ -251,12 +293,13 @@ export class NotificadorService {
     destinos: { canal: 'telegram' | 'whatsapp'; chatId: string }[],
     quienes: string,
     texto: string,
+    foto?: ImagenAdjunta,
   ): Promise<number> {
     let enviados = 0;
 
     for (const { canal, chatId } of destinos) {
       try {
-        await registro.obtener(canal).enviar({ canal, chatId }, { texto });
+        await registro.obtener(canal).enviar({ canal, chatId }, { texto, foto });
         enviados++;
       } catch (error) {
         // Típico: nunca abrió el chat privado con el bot.

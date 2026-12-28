@@ -154,7 +154,9 @@ export class AlertaCambiosService {
         VENTANA_DIAS_CAMBIOS,
         alerta.ninos,
       );
-      const notificada = await this.notificador.avisarEquipoYako(mensaje, opciones.chatIdOverride);
+      const notificada = await this.notificador.avisarEquipoYako(mensaje, {
+        chatId: opciones.chatIdOverride,
+      });
 
       if (notificada) {
         await this.db.db

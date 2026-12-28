@@ -258,6 +258,25 @@ Nada de esto va en el repositorio ni en un chat.
    `WHATSAPP_MENSAJES_POR_NINO` (50 si no se pone; el mismo para todas).
 3. Poner `WHATSAPP_AVISOS_ENABLED=true`. Solo le llegan a quien dijo que sí en el chat o en el panel.
 
+**Anuncios.** La publicidad de cada academia va aparte de los avisos: otro permiso de la familia, otro
+saldo y otras plantillas. Con los avisos ya funcionando:
+
+1. Crear en Meta las cinco plantillas de `src/channels/whatsapp/anuncio-plantilla.ts` en categoría de
+   marketing y español (`es`): `anuncio_imagen`, con una imagen de encabezado, y
+   `anuncio_carrusel_2`, `_3`, `_4` y `_5`, una por cada cantidad de tarjetas. Los dos botones van en
+   el orden del archivo.
+2. Tener configurado R2 (guarda las imágenes) y `YAKO_ALERTAS_CHAT_ID`: a ese chat llegan los pedidos
+   de paquetes y los comprobantes, y ahí se activan con `/facturacion`. Quien esté en ese chat puede
+   activarlos. Sin él, los paquetes no se ofrecen.
+3. Revisar `WHATSAPP_ANUNCIOS_POR_NINO` (4 al mes por niño activo, no se acumulan) y
+   `WHATSAPP_PAQUETES_ANUNCIOS` (`nombre:mensajes:pesos`, separados por comas). Cambiar un precio no toca los
+   paquetes ya pedidos. Los comprados duran hasta que se gastan.
+4. Poner `WHATSAPP_ANUNCIOS_ENABLED=true`.
+
+Se aparta un mensaje por persona al enviar el anuncio, y vuelve si no se entrega. Meta no avisa cuando se
+rinde: lo que lleva 3 días sin confirmar vuelve al saldo, y se cuenta solo si después llega. Meta limita cuánta
+publicidad recibe cada persona: esos no se insisten.
+
 Los avisos del momento salen enseguida. Los de la noche, y los reintentos, dependen de la tarea de
 cada hora.
 Si Meta recibe un aviso y no contesta a tiempo, no se repite: podría llegar y cobrarse dos veces.

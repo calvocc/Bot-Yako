@@ -822,9 +822,9 @@ describe('Familiares invitados (e2e)', () => {
     await db.db
       .insert(acudientesContacto)
       .values([
-        contacto(dup.id, papaId, '+573105559999'),
+        { ...contacto(dup.id, papaId, '+573105559999'), principal: true },
         contacto(dup.id, otraMamaId, '+573105558888'),
-        contacto(personaSara, null, '+573105558888'),
+        { ...contacto(personaSara, null, '+573105558888'), principal: true },
       ]);
     const { sesion } = await entrar(tokenPapa, dup.id);
     const deOtraMama = await entrar(tokenOtraMama, dup.id);
@@ -835,11 +835,13 @@ describe('Familiares invitados (e2e)', () => {
     await muroDe(deOtraMama.sesion, otroEquipoId);
     expect((await lista(tokenPapa, personaSara)).cupos).toBe(4);
     const contactos = await db.db
-      .select({ celular: acudientesContacto.celular })
+      .select({ celular: acudientesContacto.celular, principal: acudientesContacto.principal })
       .from(acudientesContacto)
       .where(eq(acudientesContacto.personaId, personaSara));
     // Diana, Carlos y la otra mamá: el celular repetido no se duplica.
     expect(contactos).toHaveLength(3);
+    // El principal es el de la ficha que queda.
+    expect(contactos.filter((c) => c.principal).map((c) => c.celular)).toEqual(['+573105558888']);
   });
 
   it('salen en la exportación de datos y desaparecen al anonimizar al niño', async () => {

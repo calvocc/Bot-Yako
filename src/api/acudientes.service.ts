@@ -102,7 +102,7 @@ export class AcudientesService {
 
   async agregar(
     nino: Nino,
-    entrada: AcudienteEntrada,
+    entrada: AcudienteEntrada & { principal?: boolean },
     usuarioId: string,
   ): Promise<{ acudientes: AcudientePanel[]; invitacion: EnlaceAcudiente | null }> {
     const datos = this.limpiar(entrada);
@@ -120,9 +120,11 @@ export class AcudientesService {
         throw new ConflictException(`Máximo ${MAX_ACUDIENTES} acudientes por niño`);
       }
 
+      const principal = entrada.principal === true;
+      if (principal) await this.sinPrincipal(tx, nino.personaId);
       const [fila] = await tx
         .insert(acudientesContacto)
-        .values({ personaId: nino.personaId, ...datos, anotadoPor: usuarioId })
+        .values({ personaId: nino.personaId, ...datos, principal, anotadoPor: usuarioId })
         .returning({ id: acudientesContacto.id });
 
       return { id: fila.id, activo: persona.estado === 'activo' };
@@ -163,6 +165,20 @@ export class AcudientesService {
       if (!actual.usuarioId && actual.celular !== datos.celular) {
         await this.anular(tx, ref.acudienteId);
       }
+    });
+
+    return this.lista(ref.personaId);
+  }
+
+  /** Uno solo por niño: el que estaba deja de serlo. */
+  async hacerPrincipal(ref: Referencia): Promise<AcudientePanel[]> {
+    await this.db.db.transaction(async (tx) => {
+      await this.bloquear(tx, ref);
+      await this.sinPrincipal(tx, ref.personaId);
+      await tx
+        .update(acudientesContacto)
+        .set({ principal: true })
+        .where(eq(acudientesContacto.id, ref.acudienteId));
     });
 
     return this.lista(ref.personaId);
@@ -568,6 +584,13 @@ export class AcudientesService {
           isNull(acudientesInvitaciones.revocadaEn),
         ),
       );
+  }
+
+  private async sinPrincipal(tx: EjecutorDb, personaId: string): Promise<void> {
+    await tx
+      .update(acudientesContacto)
+      .set({ principal: false })
+      .where(and(eq(acudientesContacto.personaId, personaId), acudientesContacto.principal));
   }
 
   private limpiar(entrada: AcudienteEntrada) {

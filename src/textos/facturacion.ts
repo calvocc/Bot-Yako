@@ -33,6 +33,17 @@ export const nombreMes = (anio: number, mes: number): string => `${MESES[mes - 1
 
 const ninos = (n: number): string => `${n} niño${n === 1 ? '' : 's'}`;
 
+export interface PaqueteEscrito {
+  academia: string;
+  codigo: string;
+  nombre: string;
+  mensajes: number;
+  precio: number;
+}
+const paquete = (p: PaqueteEscrito): string =>
+  `el paquete ${p.nombre}, de ${new Intl.NumberFormat('es-CO').format(p.mensajes)} anuncios (${pesos(p.precio)})`;
+const mayuscula = (t: string): string => `${t[0].toUpperCase()}${t.slice(1)}`;
+
 export const textos = {
   accion: 'ver la facturación',
   preguntaAcademia: '¿De cuál academia?',
@@ -102,6 +113,32 @@ export const textos = {
     instrucciones
       ? `💸 Cómo pagar:\n${instrucciones}`
       : '💸 Para pagar, escríbele al equipo de Yako: te pasamos los datos de transferencia.',
+
+  // --- Paquetes de anuncios: lo que ve el equipo de Yako en su chat ---
+  paquetePedido: (p: PaqueteEscrito) =>
+    `🛒 ${p.academia} pidió ${paquete(p)}.\nCódigo: ${p.codigo}. Falta el pago.`,
+  paqueteComprobante: (p: PaqueteEscrito) =>
+    `🧾 Comprobante de ${p.academia}\n${mayuscula(paquete(p))}. Código: ${p.codigo}.\nRevisa que el dinero haya llegado y actívalo con /facturacion.`,
+  paqueteCancelado: (p: PaqueteEscrito) =>
+    `↩️ ${p.academia} canceló el pedido ${p.codigo} (${paquete(p)}) y ya había enviado un comprobante.`,
+  paquetesPorActivar: (n: number) =>
+    n === 0
+      ? 'No hay paquetes de anuncios por activar.'
+      : `Paquetes de anuncios por activar: ${n}. Escoge uno.`,
+  botonPaquete: (p: PaqueteEscrito) => `${p.codigo} · ${p.academia}`,
+  botonFacturacionPropia: 'Facturación de mi academia',
+  confirmarPaquete: (p: PaqueteEscrito, comprobante: boolean) =>
+    [
+      `¿Activar ${paquete(p)} a ${p.academia}?`,
+      `Código: ${p.codigo}`,
+      comprobante ? 'Ya envió el comprobante.' : '⚠️ No ha enviado el comprobante.',
+      '',
+      'Los puede usar enseguida.',
+    ].join('\n'),
+  botonActivar: 'Sí, ya pagó: activar',
+  paqueteActivado: (p: PaqueteEscrito) =>
+    `✅ Listo: ${p.academia} ya tiene ${paquete(p)}. Le avisamos en Yako y por Telegram.`,
+  paqueteYaNoEsta: 'Ese pedido ya no está pendiente: lo activaron o lo cancelaron.',
 
   // --- Solo lectura en el bot ---
   bloqueado: () =>

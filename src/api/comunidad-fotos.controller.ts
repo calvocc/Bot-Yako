@@ -42,7 +42,7 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 
 type RequestConRawBody = Request & { rawBody?: Buffer };
 
-async function leerCuerpoImagen(req: RequestConRawBody, maxBytes: number): Promise<Buffer> {
+export async function leerCuerpoImagen(req: RequestConRawBody, maxBytes: number): Promise<Buffer> {
   const contentLength = Number(req.headers['content-length']);
   if (Number.isFinite(contentLength) && contentLength > maxBytes) {
     throw new PayloadTooLargeException('La foto supera el límite permitido de 5 MB');

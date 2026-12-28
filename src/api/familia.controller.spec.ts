@@ -4,6 +4,7 @@ import type { ComprobantesService } from '../cobros/comprobantes.service';
 import type { AutorizacionesService } from '../retencion/autorizaciones.service';
 import type { EncuestasService } from '../retencion/encuestas.service';
 import type { AccesosJugadorService } from './accesos-jugador.service';
+import type { AnunciosService } from './anuncios.service';
 import type { ComunicadosService } from './comunicados.service';
 import { FamiliaController } from './familia.controller';
 import type { FamiliaService } from './familia.service';
@@ -38,6 +39,7 @@ describe('FamiliaController (retención y autorizaciones 3B)', () => {
   const controller = new FamiliaController(
     {} as unknown as FamiliaService,
     {} as unknown as ComunicadosService,
+    {} as unknown as AnunciosService,
     {} as unknown as ComprobantesService,
     { estadoParaUsuario, actualizarParaUsuario } as unknown as AutorizacionesService,
     {

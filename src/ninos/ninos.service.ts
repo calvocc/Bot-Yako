@@ -325,7 +325,8 @@ export class NinosService {
         .where(eq(denunciasFoto.personaId, duplicadoId));
 
       // 7. Sus acudientes pasan a la ficha principal. Si el celular ya está en ella
-      //    no se repite: solo toma la cuenta vinculada, si le faltaba.
+      //    no se repite: solo toma la cuenta vinculada, si le faltaba. Si la ficha
+      //    principal ya tenía acudientes, el acudiente principal sigue siendo el suyo.
       await tx.execute(sql`
         update acudientes_contacto p set usuario_id = d.usuario_id
         from acudientes_contacto d
@@ -333,7 +334,9 @@ export class NinosService {
           and p.celular = d.celular and p.usuario_id is null and d.usuario_id is not null
       `);
       await tx.execute(sql`
-        update acudientes_contacto d set persona_id = ${principalId}::uuid
+        update acudientes_contacto d set persona_id = ${principalId}::uuid,
+          principal = d.principal and not exists (
+            select 1 from acudientes_contacto p where p.persona_id = ${principalId}::uuid)
         where d.persona_id = ${duplicadoId}::uuid and not exists (
           select 1 from acudientes_contacto p
           where p.persona_id = ${principalId}::uuid and p.celular = d.celular)

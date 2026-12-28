@@ -1,6 +1,7 @@
 import {
   PERFILES_PERSONAL,
   PERMISOS_MODULO,
+  permisosDeFicha,
   dejariaSinAdministradorActivo,
   normalizarPermisos,
   permisosPorRolHeredado,
@@ -73,5 +74,13 @@ describe('permisos de personal (dominio puro)', () => {
       'editor',
     );
     expect(rolParaEquipoAsignado('admin', PERMISOS_MODULO, 'viewer')).toBe('admin');
+  });
+
+  it('quien administra siempre puede enviar anuncios; los demás, si se lo dieron', () => {
+    const viejos = PERMISOS_MODULO.filter((p) => p !== 'anuncios_enviar');
+    const ficha = { rolBase: 'admin' as const, permisos: viejos, todosLosEquipos: true };
+    expect(permisosDeFicha(ficha)).toEqual([...PERMISOS_MODULO]);
+    expect(permisosDeFicha({ ...ficha, rolBase: 'editor' })).toEqual(viejos);
+    expect(permisosDeFicha({ ...ficha, permisos: null })).toEqual([]);
   });
 });

@@ -1,0 +1,2 @@
+ALTER TABLE "acudientes_contacto" ADD COLUMN "principal" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX "uq_acudientes_contacto_principal" ON "acudientes_contacto" USING btree ("persona_id") WHERE "acudientes_contacto"."principal";
