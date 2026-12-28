@@ -9,6 +9,7 @@ import {
 import { and, asc, desc, eq, gt, inArray, isNull } from 'drizzle-orm';
 import { TypedConfigService } from '../config/config.service';
 import { EventosDominio } from '../core/eventos-dominio/eventos-dominio.service';
+import { limpiarNombre } from '../core/limpiar-nombre';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import {
   academiaPersonal,
@@ -475,7 +476,7 @@ export class PersonalService {
     entrada: CrearPersonalEntrada,
     creadoPor: string,
   ): Promise<PersonalAcademiaVista> {
-    const nombre = entrada.nombre.trim();
+    const nombre = limpiarNombre(entrada.nombre);
     if (!nombre) throw new BadRequestException('El nombre es obligatorio');
 
     const permisos = normalizarPermisos(entrada.permisos);
@@ -566,7 +567,7 @@ export class PersonalService {
       }
 
       const nombreLimpio =
-        entrada.nombre !== undefined ? entrada.nombre.trim().slice(0, 100) : actual.nombre;
+        entrada.nombre !== undefined ? limpiarNombre(entrada.nombre).slice(0, 100) : actual.nombre;
       if (!nombreLimpio) throw new BadRequestException('El nombre no puede quedar vacío');
 
       await tx
