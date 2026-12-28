@@ -406,7 +406,12 @@ describe('API del panel (e2e)', () => {
     it('lista por pestaña, cuenta cada una y cada niño una vez', async () => {
       const r = await get(`/academias/${academiaId}/ninos`, tokenAdmin).expect(200);
 
-      expect(cuerpo(r).conteos).toEqual({ activos: 3, salida: 0, inactivos: 0 });
+      expect(cuerpo(r).conteos).toEqual({
+        activos: 3,
+        salida: 0,
+        inactivos: 0,
+        sinAcudiente: 3,
+      });
       expect(cuerpo(r).items.map((n: { nombre: string }) => n.nombre)).toEqual([
         'Ana Ríos',
         'Juan Pérez',
@@ -455,10 +460,24 @@ describe('API del panel (e2e)', () => {
       await app.get(NinosService).programarInactivacion(academiaId, ana, usuarioId);
 
       const r = await get(`/academias/${academiaId}/ninos?pestana=salida`, tokenAdmin);
-      expect(cuerpo(r).conteos).toEqual({ activos: 2, salida: 1, inactivos: 0 });
+      expect(cuerpo(r).conteos).toEqual({
+        activos: 2,
+        salida: 1,
+        inactivos: 0,
+        sinAcudiente: 2,
+      });
       expect(cuerpo(r).items.map((n: { personaId: string }) => n.personaId)).toEqual([ana]);
 
       await app.get(NinosService).cancelarInactivacion(academiaId, ana, usuarioId);
+    });
+
+    it('filtra niños sin acudiente con sinAcudiente=1', async () => {
+      const r = await get(`/academias/${academiaId}/ninos?sinAcudiente=1`, tokenAdmin).expect(200);
+      expect(
+        cuerpo(r)
+          .items.map((n: { personaId: string }) => n.personaId)
+          .sort(),
+      ).toEqual([ana, juan, lucas].sort());
     });
 
     it('no abre la ficha de un niño de otra academia', async () => {

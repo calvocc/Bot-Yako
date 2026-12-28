@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import type { AvisoArmado } from '../channels/whatsapp/avisos-whatsapp.service';
 import type { TipoEnvioWhatsapp } from '../channels/whatsapp/plantillas';
 import { DbService, type EjecutorDb } from '../db/db.service';
@@ -19,7 +19,13 @@ import {
 } from '../db/schema';
 import { leerParametros } from '../facturacion/cuentas.repo';
 import { NotificadorService } from '../facturacion/notificador.service';
-import { type Periodo, periodoDe, periodoSiguiente, primerDia } from '../facturacion/periodos';
+import {
+  type Periodo,
+  periodoDe,
+  periodoSiguiente,
+  primerDia,
+  ultimoDia,
+} from '../facturacion/periodos';
 import { condicionEstaPersonaActiva } from '../jugadores/visibilidad';
 import { NinosService } from '../ninos/ninos.service';
 import { hoyLocal, ZONA_HORARIA } from '../partidos/fechas';
@@ -134,6 +140,14 @@ export interface LineaCartera {
   diasAtraso: number;
   /** Sus últimas cuentas se pagaron tarde con frecuencia (`suelePagarTarde`). */
   sueleTarde: boolean;
+  /** La cuenta pendiente más antigua del niño, para mostrar concepto y vencimiento en la lista. */
+  cuentaPrincipal?: {
+    concepto: ConceptoCobro;
+    descripcion: string | null;
+    anio: number;
+    mes: number;
+    venceEn: string;
+  };
 }
 
 export interface Cartera {
@@ -151,6 +165,8 @@ export interface Cartera {
     tardio: number;
     descuentos: number;
     recaudado: number;
+    recaudadoMensualidades: number;
+    recaudadoOtros: number;
   };
 }
 
@@ -1264,30 +1280,61 @@ export class CobrosService {
       linea.saldo += c.estado.saldo;
       linea.cuentas++;
       linea.diasAtraso = Math.max(linea.diasAtraso, diasDeAtraso(c.venceEn, hoy));
+      if (!linea.cuentaPrincipal || c.venceEn < linea.cuentaPrincipal.venceEn) {
+        linea.cuentaPrincipal = {
+          concepto: c.concepto,
+          descripcion: c.descripcion,
+          anio: c.anio,
+          mes: c.mes,
+          venceEn: c.venceEn,
+        };
+      }
       porNino.set(c.personaId, linea);
     }
 
     const periodo = periodoDe(hoy);
-    const [mes] = await this.db.db
-      .select({
-        generadas: sql<number>`count(*)::int`,
-        pagadas: sql<number>`count(*) filter (where ${cuentasCobro.estado} = 'pagada')::int`,
-        prontoPago: sql<number>`count(*) filter (where ${cuentasCobro.modalidad} = 'pronto_pago')::int`,
-        enFecha: sql<number>`count(*) filter (where ${cuentasCobro.modalidad} = 'en_fecha')::int`,
-        tardio: sql<number>`count(*) filter (where ${cuentasCobro.modalidad} = 'tardio')::int`,
-        descuentos: sql<number>`coalesce(sum(${cuentasCobro.descuentoAplicado}), 0)::int`,
-        recaudado: sql<number>`coalesce(sum(${cuentasCobro.pagado}), 0)::int`,
-      })
-      .from(cuentasCobro)
-      .where(
-        and(
-          eq(cuentasCobro.academiaId, academiaId),
-          eq(cuentasCobro.concepto, 'mensualidad'),
-          eq(cuentasCobro.anio, periodo.anio),
-          eq(cuentasCobro.mes, periodo.mes),
-          ne(cuentasCobro.estado, 'anulada'),
+    const inicioMes = primerDia(periodo);
+    const finMes = ultimoDia(periodo);
+    const [[mes], [recaudoMes]] = await Promise.all([
+      this.db.db
+        .select({
+          generadas: sql<number>`count(*)::int`,
+          pagadas: sql<number>`count(*) filter (where ${cuentasCobro.estado} = 'pagada')::int`,
+          prontoPago: sql<number>`count(*) filter (where ${cuentasCobro.modalidad} = 'pronto_pago')::int`,
+          enFecha: sql<number>`count(*) filter (where ${cuentasCobro.modalidad} = 'en_fecha')::int`,
+          tardio: sql<number>`count(*) filter (where ${cuentasCobro.modalidad} = 'tardio')::int`,
+          descuentos: sql<number>`coalesce(sum(${cuentasCobro.descuentoAplicado}), 0)::int`,
+        })
+        .from(cuentasCobro)
+        .where(
+          and(
+            eq(cuentasCobro.academiaId, academiaId),
+            eq(cuentasCobro.concepto, 'mensualidad'),
+            eq(cuentasCobro.anio, periodo.anio),
+            eq(cuentasCobro.mes, periodo.mes),
+            ne(cuentasCobro.estado, 'anulada'),
+          ),
         ),
-      );
+      this.db.db
+        .select({
+          mensualidades: sql<number>`coalesce(sum(${pagosCobro.monto}) filter (where ${cuentasCobro.concepto} = 'mensualidad'), 0)::int`,
+          otros: sql<number>`coalesce(sum(${pagosCobro.monto}) filter (where ${cuentasCobro.concepto} <> 'mensualidad'), 0)::int`,
+        })
+        .from(pagosCobro)
+        .innerJoin(cuentasCobro, eq(cuentasCobro.id, pagosCobro.cuentaId))
+        .where(
+          and(
+            eq(cuentasCobro.academiaId, academiaId),
+            ne(cuentasCobro.estado, 'anulada'),
+            gte(pagosCobro.fecha, inicioMes),
+            lte(pagosCobro.fecha, finMes),
+          ),
+        ),
+    ]);
+
+    const recaudadoMensualidades = recaudoMes?.mensualidades ?? 0;
+    const recaudadoOtros = recaudoMes?.otros ?? 0;
+    const recaudado = recaudadoMensualidades + recaudadoOtros;
 
     return {
       pendientes: [...porNino.values()].sort(
@@ -1310,7 +1357,13 @@ export class CobrosService {
         ),
       totalPendiente,
       totalVencido,
-      mes: { periodo, ...mes },
+      mes: {
+        periodo,
+        ...mes,
+        recaudado,
+        recaudadoMensualidades,
+        recaudadoOtros,
+      },
     };
   }
 

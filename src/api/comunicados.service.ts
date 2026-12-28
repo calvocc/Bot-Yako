@@ -83,6 +83,12 @@ export interface CrearComunicadoEntrada extends DestinoComunicado {
 /** A cuántos les llega un comunicado, y qué gasta de la bolsa de WhatsApp. */
 export interface AlcanceEnvio {
   personas: number;
+  /** Total de niños activos dentro del destino elegido. */
+  ninos: number;
+  /** Niños activos del destino sin acudiente anotado ni tutor vinculado. */
+  sinAcudiente: number;
+  /** Niños con acudiente anotado cuyo acudiente todavía no tiene chat conectado. */
+  sinConectar: number;
   whatsapp: {
     personas: number;
     /** Los que no han escrito en 24 horas: cada uno gasta un mensaje. */
@@ -136,20 +142,56 @@ export class ComunicadosService {
     personaIds: string[],
     soloPrincipal?: boolean,
   ): Promise<AlcanceEnvio> {
-    const tutores = await this.notificador.tutoresDe(personaIds, soloPrincipal);
+    const [tutores, conAcudienteFilas] = await Promise.all([
+      this.notificador.tutoresDe(personaIds, soloPrincipal),
+      personaIds.length > 0
+        ? this.db.db
+            .selectDistinct({ personaId: acudientesContacto.personaId })
+            .from(acudientesContacto)
+            .where(inArray(acudientesContacto.personaId, personaIds))
+        : Promise.resolve([]),
+    ]);
+    const ninos = personaIds.length;
+    const conAcudiente = new Set([
+      ...conAcudienteFilas.map((f) => f.personaId),
+      ...tutores.map((t) => t.personaId),
+    ]);
+    const sinAcudiente = Math.max(0, ninos - conAcudiente.size);
     const conTelegram = new Set(
       tutores.flatMap((t) => (t.telegram.length > 0 ? [t.usuarioId] : [])),
     );
-    if (!this.whatsapp.activo) return { personas: conTelegram.size, whatsapp: null };
+    if (!this.whatsapp.activo) {
+      const ninosConCanal = new Set(
+        tutores.filter((t) => t.telegram.length > 0).map((t) => t.personaId),
+      );
+      let sinConectar = 0;
+      for (const id of conAcudiente) {
+        if (!ninosConCanal.has(id)) sinConectar++;
+      }
+      return { personas: conTelegram.size, ninos, sinAcudiente, sinConectar, whatsapp: null };
+    }
     const usuarioIds = [...new Set(tutores.map((t) => t.usuarioId))];
     const [reciben, previsto, saldo] = await Promise.all([
       this.whatsapp.quienesReciben(usuarioIds, 'comunicado'),
       this.whatsapp.prever(usuarioIds, 'comunicado'),
       this.bolsa.saldoConEspera(academiaId),
     ]);
+    const recibenSet = new Set(reciben);
+    const ninosConCanal = new Set(
+      tutores
+        .filter((t) => t.telegram.length > 0 || recibenSet.has(t.usuarioId))
+        .map((t) => t.personaId),
+    );
+    let sinConectar = 0;
+    for (const id of conAcudiente) {
+      if (!ninosConCanal.has(id)) sinConectar++;
+    }
 
     return {
       personas: new Set([...conTelegram, ...reciben]).size,
+      ninos,
+      sinAcudiente,
+      sinConectar,
       whatsapp: { ...previsto, sinSaldo: Math.max(0, previsto.cobrados - saldo.quedan), saldo },
     };
   }

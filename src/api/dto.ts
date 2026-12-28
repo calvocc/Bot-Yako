@@ -68,6 +68,10 @@ export class ListarNinosQuery {
   pagos?: 'al_dia' | 'mora' | 'riesgo';
 
   @IsOptional()
+  @IsIn(['1', 'true', '0', 'false'])
+  sinAcudiente?: '1' | 'true' | '0' | 'false';
+
+  @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)
