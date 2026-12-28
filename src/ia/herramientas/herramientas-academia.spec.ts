@@ -159,6 +159,8 @@ function datosPrueba(): {
         tardio: 0,
         descuentos: 12000,
         recaudado: 108000,
+        recaudadoMensualidades: 108000,
+        recaudadoOtros: 0,
       },
     },
     configuracionCobros: {

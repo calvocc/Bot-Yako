@@ -335,44 +335,47 @@ export function evaluarNino(
   }
 
   // --- PILAR 3: PAGOS Y CARTERA ---
-  if (datos.pagos.cobrosActivos && !datos.pagos.becado) {
-    if (datos.pagos.cuentasVencidas >= 2) {
-      senalesPagos.push(
-        senal(
-          datos.personaId,
-          'mora_multiple',
-          'pagos',
-          'critica',
-          30,
-          `${datos.pagos.cuentasVencidas} cuentas vencidas (hasta ${datos.pagos.diasAtrasoMaximo} días de atraso)`,
-        ),
-      );
-      pilaresFuertes.add('pagos');
-    } else if (datos.pagos.diasAtrasoMaximo > umbrales.diasMoraAlerta) {
-      senalesPagos.push(
-        senal(
-          datos.personaId,
-          'mora_alta',
-          'pagos',
-          'fuerte',
-          22,
-          `Mora de ${datos.pagos.diasAtrasoMaximo} días`,
-        ),
-      );
-      pilaresFuertes.add('pagos');
-    } else if (datos.pagos.diasAtrasoMaximo > 0) {
-      senalesPagos.push(
-        senal(
-          datos.personaId,
-          'mora_reciente',
-          'pagos',
-          'leve',
-          10,
-          `Pago vencido hace ${datos.pagos.diasAtrasoMaximo} días`,
-        ),
-      );
-    }
+  // Las cuentas vencidas (incluyendo cobros puntuales como uniformes o torneos)
+  // cuentan siempre, incluso para becados o cuando no hay mensualidades activas.
+  if (datos.pagos.cuentasVencidas >= 2) {
+    senalesPagos.push(
+      senal(
+        datos.personaId,
+        'mora_multiple',
+        'pagos',
+        'critica',
+        30,
+        `${datos.pagos.cuentasVencidas} cuentas vencidas (hasta ${datos.pagos.diasAtrasoMaximo} días de atraso)`,
+      ),
+    );
+    pilaresFuertes.add('pagos');
+  } else if (datos.pagos.diasAtrasoMaximo > umbrales.diasMoraAlerta) {
+    senalesPagos.push(
+      senal(
+        datos.personaId,
+        'mora_alta',
+        'pagos',
+        'fuerte',
+        22,
+        `Mora de ${datos.pagos.diasAtrasoMaximo} días`,
+      ),
+    );
+    pilaresFuertes.add('pagos');
+  } else if (datos.pagos.diasAtrasoMaximo > 0) {
+    senalesPagos.push(
+      senal(
+        datos.personaId,
+        'mora_reciente',
+        'pagos',
+        'leve',
+        10,
+        `Pago vencido hace ${datos.pagos.diasAtrasoMaximo} días`,
+      ),
+    );
+  }
 
+  // Las costumbres de pago de mensualidad solo aplican con cobros activos y sin beca.
+  if (datos.pagos.cobrosActivos && !datos.pagos.becado) {
     if (datos.pagos.regresionProntoPago) {
       senalesPagos.push(
         senal(

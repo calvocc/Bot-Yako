@@ -219,8 +219,8 @@ describe('motor de cálculo de riesgo de retiro', () => {
         pagos: {
           cobrosActivos: true,
           becado: true,
-          cuentasVencidas: 2,
-          diasAtrasoMaximo: 40,
+          cuentasVencidas: 0,
+          diasAtrasoMaximo: 0,
           suelePagarTarde: true,
           regresionProntoPago: true,
         },
@@ -416,6 +416,40 @@ describe('motor de cálculo de riesgo de retiro', () => {
         ahora: hoy,
       }),
     ).toBe(true);
+  });
+
+  it('refleja mora en cobros puntuales aunque las mensualidades recurrentes no estén activas o el niño esté becado', () => {
+    const res = evaluarNino(
+      ninoBase({
+        pagos: {
+          cobrosActivos: false,
+          becado: false,
+          cuentasVencidas: 1,
+          diasAtrasoMaximo: 6,
+          suelePagarTarde: false,
+          regresionProntoPago: false,
+        },
+      }),
+    );
+
+    expect(res.score).toBe(10);
+    expect(res.senales.map((s) => s.codigo)).toContain('mora_reciente');
+
+    const becado = evaluarNino(
+      ninoBase({
+        pagos: {
+          cobrosActivos: false,
+          becado: true,
+          cuentasVencidas: 1,
+          diasAtrasoMaximo: 6,
+          suelePagarTarde: true,
+          regresionProntoPago: true,
+        },
+      }),
+    );
+
+    expect(becado.score).toBe(10);
+    expect(becado.senales.map((s) => s.codigo)).toEqual(['mora_reciente']);
   });
 
   it('detecta alerta estructural por equipo cuando >=3 familias y >=25% están en riesgo', () => {

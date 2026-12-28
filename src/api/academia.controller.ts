@@ -345,6 +345,7 @@ export class AcademiaController {
       equipoId: query.equipo,
       categoriaId: query.categoria,
       pagos: query.pagos,
+      sinAcudiente: query.sinAcudiente === '1' || query.sinAcudiente === 'true',
       pagina: query.pagina,
       equipoIdsPermitidos: acceso.todosLosEquipos ? null : acceso.equipoIds,
     });
