@@ -25,6 +25,7 @@ import {
   sedes,
   usuarios,
   usuariosEquipos,
+  usuariosJugadores,
 } from '../db/schema';
 import { alertasDe, type Alerta } from '../estadisticas/alertas';
 import { AmbitoService } from '../estadisticas/ambito';
@@ -292,6 +293,21 @@ export class PanelService {
       ? todosCrudos.filter((n) => n.equipos.some((e) => permitidosSet.has(e.id)))
       : todosCrudos;
     const pestana = filtros.pestana ?? 'activos';
+    const todosIds = todos.map((n) => n.personaId);
+    const vinculadosBot =
+      todosIds.length > 0
+        ? new Set(
+            (
+              await this.db.db
+                .selectDistinct({ personaId: jugadores.personaId })
+                .from(usuariosJugadores)
+                .innerJoin(jugadores, eq(jugadores.id, usuariosJugadores.jugadorId))
+                .where(inArray(jugadores.personaId, todosIds))
+            ).map((r) => r.personaId),
+          )
+        : new Set<string>();
+    const tieneAcudiente = (n: NinoPanel) =>
+      n.acudientes.length > 0 || vinculadosBot.has(n.personaId);
     const conteos: Record<PestanaNinos, number> & { sinAcudiente: number } = {
       activos: 0,
       salida: 0,
@@ -302,7 +318,7 @@ export class PanelService {
     for (const n of todos) {
       const p = pestanaDe(n);
       conteos[p]++;
-      if (p === 'activos' && n.acudientes.length === 0) conteos.sinAcudiente++;
+      if (p === 'activos' && !tieneAcudiente(n)) conteos.sinAcudiente++;
     }
 
     const equiposCategoria = filtros.categoriaId
@@ -327,7 +343,7 @@ export class PanelService {
         (!filtros.equipoId || n.equipos.some((e) => e.id === filtros.equipoId)) &&
         (!equiposCategoria || n.equipos.some((e) => equiposCategoria.has(e.id))) &&
         (!filtros.pagos || n.pagos.estado === filtros.pagos) &&
-        (!filtros.sinAcudiente || n.acudientes.length === 0) &&
+        (!filtros.sinAcudiente || !tieneAcudiente(n)) &&
         coincide(
           filtros.q,
           n.nombre,

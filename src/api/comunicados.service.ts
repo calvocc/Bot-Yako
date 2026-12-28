@@ -85,8 +85,10 @@ export interface AlcanceEnvio {
   personas: number;
   /** Total de niños activos dentro del destino elegido. */
   ninos: number;
-  /** Niños activos del destino que todavía no tienen ningún acudiente registrado. */
+  /** Niños activos del destino sin acudiente anotado ni tutor vinculado. */
   sinAcudiente: number;
+  /** Niños con acudiente anotado cuyo acudiente todavía no tiene chat conectado. */
+  sinConectar: number;
   whatsapp: {
     personas: number;
     /** Los que no han escrito en 24 horas: cada uno gasta un mensaje. */
@@ -159,7 +161,14 @@ export class ComunicadosService {
       tutores.flatMap((t) => (t.telegram.length > 0 ? [t.usuarioId] : [])),
     );
     if (!this.whatsapp.activo) {
-      return { personas: conTelegram.size, ninos, sinAcudiente, whatsapp: null };
+      const ninosConCanal = new Set(
+        tutores.filter((t) => t.telegram.length > 0).map((t) => t.personaId),
+      );
+      let sinConectar = 0;
+      for (const id of conAcudiente) {
+        if (!ninosConCanal.has(id)) sinConectar++;
+      }
+      return { personas: conTelegram.size, ninos, sinAcudiente, sinConectar, whatsapp: null };
     }
     const usuarioIds = [...new Set(tutores.map((t) => t.usuarioId))];
     const [reciben, previsto, saldo] = await Promise.all([
@@ -167,11 +176,22 @@ export class ComunicadosService {
       this.whatsapp.prever(usuarioIds, 'comunicado'),
       this.bolsa.saldoConEspera(academiaId),
     ]);
+    const recibenSet = new Set(reciben);
+    const ninosConCanal = new Set(
+      tutores
+        .filter((t) => t.telegram.length > 0 || recibenSet.has(t.usuarioId))
+        .map((t) => t.personaId),
+    );
+    let sinConectar = 0;
+    for (const id of conAcudiente) {
+      if (!ninosConCanal.has(id)) sinConectar++;
+    }
 
     return {
       personas: new Set([...conTelegram, ...reciben]).size,
       ninos,
       sinAcudiente,
+      sinConectar,
       whatsapp: { ...previsto, sinSaldo: Math.max(0, previsto.cobrados - saldo.quedan), saldo },
     };
   }
