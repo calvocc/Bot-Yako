@@ -121,7 +121,7 @@ describe('componerResumen', () => {
     expect(texto).toContain('todavía está abierto');
   });
 
-  it('incluye el MVP del partido (M4)', () => {
+  it('incluye la figura del partido (M4)', () => {
     const texto = componerResumen({
       partido: partido(),
       equipoNombre: 'Ringo Amaya',
@@ -129,7 +129,7 @@ describe('componerResumen', () => {
     });
 
     // 2 goles sin posición (perfil MED: 1.4 c/u) = 2.8 → nota = 6.0 + 2.8 = 8.8.
-    expect(texto).toContain('MVP del partido: Jacob (8.8) — 2 goles');
+    expect(texto).toContain('Figura del partido: Jacob (8.8) — 2 goles');
   });
 
   it('no muestra MVP si solo hubo tarjetas (sin evento positivo)', () => {
@@ -139,7 +139,7 @@ describe('componerResumen', () => {
       eventos: [{ ...gol('Andrés', 35), tipo: 'tarjeta_amarilla' }],
     });
 
-    expect(texto).not.toContain('MVP del partido');
+    expect(texto).not.toContain('Figura del partido');
   });
 
   it('no muestra MVP sin eventos cargados', () => {
@@ -149,7 +149,7 @@ describe('componerResumen', () => {
       eventos: [],
     });
 
-    expect(texto).not.toContain('MVP del partido');
+    expect(texto).not.toContain('Figura del partido');
   });
 
   it('lista la nota de todos los que jugaron, de mayor a menor', () => {
@@ -306,7 +306,7 @@ describe('ResumenService.notasDe', () => {
     const { resumen, notas } = await servicio.cierreDelPartido(partido(), 'Ringo Amaya');
 
     expect(delPartido).toHaveBeenCalledTimes(1);
-    expect(resumen).toContain('MVP del partido: Jacob (7.7)');
+    expect(resumen).toContain('Figura del partido: Jacob (7.7)');
     expect(notas[0]).toMatchObject({ nombre: 'Jacob', nota: 7.7 });
   });
 });
