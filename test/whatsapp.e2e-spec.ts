@@ -1387,7 +1387,8 @@ describe('WhatsApp para las familias (e2e)', () => {
       espia.mockRestore();
       expect(plantillas()).toHaveLength(1);
       expect((await envios())[0].estado).toBe('fallido');
-      expect((await saldo()).usados).toBe(1);
+      // Sin saber si llegó, no se le cobra a la academia.
+      expect((await saldo()).usados).toBe(0);
     });
 
     it('el saldo descuenta lo que está por salir, sin contar los gratis', async () => {
