@@ -50,6 +50,7 @@ import {
   RecientesPartidosQuery,
   TemporadaQuery,
 } from './dto';
+import { fichaSinCifras, plantillaSinCifras } from './invitado-secciones';
 import { InvitadosService } from './invitados.service';
 import { PanelService } from './panel.service';
 import { PartidosPanelService } from './partidos-panel.service';
@@ -67,6 +68,11 @@ export function exigirDestino(
   if (alcance !== 'equipo' || !equipoId || !acceso.equipoIds.includes(equipoId)) {
     throw new ForbiddenException('Solo puedes enviar comunicados a tus equipos asignados');
   }
+}
+
+/** Un enlace temporal que no incluye «cifras» no recibe notas, minutos ni estadísticas. */
+function sinCifras(sesion: SesionActiva): boolean {
+  return !!sesion.equipoInvitadoId && !sesion.seccionesInvitado?.includes('cifras');
 }
 
 /**
@@ -166,7 +172,7 @@ export class AcademiaController {
 
   @Get('equipos/:equipoId/asistencia')
   async asistencia(@Sesion() sesion: SesionActiva, @Param('equipoId', uuid) equipoId: string) {
-    await this.acceso.exigirEquipoSesion(sesion, equipoId, 'viewer');
+    await this.acceso.exigirEquipoSesion(sesion, equipoId, 'viewer', { seccion: 'entrenos' });
 
     return this.panel.asistencia(equipoId);
   }
@@ -177,14 +183,17 @@ export class AcademiaController {
     @Param('equipoId', uuid) equipoId: string,
     @Query() query: TemporadaQuery,
   ) {
-    await this.acceso.exigirEquipoSesion(sesion, equipoId, 'viewer');
+    await this.acceso.exigirEquipoSesion(sesion, equipoId, 'viewer', { seccion: 'plantilla' });
 
     const [jugadores, temporadasDisponibles] = await Promise.all([
       this.panel.jugadoresDeEquipo(equipoId, query.temporada),
       this.panel.temporadasDeEquipo(equipoId),
     ]);
 
-    return { jugadores, temporadasDisponibles };
+    return {
+      jugadores: sinCifras(sesion) ? plantillaSinCifras(jugadores) : jugadores,
+      temporadasDisponibles,
+    };
   }
 
   @Get('equipos/:equipoId/estadisticas')
@@ -193,7 +202,7 @@ export class AcademiaController {
     @Param('equipoId', uuid) equipoId: string,
     @Query() query: TemporadaQuery,
   ) {
-    await this.acceso.exigirEquipoSesion(sesion, equipoId, 'viewer');
+    await this.acceso.exigirEquipoSesion(sesion, equipoId, 'viewer', { seccion: 'cifras' });
 
     return this.panel.estadisticasEquipo(equipoId, query.temporada);
   }
@@ -238,7 +247,7 @@ export class AcademiaController {
     @Param('equipoId', uuid) equipoId: string,
     @Query() query: PartidosEquipoQuery,
   ) {
-    await this.acceso.exigirEquipoSesion(sesion, equipoId, 'viewer');
+    await this.acceso.exigirEquipoSesion(sesion, equipoId, 'viewer', { seccion: 'partidos' });
 
     const partidos = await this.partidosPanel.deEquipo(equipoId, query);
     // Un enlace temporal no entra a las fotos: tampoco sabe cuántas hay.
@@ -259,12 +268,14 @@ export class AcademiaController {
     @Param('equipoId', uuid) equipoId: string,
     @Param('partidoId', uuid) partidoId: string,
   ) {
-    await this.acceso.exigirEquipoSesion(sesion, equipoId, 'viewer');
+    await this.acceso.exigirEquipoSesion(sesion, equipoId, 'viewer', { seccion: 'partidos' });
 
-    return { ficha: await this.partidosPanel.fichaDeEquipo(equipoId, partidoId) };
+    const ficha = await this.partidosPanel.fichaDeEquipo(equipoId, partidoId);
+
+    return { ficha: sinCifras(sesion) ? fichaSinCifras(ficha) : ficha };
   }
 
-  /** El mismo PDF del partido que manda el bot desde `/stats`. */
+  /** El mismo PDF del partido que manda el bot desde `/stats`. Trae las notas: pide «cifras». */
   @Get('equipos/:equipoId/partidos/:partidoId/pdf')
   async pdfPartido(
     @Sesion() sesion: SesionActiva,
@@ -272,7 +283,7 @@ export class AcademiaController {
     @Param('partidoId', uuid) partidoId: string,
     @Res() respuesta: Response,
   ): Promise<void> {
-    await this.acceso.exigirEquipoSesion(sesion, equipoId, 'viewer');
+    await this.acceso.exigirEquipoSesion(sesion, equipoId, 'viewer', { seccion: 'cifras' });
     const doc = await this.partidosPanel.pdfDeEquipo(equipoId, partidoId);
     const pdf = await renderizarPdf(doc);
 
@@ -302,7 +313,7 @@ export class AcademiaController {
     @Param('equipoId', uuid) equipoId: string,
     @Query() query: TemporadaQuery,
   ) {
-    await this.acceso.exigirEquipoSesion(sesion, equipoId, 'viewer');
+    await this.acceso.exigirEquipoSesion(sesion, equipoId, 'viewer', { seccion: 'alertas' });
 
     return this.panel.alertasEquipo(equipoId, query.temporada);
   }
@@ -312,7 +323,7 @@ export class AcademiaController {
     @Sesion() sesion: SesionActiva,
     @Param('equipoId', uuid) equipoId: string,
   ) {
-    await this.acceso.exigirEquipoSesion(sesion, equipoId, 'viewer');
+    await this.acceso.exigirEquipoSesion(sesion, equipoId, 'viewer', { seccion: 'entrenos' });
 
     return { entrenamientos: await this.panel.entrenamientosEquipo(equipoId) };
   }
@@ -324,7 +335,7 @@ export class AcademiaController {
     @Param('entrenamientoId', uuid) entrenamientoId: string,
     @Body() cuerpo: ActualizarEntrenamientoDto,
   ) {
-    await this.acceso.exigirEquipoSesion(sesion, equipoId, 'editor', true);
+    await this.acceso.exigirEquipoSesion(sesion, equipoId, 'editor', { escritura: true });
 
     return {
       entrenamiento: await this.panel.actualizarEntrenamiento(equipoId, entrenamientoId, cuerpo),
@@ -692,9 +703,14 @@ export class AcademiaController {
 
   @Get('academias/:academiaId/invitados')
   async invitados(@Sesion() sesion: SesionActiva, @Param('academiaId', uuid) academiaId: string) {
-    await this.acceso.exigirPermiso(staff(sesion), academiaId, 'equipos_editar');
+    const acceso = await this.acceso.exigirPermiso(staff(sesion), academiaId, 'equipos_editar');
 
-    return { invitados: await this.invitadosService.listar(academiaId) };
+    return {
+      invitados: await this.invitadosService.listar(
+        academiaId,
+        acceso.todosLosEquipos ? null : acceso.equipoIds,
+      ),
+    };
   }
 
   @Post('academias/:academiaId/invitados')
@@ -725,9 +741,13 @@ export class AcademiaController {
     @Param('academiaId', uuid) academiaId: string,
     @Param('invitadoId', uuid) invitadoId: string,
   ): Promise<void> {
-    await this.acceso.exigirPermiso(staff(sesion), academiaId, 'equipos_editar', {
+    const acceso = await this.acceso.exigirPermiso(staff(sesion), academiaId, 'equipos_editar', {
       escritura: true,
     });
-    await this.invitadosService.revocar(academiaId, invitadoId);
+    await this.invitadosService.revocar(
+      academiaId,
+      invitadoId,
+      acceso.todosLosEquipos ? null : acceso.equipoIds,
+    );
   }
 }

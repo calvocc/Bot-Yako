@@ -1,7 +1,8 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { and, eq, gt, isNull } from 'drizzle-orm';
 import { DbService } from '../db/db.service';
-import { comunidadBloqueosGraves, sesiones } from '../db/schema';
+import { comunidadBloqueosGraves, invitadosAcceso, sesiones } from '../db/schema';
+import { ordenarSecciones, type SeccionInvitado } from './invitado-secciones';
 import { type Cara, debeRenovar, generarToken, hashToken, vencimiento } from './sesion';
 
 export interface SesionActiva {
@@ -12,6 +13,8 @@ export interface SesionActiva {
   /** Si existe, es una sesión de invitado temporal (solo lectura en este equipo). */
   equipoInvitadoId?: string | null;
   invitadoId?: string | null;
+  /** Solo en la sesión de invitado: qué puede ver de su equipo. */
+  seccionesInvitado?: SeccionInvitado[];
   /** `validar` corrió el vencimiento en este pedido: hay que reemitir la cookie. */
   renovada?: boolean;
 }
@@ -80,8 +83,10 @@ export class SesionesService {
           ultimoUsoEn: sesiones.ultimoUsoEn,
         },
         bloqueoId: comunidadBloqueosGraves.id,
+        secciones: invitadosAcceso.secciones,
       })
       .from(sesiones)
+      .leftJoin(invitadosAcceso, eq(invitadosAcceso.id, sesiones.invitadoId))
       .leftJoin(
         comunidadBloqueosGraves,
         and(
@@ -103,7 +108,10 @@ export class SesionesService {
     const { ultimoUsoEn, ...sesion } = fila.sesion;
 
     // Las sesiones de invitado temporal tienen vencimiento fijo (no se renuevan).
-    if (sesion.equipoInvitadoId || !debeRenovar(ultimoUsoEn, ahora)) return sesion;
+    if (sesion.equipoInvitadoId) {
+      return { ...sesion, seccionesInvitado: ordenarSecciones(fila.secciones ?? []) };
+    }
+    if (!debeRenovar(ultimoUsoEn, ahora)) return sesion;
 
     const venceEn = vencimiento(sesion.cara, ahora);
 

@@ -5,6 +5,7 @@ import {
   MAX_TEXTO_IMAGEN,
   MAX_TITULO_ANUNCIO,
 } from '../channels/whatsapp/anuncio-plantilla';
+import { SECCIONES_INVITADO, type SeccionInvitado } from './invitado-secciones';
 import { AJUSTES_STAFF, type AjusteStaff, type GrupoAviso } from '../comunidad/avisos-staff';
 import {
   ArrayMaxSize,
@@ -300,6 +301,14 @@ export class CrearInvitadoDto {
   @Min(MIN_DIAS_INVITADO)
   @Max(MAX_DIAS_INVITADO)
   dias!: number;
+
+  /** Qué ve del equipo. Sin esto, todo (como los enlaces del bot). */
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(SECCIONES_INVITADO.length)
+  @IsIn(SECCIONES_INVITADO, { each: true })
+  secciones?: SeccionInvitado[];
 }
 
 export class CanjearInvitadoDto {

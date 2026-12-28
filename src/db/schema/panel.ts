@@ -95,6 +95,11 @@ export const invitadosAcceso = pgTable(
       .notNull()
       .references(() => equipos.id, { onDelete: 'cascade' }),
     nombre: text('nombre').notNull(),
+    /** Qué ve del equipo (`SECCIONES_INVITADO`). Los enlaces de antes veían todo. */
+    secciones: text('secciones')
+      .array()
+      .notNull()
+      .default(sql`'{plantilla,partidos,cifras,alertas,entrenos}'::text[]`),
     tokenHash: text('token_hash').notNull().unique(),
     expiraEn: timestamp('expira_en', { withTimezone: true }).notNull(),
     revocadoEn: timestamp('revocado_en', { withTimezone: true }),

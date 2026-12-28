@@ -625,7 +625,9 @@ export class FamiliaService {
 
     let permitido = false;
 
-    if (sesion.equipoInvitadoId) {
+    if (sesion.equipoInvitadoId && !sesion.seccionesInvitado?.includes('plantilla')) {
+      permitido = false;
+    } else if (sesion.equipoInvitadoId) {
       const [ficha] = await this.db.db
         .select({ id: jugadores.id })
         .from(jugadores)

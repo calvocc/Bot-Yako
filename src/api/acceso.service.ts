@@ -19,6 +19,8 @@ import {
   rolEfectivoDePersonal,
 } from '../personal/permisos';
 import type { AmbitoEscrituraAcademia, MotivoBloqueoInvitada } from '../torneos/invitada';
+import type { SeccionInvitado } from './invitado-secciones';
+import type { SesionActiva } from './sesiones.service';
 
 export type ValidadorInvitada = (
   academiaId: string,
@@ -362,13 +364,14 @@ export class AccesoService {
 
   /**
    * Como `exigirEquipo`, pero admite una sesión de invitado temporal solo para
-   * lectura (`minimo === 'viewer'`) sobre su único equipo asignado.
+   * lectura (`minimo === 'viewer'`) sobre su único equipo asignado y solo en
+   * las secciones que le dejó ver el enlace. Sin `seccion`, el invitado no entra.
    */
   async exigirEquipoSesion(
-    sesion: { usuarioId: string; cara: 'academia' | 'familia'; equipoInvitadoId?: string | null },
+    sesion: Pick<SesionActiva, 'usuarioId' | 'cara' | 'equipoInvitadoId' | 'seccionesInvitado'>,
     equipoId: string,
     minimo: Rol,
-    escritura = false,
+    { escritura = false, seccion }: { escritura?: boolean; seccion?: SeccionInvitado } = {},
   ): Promise<{ academiaId: string }> {
     if (sesion.cara !== 'academia') {
       throw new ForbiddenException('Entra con la cara de academia');
@@ -380,6 +383,9 @@ export class AccesoService {
       }
       if (escritura || minimo !== 'viewer') {
         throw new ForbiddenException('El acceso de invitado es de solo lectura');
+      }
+      if (!seccion || !sesion.seccionesInvitado?.includes(seccion)) {
+        throw new ForbiddenException('Este enlace no incluye esta parte del equipo');
       }
 
       const [equipo] = await this.db.db
