@@ -263,8 +263,9 @@ saldo y otras plantillas. Con los avisos ya funcionando:
 
 1. Crear en Meta las cinco plantillas de `src/channels/whatsapp/anuncio-plantilla.ts` en categoría de
    marketing y español (`es`): `anuncio_imagen`, con una imagen de encabezado, y
-   `anuncio_carrusel_2`, `_3`, `_4` y `_5`, una por cada cantidad de tarjetas. Los dos botones van en
-   el orden del archivo.
+   `anuncio_carrusel_2`, `_3`, `_4` y `_5`, una por cada cantidad de tarjetas. Las crea este comando,
+   en la terminal del servicio: `node dist/scripts/crear-plantillas-anuncio.js`. Así solo dice qué haría;
+   con `--confirmar` crea las que falten.
 2. Tener configurado R2 (guarda las imágenes) y `YAKO_ALERTAS_CHAT_ID`: a ese chat llegan los pedidos
    de paquetes y los comprobantes, y ahí se activan con `/facturacion`. Quien esté en ese chat puede
    activarlos. Sin él, los paquetes no se ofrecen.

@@ -24,7 +24,8 @@
     "db:check": "drizzle-kit check",
     "db:studio": "drizzle-kit studio",
     "admin:pago": "node dist/scripts/registrar-pago.js",
-    "admin:sesion": "node dist/scripts/crear-sesion.js"
+    "admin:sesion": "node dist/scripts/crear-sesion.js",
+    "admin:plantillas-anuncio": "node dist/scripts/crear-plantillas-anuncio.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1194.0",
