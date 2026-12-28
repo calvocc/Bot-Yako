@@ -38,6 +38,8 @@ import { TorneosModule } from '../torneos/torneos.module';
 import { AcademiaController } from './academia.controller';
 import { AccesoService } from './acceso.service';
 import { AccesosJugadorService } from './accesos-jugador.service';
+import { AnunciosController } from './anuncios.controller';
+import { AnunciosService } from './anuncios.service';
 import { AutenticadoGuard } from './autenticado.guard';
 import {
   AvisosFamiliaController,
@@ -160,6 +162,7 @@ import { YoController } from './yo.controller';
     ComunidadFotosController,
     ComunidadDenunciasController,
     ComunidadYakoController,
+    AnunciosController,
     OpenApiController,
   ],
   providers: [
@@ -175,6 +178,7 @@ import { YoController } from './yo.controller';
     InvitacionAcudienteFlujo,
     PartidosPanelService,
     ComunicadosService,
+    AnunciosService,
     InvitadosService,
     InvitadoFlujo,
     FamiliaService,
@@ -224,6 +228,7 @@ export class ApiModule implements OnModuleInit {
     private readonly tareas: TareasDiarias,
     private readonly eventosDominio: EventosDominio,
     private readonly comunicados: ComunicadosService,
+    private readonly anuncios: AnunciosService,
     private readonly whatsapp: AvisosWhatsappService,
   ) {}
 
@@ -263,6 +268,10 @@ export class ApiModule implements OnModuleInit {
     this.whatsapp.registrar(['comunicado'], (usuarioId, ids) =>
       this.comunicados.armarWhatsapp(usuarioId, ids),
     );
+    this.whatsapp.registrar(['anuncio'], (usuarioId, ids) =>
+      this.anuncios.armarWhatsapp(usuarioId, ids),
+    );
+    this.tareas.registrar('anuncios_imagenes_sueltas', () => this.anuncios.borrarSueltas());
     this.tareas.registrar('avisos_whatsapp_vencidos', () => this.whatsapp.borrarVencidos());
     // Después de los de Telegram, que le pasan los de partidos.
     this.tareas.registrarCadaHora('avisos_por_whatsapp', (ahora) =>

@@ -168,6 +168,13 @@ export const REGLAS: Record<TipoAvisoStaff, Regla> = {
     icono: '💬',
     boton: 'Ver los mensajes',
   },
+  anuncios_paquete: {
+    grupo: 'academia',
+    permiso: 'anuncios_enviar',
+    ajuste: null,
+    icono: '📣',
+    boton: 'Ver los anuncios',
+  },
 };
 
 export const TIPOS_STAFF = Object.keys(REGLAS) as TipoAvisoStaff[];
@@ -431,6 +438,11 @@ export const textosStaff = {
           titulo: 'Se están acabando los mensajes de WhatsApp',
           texto: `Llevan ${miles(s.usados)} de ${miles(s.total)}. Quedan ${miles(s.quedan)} hasta el ${diaCorto(s.reinicia)}.`,
         },
+
+  paqueteAnuncios: (mensajes: number): TextoAviso => ({
+    titulo: 'Ya puedes usar tu paquete de anuncios',
+    texto: `Recibimos el pago: tienes ${miles(mensajes)} mensajes más. Duran hasta que los gastes.`,
+  }),
 
   pago: (monto: string, periodo: string): TextoAviso => ({
     titulo: 'Te registraron un pago',

@@ -58,6 +58,7 @@ import {
   type DatosCartera,
   equipos,
   identidadesUsuario,
+  paquetesAnuncios,
   partidos,
   usuariosEquipos,
 } from '../db/schema';
@@ -322,6 +323,7 @@ export class AvisosStaffService implements OnModuleDestroy {
           'solo_lectura',
           'pago',
           ...(this.bolsa.activo ? (['whatsapp_mensajes'] as const) : []),
+          ...(this.bolsa.anunciosActivos ? (['anuncios_paquete'] as const) : []),
         ] as const
       ).filter((t) => tienePermiso(acceso, t)),
     };
@@ -526,6 +528,10 @@ export class AvisosStaffService implements OnModuleDestroy {
           ${nada}, ${nada}, false, ${nada}
         from cuentas_academia c where c.estado = 'solo_lectura' and c.actualizado_en > ${reciente}
           ${de(sql`c.academia_id`)}`,
+      sql`select 'anuncios_paquete', pa.academia_id, null::uuid[], pa.id::text, pa.activado_en,
+          ${nada}, ${nada}, false, ${nada}
+        from paquetes_anuncios pa
+        where pa.estado = 'activo' and pa.activado_en > ${reciente} ${de(sql`pa.academia_id`)}`,
       sql`select 'pago', pp.academia_id, null::uuid[], pp.id::text, pp.creado_en,
           pp.creado_por, ap.usuario_id, false, ${nada}
         from personal_pagos pp
@@ -631,6 +637,25 @@ export class AvisosStaffService implements OnModuleDestroy {
       ocurrioEn: ahora,
       actorId: null,
     }));
+  }
+
+  private async armarPaquetes(filas: readonly Fila[]): Promise<Armado[]> {
+    if (filas.length === 0) return [];
+    const leidos = await this.db.db
+      .select({ id: paquetesAnuncios.id, mensajes: paquetesAnuncios.mensajes })
+      .from(paquetesAnuncios)
+      .where(
+        inArray(
+          paquetesAnuncios.id,
+          filas.map((f) => f.referencia),
+        ),
+      );
+    const porId = new Map(leidos.map((p) => [p.id, p.mensajes]));
+
+    return filas.flatMap((fila) => {
+      const mensajes = porId.get(fila.referencia);
+      return mensajes ? [armado(fila, textosStaff.paqueteAnuncios(mensajes))] : [];
+    });
   }
 
   /** Con el saldo de hoy; no están los del mes pasado ni el que ya no es cierto. */
@@ -964,6 +989,7 @@ export class AvisosStaffService implements OnModuleDestroy {
       case 'pago':
         return `${academia}/mis-pagos`;
       case 'whatsapp_mensajes':
+      case 'anuncios_paquete':
         return `${academia}/comunicados`;
       case 'dia':
         return `${academia}/avisos`;
@@ -1067,6 +1093,7 @@ export class AvisosStaffService implements OnModuleDestroy {
       this.armarFacturas(de('factura', 'solo_lectura')),
       this.armarPagos(usuarioId, de('pago')),
       this.armarMensajes(acceso.academiaId, de('whatsapp_mensajes')),
+      this.armarPaquetes(de('anuncios_paquete')),
       Promise.resolve(
         de('cartera').flatMap((f) =>
           f.datos

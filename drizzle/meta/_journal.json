@@ -435,6 +435,13 @@
       "when": 1798471641354,
       "tag": "0061_comunicados_por_tipo",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1798474178211,
+      "tag": "0062_anuncios",
+      "breakpoints": true
     }
   ]
 }

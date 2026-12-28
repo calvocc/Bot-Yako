@@ -14,6 +14,7 @@ import { DbService } from '../db/db.service';
 import {
   academias,
   acudientesContacto,
+  type anuncios,
   categorias,
   comunicados,
   equipos,
@@ -93,7 +94,7 @@ export interface AlcanceEnvio {
 const MAX_OPCIONES = 60;
 const FUERA_DEL_TORNEO = ['no_participa', 'retirada', 'descalificada'] as const;
 
-interface HijoEnEquipo {
+export interface HijoEnEquipo {
   nombre: string;
   academiaId: string;
   equipoId: string;
@@ -441,31 +442,6 @@ export class ComunicadosService {
   ): Promise<{ comunicado: ComunicadoPanel; datos: DatosComunicado | null }[]> {
     if (contextos.length === 0) return [];
 
-    const academiaIds = [...new Set(contextos.map((c) => c.academiaId))];
-    const equipoIds = [...new Set(contextos.map((c) => c.equipoId))];
-    const sedeIds = [
-      ...new Set(contextos.map((c) => c.sedeId).filter((x): x is string => Boolean(x))),
-    ];
-    const categoriaIds = [
-      ...new Set(contextos.map((c) => c.categoriaId).filter((x): x is string => Boolean(x))),
-    ];
-
-    const condiciones = [
-      and(eq(comunicados.alcance, 'academia'), inArray(comunicados.academiaId, academiaIds)),
-      and(eq(comunicados.alcance, 'equipo'), inArray(comunicados.equipoId, equipoIds)),
-      ...(sedeIds.length > 0
-        ? [and(eq(comunicados.alcance, 'sede'), inArray(comunicados.sedeId, sedeIds))]
-        : []),
-      ...(categoriaIds.length > 0
-        ? [
-            and(
-              eq(comunicados.alcance, 'categoria'),
-              inArray(comunicados.categoriaId, categoriaIds),
-            ),
-          ]
-        : []),
-    ];
-
     const filas = await this.db.db
       .select({
         id: comunicados.id,
@@ -491,7 +467,12 @@ export class ComunicadosService {
       .leftJoin(categorias, eq(categorias.id, comunicados.categoriaId))
       .leftJoin(equipos, eq(equipos.id, comunicados.equipoId))
       .leftJoin(usuarios, eq(usuarios.id, comunicados.creadoPor))
-      .where(and(or(...condiciones), ids ? inArray(comunicados.id, [...ids]) : undefined))
+      .where(
+        and(
+          or(...condicionesParaHijos(comunicados, contextos)),
+          ids ? inArray(comunicados.id, [...ids]) : undefined,
+        ),
+      )
       .orderBy(desc(comunicados.creadoEn))
       .limit(limite);
 
@@ -529,7 +510,8 @@ export class ComunicadosService {
     };
   }
 
-  private async validarDestino(
+  /** Que exista y sea de esa academia. */
+  async validarDestino(
     academiaId: string,
     entrada: DestinoComunicado,
   ): Promise<{
@@ -586,7 +568,7 @@ export class ComunicadosService {
     return { sedeId: null, categoriaId: null, equipoId: equipo.id, etiqueta: equipo };
   }
 
-  private async personasAlcanzadas(
+  async personasAlcanzadas(
     academiaId: string,
     alcance: AlcanceComunicado,
     destino: { sedeId: string | null; categoriaId: string | null; equipoId: string | null },
@@ -611,7 +593,7 @@ export class ComunicadosService {
   }
 
   /** Sus hijos, una vez por cada equipo donde juegan. */
-  private async hijosEnEquipos(usuarioId: string): Promise<HijoEnEquipo[]> {
+  async hijosEnEquipos(usuarioId: string): Promise<HijoEnEquipo[]> {
     const personaIds = await this.hijosDeUsuario(usuarioId);
     if (personaIds.length === 0) return [];
 
@@ -651,6 +633,30 @@ export class ComunicadosService {
   }
 }
 
+/** Lo que les toca a esos niños: a su academia, su sede, su categoría o su equipo. */
+export function condicionesParaHijos(
+  tabla: typeof comunicados | typeof anuncios,
+  contextos: readonly HijoEnEquipo[],
+) {
+  const academiaIds = [...new Set(contextos.map((c) => c.academiaId))];
+  const equipoIds = [...new Set(contextos.map((c) => c.equipoId))];
+  const sedeIds = [
+    ...new Set(contextos.map((c) => c.sedeId).filter((x): x is string => Boolean(x))),
+  ];
+  const categoriaIds = [
+    ...new Set(contextos.map((c) => c.categoriaId).filter((x): x is string => Boolean(x))),
+  ];
+
+  return [
+    and(eq(tabla.alcance, 'academia'), inArray(tabla.academiaId, academiaIds)),
+    and(eq(tabla.alcance, 'equipo'), inArray(tabla.equipoId, equipoIds)),
+    ...(sedeIds.length > 0 ? [and(eq(tabla.alcance, 'sede'), inArray(tabla.sedeId, sedeIds))] : []),
+    ...(categoriaIds.length > 0
+      ? [and(eq(tabla.alcance, 'categoria'), inArray(tabla.categoriaId, categoriaIds))]
+      : []),
+  ];
+}
+
 function leToca(c: ComunicadoPanel, h: HijoEnEquipo): boolean {
   switch (c.alcance) {
     case 'academia':
@@ -670,6 +676,24 @@ const lugarDe = (sede: string, cancha: string | null) =>
 const textoDe = (academia: string, { titulo, cuerpo }: { titulo: string; cuerpo: string }) =>
   `📣 ${academia} · ${titulo}\n\n${cuerpo}`;
 
+export function destinoDe(f: {
+  alcance: AlcanceComunicado;
+  sedeId: string | null;
+  sedeNombre: string | null;
+  categoriaId: string | null;
+  categoriaNombre: string | null;
+  equipoId: string | null;
+  equipoNombre: string | null;
+}): { id: string; nombre: string } | null {
+  return f.alcance === 'sede' && f.sedeId
+    ? { id: f.sedeId, nombre: f.sedeNombre ?? '' }
+    : f.alcance === 'categoria' && f.categoriaId
+      ? { id: f.categoriaId, nombre: f.categoriaNombre ?? '' }
+      : f.alcance === 'equipo' && f.equipoId
+        ? { id: f.equipoId, nombre: f.equipoNombre ?? '' }
+        : null;
+}
+
 function mapearComunicado(f: {
   id: string;
   academiaId: string;
@@ -686,14 +710,7 @@ function mapearComunicado(f: {
   creadoPor: string | null;
   creadoEn: Date;
 }): ComunicadoPanel {
-  const destino =
-    f.alcance === 'sede' && f.sedeId
-      ? { id: f.sedeId, nombre: f.sedeNombre ?? '' }
-      : f.alcance === 'categoria' && f.categoriaId
-        ? { id: f.categoriaId, nombre: f.categoriaNombre ?? '' }
-        : f.alcance === 'equipo' && f.equipoId
-          ? { id: f.equipoId, nombre: f.equipoNombre ?? '' }
-          : null;
+  const destino = destinoDe(f);
 
   return {
     id: f.id,

@@ -1657,6 +1657,8 @@ describe('WhatsApp para las familias (e2e)', () => {
       const r = await api('put', ruta, token, { partido: true, dia: true, whatsapp }).expect(200);
       expect((r.body as { whatsapp: object }).whatsapp).toEqual({
         ...whatsapp,
+        anuncios: false,
+        hayAnuncios: false,
         disponible: true,
         conectado: true,
       });

@@ -266,7 +266,13 @@ export class AvisosService implements OnModuleDestroy {
     }: {
       partido: boolean;
       dia: boolean;
-      whatsapp?: { activo: boolean; partido: boolean; cobros: boolean; comunicados: boolean };
+      whatsapp?: {
+        activo: boolean;
+        partido: boolean;
+        cobros: boolean;
+        comunicados: boolean;
+        anuncios?: boolean;
+      };
     },
   ) {
     const valores = { telegramPartido: partido, telegramDia: dia, actualizadoEn: new Date() };

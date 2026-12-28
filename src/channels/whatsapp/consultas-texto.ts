@@ -28,8 +28,13 @@ const PAGOS = /\b(mis pagos|cuanto debo|cuanto debemos|mensualidad|saldo|como pa
 
 const BAJA =
   /^(por favor )?(no (quiero |mandes |manden |envies |envien )?mas (avisos|mensajes)|no quiero (avisos|mensajes)|no me (escriban|escribas|avisen|avises)( mas)?|(quitar|apagar|cancelar|desactivar|parar) (los )?(avisos|mensajes)|parar|stop|baja|darme de baja)( por favor)?$/;
+const BAJA_ANUNCIOS =
+  /^(por favor )?(no (quiero |mandes |manden |envies |envien )?(mas |recibir )?(anuncios|publicidad|promociones)|(quitar|apagar|cancelar|desactivar|parar) (los )?(anuncios|publicidad))( por favor)?$/;
 const AVISOS =
   /^(avisos|(si )?quiero (recibir )?(los )?avisos|(activar|prender|encender|recibir) (los )?avisos)$/;
+
+/** «No más anuncios» apaga solo la publicidad. */
+export const esBajaAnuncios = (texto: string): boolean => BAJA_ANUNCIOS.test(normalizar(texto));
 
 /** «No más avisos», «parar»: se apagan sin preguntar. */
 export const esBaja = (texto: string): boolean => BAJA.test(normalizar(texto));

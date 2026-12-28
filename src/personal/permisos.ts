@@ -12,6 +12,7 @@ export const PERMISOS_MODULO = [
   'campeonatos',
   'retencion',
   'comunicados_enviar',
+  'anuncios_enviar',
   'cobros_cartera',
   'facturacion_yako',
   'sedes_gestionar',
@@ -105,6 +106,24 @@ export function normalizarPermisos(entrada: readonly string[]): PermisoModulo[] 
   if (conjunto.has('equipos_editar')) conjunto.add('equipos_ver');
   if (conjunto.has('ninos_editar')) conjunto.add('ninos_ver');
   return PERMISOS_MODULO.filter((p) => conjunto.has(p));
+}
+
+/**
+ * Los de una ficha guardada. Quien administra la academia siempre puede enviar
+ * anuncios: las fichas anteriores a ese permiso no lo tienen escrito.
+ */
+export function permisosDeFicha(ficha: {
+  rolBase: Rol;
+  permisos: unknown;
+  todosLosEquipos: boolean;
+}): PermisoModulo[] {
+  const permisos = normalizarPermisos(
+    Array.isArray(ficha.permisos) ? (ficha.permisos as string[]) : [],
+  );
+
+  return rolEfectivoDePersonal(ficha.rolBase, permisos, ficha.todosLosEquipos) === 'admin'
+    ? normalizarPermisos([...permisos, 'anuncios_enviar'])
+    : permisos;
 }
 
 /**

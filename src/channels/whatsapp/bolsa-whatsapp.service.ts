@@ -1,9 +1,29 @@
 import { Injectable } from '@nestjs/common';
-import { and, count, eq, gte, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  eq,
+  gt,
+  gte,
+  isNotNull,
+  isNull,
+  lt,
+  ne,
+  or,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
 import { aLasEnPunto } from '../../comunidad/avisos-texto';
 import { TypedConfigService } from '../../config/config.service';
 import { DbService, type EjecutorDb } from '../../db/db.service';
-import { personas, whatsappEnvios, whatsappPermisos } from '../../db/schema';
+import {
+  anuncios,
+  paquetesAnuncios,
+  personas,
+  whatsappEnvios,
+  whatsappPermisos,
+} from '../../db/schema';
 import { condicionEstaPersonaActiva } from '../../jugadores/visibilidad';
 import { hoyLocal } from '../../partidos/fechas';
 
@@ -22,8 +42,24 @@ export interface SaldoWhatsapp {
   reinicia: string;
 }
 
+/** Los anuncios van aparte: los de plan se gastan primero y después los comprados. */
+export interface SaldoAnuncios {
+  activo: boolean;
+  ninos: number;
+  porNino: number;
+  /** Los del plan este mes, y cuántos lleva. */
+  total: number;
+  usados: number;
+  /** Lo que queda de los paquetes comprados: no vence. */
+  comprados: number;
+  quedan: number;
+  reinicia: string;
+}
+
 /** Desde cuánto se le avisa al personal que se están acabando. */
 const CASI = 0.8;
+
+const SIN_ANUNCIOS = ne(whatsappEnvios.tipo, 'anuncio');
 
 const primerDia = (hoy: string): string => `${hoy.slice(0, 7)}-01`;
 
@@ -84,16 +120,14 @@ export class BolsaWhatsappService {
     db: EjecutorDb = this.db.db,
   ): Promise<SaldoWhatsapp> {
     const hoy = hoyLocal(ahora);
-    const [{ ninos }] = await db
-      .select({ ninos: count() })
-      .from(personas)
-      .where(and(eq(personas.academiaId, academiaId), condicionEstaPersonaActiva(hoy)));
+    const ninos = await this.ninosDe(academiaId, hoy, db);
     const [{ usados }] = await db
       .select({ usados: count() })
       .from(whatsappEnvios)
       .where(
         and(
           eq(whatsappEnvios.academiaId, academiaId),
+          SIN_ANUNCIOS,
           gte(whatsappEnvios.gastadoEn, aLasEnPunto(primerDia(hoy), 0)),
         ),
       );
@@ -121,6 +155,7 @@ export class BolsaWhatsappService {
         .where(
           and(
             eq(whatsappEnvios.academiaId, academiaId),
+            SIN_ANUNCIOS,
             eq(whatsappEnvios.estado, 'pendiente'),
             isNull(whatsappEnvios.gastadoEn),
             eq(whatsappPermisos.acepta, true),
@@ -177,6 +212,128 @@ export class BolsaWhatsappService {
       .where(eq(whatsappEnvios.id, envioId));
   }
 
+  // ------------------------------------------------------------ Anuncios
+
+  get anunciosActivos(): boolean {
+    return this.activo && this.config.get('WHATSAPP_ANUNCIOS_ENABLED');
+  }
+
+  async saldoAnuncios(
+    academiaId: string,
+    ahora: Date = new Date(),
+    db: EjecutorDb = this.db.db,
+  ): Promise<SaldoAnuncios> {
+    const hoy = hoyLocal(ahora);
+    const ninos = await this.ninosDe(academiaId, hoy, db);
+    const [{ usados }] = await db
+      .select({ usados: count() })
+      .from(whatsappEnvios)
+      .where(
+        and(
+          eq(whatsappEnvios.academiaId, academiaId),
+          eq(whatsappEnvios.tipo, 'anuncio'),
+          isNull(whatsappEnvios.paqueteId),
+          gte(whatsappEnvios.gastadoEn, aLasEnPunto(primerDia(hoy), 0)),
+        ),
+      );
+    const [{ comprados }] = await db
+      .select({
+        comprados: sql<number>`coalesce(sum(${paquetesAnuncios.mensajes} - ${paquetesAnuncios.gastados}), 0)::int`,
+      })
+      .from(paquetesAnuncios)
+      .where(
+        and(eq(paquetesAnuncios.academiaId, academiaId), eq(paquetesAnuncios.estado, 'activo')),
+      );
+    const porNino = this.config.get('WHATSAPP_ANUNCIOS_POR_NINO');
+    const delPlan = calcularSaldo({ activo: this.anunciosActivos, ninos, porNino, usados, hoy });
+
+    return { ...delPlan, comprados, quedan: delPlan.quedan + comprados };
+  }
+
+  /**
+   * Aparta los mensajes de un anuncio de una vez: primero los del plan y después
+   * los comprados, del más viejo al más nuevo. Devuelve de dónde sale cada uno
+   * (`null` = del plan), o `null` si no alcanzan. Va dentro de la transacción que
+   * guarda el anuncio, para que dos a la vez no se pasen.
+   */
+  async apartarAnuncios(
+    academiaId: string,
+    cuantos: number,
+    ahora: Date,
+    tx: EjecutorDb,
+  ): Promise<(string | null)[] | null> {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`anuncios:${academiaId}`}, 0))`,
+    );
+    const saldo = await this.saldoAnuncios(academiaId, ahora, tx);
+    if (cuantos > saldo.quedan) return null;
+    const delPlan = Math.min(cuantos, saldo.quedan - saldo.comprados);
+    const origen: (string | null)[] = Array<null>(delPlan).fill(null);
+    if (origen.length === cuantos) return origen;
+
+    const paquetes = await tx
+      .select()
+      .from(paquetesAnuncios)
+      .where(
+        and(
+          eq(paquetesAnuncios.academiaId, academiaId),
+          eq(paquetesAnuncios.estado, 'activo'),
+          gt(paquetesAnuncios.mensajes, paquetesAnuncios.gastados),
+        ),
+      )
+      .orderBy(asc(paquetesAnuncios.activadoEn), asc(paquetesAnuncios.id))
+      .for('update');
+    for (const p of paquetes) {
+      const n = Math.min(cuantos - origen.length, p.mensajes - p.gastados);
+      if (n <= 0) break;
+      await tx
+        .update(paquetesAnuncios)
+        .set({ gastados: sql`${paquetesAnuncios.gastados} + ${n}` })
+        .where(eq(paquetesAnuncios.id, p.id));
+      origen.push(...Array<string>(n).fill(p.id));
+    }
+
+    return origen.length === cuantos ? origen : null;
+  }
+
+  /** Los anuncios que no se entregaron: vuelven al plan o al paquete de donde salieron. */
+  async devolverAnuncios(cuales: SQL): Promise<number> {
+    return this.db.db.transaction(async (tx) => {
+      const devueltos = await tx
+        .update(whatsappEnvios)
+        .set({ estado: 'sin_enviar', gastadoEn: null, enviarDesde: null })
+        .where(and(cuales, eq(whatsappEnvios.tipo, 'anuncio'), isNotNull(whatsappEnvios.gastadoEn)))
+        .returning({
+          anuncioId: whatsappEnvios.referencia,
+          paqueteId: whatsappEnvios.paqueteId,
+        });
+      // Siempre en el mismo orden: dos devoluciones a la vez no se esperan entre sí.
+      for (const [id, n] of contar(devueltos.flatMap((d) => d.paqueteId ?? []))) {
+        await tx
+          .update(paquetesAnuncios)
+          .set({ gastados: sql`${paquetesAnuncios.gastados} - ${n}` })
+          .where(eq(paquetesAnuncios.id, id));
+      }
+      for (const [id, n] of contar(devueltos.map((d) => d.anuncioId))) {
+        await tx
+          .update(anuncios)
+          .set({ gastados: sql`${anuncios.gastados} - ${n}` })
+          .where(eq(anuncios.id, id));
+      }
+
+      return devueltos.length;
+    });
+  }
+
+  private async ninosDe(academiaId: string, hoy: string, db: EjecutorDb): Promise<number> {
+    const [{ ninos }] = await db
+      .select({ ninos: count() })
+      .from(personas)
+      .where(and(eq(personas.academiaId, academiaId), condicionEstaPersonaActiva(hoy)));
+
+    return ninos;
+  }
+
   /** Las academias a las que se les están acabando, o ya se les acabaron. */
   async porAcabarse(
     ahora: Date,
@@ -190,6 +347,7 @@ export class BolsaWhatsappService {
       .where(
         and(
           isNotNull(whatsappEnvios.gastadoEn),
+          SIN_ANUNCIOS,
           gte(whatsappEnvios.gastadoEn, aLasEnPunto(`${mes}-01`, 0)),
           academiaId ? eq(whatsappEnvios.academiaId, academiaId) : undefined,
         ),
@@ -202,4 +360,11 @@ export class BolsaWhatsappService {
       nivel ? [{ academiaId: id, mes, nivel }] : [],
     );
   }
+}
+
+function contar(ids: readonly string[]): [string, number][] {
+  const veces = new Map<string, number>();
+  for (const id of ids) veces.set(id, (veces.get(id) ?? 0) + 1);
+
+  return [...veces].sort(([a], [b]) => a.localeCompare(b));
 }

@@ -14,7 +14,7 @@ import { MembresiasService } from '../identidad/membresias.service';
 import { cumpleRol, type Rol } from '../identidad/roles';
 import {
   type PermisoModulo,
-  normalizarPermisos,
+  permisosDeFicha,
   permisosPorRolHeredado,
   rolEfectivoDePersonal,
 } from '../personal/permisos';
@@ -130,7 +130,7 @@ export class AccesoService {
       // Si su ficha en esta academia está suspendida o pendiente, no tiene acceso
       if (p.estado !== 'activo') continue;
 
-      const permisos = normalizarPermisos(Array.isArray(p.permisos) ? p.permisos : []);
+      const permisos = permisosDeFicha(p);
       const asigs = asigPorPersonal.get(p.personalId) ?? [];
       const rolPorEquipo: Record<string, Rol> = {};
       const equipoIds: string[] = [];

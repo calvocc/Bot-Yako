@@ -8,6 +8,7 @@ import { AlertaCambiosService } from './facturacion/alerta-cambios.service';
 import { FacturacionFlujo, FLUJO_FACTURACION } from './facturacion/facturacion.flujo';
 import { FacturacionService } from './facturacion/facturacion.service';
 import { NotificadorService } from './facturacion/notificador.service';
+import { PaquetesAnunciosService } from './facturacion/paquetes-anuncios.service';
 import { MembresiasService } from './identidad/membresias.service';
 import { OrganizacionModule } from './organizacion.module';
 import { CorridaDiariaService } from './tareas/corrida-diaria.service';
@@ -45,12 +46,19 @@ const ROL_DE = new Map<string, DefinicionComando['rolMinimo']>(
     FacturacionService,
     AlertaCambiosService,
     NotificadorService,
+    PaquetesAnunciosService,
     FacturacionFlujo,
     TareasDiarias,
     CorridaDiariaService,
     RelojTareas,
   ],
-  exports: [FacturacionService, AlertaCambiosService, NotificadorService, TareasDiarias],
+  exports: [
+    FacturacionService,
+    AlertaCambiosService,
+    NotificadorService,
+    PaquetesAnunciosService,
+    TareasDiarias,
+  ],
 })
 export class FacturacionModule implements OnModuleInit {
   constructor(

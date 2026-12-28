@@ -2,6 +2,12 @@
  * Especificación OpenAPI 3.1 de la API del panel web (`/api/v1`), consumida
  * para generar el cliente tipado en Next.js (`openapi-typescript` u otro).
  */
+import {
+  MAX_IMAGENES_ANUNCIO,
+  MAX_TEXTO_ANUNCIO,
+  MAX_TEXTO_IMAGEN,
+  MAX_TITULO_ANUNCIO,
+} from '../channels/whatsapp/anuncio-plantilla';
 import { tipoComunicadoEnum } from '../db/schema';
 import { AJUSTES_STAFF } from '../comunidad/avisos-staff';
 import { TOPE_MAXIMO, VALORES_YAKO } from '../insignias/valores';
@@ -1163,6 +1169,139 @@ export function documentoOpenApi(): DocumentoOpenApi {
           responses: { '200': { description: '`personas` y `whatsapp` (`null` si está apagado)' } },
         },
       },
+      '/academias/{academiaId}/anuncios': {
+        get: {
+          summary: 'Los anuncios enviados, el saldo y los paquetes que se pueden comprar',
+          tags: ['Anuncios'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          responses: {
+            '200': {
+              description:
+                '`activo`, `saldo` (`total` y `usados` del plan del mes, `comprados`, `quedan`, `reinicia`), `paquetes`, `pedido` pendiente de pago, `instruccionesPago` y `enviados`',
+            },
+          },
+        },
+        post: {
+          summary: 'Envía un anuncio por WhatsApp a quienes aceptaron recibirlos',
+          tags: ['Anuncios'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['titulo', 'texto', 'alcance', 'imagenes', 'derechos'],
+            properties: {
+              titulo: { type: 'string', maxLength: MAX_TITULO_ANUNCIO },
+              texto: { type: 'string', maxLength: MAX_TEXTO_ANUNCIO },
+              alcance: { type: 'string', enum: ['academia', 'sede', 'categoria', 'equipo'] },
+              sedeId: { type: 'string', format: 'uuid' },
+              categoriaId: { type: 'string', format: 'uuid' },
+              equipoId: { type: 'string', format: 'uuid' },
+              imagenes: {
+                type: 'array',
+                minItems: 1,
+                maxItems: MAX_IMAGENES_ANUNCIO,
+                description: 'Una, o de 2 a 5 para el carrusel: ahí cada una lleva `texto`',
+                items: {
+                  type: 'object',
+                  required: ['id'],
+                  properties: {
+                    id: { type: 'string', format: 'uuid' },
+                    texto: { type: 'string', maxLength: MAX_TEXTO_IMAGEN },
+                  },
+                },
+              },
+              derechos: {
+                type: 'boolean',
+                description:
+                  '`true`: las imágenes son suyas y las familias de los niños que salen autorizaron',
+              },
+            },
+          }),
+          responses: {
+            '201': { description: '`id` y `destinatarios`' },
+            '409': { description: 'No alcanza el saldo, o nadie ha aceptado recibir anuncios' },
+          },
+        },
+      },
+      '/academias/{academiaId}/anuncios/alcance': {
+        get: {
+          summary: 'A cuántos les llegaría un anuncio',
+          tags: ['Anuncios'],
+          security: SEGURIDAD_SESION,
+          parameters: [
+            paramUuid('academiaId'),
+            {
+              name: 'alcance',
+              in: 'query',
+              required: true,
+              schema: { type: 'string', enum: ['academia', 'sede', 'categoria', 'equipo'] },
+            },
+            ...['sedeId', 'categoriaId', 'equipoId'].map((name) => ({
+              name,
+              in: 'query' as const,
+              required: false,
+              schema: { type: 'string', format: 'uuid' },
+            })),
+          ],
+          responses: {
+            '200': { description: '`personas`, cuántas `aceptan` anuncios, y el `saldo`' },
+          },
+        },
+      },
+      '/academias/{academiaId}/anuncios/imagenes': {
+        post: {
+          summary: 'Sube una imagen para un anuncio (el cuerpo es el JPG o PNG, hasta 5 MB)',
+          tags: ['Anuncios'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          responses: { '201': { description: '`id`. Sin usarla, se borra al otro día' } },
+        },
+      },
+      '/academias/{academiaId}/anuncios/imagenes/{imagenId}': {
+        get: {
+          summary: 'La imagen de un anuncio',
+          tags: ['Anuncios'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('imagenId')],
+          responses: { '200': { description: 'La imagen' } },
+        },
+      },
+      '/academias/{academiaId}/anuncios/paquetes': {
+        post: {
+          summary: 'Pide un paquete de anuncios; queda pendiente hasta que Yako confirme el pago',
+          tags: ['Anuncios'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['mensajes'],
+            properties: { mensajes: { type: 'integer' } },
+          }),
+          responses: {
+            '201': { description: 'El pedido, con su `codigo`' },
+            '409': { description: 'Ya hay uno pendiente' },
+          },
+        },
+      },
+      '/academias/{academiaId}/anuncios/paquetes/{paqueteId}': {
+        delete: {
+          summary: 'Cancela un pedido que no se ha activado',
+          tags: ['Anuncios'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('paqueteId')],
+          responses: { '204': { description: 'Cancelado' } },
+        },
+      },
+      '/academias/{academiaId}/anuncios/paquetes/{paqueteId}/comprobante': {
+        post: {
+          summary: 'Manda la foto del comprobante al equipo de Yako (el cuerpo es la imagen)',
+          tags: ['Anuncios'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('paqueteId')],
+          responses: { '200': { description: 'El pedido, con `comprobanteEn`' } },
+        },
+      },
       '/academias/{academiaId}/whatsapp/mensajes': {
         get: {
           summary: 'Los mensajes de WhatsApp del mes: cuántos lleva la academia y cuántos quedan',
@@ -1496,7 +1635,7 @@ export function documentoOpenApi(): DocumentoOpenApi {
           responses: {
             '200': {
               description:
-                '`telegram.conectado`, `partido`, `dia` y `whatsapp` (`disponible`, `conectado`, `activo`, `partido`, `cobros`, `comunicados`)',
+                '`telegram.conectado`, `partido`, `dia` y `whatsapp` (`disponible`, `conectado`, `activo`, `partido`, `cobros`, `comunicados`, `anuncios`, `hayAnuncios`)',
             },
           },
         },
@@ -1519,6 +1658,7 @@ export function documentoOpenApi(): DocumentoOpenApi {
                   partido: { type: 'boolean' },
                   cobros: { type: 'boolean' },
                   comunicados: { type: 'boolean' },
+                  anuncios: { type: 'boolean' },
                 },
               },
             },
@@ -1973,7 +2113,21 @@ export function documentoOpenApi(): DocumentoOpenApi {
           summary: 'Comunicados relevantes para los equipos/sedes/categorías de los hijos',
           tags: ['Familia'],
           security: SEGURIDAD_SESION,
-          responses: { '200': { description: 'Comunicados para la familia' } },
+          responses: {
+            '200': {
+              description:
+                '`comunicados`, y aparte los `anuncios`: todos si los tiene prendidos; si no, solo los que ya recibió',
+            },
+          },
+        },
+      },
+      '/familia/anuncios/imagenes/{imagenId}': {
+        get: {
+          summary: 'La imagen de un anuncio que puede ver',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('imagenId')],
+          responses: { '200': { description: 'La imagen' } },
         },
       },
       '/familia/autorizacion': {

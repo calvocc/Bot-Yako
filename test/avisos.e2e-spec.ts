@@ -461,6 +461,8 @@ describe('Avisos de Comunidad (e2e)', () => {
           partido: true,
           cobros: true,
           comunicados: true,
+          anuncios: false,
+          hayAnuncios: false,
         },
       });
       await pedir('put', ruta, papa.token, { partido: false }).expect(400);

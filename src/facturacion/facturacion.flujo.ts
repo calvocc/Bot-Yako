@@ -7,19 +7,32 @@ import { MembresiasService } from '../identidad/membresias.service';
 import { textos as textosComunes } from '../textos/comunes';
 import { textos } from '../textos/facturacion';
 import { FacturacionService } from './facturacion.service';
+import { type PaquetePorActivar, PaquetesAnunciosService } from './paquetes-anuncios.service';
 
 export const FLUJO_FACTURACION = 'facturacion';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const PASOS = { academia: 'academia', resumen: 'resumen', detalle: 'detalle' } as const;
+const PASOS = {
+  academia: 'academia',
+  resumen: 'resumen',
+  detalle: 'detalle',
+  paquetes: 'paquetes',
+  activar: 'activar',
+} as const;
 
 const CLAVE_ACADEMIA_ID = 'facAcademiaId';
 const CLAVE_ACADEMIA_NOMBRE = 'facAcademiaNombre';
 const CLAVE_FACTURA_ID = 'facFacturaId';
 
+const CLAVE_PAQUETE_ID = 'facPaqueteId';
+const CLAVE_PROPIA = 'facPropia';
+
 const PREFIJO_ACADEMIA = 'fa:a:';
 const PREFIJO_FACTURA = 'fa:f:';
+const PREFIJO_PAQUETE = 'fa:p:';
+const ID_PROPIA = 'fa:propia';
+const ID_ACTIVAR = 'fa:activar';
 const ID_VOLVER = 'fa:volver';
 const ID_LISTO = 'fa:listo';
 
@@ -27,19 +40,29 @@ const ID_LISTO = 'fa:listo';
  * `/facturacion` (solo admin): estado de la cuenta con Yako, lo que lleva el
  * mes en curso, las facturas anteriores con su detalle y cómo pagar. Nunca se
  * bloquea por solo lectura: es justamente por donde se sale de ella.
+ *
+ * En el chat interno de Yako sirve además para activar los paquetes de anuncios
+ * que ya pagaron.
  */
 @Injectable()
 export class FacturacionFlujo {
   constructor(
     private readonly facturacion: FacturacionService,
     private readonly membresias: MembresiasService,
+    private readonly paquetes: PaquetesAnunciosService,
   ) {}
 
   construir(): Flujo {
     return {
       id: FLUJO_FACTURACION,
       pasoInicial: PASOS.academia,
-      pasos: [this.pasoAcademia(), this.pasoResumen(), this.pasoDetalle()],
+      pasos: [
+        this.pasoAcademia(),
+        this.pasoResumen(),
+        this.pasoDetalle(),
+        this.pasoPaquetes(),
+        this.pasoActivar(),
+      ],
     };
   }
 
@@ -51,6 +74,9 @@ export class FacturacionFlujo {
       id: PASOS.academia,
 
       entrar: async (ctx: ContextoFlujo): Promise<Entrada> => {
+        if (this.esYako(ctx) && !ctx.datos[CLAVE_PROPIA]) {
+          return { transicion: { tipo: 'ir', pasoId: PASOS.paquetes } };
+        }
         const academias = await academiasDe(ctx);
 
         if (academias.length === 0) {
@@ -76,6 +102,91 @@ export class FacturacionFlujo {
         );
 
         return elegida ? irAResumen(elegida) : finalizar(fin);
+      },
+    };
+  }
+
+  private esYako(ctx: ContextoFlujo): boolean {
+    return ctx.mensaje.canal === 'telegram' && this.paquetes.esChatDeYako(ctx.mensaje.chatId);
+  }
+
+  private pasoPaquetes(): Paso {
+    return {
+      id: PASOS.paquetes,
+
+      entrar: async (): Promise<Entrada> => {
+        const pendientes = await this.paquetes.porActivar();
+
+        return {
+          respuesta: {
+            texto: textos.paquetesPorActivar(pendientes.length),
+            botones: [
+              ...botonesDeOpciones(
+                pendientes.map((p) => ({
+                  id: `${PREFIJO_PAQUETE}${p.id}`,
+                  texto: textos.botonPaquete(p),
+                })),
+              ),
+              { id: ID_PROPIA, texto: textos.botonFacturacionPropia },
+              { id: ID_LISTO, texto: textos.botonListo },
+            ],
+          },
+        };
+      },
+
+      recibir: (ctx: ContextoFlujo): Promise<Transicion> => {
+        const seleccion = ctx.mensaje.seleccionId ?? '';
+        if (seleccion === ID_PROPIA) {
+          return Promise.resolve({
+            tipo: 'ir',
+            pasoId: PASOS.academia,
+            datos: { [CLAVE_PROPIA]: true },
+          });
+        }
+        if (!seleccion.startsWith(PREFIJO_PAQUETE)) return Promise.resolve(finalizar(fin));
+
+        return Promise.resolve({
+          tipo: 'ir',
+          pasoId: PASOS.activar,
+          datos: { [CLAVE_PAQUETE_ID]: seleccion.slice(PREFIJO_PAQUETE.length) },
+        });
+      },
+    };
+  }
+
+  private pasoActivar(): Paso {
+    /** Se busca entre los pendientes: uno ya activado no se activa dos veces. */
+    const elegido = async (ctx: ContextoFlujo): Promise<PaquetePorActivar | undefined> =>
+      this.esYako(ctx)
+        ? (await this.paquetes.porActivar()).find(
+            (p) => p.id === leerTexto(ctx.datos, CLAVE_PAQUETE_ID),
+          )
+        : undefined;
+
+    return {
+      id: PASOS.activar,
+
+      entrar: async (ctx: ContextoFlujo): Promise<Entrada> => {
+        const paquete = await elegido(ctx);
+        if (!paquete) return { transicion: finalizar(textos.paqueteYaNoEsta) };
+
+        return {
+          respuesta: {
+            texto: textos.confirmarPaquete(paquete, paquete.comprobanteEn !== null),
+            botones: [
+              { id: ID_ACTIVAR, texto: textos.botonActivar },
+              { id: ID_VOLVER, texto: textos.botonVolver },
+            ],
+          },
+        };
+      },
+
+      recibir: async (ctx: ContextoFlujo): Promise<Transicion> => {
+        if (ctx.mensaje.seleccionId !== ID_ACTIVAR) return { tipo: 'ir', pasoId: PASOS.paquetes };
+        const paquete = await elegido(ctx);
+        const listo = paquete && (await this.paquetes.activar(paquete.id, ctx.usuarioId ?? null));
+
+        return finalizar(listo ? textos.paqueteActivado(paquete) : textos.paqueteYaNoEsta);
       },
     };
   }

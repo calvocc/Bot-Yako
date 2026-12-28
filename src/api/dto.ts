@@ -1,7 +1,14 @@
 import { Transform, Type } from 'class-transformer';
+import {
+  MAX_IMAGENES_ANUNCIO,
+  MAX_TEXTO_ANUNCIO,
+  MAX_TEXTO_IMAGEN,
+  MAX_TITULO_ANUNCIO,
+} from '../channels/whatsapp/anuncio-plantilla';
 import { AJUSTES_STAFF, type AjusteStaff, type GrupoAviso } from '../comunidad/avisos-staff';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
   Equals,
   IsArray,
   IsBoolean,
@@ -217,6 +224,48 @@ export class CrearComunicadoDto extends DestinoComunicadoDto {
   /** Los campos de ese tipo: los valida `leerDatos`. */
   @IsObject()
   datos!: Record<string, unknown>;
+}
+
+export class ImagenAnuncioDto {
+  @IsUUID()
+  id!: string;
+
+  /** Solo en el carrusel. */
+  @IsOptional()
+  @Recortar()
+  @IsString()
+  @MaxLength(MAX_TEXTO_IMAGEN)
+  texto?: string;
+}
+
+export class CrearAnuncioDto extends DestinoComunicadoDto {
+  @Recortar()
+  @IsString()
+  @Length(1, MAX_TITULO_ANUNCIO)
+  titulo!: string;
+
+  @Recortar()
+  @IsString()
+  @Length(1, MAX_TEXTO_ANUNCIO)
+  texto!: string;
+
+  /** Una, o de 2 a 5 para el carrusel. */
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(MAX_IMAGENES_ANUNCIO)
+  @ValidateNested({ each: true })
+  @Type(() => ImagenAnuncioDto)
+  imagenes!: ImagenAnuncioDto[];
+
+  /** «Las imágenes son nuestras. Si sale un niño, su familia lo autorizó.» */
+  @Equals(true, { message: 'Confirma que puedes usar las imágenes' })
+  derechos!: boolean;
+}
+
+export class PedirPaqueteDto {
+  @IsInt()
+  @Min(1)
+  mensajes!: number;
 }
 
 export class CrearInvitadoDto {
@@ -547,6 +596,11 @@ export class AjustesWhatsappDto {
 
   @IsBoolean()
   comunicados!: boolean;
+
+  /** Publicidad. Sin esto, queda como estaba. */
+  @IsOptional()
+  @IsBoolean()
+  anuncios?: boolean;
 }
 
 export class AjustesAvisosDto {

@@ -110,6 +110,21 @@ export const textos = {
     '🔕 Listo. No te enviaremos avisos por WhatsApp. Si cambias de opinión, escribe «avisos».',
   yaTieneAvisos: (): string =>
     '🔔 Ya tienes los avisos prendidos. Para apagarlos escribe «no más avisos».',
+  // ---- Permiso para la publicidad ----
+
+  botonSiAnuncios: 'Sí, recibir anuncios',
+  botonNoAnuncios: 'No, gracias',
+
+  /** Si cambia, sube `VERSION_ANUNCIOS`. */
+  pedirAnuncios: (academias: readonly string[]): string =>
+    `¿También quieres recibir anuncios de ${lista(academias)}, como campamentos y promociones? Puedes quitarlos cuando quieras.`,
+  anunciosPrendidos: (): string =>
+    'Listo, también te llegarán los anuncios. Para quitarlos escribe «no más anuncios».',
+  anunciosNo: (): string =>
+    'Listo, no te llegarán anuncios. Los avisos de partidos, cobros y comunicados siguen igual.',
+  anunciosApagados: (): string =>
+    'Listo, ya no te llegan anuncios. Los avisos de partidos, cobros y comunicados siguen igual.',
+
   avisoYaNoEsta: (): string => 'Ese aviso ya no está disponible.',
 
   // ---- Consultas de una familia ya conectada ----

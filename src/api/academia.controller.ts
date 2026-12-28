@@ -58,7 +58,10 @@ import type { SesionActiva } from './sesiones.service';
 const uuid = new ParseUUIDPipe();
 
 /** Quien no tiene todos los equipos solo les escribe a los suyos. */
-function exigirDestino(acceso: AccesoAcademia, { alcance, equipoId }: DestinoComunicadoDto): void {
+export function exigirDestino(
+  acceso: AccesoAcademia,
+  { alcance, equipoId }: DestinoComunicadoDto,
+): void {
   if (acceso.todosLosEquipos) return;
   if (alcance !== 'equipo' || !equipoId || !acceso.equipoIds.includes(equipoId)) {
     throw new ForbiddenException('Solo puedes enviar comunicados a tus equipos asignados');
@@ -69,7 +72,7 @@ function exigirDestino(acceso: AccesoAcademia, { alcance, equipoId }: DestinoCom
  * El usuario de una sesión de staff de la academia. Una sesión de familia o de
  * invitado temporal no entra a rutas administrativas/generales de la academia.
  */
-function staff(sesion: SesionActiva): string {
+export function staff(sesion: SesionActiva): string {
   if (sesion.cara !== 'academia' || sesion.equipoInvitadoId) {
     throw new ForbiddenException('Entra con la cara de academia');
   }

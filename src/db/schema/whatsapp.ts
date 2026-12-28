@@ -9,6 +9,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import { paquetesAnuncios } from './anuncios';
 import { estadoEnvioWhatsappEnum, formaEnvioWhatsappEnum, tipoEnvioWhatsappEnum } from './enums';
 import { usuarios } from './identidad';
 import { academias } from './organizacion';
@@ -28,6 +29,11 @@ export const whatsappPermisos = pgTable('whatsapp_permisos', {
   partido: boolean('partido').notNull().default(true),
   cobros: boolean('cobros').notNull().default(true),
   comunicados: boolean('comunicados').notNull().default(true),
+  /** Publicidad, aparte de los avisos. `null` = no ha contestado: no se le manda. */
+  anuncios: boolean('anuncios'),
+  anunciosRespondidoEn: timestamp('anuncios_respondido_en', { withTimezone: true }),
+  /** Qué texto vio al contestar (`VERSION_ANUNCIOS`). */
+  anunciosVersion: smallint('anuncios_version'),
 });
 
 /**
@@ -58,6 +64,8 @@ export const whatsappEnvios = pgTable(
     mensajeId: text('mensaje_id'),
     /** Gastó un mensaje de la bolsa de la academia. Solo en una fila por mensaje. */
     gastadoEn: timestamp('gastado_en', { withTimezone: true }),
+    /** Solo en los anuncios: el paquete que lo pagó; nulo si salió del plan del mes. */
+    paqueteId: uuid('paquete_id').references(() => paquetesAnuncios.id, { onDelete: 'set null' }),
   },
   (t) => [
     uniqueIndex('uq_whatsapp_envios_novedad').on(t.usuarioId, t.tipo, t.referencia),
@@ -66,6 +74,7 @@ export const whatsappEnvios = pgTable(
       .where(sql`${t.gastadoEn} is not null`),
     index('idx_whatsapp_envios_academia').on(t.academiaId),
     index('idx_whatsapp_envios_creado').on(t.creadoEn),
+    index('idx_whatsapp_envios_paquete').on(t.paqueteId),
     index('idx_whatsapp_envios_mensaje')
       .on(t.mensajeId)
       .where(sql`${t.mensajeId} is not null`),

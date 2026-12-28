@@ -28,6 +28,22 @@ describe('validarEnv', () => {
     );
   });
 
+  it('lee los paquetes de anuncios, y avisa si están mal escritos', () => {
+    expect(validarEnv({ ...base }).WHATSAPP_PAQUETES_ANUNCIOS).toEqual([
+      { mensajes: 200, precio: 20_000 },
+      { mensajes: 500, precio: 45_000 },
+      { mensajes: 1000, precio: 80_000 },
+    ]);
+    const con = (texto: string) =>
+      validarEnv({ ...base, WHATSAPP_PAQUETES_ANUNCIOS: texto }).WHATSAPP_PAQUETES_ANUNCIOS;
+    expect(con('300: 25000, 100:12000')).toEqual([
+      { mensajes: 100, precio: 12_000 },
+      { mensajes: 300, precio: 25_000 },
+    ]);
+    expect(() => con('200=20000')).toThrow(/WHATSAPP_PAQUETES_ANUNCIOS/);
+    expect(() => con('200:20.000')).toThrow(/WHATSAPP_PAQUETES_ANUNCIOS/);
+  });
+
   it('exige la configuracion completa si se enciende WhatsApp', () => {
     expect(() => validarEnv({ ...base, WHATSAPP_ENABLED: 'true' })).toThrow(/WHATSAPP_/);
   });

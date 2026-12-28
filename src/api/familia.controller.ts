@@ -32,6 +32,7 @@ import { AcademiaInvitadaService } from '../torneos/invitada.service';
 import { TorneoPublicoService } from '../torneos/publico.service';
 import { AccesosJugadorService } from './accesos-jugador.service';
 import { AutenticadoGuard, Sesion } from './autenticado.guard';
+import { AnunciosService } from './anuncios.service';
 import { ComunicadosService } from './comunicados.service';
 import {
   ActualizarAutorizacionFamiliaDto,
@@ -41,6 +42,7 @@ import {
   ResponderPreguntaFamiliaDto,
   TemporadaQuery,
 } from './dto';
+import { enviarFoto } from './fotos.controller';
 import { FamiliaService } from './familia.service';
 import { PartidosPanelService } from './partidos-panel.service';
 import type { SesionActiva } from './sesiones.service';
@@ -103,6 +105,7 @@ export class FamiliaController {
   constructor(
     private readonly familia: FamiliaService,
     private readonly comunicados: ComunicadosService,
+    private readonly anuncios: AnunciosService,
     private readonly comprobantes: ComprobantesService,
     private readonly autorizaciones: AutorizacionesService,
     private readonly encuestas: EncuestasService,
@@ -283,7 +286,22 @@ export class FamiliaController {
 
   @Get('comunicados')
   async comunicadosFamilia(@Sesion() sesion: SesionActiva) {
-    return { comunicados: await this.comunicados.listarParaFamilia(padre(sesion)) };
+    const usuarioId = padre(sesion);
+    const [comunicados, anuncios] = await Promise.all([
+      this.comunicados.listarParaFamilia(usuarioId),
+      this.anuncios.listarParaFamilia(usuarioId),
+    ]);
+
+    return { comunicados, anuncios };
+  }
+
+  @Get('anuncios/imagenes/:imagenId')
+  async imagenAnuncio(
+    @Sesion() sesion: SesionActiva,
+    @Param('imagenId', new ParseUUIDPipe()) imagenId: string,
+    @Res() respuesta: Response,
+  ): Promise<void> {
+    enviarFoto(respuesta, await this.anuncios.imagenDeFamilia(padre(sesion), imagenId));
   }
 
   @Get('autorizacion')

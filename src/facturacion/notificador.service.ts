@@ -2,6 +2,7 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { ChannelRegistry } from '../channels/channel.registry';
+import type { ImagenAdjunta } from '../channels/channel.types';
 import { AvisosWhatsappService } from '../channels/whatsapp/avisos-whatsapp.service';
 import type { TipoEnvioWhatsapp } from '../channels/whatsapp/plantillas';
 import { TypedConfigService } from '../config/config.service';
@@ -47,10 +48,13 @@ export class NotificadorService {
    * Aviso interno al equipo de Yako (chat configurado en `YAKO_ALERTAS_CHAT_ID`).
    * Siempre queda trazado en el log aunque no haya chat configurado.
    */
-  async avisarEquipoYako(texto: string, chatIdOverride?: string): Promise<boolean> {
+  async avisarEquipoYako(
+    texto: string,
+    { chatId: otroChat, foto }: { chatId?: string; foto?: ImagenAdjunta } = {},
+  ): Promise<boolean> {
     this.logger.warn(`Alerta interna Yako: ${texto.replace(/\s+/g, ' ').trim()}`);
 
-    const chatId = chatIdOverride ?? this.config?.get('YAKO_ALERTAS_CHAT_ID');
+    const chatId = otroChat ?? this.config?.get('YAKO_ALERTAS_CHAT_ID');
 
     if (!chatId) return false;
 
@@ -63,6 +67,7 @@ export class NotificadorService {
       [{ canal: 'telegram', chatId }],
       'equipo interno de Yako',
       texto,
+      foto,
     );
 
     return enviados > 0;
@@ -251,12 +256,13 @@ export class NotificadorService {
     destinos: { canal: 'telegram' | 'whatsapp'; chatId: string }[],
     quienes: string,
     texto: string,
+    foto?: ImagenAdjunta,
   ): Promise<number> {
     let enviados = 0;
 
     for (const { canal, chatId } of destinos) {
       try {
-        await registro.obtener(canal).enviar({ canal, chatId }, { texto });
+        await registro.obtener(canal).enviar({ canal, chatId }, { texto, foto });
         enviados++;
       } catch (error) {
         // Típico: nunca abrió el chat privado con el bot.

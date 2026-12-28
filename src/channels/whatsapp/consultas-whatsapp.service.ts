@@ -11,10 +11,12 @@ import { hoyLocal } from '../../partidos/fechas';
 import { textos as cobros } from '../../textos/cobros';
 import { textos } from '../../textos/whatsapp';
 import type { Boton, RespuestaBot } from '../channel.types';
+import { ID_SIN_ANUNCIOS } from './anuncio-plantilla';
 import { AvisosWhatsappService, ID_VER_MAS } from './avisos-whatsapp.service';
 import {
   type Consulta,
   esBaja,
+  esBajaAnuncios,
   esCortesia,
   esSaludo,
   consultaDeTexto,
@@ -38,6 +40,8 @@ const ID = {
   pregunta: 'wa:ia:',
   avisosSi: 'wa:avisos:si',
   avisosNo: 'wa:avisos:no',
+  anunciosSi: 'wa:anuncios:si',
+  anunciosNo: 'wa:anuncios:no',
 } as const;
 const MAX_LARGO_PREGUNTA = 600;
 
@@ -83,7 +87,18 @@ export class ConsultasWhatsappService {
     if (m.seleccionId === ID.avisosSi || m.seleccionId === ID.avisosNo) {
       const acepta = m.seleccionId === ID.avisosSi;
       await this.avisos.responder(usuarioId, acepta, m.recibidoEn);
-      return { texto: acepta ? textos.avisosPrendidos() : textos.avisosApagados() };
+      if (!acepta) return { texto: textos.avisosApagados() };
+
+      return this.conAnuncios(usuarioId, textos.avisosPrendidos());
+    }
+    // También se apagaron al recibirlo.
+    if (m.seleccionId === ID_SIN_ANUNCIOS || (!m.seleccionId && esBajaAnuncios(m.texto ?? ''))) {
+      return { texto: textos.anunciosApagados() };
+    }
+    if (m.seleccionId === ID.anunciosSi || m.seleccionId === ID.anunciosNo) {
+      const quiere = m.seleccionId === ID.anunciosSi;
+      await this.avisos.responderAnuncios(usuarioId, quiere, m.recibidoEn);
+      return { texto: quiere ? textos.anunciosPrendidos() : textos.anunciosNo() };
     }
 
     const ninos = await this.familia.ninosDe(usuarioId);
@@ -123,6 +138,23 @@ export class ConsultasWhatsappService {
     const ninos = await this.familia.ninosDe(usuarioId);
 
     return ninos.length > 0 ? this.pregunta(ninos) : null;
+  }
+
+  /** Al aceptar los avisos se pregunta por la publicidad, una sola vez. */
+  private async conAnuncios(usuarioId: string, texto: string): Promise<RespuestaBot> {
+    if (!this.avisos.anunciosActivos || (await this.avisos.quiereAnuncios(usuarioId)) !== null) {
+      return { texto };
+    }
+    const ninos = await this.familia.ninosDe(usuarioId);
+    if (ninos.length === 0) return { texto };
+
+    return {
+      texto: `${texto}\n\n${textos.pedirAnuncios(ninos.map((n) => n.academiaNombre))}`,
+      botones: [
+        { id: ID.anunciosSi, texto: textos.botonSiAnuncios },
+        { id: ID.anunciosNo, texto: textos.botonNoAnuncios },
+      ],
+    };
   }
 
   private pregunta(ninos: readonly NinoConFichas[]) {
