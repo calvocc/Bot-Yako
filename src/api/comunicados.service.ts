@@ -150,7 +150,11 @@ export class ComunicadosService {
         : Promise.resolve([]),
     ]);
     const ninos = personaIds.length;
-    const sinAcudiente = Math.max(0, ninos - conAcudienteFilas.length);
+    const conAcudiente = new Set([
+      ...conAcudienteFilas.map((f) => f.personaId),
+      ...tutores.map((t) => t.personaId),
+    ]);
+    const sinAcudiente = Math.max(0, ninos - conAcudiente.size);
     const conTelegram = new Set(
       tutores.flatMap((t) => (t.telegram.length > 0 ? [t.usuarioId] : [])),
     );
