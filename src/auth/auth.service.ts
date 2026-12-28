@@ -183,10 +183,14 @@ export class AuthService {
   }
 
   /** Por dónde se puede entrar hoy; el panel muestra solo esos botones. */
-  canales(): { telegram: boolean; whatsapp: boolean } {
+  canales(): { telegram: boolean; whatsapp: boolean; usuarioTelegram: string | null } {
+    const usuarioTelegram = this.config.get('TELEGRAM_BOT_USERNAME') ?? null;
+
     return {
-      telegram: Boolean(this.config.get('TELEGRAM_BOT_USERNAME')),
+      telegram: usuarioTelegram !== null,
       whatsapp: this.config.get('WHATSAPP_ENABLED'),
+      // El panel abre este chat con el comando escrito («Tomar asistencia», «Cerrar»).
+      usuarioTelegram,
     };
   }
 

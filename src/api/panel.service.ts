@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { and, asc, desc, eq, inArray, lte, ne, notInArray, sql } from 'drizzle-orm';
 import { urlFotoParaPanel } from '../almacenamiento';
+import { limpiarNombre } from '../core/limpiar-nombre';
 import { CobrosService } from '../cobros/cobros.service';
 import { DbService } from '../db/db.service';
 import {
@@ -181,9 +182,9 @@ export const MAX_ACUDIENTES = 2;
 
 const SESIONES_RECIENTES = 12;
 
-/** El nombre sin espacios sobrantes; vacío es un error (el DTO ya recorta). */
+/** El nombre como se guarda; vacío es un error (el DTO ya recorta). */
 export function nombreLimpio(nombre: string): string {
-  const limpio = nombre.trim();
+  const limpio = limpiarNombre(nombre);
 
   if (!limpio) throw new BadRequestException('El nombre no puede estar vacío');
 

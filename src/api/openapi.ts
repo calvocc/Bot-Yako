@@ -217,7 +217,7 @@ export function documentoOpenApi(): DocumentoOpenApi {
         get: {
           summary: 'Por dónde se puede entrar hoy: Telegram, WhatsApp o ambos',
           tags: ['Autenticación'],
-          responses: { '200': { description: '`{ telegram, whatsapp }`' } },
+          responses: { '200': { description: '`{ telegram, whatsapp, usuarioTelegram }`' } },
         },
       },
       '/auth/intento': {
