@@ -22,6 +22,7 @@ import {
 import { AvisosWhatsappService } from '../src/channels/whatsapp/avisos-whatsapp.service';
 import { BolsaWhatsappService } from '../src/channels/whatsapp/bolsa-whatsapp.service';
 import { WhatsappModule } from '../src/channels/whatsapp/whatsapp.module';
+import { WhatsappAdapter } from '../src/channels/whatsapp/whatsapp.adapter';
 import { WhatsappService } from '../src/channels/whatsapp/whatsapp.service';
 import { ConfigModule } from '../src/config/config.module';
 import { TypedConfigService } from '../src/config/config.service';
@@ -181,6 +182,7 @@ describe('Anuncios por WhatsApp (e2e)', () => {
   const saldo = () => bolsa.saldoAnuncios(academiaId);
   const resumen = async (token = tokenAdmin) =>
     (await api('get', base(), token).expect(200)).body as ResumenAnuncios;
+  const enMinutos = (n: number) => new Date(mediodia.getTime() + n * 60_000);
   const mandar = () => avisos.enviarPendientes(mediodia);
   const plantillas = () => enviados.flatMap((e) => e.template ?? []);
   const dicho = () => enviados.at(-1)?.text?.body ?? enviados.at(-1)?.interactive?.body.text ?? '';
@@ -513,7 +515,7 @@ describe('Anuncios por WhatsApp (e2e)', () => {
     await mandar();
     expect(await gastadosDe(p)).toBe(1);
     const [id] = await mensajeIds();
-    jest.replaceProperty(avisos, 'esperaFallido' as never, 0 as never);
+    jest.replaceProperty(avisos, 'esperaEstado' as never, 0 as never);
     await fallar(id);
     await fallar(id);
     expect(await gastadosDe(p)).toBe(0);
@@ -562,6 +564,88 @@ describe('Anuncios por WhatsApp (e2e)', () => {
     expect(await bolsa.saldo(academiaId)).toMatchObject({ usados: 0 });
     await avisos.alCambiarEstado([{ ...llego, mensajeId: `${id}b`, estado: 'entregado' }]);
     expect(await bolsa.saldo(academiaId)).toMatchObject({ usados: 1 });
+  });
+
+  it('si Meta no contesta no se repite ni se cobra', async () => {
+    porNino = 0;
+    const p = await paquete(2);
+    await familia(ninos[0]);
+    await publicar();
+    const espia = jest
+      .spyOn(app.get(WhatsappAdapter), 'enviarPlantilla')
+      .mockRejectedValue(new DOMException('Se demoró', 'TimeoutError'));
+    await mandar();
+    await avisos.enviarPendientes(enMinutos(11));
+    expect(espia).toHaveBeenCalledTimes(1);
+    espia.mockRestore();
+    expect(await gastadosDe(p)).toBe(0);
+    expect((await resumen()).enviados[0].gastados).toBe(0);
+  });
+
+  it('la entrega que se confirma antes de guardar el mensaje también cuenta', async () => {
+    porNino = 0;
+    const p = await paquete(2);
+    await familia(ninos[0]);
+    await publicar();
+    jest.replaceProperty(avisos, 'esperaEstado' as never, 300 as never);
+    const adaptador = app.get(WhatsappAdapter);
+    const real = adaptador.enviarPlantilla.bind(adaptador);
+    let confirmada: Promise<void> | undefined;
+    const espia = jest.spyOn(adaptador, 'enviarPlantilla').mockImplementation(async (...a) => {
+      const mensajeId = await real(...a);
+      confirmada = avisos.alCambiarEstado([
+        { mensajeId, estado: 'entregado', cobrado: true, codigo: null },
+      ]);
+      await new Promise((listo) => setTimeout(listo, 100));
+      return mensajeId;
+    });
+    await mandar();
+    await confirmada;
+    espia.mockRestore();
+    await avisos.liberarSinConfirmar(enMinutos(4 * 24 * 60));
+    expect(await gastadosDe(p)).toBe(1);
+  });
+
+  it('un envío largo va por tandas, y otra corrida no manda los mismos', async () => {
+    porNino = 100;
+    // Más familias de las que caben en una tanda.
+    for (let i = 0; i < 55; i += 1) await familia(ninos[0]);
+    await publicar();
+    const adaptador = app.get(WhatsappAdapter);
+    const real = adaptador.enviarPlantilla.bind(adaptador);
+    let soltar = (): void => undefined;
+    const puerta = new Promise<void>((listo) => (soltar = listo));
+    let empezo = (): void => undefined;
+    const empezada = new Promise<void>((listo) => (empezo = listo));
+    let llamadas = 0;
+    const espia = jest.spyOn(adaptador, 'enviarPlantilla').mockImplementation(async (...a) => {
+      llamadas += 1;
+      if (llamadas === 1) empezo();
+      if (llamadas <= 10) await puerta;
+      return real(...a);
+    });
+    const primera = mandar();
+    await empezada;
+    // Mientras la primera sigue en su tanda, la otra solo toma las que nadie reservó.
+    expect(await mandar()).toBe(5);
+    soltar();
+    expect(await primera).toBe(50);
+    espia.mockRestore();
+    expect(new Set(enviados.map((e) => e.to)).size).toBe(55);
+    expect(enviados).toHaveLength(55);
+  });
+
+  it('con los avisos apagados, lo que caduca sin salir vuelve al paquete', async () => {
+    porNino = 0;
+    const p = await paquete(2);
+    await familia(ninos[0]);
+    await publicar();
+    await avisos.liberarSinConfirmar(enMinutos(0));
+    expect(await gastadosDe(p)).toBe(1);
+    await avisos.liberarSinConfirmar(enMinutos(2 * 24 * 60));
+    expect(await gastadosDe(p)).toBe(0);
+    await mandar();
+    expect(enviados).toHaveLength(0);
   });
 
   it('si se arrepiente antes de que salga, o los apagan, no sale y se devuelve', async () => {

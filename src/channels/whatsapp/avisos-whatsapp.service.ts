@@ -51,6 +51,8 @@ const RESERVA_MS = 10 * 60_000;
 const CADUCA_MS = 36 * 60 * 60_000;
 const DIA_MS = 24 * 60 * 60_000;
 const EN_PARALELO = 10;
+/** Las familias que se toman a la vez: salen mucho antes de que venza su reserva. */
+const PERSONAS_POR_TANDA = 50;
 /** Un rato de espera junta en un mensaje lo de dos hermanos. */
 const ESPERA_MS = 3_000;
 /** Meta dice que las 24 horas ya habían pasado. */
@@ -128,7 +130,8 @@ export class AvisosWhatsappService implements OnModuleDestroy {
   private readonly armadores = new Map<TipoEnvioWhatsapp, Armador>();
   private readonly enCurso = new Set<Promise<unknown>>();
   private espera?: NodeJS.Timeout;
-  private readonly esperaFallido = 2_000;
+  private readonly esperaEstado = 2_000;
+  private cerrando = false;
 
   constructor(
     private readonly db: DbService,
@@ -139,6 +142,7 @@ export class AvisosWhatsappService implements OnModuleDestroy {
 
   /** Lo que no alcanzó a salir queda en la base: lo toma la próxima corrida. */
   async onModuleDestroy(): Promise<void> {
+    this.cerrando = true;
     clearTimeout(this.espera);
     await Promise.allSettled([...this.enCurso]);
   }
@@ -364,20 +368,54 @@ export class AvisosWhatsappService implements OnModuleDestroy {
     this.espera.unref();
   }
 
-  /** Manda lo que ya toca. De noche no sale nada. */
+  /** Manda lo que ya toca, por tandas. De noche no sale nada. */
   async enviarPendientes(ahora: Date = new Date()): Promise<number> {
-    if (!this.activo || esDeNoche(ahora)) return 0;
-    // Reservarlos en el mismo UPDATE evita que dos corridas manden lo mismo.
-    const tomados = await this.db.db
+    const inicio = Date.now();
+    let enviados = 0;
+    while (this.activo && !this.cerrando) {
+      // La hora de cada tanda: una corrida larga no se queda con la de cuando empezó.
+      const momento = new Date(ahora.getTime() + Date.now() - inicio);
+      if (esDeNoche(momento)) break;
+      const tomados = await this.tomarTanda(ahora, momento);
+      if (tomados.length === 0) break;
+      enviados += await this.enviarTanda(tomados, momento);
+    }
+
+    return enviados;
+  }
+
+  /**
+   * Todo lo que le toca a unas cuantas familias, las que más llevan esperando.
+   * Reservarlo en el mismo UPDATE evita que dos corridas manden lo mismo.
+   */
+  private async tomarTanda(hasta: Date, momento: Date): Promise<Fila[]> {
+    const lesToca = lte(whatsappEnvios.enviarDesde, hasta);
+
+    return this.db.db
       .update(whatsappEnvios)
       .set({
-        enviarDesde: new Date(ahora.getTime() + RESERVA_MS),
+        enviarDesde: new Date(momento.getTime() + RESERVA_MS),
         intentos: sql`${whatsappEnvios.intentos} + 1`,
       })
-      .where(lte(whatsappEnvios.enviarDesde, ahora))
+      .where(
+        and(
+          lesToca,
+          inArray(
+            whatsappEnvios.usuarioId,
+            this.db.db
+              .select({ id: whatsappEnvios.usuarioId })
+              .from(whatsappEnvios)
+              .where(lesToca)
+              .groupBy(whatsappEnvios.usuarioId)
+              .orderBy(sql`min(${whatsappEnvios.enviarDesde})`, whatsappEnvios.usuarioId)
+              .limit(PERSONAS_POR_TANDA),
+          ),
+        ),
+      )
       .returning();
-    if (tomados.length === 0) return 0;
+  }
 
+  private async enviarTanda(tomados: readonly Fila[], ahora: Date): Promise<number> {
     const porPersona = new Map<string, Fila[]>();
     for (const fila of tomados) {
       porPersona.set(fila.usuarioId, [...(porPersona.get(fila.usuarioId) ?? []), fila]);
@@ -501,7 +539,9 @@ export class AvisosWhatsappService implements OnModuleDestroy {
       try {
         // No se repite por ningún lado: llegaría dos veces, y Meta cobraría las dos.
         if (entregado && !rechazado && !noAlcanzoASalir(error)) {
-          await this.cerrar(filas, { estado: 'fallido' });
+          // Tampoco se cobra: no hay cómo saber si le llegó.
+          await this.cerrar(filas, { estado: 'fallido' }, true);
+          if (!aviso.anuncio) await this.bolsa.devolver(lider.id);
           return false;
         }
         if (!aviso.anuncio) await this.bolsa.devolver(lider.id);
@@ -585,39 +625,48 @@ export class AvisosWhatsappService implements OnModuleDestroy {
 
   /** Lo que Meta cuenta de cada mensaje. Pueden llegar en desorden o repetidos. */
   async alCambiarEstado(estados: readonly EstadoWhatsApp[]): Promise<void> {
-    for (const e of estados) {
-      const este = eq(whatsappEnvios.mensajeId, e.mensajeId);
-      if (e.estado === 'fallido') {
-        if (!(await this.alFallar(este, e.codigo))) {
-          // Puede llegar antes de que se guarde el id del mensaje.
-          await new Promise((listo) => setTimeout(listo, this.esperaFallido));
-          await this.alFallar(este, e.codigo);
-        }
-        continue;
-      }
-      if (!e.cobrado) {
-        // Un anuncio gasta uno de los suyos aunque Meta no lo cobre.
-        await this.db.db
-          .update(whatsappEnvios)
-          .set({ gastadoEn: null })
-          .where(and(este, ne(whatsappEnvios.tipo, 'anuncio')));
-      }
-      if (e.estado === 'enviado') continue;
-      // Llegó después de devolverlo: ahí sí se cuenta.
-      if (e.cobrado) await this.bolsa.contarTardio(e.mensajeId);
+    const sinEnvio: EstadoWhatsApp[] = [];
+    for (const e of estados) if (!(await this.anotarEstado(e))) sinEnvio.push(e);
+    if (sinEnvio.length === 0) return;
+    // Pueden llegar antes de que se guarde el id del mensaje. Los del chat nunca lo tienen.
+    await new Promise((listo) => setTimeout(listo, this.esperaEstado));
+    for (const e of sinEnvio) await this.anotarEstado(e);
+  }
+
+  /** `false` si no hay un envío al que anotárselo. */
+  private async anotarEstado(e: EstadoWhatsApp): Promise<boolean> {
+    const este = eq(whatsappEnvios.mensajeId, e.mensajeId);
+    if (e.estado === 'fallido') return this.alFallar(este, e.codigo);
+    const [envio] = await this.db.db
+      .select({ id: whatsappEnvios.id })
+      .from(whatsappEnvios)
+      .where(este)
+      .limit(1);
+    if (!envio) return false;
+    if (!e.cobrado) {
+      // Un anuncio gasta uno de los suyos aunque Meta no lo cobre.
       await this.db.db
         .update(whatsappEnvios)
-        .set({ estado: e.estado })
-        .where(
-          and(
-            este,
-            inArray(
-              whatsappEnvios.estado,
-              e.estado === 'leido' ? ['enviado', 'entregado'] : ['enviado'],
-            ),
-          ),
-        );
+        .set({ gastadoEn: null })
+        .where(and(este, ne(whatsappEnvios.tipo, 'anuncio')));
     }
+    if (e.estado === 'enviado') return true;
+    // Llegó después de devolverlo: ahí sí se cuenta.
+    if (e.cobrado) await this.bolsa.contarTardio(e.mensajeId);
+    await this.db.db
+      .update(whatsappEnvios)
+      .set({ estado: e.estado })
+      .where(
+        and(
+          este,
+          inArray(
+            whatsappEnvios.estado,
+            e.estado === 'leido' ? ['enviado', 'entregado'] : ['enviado'],
+          ),
+        ),
+      );
+
+    return true;
   }
 
   /** No le llegó: no gasta, y se intenta por el otro camino. */
@@ -652,6 +701,7 @@ export class AvisosWhatsappService implements OnModuleDestroy {
   /**
    * Tarea diaria: solo se cuenta lo entregado. Meta reintenta hasta 30 días y no
    * avisa cuando se rinde, así que lo que lleva días sin confirmar vuelve al saldo.
+   * También los anuncios que caducaron sin salir, por si los avisos están apagados.
    */
   async liberarSinConfirmar(ahora: Date = new Date()): Promise<number> {
     const viejos = and(
@@ -661,13 +711,19 @@ export class AvisosWhatsappService implements OnModuleDestroy {
       lt(whatsappEnvios.enviadoEn, new Date(ahora.getTime() - DIAS_SIN_CONFIRMAR * DIA_MS)),
     ) as SQL;
     const anuncios = await this.bolsa.devolverAnuncios(viejos, 'enviado');
+    const caducados = await this.bolsa.devolverAnuncios(
+      and(
+        eq(whatsappEnvios.estado, 'pendiente'),
+        lt(whatsappEnvios.creadoEn, new Date(ahora.getTime() - CADUCA_MS - RESERVA_MS)),
+      ) as SQL,
+    );
     const avisos = await this.db.db
       .update(whatsappEnvios)
       .set({ gastadoEn: null })
       .where(and(viejos, ne(whatsappEnvios.tipo, 'anuncio')))
       .returning({ id: whatsappEnvios.id });
 
-    return anuncios + avisos.length;
+    return anuncios + caducados + avisos.length;
   }
 
   /** Tarea diaria. El gasto solo se cuenta en el mes en curso. */
