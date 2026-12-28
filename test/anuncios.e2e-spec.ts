@@ -195,8 +195,8 @@ describe('Anuncios por WhatsApp (e2e)', () => {
   /** Un paquete ya activo, con todo sin gastar. */
   const paquete = async (mensajes: number) => {
     const [fila] = await db.db.execute<{ id: string }>(sql`
-      insert into paquetes_anuncios (academia_id, codigo, mensajes, precio, estado, activado_en)
-      values (${academiaId}, ${`PAQ-T${process.pid}${++secuencia}`}, ${mensajes}, 1000, 'activo', now())
+      insert into paquetes_anuncios (academia_id, codigo, nombre, mensajes, precio, estado, activado_en)
+      values (${academiaId}, ${`PAQ-T${process.pid}${++secuencia}`}, 'Prueba', ${mensajes}, 1000, 'activo', now())
       returning id`);
     return fila.id;
   };
@@ -265,8 +265,8 @@ describe('Anuncios por WhatsApp (e2e)', () => {
       WHATSAPP_NUMERO: '573000000000',
       WHATSAPP_API_URL: `http://127.0.0.1:${(meta.address() as AddressInfo).port}`,
       WHATSAPP_PAQUETES_ANUNCIOS: [
-        { mensajes: 200, precio: 20_000 },
-        { mensajes: 500, precio: 45_000 },
+        { nombre: 'Promesa', mensajes: 200, precio: 18_900 },
+        { nombre: 'Talento', mensajes: 500, precio: 39_900 },
       ],
       YAKO_ALERTAS_CHAT_ID: CHAT_YAKO,
     };
@@ -488,6 +488,46 @@ describe('Anuncios por WhatsApp (e2e)', () => {
     expect(telegram.enviados).toHaveLength(0);
   });
 
+  it('lo que nunca se confirma vuelve a los 3 días, y se cuenta si al final llega', async () => {
+    porNino = 0;
+    const p = await paquete(2);
+    const q = await familia(ninos[0]);
+    await publicar();
+    await mandar();
+    const [id] = await mensajeIds();
+    const dias = (n: number) => new Date(mediodia.getTime() + n * 86_400_000);
+    await avisos.liberarSinConfirmar(dias(2));
+    expect(await gastadosDe(p)).toBe(1);
+    await avisos.liberarSinConfirmar(dias(4));
+    await avisos.liberarSinConfirmar(dias(4));
+    expect(await gastadosDe(p)).toBe(0);
+    expect((await resumen()).enviados[0].gastados).toBe(0);
+
+    const llego = { mensajeId: id, cobrado: true, codigo: null };
+    await avisos.alCambiarEstado([
+      { ...llego, estado: 'entregado' },
+      { ...llego, estado: 'entregado' },
+      { ...llego, estado: 'leido' },
+    ]);
+    expect(await gastadosDe(p)).toBe(1);
+    expect((await resumen()).enviados[0].gastados).toBe(1);
+    // Confirmado, ya no vuelve.
+    await avisos.liberarSinConfirmar(dias(9));
+    expect(await gastadosDe(p)).toBe(1);
+
+    // Lo mismo con los avisos, que salen de la otra bolsa.
+    await avisos.encolar([{ usuarioId: q.id, academiaId, tipo: 'comunicado', referencia: 'x' }]);
+    await db.db.execute(sql`
+      update whatsapp_envios set estado = 'enviado', forma = 'plantilla', mensaje_id = ${`${id}b`},
+        enviado_en = ${mediodia.toISOString()}, gastado_en = now(), enviar_desde = null
+      where usuario_id = ${q.id} and tipo = 'comunicado'`);
+    expect(await bolsa.saldo(academiaId)).toMatchObject({ usados: 1 });
+    await avisos.liberarSinConfirmar(dias(4));
+    expect(await bolsa.saldo(academiaId)).toMatchObject({ usados: 0 });
+    await avisos.alCambiarEstado([{ ...llego, mensajeId: `${id}b`, estado: 'entregado' }]);
+    expect(await bolsa.saldo(academiaId)).toMatchObject({ usados: 1 });
+  });
+
   it('si se arrepiente antes de que salga, o los apagan, no sale y se devuelve', async () => {
     const q = await familia(ninos[0]);
     await publicar();
@@ -659,7 +699,12 @@ describe('Anuncios por WhatsApp (e2e)', () => {
     const pedir = (mensajes: number) => api('post', `${base()}/paquetes`).send({ mensajes });
     await pedir(300).expect(400);
     const pedido = (await pedir(500).expect(201)).body as { id: string; codigo: string };
-    expect(pedido).toMatchObject({ mensajes: 500, precio: 45_000, comprobanteEn: null });
+    expect(pedido).toMatchObject({
+      nombre: 'Talento',
+      mensajes: 500,
+      precio: 39_900,
+      comprobanteEn: null,
+    });
     expect(pedido.codigo).toMatch(/^PAQ-[A-Z2-9]{5}$/);
     await pedir(200).expect(409);
     expect((await resumen()).pedido).toMatchObject({ id: pedido.id });

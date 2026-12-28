@@ -5,20 +5,25 @@ const booleanoDesdeTexto = z
   .optional()
   .transform((v) => v === 'true' || v === '1');
 
-const PAQUETES_ANUNCIOS = '200:20000,500:45000,1000:80000';
+const PAQUETES_ANUNCIOS =
+  'Promesa:200:18900,Talento:450:39900,Crack:900:75900,Estrella:1900:151900,Leyenda:4200:319900';
 
 /** `200:20000,500:45000` → mensajes y precio en pesos, del más pequeño al más grande. */
 const paquetesDesdeTexto = z
   .string()
   .regex(
-    /^\s*[1-9]\d{0,5}\s*:\s*\d{1,9}\s*(,\s*[1-9]\d{0,5}\s*:\s*\d{1,9}\s*)*$/,
-    'WHATSAPP_PAQUETES_ANUNCIOS va como mensajes:pesos separados por comas, por ejemplo 200:20000,500:45000',
+    /^[^:,]{1,30}:\s*[1-9]\d{0,5}\s*:\s*\d{1,9}\s*(,[^:,]{1,30}:\s*[1-9]\d{0,5}\s*:\s*\d{1,9}\s*)*$/,
+    'WHATSAPP_PAQUETES_ANUNCIOS va como nombre:mensajes:pesos separados por comas, por ejemplo Promesa:200:18900,Talento:450:39900',
   )
   .transform((texto) =>
     texto
       .split(',')
-      .map((p) => p.split(':').map(Number))
-      .map(([mensajes, precio]) => ({ mensajes, precio }))
+      .map((p) => p.split(':').map((dato) => dato.trim()))
+      .map(([nombre, mensajes, precio]) => ({
+        nombre,
+        mensajes: Number(mensajes),
+        precio: Number(precio),
+      }))
       .sort((a, b) => a.mensajes - b.mensajes),
   );
 
@@ -129,7 +134,7 @@ export const envSchema = z
     WHATSAPP_ANUNCIOS_ENABLED: booleanoDesdeTexto,
     /** Los anuncios que trae el plan cada mes: niños activos por este número. No se acumulan. */
     WHATSAPP_ANUNCIOS_POR_NINO: z.coerce.number().int().min(0).default(4),
-    /** Paquetes que se pueden comprar, como `mensajes:pesos` separados por comas. */
+    /** Paquetes que se pueden comprar, como `nombre:mensajes:pesos` separados por comas. */
     WHATSAPP_PAQUETES_ANUNCIOS: paquetesDesdeTexto.prefault(PAQUETES_ANUNCIOS),
     WHATSAPP_API_URL: z.string().url().default('https://graph.facebook.com'),
     WHATSAPP_API_VERSION: z

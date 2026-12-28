@@ -30,18 +30,20 @@ describe('validarEnv', () => {
 
   it('lee los paquetes de anuncios, y avisa si están mal escritos', () => {
     expect(validarEnv({ ...base }).WHATSAPP_PAQUETES_ANUNCIOS).toEqual([
-      { mensajes: 200, precio: 20_000 },
-      { mensajes: 500, precio: 45_000 },
-      { mensajes: 1000, precio: 80_000 },
+      { nombre: 'Promesa', mensajes: 200, precio: 18_900 },
+      { nombre: 'Talento', mensajes: 450, precio: 39_900 },
+      { nombre: 'Crack', mensajes: 900, precio: 75_900 },
+      { nombre: 'Estrella', mensajes: 1900, precio: 151_900 },
+      { nombre: 'Leyenda', mensajes: 4200, precio: 319_900 },
     ]);
     const con = (texto: string) =>
       validarEnv({ ...base, WHATSAPP_PAQUETES_ANUNCIOS: texto }).WHATSAPP_PAQUETES_ANUNCIOS;
-    expect(con('300: 25000, 100:12000')).toEqual([
-      { mensajes: 100, precio: 12_000 },
-      { mensajes: 300, precio: 25_000 },
+    expect(con('Plan B:300: 25000, Mini :100:12000')).toEqual([
+      { nombre: 'Mini', mensajes: 100, precio: 12_000 },
+      { nombre: 'Plan B', mensajes: 300, precio: 25_000 },
     ]);
-    expect(() => con('200=20000')).toThrow(/WHATSAPP_PAQUETES_ANUNCIOS/);
-    expect(() => con('200:20.000')).toThrow(/WHATSAPP_PAQUETES_ANUNCIOS/);
+    expect(() => con('200:20000')).toThrow(/WHATSAPP_PAQUETES_ANUNCIOS/);
+    expect(() => con('Mini:200:20.000')).toThrow(/WHATSAPP_PAQUETES_ANUNCIOS/);
   });
 
   it('exige la configuracion completa si se enciende WhatsApp', () => {

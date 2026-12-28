@@ -1,6 +1,19 @@
 import { Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
-import { and, eq, inArray, isNull, lt, lte, ne, notInArray, or, type SQL, sql } from 'drizzle-orm';
+import {
+  and,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  lte,
+  ne,
+  notInArray,
+  or,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
 import { cuandoEscribir, esDeNoche } from '../../comunidad/avisos-texto';
 import { DbService } from '../../db/db.service';
 import {
@@ -30,6 +43,8 @@ export const VERSION_ANUNCIOS = 1;
 export const ID_VER_MAS = 'wa:mas:';
 
 const DIAS_ENVIOS = 90;
+/** Si el teléfono no aparece en este tiempo, el mensaje vuelve al saldo. */
+const DIAS_SIN_CONFIRMAR = 3;
 const MAX_INTENTOS = 3;
 /** Quien toma un envío lo reserva este rato; si se cae, lo retoma la próxima corrida. */
 const RESERVA_MS = 10 * 60_000;
@@ -588,6 +603,8 @@ export class AvisosWhatsappService implements OnModuleDestroy {
           .where(and(este, ne(whatsappEnvios.tipo, 'anuncio')));
       }
       if (e.estado === 'enviado') continue;
+      // Llegó después de devolverlo: ahí sí se cuenta.
+      if (e.cobrado) await this.bolsa.contarTardio(e.mensajeId);
       await this.db.db
         .update(whatsappEnvios)
         .set({ estado: e.estado })
@@ -630,6 +647,27 @@ export class AvisosWhatsappService implements OnModuleDestroy {
     this.programar();
 
     return true;
+  }
+
+  /**
+   * Tarea diaria: solo se cuenta lo entregado. Meta reintenta hasta 30 días y no
+   * avisa cuando se rinde, así que lo que lleva días sin confirmar vuelve al saldo.
+   */
+  async liberarSinConfirmar(ahora: Date = new Date()): Promise<number> {
+    const viejos = and(
+      eq(whatsappEnvios.estado, 'enviado'),
+      eq(whatsappEnvios.forma, 'plantilla'),
+      isNotNull(whatsappEnvios.gastadoEn),
+      lt(whatsappEnvios.enviadoEn, new Date(ahora.getTime() - DIAS_SIN_CONFIRMAR * DIA_MS)),
+    ) as SQL;
+    const anuncios = await this.bolsa.devolverAnuncios(viejos, 'enviado');
+    const avisos = await this.db.db
+      .update(whatsappEnvios)
+      .set({ gastadoEn: null })
+      .where(and(viejos, ne(whatsappEnvios.tipo, 'anuncio')))
+      .returning({ id: whatsappEnvios.id });
+
+    return anuncios + avisos.length;
   }
 
   /** Tarea diaria. El gasto solo se cuenta en el mes en curso. */

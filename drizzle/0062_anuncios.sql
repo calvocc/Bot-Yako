@@ -37,6 +37,7 @@ CREATE TABLE "paquetes_anuncios" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"academia_id" uuid NOT NULL,
 	"codigo" text NOT NULL,
+	"nombre" text NOT NULL,
 	"mensajes" integer NOT NULL,
 	"precio" integer NOT NULL,
 	"gastados" integer DEFAULT 0 NOT NULL,

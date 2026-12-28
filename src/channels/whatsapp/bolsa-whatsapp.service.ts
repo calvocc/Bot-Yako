@@ -297,11 +297,14 @@ export class BolsaWhatsappService {
   }
 
   /** Los anuncios que no se entregaron: vuelven al plan o al paquete de donde salieron. */
-  async devolverAnuncios(cuales: SQL): Promise<number> {
+  async devolverAnuncios(
+    cuales: SQL,
+    estado: 'sin_enviar' | 'enviado' = 'sin_enviar',
+  ): Promise<number> {
     return this.db.db.transaction(async (tx) => {
       const devueltos = await tx
         .update(whatsappEnvios)
-        .set({ estado: 'sin_enviar', gastadoEn: null, enviarDesde: null })
+        .set({ estado, gastadoEn: null, enviarDesde: null })
         .where(and(cuales, eq(whatsappEnvios.tipo, 'anuncio'), isNotNull(whatsappEnvios.gastadoEn)))
         .returning({
           anuncioId: whatsappEnvios.referencia,
@@ -322,6 +325,52 @@ export class BolsaWhatsappService {
       }
 
       return devueltos.length;
+    });
+  }
+
+  /**
+   * Un mensaje que ya se había devuelto por no confirmarse y al final llegó. Si
+   * su paquete ya no tiene de dónde, cuenta en los del plan de este mes.
+   */
+  async contarTardio(mensajeId: string, ahora: Date = new Date()): Promise<void> {
+    await this.db.db.transaction(async (tx) => {
+      const filas = await tx
+        .select()
+        .from(whatsappEnvios)
+        .where(eq(whatsappEnvios.mensajeId, mensajeId))
+        .orderBy(asc(whatsappEnvios.id))
+        .for('update');
+      const [fila] = filas;
+      if (
+        !fila ||
+        filas.some((f) => f.gastadoEn || f.estado !== 'enviado' || f.forma !== 'plantilla')
+      ) {
+        return;
+      }
+      let { paqueteId } = fila;
+      if (paqueteId) {
+        const [cabe] = await tx
+          .update(paquetesAnuncios)
+          .set({ gastados: sql`${paquetesAnuncios.gastados} + 1` })
+          .where(
+            and(
+              eq(paquetesAnuncios.id, paqueteId),
+              gt(paquetesAnuncios.mensajes, paquetesAnuncios.gastados),
+            ),
+          )
+          .returning({ id: paquetesAnuncios.id });
+        paqueteId = cabe?.id ?? null;
+      }
+      if (fila.tipo === 'anuncio') {
+        await tx
+          .update(anuncios)
+          .set({ gastados: sql`${anuncios.gastados} + 1` })
+          .where(eq(anuncios.id, fila.referencia));
+      }
+      await tx
+        .update(whatsappEnvios)
+        .set({ gastadoEn: ahora, paqueteId })
+        .where(eq(whatsappEnvios.id, fila.id));
     });
   }
 

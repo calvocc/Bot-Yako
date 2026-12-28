@@ -272,6 +272,9 @@ export class ApiModule implements OnModuleInit {
       this.anuncios.armarWhatsapp(usuarioId, ids),
     );
     this.tareas.registrar('anuncios_imagenes_sueltas', () => this.anuncios.borrarSueltas());
+    this.tareas.registrar('avisos_whatsapp_sin_confirmar', () =>
+      this.whatsapp.liberarSinConfirmar(),
+    );
     this.tareas.registrar('avisos_whatsapp_vencidos', () => this.whatsapp.borrarVencidos());
     // Después de los de Telegram, que le pasan los de partidos.
     this.tareas.registrarCadaHora('avisos_por_whatsapp', (ahora) =>

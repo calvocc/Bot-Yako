@@ -1,5 +1,5 @@
 {
-  "id": "a9e4ba4c-ef63-45c9-97f4-cb769df30823",
+  "id": "aa21f694-4381-4669-8584-88808c159ec7",
   "prevId": "bcf951c1-0416-4a50-991e-cd115790d813",
   "version": "7",
   "dialect": "postgresql",
@@ -14941,6 +14941,12 @@
         },
         "codigo": {
           "name": "codigo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "nombre": {
+          "name": "nombre",
           "type": "text",
           "primaryKey": false,
           "notNull": true

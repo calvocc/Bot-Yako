@@ -89,6 +89,8 @@ export const paquetesAnuncios = pgTable(
       .references(() => academias.id),
     /** Lo que se escribe en la transferencia: PAQ-4F7K. */
     codigo: text('codigo').notNull().unique(),
+    /** Como se llamaba y valía al pedirlo: cambiar el `.env` no lo toca. */
+    nombre: text('nombre').notNull(),
     mensajes: integer('mensajes').notNull(),
     /** En pesos, el del día en que se pidió. */
     precio: integer('precio').notNull(),

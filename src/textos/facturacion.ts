@@ -36,11 +36,12 @@ const ninos = (n: number): string => `${n} niño${n === 1 ? '' : 's'}`;
 export interface PaqueteEscrito {
   academia: string;
   codigo: string;
+  nombre: string;
   mensajes: number;
   precio: number;
 }
 const paquete = (p: PaqueteEscrito): string =>
-  `un paquete de ${new Intl.NumberFormat('es-CO').format(p.mensajes)} anuncios (${pesos(p.precio)})`;
+  `el paquete ${p.nombre}, de ${new Intl.NumberFormat('es-CO').format(p.mensajes)} anuncios (${pesos(p.precio)})`;
 const mayuscula = (t: string): string => `${t[0].toUpperCase()}${t.slice(1)}`;
 
 export const textos = {

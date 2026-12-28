@@ -22,6 +22,7 @@ const LARGO_CODIGO = 5;
 const INTENTOS_CODIGO = 5;
 
 export interface OfertaPaquete {
+  nombre: string;
   mensajes: number;
   precio: number;
 }
@@ -201,6 +202,7 @@ const codigoNuevo = (): string =>
 const pedidoDe = (p: Paquete): PedidoPaquete => ({
   id: p.id,
   codigo: p.codigo,
+  nombre: p.nombre,
   mensajes: p.mensajes,
   precio: p.precio,
   pedidoEn: p.creadoEn.toISOString(),

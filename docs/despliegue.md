@@ -269,11 +269,12 @@ saldo y otras plantillas. Con los avisos ya funcionando:
    de paquetes y los comprobantes, y ahí se activan con `/facturacion`. Quien esté en ese chat puede
    activarlos. Sin él, los paquetes no se ofrecen.
 3. Revisar `WHATSAPP_ANUNCIOS_POR_NINO` (4 al mes por niño activo, no se acumulan) y
-   `WHATSAPP_PAQUETES_ANUNCIOS` (`mensajes:pesos`, separados por comas). Cambiar un precio no toca los
+   `WHATSAPP_PAQUETES_ANUNCIOS` (`nombre:mensajes:pesos`, separados por comas). Cambiar un precio no toca los
    paquetes ya pedidos. Los comprados duran hasta que se gastan.
 4. Poner `WHATSAPP_ANUNCIOS_ENABLED=true`.
 
-Se gasta un mensaje por persona al enviar el anuncio, y vuelve si no se entrega. Meta limita cuánta
+Se aparta un mensaje por persona al enviar el anuncio, y vuelve si no se entrega. Meta no avisa cuando se
+rinde: lo que lleva 3 días sin confirmar vuelve al saldo, y se cuenta solo si después llega. Meta limita cuánta
 publicidad recibe cada persona: esos no se insisten.
 
 Los avisos del momento salen enseguida. Los de la noche, y los reintentos, dependen de la tarea de
