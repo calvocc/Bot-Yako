@@ -5,7 +5,6 @@ import request from 'supertest';
 import type { App } from 'supertest/types';
 import { AcademiasService } from '../src/academias/academias.service';
 import { ApiModule } from '../src/api/api.module';
-import { InvitadosService } from '../src/api/invitados.service';
 import { COOKIE_SESION } from '../src/api/sesion';
 import { SesionesService } from '../src/api/sesiones.service';
 import { CobrosModule } from '../src/cobros.module';
@@ -736,6 +735,13 @@ describe('API del panel completa (e2e)', () => {
       await get(`/equipos/${sub11}/partidos`, soloPartidos.token).expect(200);
       await get(`/equipos/${sub11}/jugadores`, soloPartidos.token).expect(403);
 
+      // El PDF es la ficha con notas: con «cifras» pero sin «partidos» tampoco sale.
+      const soloCifras = await abrir(['cifras']);
+      await get(`/equipos/${sub11}/estadisticas`, soloCifras.token).expect(200);
+      await get(`/equipos/${sub11}/partidos/${cerrado.id}/pdf`, soloCifras.token).expect(403);
+      const conPdf = await abrir(['partidos', 'cifras']);
+      await get(`/equipos/${sub11}/partidos/${cerrado.id}/pdf`, conPdf.token).expect(200);
+
       // Sin elegir nada (el bot y los enlaces de antes) se ve todo, como siempre.
       const completo = await abrir();
       expect(completo.invitado.secciones).toHaveLength(5);
@@ -759,20 +765,38 @@ describe('API del panel completa (e2e)', () => {
     });
 
     it('quien tiene equipos asignados solo ve y quita los enlaces de esos equipos', async () => {
-      const invitadosSvc = app.get(InvitadosService);
-      const { invitado } = await invitadosSvc.crear(
-        academiaId,
-        { equipoId: sub13, nombre: 'Veedor', dias: 1 },
-        adminId,
+      const ruta = `/academias/${academiaId}/invitados`;
+      const crear = async (equipoId: string, token: string) =>
+        (
+          (await enviar('post', ruta, token, { equipoId, nombre: 'Veedor', dias: 1 }).expect(201))
+            .body as { invitado: { id: string } }
+        ).invitado.id;
+      const listar = async (token: string) =>
+        (
+          (await get(ruta, token).expect(200)).body as {
+            invitados: { id: string; equipoId: string }[];
+          }
+        ).invitados;
+
+      // El entrenador solo tiene la Sub-11.
+      const ajeno = await crear(sub13, tokenAdmin);
+      const propio = await crear(sub11, tokenEntrenador);
+      await enviar('post', ruta, tokenEntrenador, {
+        equipoId: sub13,
+        nombre: 'Veedor',
+        dias: 1,
+      }).expect(403);
+
+      const suyos = await listar(tokenEntrenador);
+      expect(suyos.map((i) => i.id)).toContain(propio);
+      expect(suyos.every((i) => i.equipoId === sub11)).toBe(true);
+      expect((await listar(tokenAdmin)).map((i) => i.id)).toEqual(
+        expect.arrayContaining([ajeno, propio]),
       );
 
-      const deSub11 = await invitadosSvc.listar(academiaId, [sub11]);
-      expect(deSub11.length).toBeGreaterThan(0);
-      expect(deSub11.every((i) => i.equipoId === sub11)).toBe(true);
-      await expect(invitadosSvc.revocar(academiaId, invitado.id, [sub11])).rejects.toThrow(
-        'Invitado no encontrado',
-      );
-      await invitadosSvc.revocar(academiaId, invitado.id, [sub13]);
+      await enviar('delete', `${ruta}/${ajeno}`, tokenEntrenador).expect(404);
+      await enviar('delete', `${ruta}/${propio}`, tokenEntrenador).expect(204);
+      await enviar('delete', `${ruta}/${ajeno}`, tokenAdmin).expect(204);
     });
   });
 

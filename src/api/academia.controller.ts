@@ -275,7 +275,10 @@ export class AcademiaController {
     return { ficha: sinCifras(sesion) ? fichaSinCifras(ficha) : ficha };
   }
 
-  /** El mismo PDF del partido que manda el bot desde `/stats`. Trae las notas: pide «cifras». */
+  /**
+   * El mismo PDF del partido que manda el bot desde `/stats`. Es la ficha con las
+   * notas: un enlace temporal necesita «partidos» y «cifras».
+   */
   @Get('equipos/:equipoId/partidos/:partidoId/pdf')
   async pdfPartido(
     @Sesion() sesion: SesionActiva,
@@ -283,7 +286,10 @@ export class AcademiaController {
     @Param('partidoId', uuid) partidoId: string,
     @Res() respuesta: Response,
   ): Promise<void> {
-    await this.acceso.exigirEquipoSesion(sesion, equipoId, 'viewer', { seccion: 'cifras' });
+    await this.acceso.exigirEquipoSesion(sesion, equipoId, 'viewer', { seccion: 'partidos' });
+    if (sinCifras(sesion)) {
+      throw new ForbiddenException('Este enlace no incluye esta parte del equipo');
+    }
     const doc = await this.partidosPanel.pdfDeEquipo(equipoId, partidoId);
     const pdf = await renderizarPdf(doc);
 
