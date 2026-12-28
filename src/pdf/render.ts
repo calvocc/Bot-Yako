@@ -1,6 +1,14 @@
 import { join } from 'node:path';
 import * as fontkit from 'fontkit';
 import PDFDocument from 'pdfkit';
+import {
+  LOGO_ACENTOS,
+  LOGO_ALTO,
+  LOGO_BLANCO,
+  LOGO_NOMBRE,
+  LOGO_ORO,
+  LOGO_PANELES,
+} from '../marca/logo';
 import { hoyLocal } from '../partidos/fechas';
 import type {
   AnilloPdf,
@@ -48,23 +56,23 @@ function coberturaDeFuentes(): Record<'texto' | 'display' | 'emoji', FuenteConGl
 }
 
 /**
- * Tema de cancha de noche: fondo casi negro con un verde, acento lima y
- * texto claro. Los grises pasan 4.5:1 sobre el fondo.
+ * Los colores del panel en modo oscuro: índigo, dorado y texto claro. Los
+ * grises pasan 4.5:1 sobre el fondo.
  */
 const COLOR = {
-  fondo: '#0d1411',
-  franja: '#111c17',
-  raya: '#1b2b22',
-  panel: '#131d18',
-  pista: '#24342c',
-  pistaBarra: '#1a2620',
-  linea: '#2a3a32',
-  lima: '#c6f24e',
-  texto: '#f4f7f2',
-  apagado: '#9fb3a8',
-  oscuro: '#0d1411',
-  gris: '#5b6b63',
-  fantasma: '#2f4a3b',
+  fondo: '#131230',
+  franja: '#1b1a40',
+  raya: '#25234f',
+  panel: '#1d1c42',
+  pista: '#34325a',
+  pistaBarra: '#25234c',
+  linea: '#3d3b68',
+  oro: LOGO_ORO,
+  texto: '#f4f2fa',
+  apagado: '#b9b6d8',
+  oscuro: '#121540',
+  gris: '#7f7ca8',
+  fantasma: '#3d3a73',
 };
 
 const ANCHO_PAGINA = 595.28;
@@ -319,7 +327,7 @@ const LINEA: EstiloTexto = { tamano: 10, color: COLOR.texto };
 const TITULO_SECCION: EstiloTexto = {
   tamano: 17,
   display: true,
-  color: COLOR.lima,
+  color: COLOR.oro,
   espaciado: 2.6,
 };
 
@@ -398,10 +406,7 @@ export async function renderizarPdf(
     const generadoCon = i >= pieIaDesde ? 'GENERADO CON IA DESDE LOS DATOS DE ' : 'GENERADO CON ';
 
     lienzo.escribir(generadoCon, MARGEN, yPie, ANCHO / 2, ROTULO);
-    lienzo.escribir('YAKO', MARGEN + lienzo.medir(generadoCon, ROTULO), yPie, 60, {
-      ...ROTULO,
-      color: COLOR.lima,
-    });
+    dibujarLogo(lienzo, MARGEN + lienzo.medir(generadoCon, ROTULO) + 2, yPie - 3.5, 17);
     lienzo.escribir(`PÁG. ${i + 1}/${paginas.count}`, MARGEN + ANCHO / 2, yPie, ANCHO / 2, {
       ...ROTULO,
       alinear: 'right',
@@ -432,7 +437,7 @@ function sinEmojis(texto: string): string {
     .trim();
 }
 
-/** La franja con rayas diagonales y borde lima, de `alto` puntos. */
+/** La franja con rayas diagonales y borde dorado, de `alto` puntos. */
 function dibujarFranja(lienzo: Lienzo, alto: number): void {
   const pdf = lienzo.pdf;
 
@@ -450,13 +455,28 @@ function dibujarFranja(lienzo: Lienzo, alto: number): void {
   }
 
   pdf.restore();
-  pdf.rect(0, alto, ANCHO_PAGINA, 3).fill(COLOR.lima);
+  pdf.rect(0, alto, ANCHO_PAGINA, 3).fill(COLOR.oro);
 }
 
-/** "YAKO  ESTADÍSTICAS ..... 10 · 12 · 2026" arriba de la franja. */
+/** El logo, de `alto` puntos, con la esquina de arriba en (x, y). */
+function dibujarLogo(lienzo: Lienzo, x: number, y: number, alto: number): void {
+  const pdf = lienzo.pdf;
+
+  pdf.save();
+  pdf.translate(x, y).scale(alto / LOGO_ALTO);
+  pdf.save();
+  pdf.translate(100, 100);
+  pdf.path(LOGO_PANELES).fill(LOGO_ORO);
+  pdf.path(LOGO_ACENTOS).fill(LOGO_BLANCO);
+  pdf.restore();
+  pdf.path(LOGO_NOMBRE).fill(LOGO_BLANCO);
+  pdf.restore();
+}
+
+/** El logo, "ESTADÍSTICAS ..... 10 · 12 · 2026" arriba de la franja. */
 function dibujarMarca(lienzo: Lienzo, y: number, rotulo: string, fecha: string): void {
-  lienzo.escribir('YAKO', MARGEN, y, 80, { tamano: 25, display: true, color: COLOR.lima });
-  lienzo.escribir(rotulo, MARGEN + 62, y + 9, 260, { ...ROTULO, espaciado: 2.2 });
+  dibujarLogo(lienzo, MARGEN, y - 3, 30);
+  lienzo.escribir(rotulo, MARGEN + 116, y + 9, 260, { ...ROTULO, espaciado: 2.2 });
   lienzo.escribir(fecha, MARGEN + ANCHO / 2, y + 9, ANCHO / 2, {
     ...ROTULO,
     alinear: 'right',
@@ -498,14 +518,14 @@ function dibujarCabeceraDePagina(
   return alto + 3;
 }
 
-/** El chip lima en trapecio ("SUB-11 · COPA VERANO"); devuelve dónde sigue. */
+/** El chip dorado en trapecio ("SUB-11 · COPA VERANO"); devuelve dónde sigue. */
 function dibujarChip(lienzo: Lienzo, texto: string, y: number): number {
   const estilo: EstiloTexto = { tamano: 18, display: true, color: COLOR.oscuro, espaciado: 0.5 };
   const ancho = Math.min(lienzo.medir(texto, estilo) + 30, ANCHO);
 
   lienzo.pdf
     .polygon([MARGEN, y], [MARGEN + ancho, y], [MARGEN + ancho - 10, y + 22], [MARGEN, y + 22])
-    .fill(COLOR.lima);
+    .fill(COLOR.oro);
   lienzo.escribir(texto, MARGEN + 10, y + 3, ancho - 20, estilo);
 
   return y + 30;
@@ -566,7 +586,7 @@ function dibujarPortada(lienzo: Lienzo, portada: PortadaPdf, fecha: string): num
     const estilo = lienzo.ajustar(
       portada.destacado.valor,
       anchoDestacado,
-      { tamano: 50, display: true, color: COLOR.lima, alinear: 'right' },
+      { tamano: 50, display: true, color: COLOR.oro, alinear: 'right' },
       20,
     );
 
@@ -603,7 +623,7 @@ function dibujarPortada(lienzo: Lienzo, portada: PortadaPdf, fecha: string): num
       const anchoValor = lienzo.medir(cifra.valor, { tamano: 30, display: true });
       let anchoNumero = anchoValor;
 
-      lienzo.escribir(cifra.valor, x, y, 140, { tamano: 30, display: true, color: COLOR.lima });
+      lienzo.escribir(cifra.valor, x, y, 140, { tamano: 30, display: true, color: COLOR.oro });
 
       if (cifra.detalle) {
         // Alineado a la base del número grande, en el tono de los rótulos.
@@ -671,7 +691,7 @@ function dibujarMarcador(
     });
   };
 
-  equipo(marcador.propio.nombre, marcador.propio.goles, MARGEN, COLOR.lima);
+  equipo(marcador.propio.nombre, marcador.propio.goles, MARGEN, COLOR.oro);
   equipo(marcador.rival.nombre, marcador.rival.goles, MARGEN + lado + centro, COLOR.texto);
 
   const x = MARGEN + lado + 10;
@@ -684,7 +704,7 @@ function dibujarMarcador(
     lienzo.escribir(String(tiempo.propio), x, fila, 16, {
       tamano: 20,
       display: true,
-      color: COLOR.lima,
+      color: COLOR.oro,
     });
     lienzo.escribir(String(tiempo.rival), x + ancho - 16, fila, 16, {
       tamano: 20,
@@ -697,7 +717,7 @@ function dibujarMarcador(
     const inicio = x + 22;
     const largo = ancho - 44;
 
-    segmentos(lienzo, inicio, fila + 4, largo * parte, total === 0 ? COLOR.gris : COLOR.lima);
+    segmentos(lienzo, inicio, fila + 4, largo * parte, total === 0 ? COLOR.gris : COLOR.oro);
     segmentos(
       lienzo,
       inicio + largo * parte + 3,
@@ -821,7 +841,7 @@ function altoDeFortalezas(lienzo: Lienzo, items: FortalezaPdf[]): number {
   return 14 + 40 + 16 + renglones * lienzo.altoDeRenglon(TEXTO_CHICO) + 14;
 }
 
-/** Tarjetas en fila con borde lima a la izquierda: cifra, unidad y texto. */
+/** Tarjetas en fila con borde dorado a la izquierda: cifra, unidad y texto. */
 function dibujarFortalezas(lienzo: Lienzo, items: FortalezaPdf[], cursor: Cursor): void {
   const pdf = lienzo.pdf;
   const ancho = anchoDeFortaleza(items.length);
@@ -832,7 +852,7 @@ function dibujarFortalezas(lienzo: Lienzo, items: FortalezaPdf[], cursor: Cursor
     const y = cursor.y;
 
     pdf.rect(x, y, ancho, alto).fill(COLOR.panel);
-    pdf.rect(x, y, 3, alto).fill(COLOR.lima);
+    pdf.rect(x, y, 3, alto).fill(COLOR.oro);
     lienzo.escribir(
       fortaleza.cifra,
       x + 14,
@@ -841,7 +861,7 @@ function dibujarFortalezas(lienzo: Lienzo, items: FortalezaPdf[], cursor: Cursor
       lienzo.ajustar(
         fortaleza.cifra,
         ancho - 24,
-        { tamano: 40, display: true, color: COLOR.lima },
+        { tamano: 40, display: true, color: COLOR.oro },
         20,
       ),
     );
@@ -863,7 +883,7 @@ function dibujarCrecer(
 ): void {
   const pdf = lienzo.pdf;
   const mitad = (ANCHO - 20) / 2;
-  const tituloChico: EstiloTexto = { tamano: 15, display: true, color: COLOR.lima, espaciado: 1.5 };
+  const tituloChico: EstiloTexto = { tamano: 15, display: true, color: COLOR.oro, espaciado: 1.5 };
   const metaTexto: EstiloTexto = { tamano: 12, negrita: true, color: COLOR.oscuro };
   const altoMejorar =
     22 + lienzo.renglones(bloque.mejorar.texto, mitad, LINEA).length * lienzo.altoDeRenglon(LINEA);
@@ -890,7 +910,7 @@ function dibujarCrecer(
 
   const x = MARGEN + mitad + 20;
 
-  pdf.roundedRect(x, y, mitad, alto, 4).fill(COLOR.lima);
+  pdf.roundedRect(x, y, mitad, alto, 4).fill(COLOR.oro);
 
   // La diana: dos anillos y el centro.
   const cx = x + 26;
@@ -943,10 +963,10 @@ function dibujarCoachIa(
   const y = cursor.y;
 
   lienzo.pdf.rect(MARGEN, y, ANCHO, alto).fill(COLOR.panel);
-  lienzo.pdf.rect(MARGEN, y, 3, alto).fill(COLOR.lima);
+  lienzo.pdf.rect(MARGEN, y, 3, alto).fill(COLOR.oro);
   lienzo.escribir(bloque.titulo ?? 'COACH IA', MARGEN + 14, y + 8, anchoTexto, {
     ...ROTULO,
-    color: COLOR.lima,
+    color: COLOR.oro,
   });
   renglones.forEach((linea, i) => {
     lienzo.escribir(linea, MARGEN + 14, y + 22 + i * altoRenglon, anchoTexto, estiloCuerpo);
@@ -1025,7 +1045,7 @@ function dibujarGrilla(
   cursor: Cursor,
 ): void {
   const mitad = (ANCHO - 24) / 2;
-  const tituloChico: EstiloTexto = { tamano: 15, display: true, color: COLOR.lima, espaciado: 1.5 };
+  const tituloChico: EstiloTexto = { tamano: 15, display: true, color: COLOR.oro, espaciado: 1.5 };
   const altoDe = (s: { titulo?: string; lineas: string[] }) =>
     (s.titulo ? 20 : 0) +
     s.lineas.reduce(
@@ -1130,7 +1150,7 @@ function dibujarTabla(
         if (Number.isFinite(valor) && valor > 0) {
           pdf
             .rect(x + relleno, y + 8, largo * Math.min(1, valor / columna.barra), 6)
-            .fill(COLOR.lima);
+            .fill(COLOR.oro);
         }
 
         lienzo.escribir(celda, x + relleno + largo + 4, y + 4, 30, {
@@ -1142,7 +1162,7 @@ function dibujarTabla(
         const color = !columna?.cambio
           ? undefined
           : celda.startsWith('+')
-            ? COLOR.lima
+            ? COLOR.oro
             : celda.startsWith('−') || celda.startsWith('-')
               ? '#f2c200'
               : COLOR.apagado;
@@ -1213,7 +1233,7 @@ function dibujarAnillos(lienzo: Lienzo, anillos: AnilloPdf[], cursor: Cursor): v
     const cx = MARGEN + columna * i + columna / 2;
     const cy = cursor.y + RADIO_ANILLO + 4;
 
-    dibujarAnillo(lienzo, anillo, cx, cy, i % 2 === 0 ? COLOR.lima : COLOR.texto);
+    dibujarAnillo(lienzo, anillo, cx, cy, i % 2 === 0 ? COLOR.oro : COLOR.texto);
     lienzo.escribir(anillo.rotulo, cx - columna / 2, cy + RADIO_ANILLO + 10, columna, {
       ...ROTULO,
       alinear: 'center',
@@ -1248,7 +1268,7 @@ function dibujarTablero(
   if (tablero.anillo) {
     const radio = 36;
 
-    dibujarAnillo(lienzo, tablero.anillo, MARGEN + radio + 4, y + alto / 2, COLOR.lima, radio);
+    dibujarAnillo(lienzo, tablero.anillo, MARGEN + radio + 4, y + alto / 2, COLOR.oro, radio);
     lienzo.escribir(
       tablero.anillo.rotulo,
       MARGEN + radio * 2 + 16,
@@ -1265,12 +1285,12 @@ function dibujarTablero(
     let fila = y + 14;
 
     for (const barra of tablero.barras.items) {
-      const color = barra.resaltado ? COLOR.lima : COLOR.gris;
+      const color = barra.resaltado ? COLOR.oro : COLOR.gris;
 
       lienzo.escribir(String(barra.valor), x, fila - 3, 30, {
         tamano: 22,
         display: true,
-        color: barra.resaltado ? COLOR.lima : COLOR.texto,
+        color: barra.resaltado ? COLOR.oro : COLOR.texto,
         alinear: 'right',
       });
       barraDiagonal(pdf, x + 36, fila, (ancho - 36) * (barra.valor / maximo), 14, color);
@@ -1288,7 +1308,7 @@ function dibujarTablero(
       lienzo.escribir(cifra.valor, x + columna * i, y + 14, columna, {
         tamano: 40,
         display: true,
-        color: i === 0 ? COLOR.lima : COLOR.texto,
+        color: i === 0 ? COLOR.oro : COLOR.texto,
         alinear: 'center',
       });
       lienzo.escribir(cifra.rotulo, x + columna * i, y + 56, columna, {
@@ -1367,7 +1387,7 @@ function dibujarLideres(
     lienzo.escribir(lider.valor, x, cy + radio + 6, columna, {
       tamano: 30,
       display: true,
-      color: COLOR.lima,
+      color: COLOR.oro,
       alinear: 'center',
     });
   });
@@ -1411,7 +1431,7 @@ function dibujarFigura(
       MARGEN + lienzo.medir(`${figura.nombre} `, estiloNombre),
       yNombre,
       anchoNombre,
-      { ...estiloNombre, color: COLOR.lima },
+      { ...estiloNombre, color: COLOR.oro },
     );
   }
 
@@ -1423,7 +1443,7 @@ function dibujarFigura(
   lienzo.escribir(figura.nota, xNota + 10, y + 6, anchoNota - 20, {
     tamano: 54,
     display: true,
-    color: COLOR.lima,
+    color: COLOR.oro,
     alinear: 'center',
   });
   lienzo.escribir(figura.rotuloNota ?? 'NOTA', xNota + 10, y + 58, anchoNota - 20, {
@@ -1473,10 +1493,10 @@ function dibujarBarras(lienzo: Lienzo, grupos: GrupoBarrasPdf[], cursor: Cursor)
     const x = MARGEN + i * (ancho + 24);
     let y = cursor.y;
     const maximo = Math.max(...grupo.items.map((item) => item.valor), 1);
-    const color = i === 0 ? COLOR.lima : COLOR.texto;
+    const color = i === 0 ? COLOR.oro : COLOR.texto;
 
     if (grupo.titulo) {
-      const estilo: EstiloTexto = { tamano: 15, display: true, color: COLOR.lima, espaciado: 2 };
+      const estilo: EstiloTexto = { tamano: 15, display: true, color: COLOR.oro, espaciado: 2 };
       const largo = lienzo.medir(grupo.titulo, estilo);
 
       lienzo.escribir(grupo.titulo, x, y, ancho, { ...estilo, alinear: 'center' });
@@ -1582,7 +1602,7 @@ function dibujarLineaDeTiempo(
     const ancho = lienzo.medir(texto, estilo) + 2;
     const izquierda = Math.max(MARGEN, Math.min(x - ancho / 2, MARGEN + ANCHO - ancho));
 
-    pdf.circle(x, eje, 5).fill(gol.propio ? COLOR.lima : COLOR.texto);
+    pdf.circle(x, eje, 5).fill(gol.propio ? COLOR.oro : COLOR.texto);
     lienzo.escribir(texto, izquierda, i % 2 === 0 ? eje - 22 : eje + 9, ancho, estilo);
   });
 

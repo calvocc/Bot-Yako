@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+import * as fontkit from 'fontkit';
 import type { NotaJugador } from '../eventos/puntaje';
 import {
   ALTO_CARTA_MVP,
@@ -45,10 +47,10 @@ describe('carta-mvp', () => {
     const stats = estadisticasDestacadasMvp(mvpBase());
 
     expect(stats).toEqual([
-      { rotulo: 'GOLES', valor: '2' },
-      { rotulo: 'RECUPERACIONES', valor: '6' },
-      { rotulo: 'ASISTENCIA', valor: '1' },
-      { rotulo: 'BLOQUEOS', valor: '3' },
+      { rotulo: 'Goles', valor: '2' },
+      { rotulo: 'Recuperaciones', valor: '6' },
+      { rotulo: 'Asistencia', valor: '1' },
+      { rotulo: 'Bloqueos', valor: '3' },
     ]);
   });
 
@@ -72,10 +74,10 @@ describe('carta-mvp', () => {
     );
 
     expect(stats).toEqual([
-      { rotulo: 'ATAJADAS', valor: '5' },
-      { rotulo: 'PEN. ATAJADO', valor: '1' },
-      { rotulo: 'SALIDAS', valor: '3' },
-      { rotulo: 'MINUTOS', valor: "50'" },
+      { rotulo: 'Atajadas', valor: '5' },
+      { rotulo: 'Pen. atajado', valor: '1' },
+      { rotulo: 'Salidas', valor: '3' },
+      { rotulo: 'Minutos', valor: "50'" },
     ]);
   });
 
@@ -91,13 +93,36 @@ describe('carta-mvp', () => {
     });
 
     expect(svg).toContain(`width="${ANCHO_CARTA_MVP}" height="${ALTO_CARTA_MVP}"`);
-    expect(svg).toContain('9.4');
+    expect(svg).toContain('>9,4<');
     expect(svg).toContain('#10');
-    expect(svg).toContain('JOSÉ RIAÑO');
+    expect(svg).toContain('José Riaño');
     expect(svg).toContain('11/12/2026');
-    expect(svg).toContain('COLOMBIA SOCCER CUP');
-    expect(svg).toContain('3 - 1');
-    expect(svg).toContain('DEPORTIVO NORTE');
+    expect(svg).toContain('Colombia Soccer Cup');
+    expect(svg).toContain('3 – 1');
+    expect(svg).toContain('Deportivo Norte');
+    expect(svg).toContain('Figura del partido');
+    expect(svg).toContain('Mediocampista');
+    expect(svg).toContain('yako.futbol');
+  });
+
+  it('recorta los nombres largos y sin dorsal solo muestra la posición', () => {
+    const svg = armarSvgCartaMvp({
+      mvp: mvpBase({ nombre: 'maximiliano fernández de la hoz', dorsal: null, nota: 10 }),
+      equipoNombre: '2014 Blanco Competencia',
+      rival: 'Escuela Deportiva Los Andes del Norte',
+      marcadorPropio: 11,
+      marcadorRival: 10,
+      fecha: '2026-12-11',
+      competenciaNombre: 'Campeonato Metropolitano de Fútbol Base',
+    });
+
+    expect(svg).toContain('Campeonato Metropolitano de… · 11/12/2026');
+    expect(svg).toContain('>2014 Blanco<');
+    expect(svg).toContain('>Competencia<');
+    expect(svg).toContain('>Escuela<');
+    expect(svg).toContain('…<');
+    expect(svg).toContain('>10<');
+    expect(svg).not.toContain('>#');
   });
 
   it('renderiza un PNG válido de 1080x1350 px', () => {
@@ -115,6 +140,27 @@ describe('carta-mvp', () => {
     expect(png.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
     expect(png.readUInt32BE(16)).toBe(1080);
     expect(png.readUInt32BE(20)).toBe(1350);
+  });
+
+  it('la letra que pide el SVG es la que traen los archivos', () => {
+    const svg = armarSvgCartaMvp({
+      mvp: mvpBase(),
+      equipoNombre: 'Sub-11',
+      rival: 'Tigres',
+      marcadorPropio: 3,
+      marcadorRival: 1,
+      fecha: '2026-12-11',
+    });
+    const pedida = /font-family="([^,"]+)/.exec(svg)?.[1];
+
+    for (const peso of ['SemiBold', 'Bold', 'ExtraBold']) {
+      const fuente = fontkit.openSync(
+        join(__dirname, '..', '..', 'assets', 'fonts', `Montserrat-${peso}.woff`),
+      ) as { familyName: string };
+
+      // Si no coincide, resvg dibuja con la de respaldo sin avisar.
+      expect(fuente.familyName.startsWith(pedida ?? '?')).toBe(true);
+    }
   });
 
   it('arma un nombre de archivo seguro en Title Case', () => {
