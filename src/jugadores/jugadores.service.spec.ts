@@ -5,6 +5,11 @@ describe('parsearNombreJugador', () => {
     expect(parsearNombreJugador('Jacob')).toBe('Jacob');
   });
 
+  it('quita los caracteres invisibles que vienen al pegar', () => {
+    expect(parsearNombreJugador('\u200b\u2060Samuel\u00a0 Ortiz\ufeff')).toBe('Samuel Ortiz');
+    expect(parsearNombreJugador('\u200b\u3164')).toBeNull();
+  });
+
   it('recorta espacios de los bordes y colapsa los del medio', () => {
     expect(parsearNombreJugador('  Jacob   Restrepo  ')).toBe('Jacob Restrepo');
   });

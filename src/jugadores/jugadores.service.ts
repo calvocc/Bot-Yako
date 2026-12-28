@@ -1,4 +1,5 @@
 import { Injectable, Optional } from '@nestjs/common';
+import { limpiarNombre } from '../core/limpiar-nombre';
 import { and, asc, eq, getTableColumns, isNull, ne, or, sql } from 'drizzle-orm';
 import {
   construirClaveFotoMenor,
@@ -902,7 +903,7 @@ const FECHA_AL_FINAL = /^(.*?)[,\s]+(\d{1,2}\s*[-/.]\s*\d{1,2}\s*[-/.]\s*\d{4})$
  * veces al borde de la cancha, y exigir una sintaxis exacta ahí es fricción.
  */
 export function parsearJugador(linea: string, hoy?: string): JugadorParseado | null {
-  let limpia = linea.trim().replace(/\s+/g, ' ');
+  let limpia = limpiarNombre(linea);
 
   if (!limpia) return null;
 
@@ -951,7 +952,7 @@ export function parsearJugador(linea: string, hoy?: string): JugadorParseado | n
  * Mismo criterio contra un número a secas ("10" no es el nombre de nadie).
  */
 export function parsearNombreJugador(texto: string): string | null {
-  const limpio = texto.trim().replace(/\s+/g, ' ');
+  const limpio = limpiarNombre(texto);
 
   return !limpio || /^\d+$/.test(limpio) ? null : limpio;
 }

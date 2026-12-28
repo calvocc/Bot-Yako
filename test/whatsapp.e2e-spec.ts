@@ -378,7 +378,10 @@ describe('WhatsApp para las familias (e2e)', () => {
       const canales = async () =>
         (await request(servidor()).get('/api/v1/auth/canales').expect(200)).body as object;
 
-      expect(await canales()).toMatchObject({ whatsapp: true });
+      expect(await canales()).toMatchObject({
+        whatsapp: true,
+        usuarioTelegram: 'YakoPruebaBot',
+      });
       encendido = false;
       expect(await canales()).toMatchObject({ whatsapp: false });
       await reto('palabra-de-meta').expect(404);
