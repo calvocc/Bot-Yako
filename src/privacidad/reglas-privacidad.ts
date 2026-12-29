@@ -5,7 +5,8 @@ export type EstadoSolicitudPrivacidad = 'pendiente' | 'en_revision' | 'atendida'
 
 /** Versión vigente de la Política de Tratamiento de Datos y Términos. */
 export const VERSION_POLITICA_PRIVACIDAD = 'v1';
-export const VERSION_TERMINOS_USO = 'v1';
+/** `v2`: la academia confirma que tiene la autorización de los jugadores. */
+export const VERSION_TERMINOS_USO = 'v2';
 
 /** Plazo legal máximo en Colombia para resolver reclamos (Ley 1581 de 2012, art. 15). */
 export const PLAZO_LEGAL_DIAS_HABILES = 15;

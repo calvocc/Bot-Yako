@@ -868,7 +868,8 @@ export class InsigniasService {
   /**
    * Los partidos cerrados que registró algún acudiente del niño, de los que el
    * entrenador le encargó. Dos acudientes en el mismo partido cuentan uno, y
-   * quitarlo después no borra lo que ya ayudó.
+   * quitarlo después no borra lo que ya ayudó. Vale aunque otra persona hubiera
+   * anotado lo mismo.
    */
   private async partidosDeLaFamilia(equipoId: string, temporada: number) {
     const filas = await this.db.db.execute<{
@@ -882,7 +883,9 @@ export class InsigniasService {
         and (p.id = c.partido_id or c.partido_id is null)
         and p.fecha between ${`${temporada}-01-01`}::date and ${`${temporada}-12-31`}::date
       join eventos e on e.partido_id = p.id and e.reportado_por = c.usuario_id
-        and e.eliminado_en is null and e.creado_en >= c.creado_en
+        and (e.eliminado_en is null or exists (select 1 from eventos_repetidos r
+          where r.evento_id = e.id and r.estado <> 'distinto'))
+        and e.creado_en >= c.creado_en
         and (c.retirado_en is null or e.creado_en <= c.retirado_en)
       join jugadores j on j.equipo_id = c.equipo_id
         and ${esAcudiente(sql`c.usuario_id`, sql`j.persona_id`)}

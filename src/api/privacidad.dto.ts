@@ -1,4 +1,5 @@
 import {
+  Equals,
   IsBoolean,
   IsIn,
   IsOptional,
@@ -11,6 +12,16 @@ import type {
   EstadoSolicitudPrivacidad,
   TipoSolicitudPrivacidad,
 } from '../privacidad/reglas-privacidad';
+
+export class AceptarTerminosDto {
+  @IsString()
+  @MaxLength(10)
+  version!: string;
+
+  /** La casilla: tiene la autorización de los jugadores y de los acudientes. */
+  @Equals(true)
+  autorizaciones!: true;
+}
 
 export class CrearSolicitudPrivacidadDto {
   @IsOptional()

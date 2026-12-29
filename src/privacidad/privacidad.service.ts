@@ -37,6 +37,7 @@ import {
   reacciones,
   respuestasFamilia,
   solicitudesPrivacidad,
+  terminosAceptados,
   usuarios,
   usuariosJugadores,
 } from '../db/schema';
@@ -591,6 +592,37 @@ export class PrivacidadService {
       })),
       solicitudesPrivacidad: solicitudes,
     };
+  }
+
+  /** De esas academias, las que ya aceptaron los términos vigentes. */
+  async conTerminos(academiaIds: readonly string[]): Promise<Set<string>> {
+    if (academiaIds.length === 0) return new Set();
+    const filas = await this.db.db
+      .select({ academiaId: terminosAceptados.academiaId })
+      .from(terminosAceptados)
+      .where(
+        and(
+          inArray(terminosAceptados.academiaId, [...academiaIds]),
+          eq(terminosAceptados.version, VERSION_TERMINOS_USO),
+        ),
+      );
+
+    return new Set(filas.map((f) => f.academiaId));
+  }
+
+  async aceptoTerminos(academiaId: string): Promise<boolean> {
+    return (await this.conTerminos([academiaId])).has(academiaId);
+  }
+
+  /** Vale la primera vez: aceptar de nuevo no cambia quién ni cuándo. */
+  async aceptarTerminos(academiaId: string, usuarioId: string, version: string): Promise<void> {
+    if (version !== VERSION_TERMINOS_USO) {
+      throw new ConflictException('Los términos cambiaron. Léelos otra vez.');
+    }
+    await this.db.db
+      .insert(terminosAceptados)
+      .values({ academiaId, usuarioId, version })
+      .onConflictDoNothing();
   }
 
   /** Lista las solicitudes de privacidad radicadas por un acudiente. */

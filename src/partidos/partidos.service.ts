@@ -346,9 +346,10 @@ export class PartidosService {
   async cerrar(
     partidoId: string,
     usuarioId: string,
-    marcador: MarcadorConfirmado,
-    /** Con el partido bloqueado, antes de cerrarlo; si lanza, sigue abierto. */
-    revisar?: (partido: Partido) => void,
+    /** Si es una función, recibe el partido bloqueado; si lanza, sigue abierto. */
+    confirmado: MarcadorConfirmado | ((partido: Partido) => MarcadorConfirmado),
+    /** Cuándo se tocó, si el celular estaba sin señal. */
+    en: Date = new Date(),
   ): Promise<ResultadoCierre> {
     const resultado = await this.db.db.transaction(async (tx) => {
       const [bloqueada] = await tx
@@ -370,11 +371,11 @@ export class PartidosService {
         };
       }
 
-      revisar?.(partido);
+      const marcador = typeof confirmado === 'function' ? confirmado(partido) : confirmado;
 
       // Un tiempo que quedó corriendo se cierra con el partido; si no, el
       // minuto seguiría creciendo para siempre sobre un partido terminado.
-      await this.tiempos.cerrarTiempoAbierto(tx, partidoId, usuarioId);
+      await this.tiempos.cerrarTiempoAbierto(tx, partidoId, usuarioId, en);
 
       await tx
         .update(partidos)
@@ -414,6 +415,26 @@ export class PartidosService {
     }
 
     return resultado;
+  }
+
+  /**
+   * Llegó algo de un partido que ya estaba cerrado: se vuelve a contar todo lo
+   * que depende de él, y a las familias se les corrige el aviso.
+   */
+  async recontarCerrado(partidoId: string): Promise<void> {
+    await this.tiempos.cerrarSueltos(partidoId);
+    await Promise.all([
+      this.cache?.invalidar(claveEstadoPartido(partidoId)),
+      this.cache?.invalidar(claveEnCancha(partidoId)),
+    ]);
+    const partido = await this.obtener(partidoId);
+    if (partido?.estado !== 'cerrado') return;
+    await this.eventosDominio?.emitirPartidoCerrado({
+      partidoId,
+      equipoId: partido.equipoId,
+      avisos: [],
+      cerradoPor: partido.cerradoPor ?? undefined,
+    });
   }
 
   /**
