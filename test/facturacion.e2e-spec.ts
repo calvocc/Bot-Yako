@@ -201,8 +201,8 @@ describe('Facturación de Yako (e2e)', () => {
       anio: 2027,
       mes: 3,
       cantidad_ninos: 2,
-      precio_unitario: 2500,
-      total: 5000,
+      precio_unitario: 5000,
+      total: 10000,
       vence_en: '2027-04-05',
       estado: 'pendiente',
     });
@@ -263,14 +263,14 @@ describe('Facturación de Yako (e2e)', () => {
     // Pagos que no cuentan.
     const id = factura.id as string;
     expect(
-      await facturacion.registrarPago({ facturaId: id, monto: 4000, referencia: 'FACT-1' }),
-    ).toMatchObject({ tipo: 'monto_insuficiente', total: 5000 });
+      await facturacion.registrarPago({ facturaId: id, monto: 9000, referencia: 'FACT-1' }),
+    ).toMatchObject({ tipo: 'monto_insuficiente', total: 10000 });
 
     // El pago bueno la saca de solo lectura.
     expect(
       await facturacion.registrarPago({
         facturaId: id,
-        monto: 5000,
+        monto: 10000,
         referencia: 'FACT-2',
         hoy: '2027-04-11',
       }),
@@ -278,7 +278,7 @@ describe('Facturación de Yako (e2e)', () => {
     expect((await facturacion.estadoDe(academia.id)).estado).toBe('al_dia');
 
     expect(
-      await facturacion.registrarPago({ facturaId: id, monto: 5000, referencia: 'FACT-3' }),
+      await facturacion.registrarPago({ facturaId: id, monto: 10000, referencia: 'FACT-3' }),
     ).toEqual({ tipo: 'ya_pagada' });
 
     adaptador.limpiar();
@@ -384,14 +384,14 @@ describe('Facturación de Yako (e2e)', () => {
 
     await facturacion.registrarPago({
       facturaId: marzo.id as string,
-      monto: 5000,
+      monto: 10000,
       referencia: 'FACT-REF',
     });
 
     expect(
       await facturacion.registrarPago({
         facturaId: abril.id as string,
-        monto: 5000,
+        monto: 10000,
         referencia: 'FACT-REF',
       }),
     ).toEqual({ tipo: 'referencia_repetida' });
@@ -414,10 +414,48 @@ describe('Facturación de Yako (e2e)', () => {
     expect(await facturacion.estimado(academia.id, '2027-03-20')).toMatchObject({
       periodo: MARZO,
       cantidad: 2,
-      total: 5000,
+      total: 10000,
       cobrable: true,
     });
     expect((await facturacion.estimado(academia.id, '2027-01-20')).cobrable).toBe(false);
+  });
+
+  it('reparto 60/40: liquida según cuentas_cobro.valor_yako del período y cobra becados por tramos', async () => {
+    const antes = process.env.YAKO_PRECIO_POR_NINO;
+    process.env.YAKO_PRECIO_POR_NINO = '2500';
+    try {
+      const { academia, juan } = await escenario('Reparto real');
+      const juanPersonaId = await personaDe(juan.id);
+
+      // Solo 1 de los 2 niños recibió cobro de $5.000 por Yako (el otro es becado / sin valor_yako).
+      await db.db.execute(sql`
+        insert into cuentas_cobro (
+          academia_id, persona_id, concepto, anio, mes,
+          valor_base, descuento_nino, valor_yako, valor, vence_en
+        )
+        values (
+          ${academia.id}, ${juanPersonaId}, 'mensualidad', 2027, 3,
+          80000, 0, 5000, 85000, '2027-03-10'
+        )
+      `);
+
+      // Aunque sumarValorYako esté apagado al cierre, la factura usa lo realmente cobrado:
+      // 1 niño en reparto (60% de $5.000 = $3.000) + 1 niño sin cobro por tramos ($2.500) = $5.500.
+      expect(await facturacion.estimado(academia.id, '2027-03-20')).toMatchObject({
+        cantidad: 2,
+        total: 5500,
+        modalidad: 'reparto',
+        ninosEnReparto: 1,
+        totalReparto: 3000,
+      });
+
+      expect(await facturacion.cerrarPeriodo(MARZO, '2027-04-01', academia.id)).toBe(1);
+      const [factura] = await facturacion.facturasDe(academia.id);
+      expect(factura).toMatchObject({ cantidadNinos: 2, total: 5500 });
+    } finally {
+      if (antes === undefined) delete process.env.YAKO_PRECIO_POR_NINO;
+      else process.env.YAKO_PRECIO_POR_NINO = antes;
+    }
   });
 
   describe('POST /tareas/diarias', () => {

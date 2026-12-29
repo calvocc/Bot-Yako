@@ -199,7 +199,11 @@ export class CobrosFlujo {
               { campo: 'valor_yako', sumar },
               ctx.usuarioId ?? null,
             );
-            return avisar(sumar ? textos.yakoSumado : textos.yakoQuitado);
+            if (sumar) {
+              const actualizada = await this.cobros.configuracion(academiaId);
+              return avisar(textos.yakoSumado(actualizada.valorYako));
+            }
+            return avisar(textos.yakoQuitado);
           }
           case ID.activar:
           case ID.pausar: {

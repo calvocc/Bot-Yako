@@ -117,11 +117,13 @@ export const envSchema = z
     YAKO_ALERTAS_CHAT_ID: z.string().min(1).optional(),
 
     /**
-     * Precio al mes por niño activo y días de prueba de una academia nueva. Son los que se
-     * facturan y los que muestra la página de inicio. Sin ellos valen los de la tabla
-     * `parametros_facturacion`.
+     * Precio al mes por niño activo (tarifa base de tramo 1: 1–100; tramo 2: 80%; tramo 3: 60%),
+     * porcentaje de reparto para Yako al trasladar el cobro a familias, y días de prueba.
+     * Son los que se facturan y los que muestra la página de inicio. Sin precio o días en `.env`
+     * valen los de la tabla `parametros_facturacion`.
      */
     YAKO_PRECIO_POR_NINO: z.coerce.number().int().min(0).optional(),
+    YAKO_PORCENTAJE_REPARTO: z.coerce.number().int().min(1).max(100).optional(),
     YAKO_DIAS_PRUEBA: z.coerce.number().int().min(1).max(365).optional(),
 
     /** Correo que recibe las solicitudes de las páginas públicas. */
@@ -150,10 +152,6 @@ export const envSchema = z
     WHATSAPP_ANUNCIOS_ENABLED: booleanoDesdeTexto,
     /** Los anuncios que trae el plan cada mes: niños activos por este número. No se acumulan. */
     WHATSAPP_ANUNCIOS_POR_NINO: z.coerce.number().int().min(0).default(4),
-    /** Tarifa base mensual por niño activo en COP (tramo 1: 1–100; tramo 2: 80%; tramo 3: 60%). */
-    YAKO_PRECIO_BASE_POR_NINO: z.coerce.number().int().min(0).default(2500),
-    /** Porcentaje para Yako cuando la academia traslada el cobro al padre (el resto es de la academia). */
-    YAKO_PORCENTAJE_REPARTO: z.coerce.number().int().min(1).max(100).default(60),
     /** Paquetes que se pueden comprar, como `nombre:mensajes:pesos` separados por comas. */
     WHATSAPP_PAQUETES_ANUNCIOS: paquetesDesdeTexto.prefault(PAQUETES_ANUNCIOS),
     WHATSAPP_API_URL: z.string().url().default('https://graph.facebook.com'),

@@ -1,5 +1,6 @@
 import {
   calcularFacturaAcademia,
+  desglosePorTramos,
   minimoCobroFamilia,
   repartoCobroFamilia,
   totalPorTramos,
@@ -20,13 +21,18 @@ describe('tarifas de Yako para academias', () => {
     ]);
   });
 
-  it('calcula tramos progresivos sin piso mínimo', () => {
+  it('calcula tramos progresivos y su desglose sin piso mínimo', () => {
     expect(totalPorTramos(0, 2500)).toBe(0);
     expect(totalPorTramos(1, 2500)).toBe(2500);
     expect(totalPorTramos(50, 2500)).toBe(125000);
     expect(totalPorTramos(100, 2500)).toBe(250000);
     expect(totalPorTramos(150, 2500)).toBe(350000);
     expect(totalPorTramos(300, 2500)).toBe(625000);
+
+    expect(desglosePorTramos(150, 2500)).toEqual([
+      { desde: 1, hasta: 100, cantidad: 100, precio: 2500, subtotal: 250000 },
+      { desde: 101, hasta: 250, cantidad: 50, precio: 2000, subtotal: 100000 },
+    ]);
   });
 
   it('calcula el mínimo al padre y el reparto 60/40 garantizando el valor base para Yako', () => {
@@ -44,35 +50,42 @@ describe('tarifas de Yako para academias', () => {
     expect(minimoCobroFamilia(3000, 60)).toBe(5000);
   });
 
-  it('aplica precio especial, reparto 60/40 o tramos según la configuración de la academia', () => {
+  it('aplica precio especial, reparto 60/40 sobre lo cobrado (más becados por tramos) o tramos', () => {
     expect(
       calcularFacturaAcademia({
         cantidadNinos: 150,
         precioBase: 2500,
         precioEspecial: null,
-        sumarValorYako: false,
-        valorYakoFamilia: null,
       }),
     ).toEqual({
       cantidadNinos: 150,
       precioUnitario: 2333,
       total: 350000,
       modalidad: 'tramos',
+      tramos: [
+        { desde: 1, hasta: 100, cantidad: 100, precio: 2500, subtotal: 250000 },
+        { desde: 101, hasta: 250, cantidad: 50, precio: 2000, subtotal: 100000 },
+      ],
+      ninosEnReparto: 0,
+      totalReparto: 0,
     });
 
+    // 100 niños activos: 95 con cobro de $5.000 (60% = $3.000 c/u) + 5 becados por tramos ($2.500 c/u)
     expect(
       calcularFacturaAcademia({
         cantidadNinos: 100,
         precioBase: 2500,
         precioEspecial: null,
-        sumarValorYako: true,
-        valorYakoFamilia: 5000,
+        cobrosFamiliaPeriodo: Array.from({ length: 95 }, () => 5000),
       }),
     ).toEqual({
       cantidadNinos: 100,
-      precioUnitario: 3000,
-      total: 300000,
+      precioUnitario: 2975,
+      total: 95 * 3000 + 5 * 2500,
       modalidad: 'reparto',
+      tramos: [{ desde: 1, hasta: 100, cantidad: 5, precio: 2500, subtotal: 12500 }],
+      ninosEnReparto: 95,
+      totalReparto: 285000,
     });
 
     expect(
@@ -80,14 +93,16 @@ describe('tarifas de Yako para academias', () => {
         cantidadNinos: 80,
         precioBase: 2500,
         precioEspecial: 1800,
-        sumarValorYako: true,
-        valorYakoFamilia: 5000,
+        cobrosFamiliaPeriodo: Array.from({ length: 80 }, () => 5000),
       }),
     ).toEqual({
       cantidadNinos: 80,
       precioUnitario: 1800,
       total: 144000,
       modalidad: 'especial',
+      tramos: [],
+      ninosEnReparto: 0,
+      totalReparto: 0,
     });
   });
 });

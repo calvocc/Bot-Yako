@@ -1,13 +1,12 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
-import { and, asc, desc, eq, gte, inArray, isNull, lte, or } from 'drizzle-orm';
-import { TypedConfigService } from '../config/config.service';
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lte, ne, or } from 'drizzle-orm';
 import { CacheRapidaService } from '../core/cache/cache-rapida.service';
 import { EventosDominio } from '../core/eventos-dominio/eventos-dominio.service';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import {
   academias,
-  configuracionCobros,
   cuentasAcademia,
+  cuentasCobro,
   facturas,
   facturasDetalle,
   pagosYako,
@@ -34,7 +33,7 @@ import {
   type NinoConRangos,
   type Periodo,
 } from './periodos';
-import { calcularFacturaAcademia, PORCENTAJE_REPARTO_POR_DEFECTO } from './tarifas';
+import { calcularFacturaAcademia, type DesgloseTramo } from './tarifas';
 
 export interface FacturaResumen {
   id: string;
@@ -52,6 +51,14 @@ export interface Estimado {
   cantidad: number;
   precio: number;
   total: number;
+  /** Modalidad aplicada al cálculo del período. */
+  modalidad: 'especial' | 'reparto' | 'tramos';
+  /** Desglose por tramos progresivos (cuando aplica). */
+  tramos: readonly DesgloseTramo[];
+  /** Cantidad de niños facturados mediante reparto sobre lo cobrado a familias. */
+  ninosEnReparto: number;
+  /** Total correspondiente a los niños facturados por reparto. */
+  totalReparto: number;
   /** El mes en curso se va a facturar (no es gracia ni cuenta exenta). */
   cobrable: boolean;
 }
@@ -98,37 +105,52 @@ export class FacturacionService {
     private readonly ninos: NinosService,
     @Optional() private readonly cache?: CacheRapidaService,
     @Optional() private readonly eventosDominio?: EventosDominio,
-    @Optional() private readonly config?: TypedConfigService,
   ) {}
 
-  private tarifaBase(parametros: ParametrosFacturacion): {
-    precioBase: number;
-    porcentajeYako: number;
-  } {
-    return {
-      precioBase: this.config?.get('YAKO_PRECIO_BASE_POR_NINO') ?? parametros.precioPorNino,
-      porcentajeYako: this.config?.get('YAKO_PORCENTAJE_REPARTO') ?? PORCENTAJE_REPARTO_POR_DEFECTO,
-    };
-  }
-
-  private async cobrosYakoDe(
+  /**
+   * Lee los valores `valor_yako > 0` realmente emitidos en mensualidades no anuladas
+   * del período (un monto por niño activo). Así el reparto se liquida sobre lo que
+   * efectivamente se cobró a las familias y no según cambios de última hora.
+   */
+  private async cobrosYakoPeriodoDe(
     academiaIds: readonly string[],
-  ): Promise<Map<string, { sumarValorYako: boolean; valorYakoFamilia: number | null }>> {
+    periodo: Periodo,
+  ): Promise<Map<string, number[]>> {
     if (academiaIds.length === 0) return new Map();
     const filas = await this.db.db
       .select({
-        academiaId: configuracionCobros.academiaId,
-        sumarValorYako: configuracionCobros.sumarValorYako,
-        valorYakoFamilia: configuracionCobros.valorYakoFamilia,
+        academiaId: cuentasCobro.academiaId,
+        personaId: cuentasCobro.personaId,
+        valorYako: cuentasCobro.valorYako,
       })
-      .from(configuracionCobros)
-      .where(inArray(configuracionCobros.academiaId, [...academiaIds]));
-    return new Map(
-      filas.map((f) => [
-        f.academiaId,
-        { sumarValorYako: f.sumarValorYako, valorYakoFamilia: f.valorYakoFamilia },
-      ]),
-    );
+      .from(cuentasCobro)
+      .where(
+        and(
+          inArray(cuentasCobro.academiaId, [...academiaIds]),
+          eq(cuentasCobro.concepto, 'mensualidad'),
+          eq(cuentasCobro.anio, periodo.anio),
+          eq(cuentasCobro.mes, periodo.mes),
+          ne(cuentasCobro.estado, 'anulada'),
+          gt(cuentasCobro.valorYako, 0),
+        ),
+      );
+
+    // Un valor por niño en caso de existir más de una fila histórica no anulada.
+    const porAcademia = new Map<string, Map<string, number>>();
+    for (const f of filas) {
+      let ninos = porAcademia.get(f.academiaId);
+      if (!ninos) {
+        ninos = new Map<string, number>();
+        porAcademia.set(f.academiaId, ninos);
+      }
+      ninos.set(f.personaId, f.valorYako);
+    }
+
+    const resultado = new Map<string, number[]>();
+    for (const [academiaId, ninos] of porAcademia.entries()) {
+      resultado.set(academiaId, [...ninos.values()]);
+    }
+    return resultado;
   }
 
   parametros(): Promise<ParametrosFacturacion> {
@@ -175,22 +197,29 @@ export class FacturacionService {
     const [cuenta, parametros, cobrosMapa] = await Promise.all([
       this.cuenta(academiaId),
       this.parametros(),
-      this.cobrosYakoDe([academiaId]),
+      this.cobrosYakoPeriodoDe([academiaId], periodo),
     ]);
-    const { precioBase, porcentajeYako } = this.tarifaBase(parametros);
-    const cobro = cobrosMapa.get(academiaId);
     const cantidad = (await this.facturables(academiaId, periodo, hoy)).length;
     const cobrable = cuenta ? periodoFacturable(periodo, cuenta) : false;
     const calculo = calcularFacturaAcademia({
       cantidadNinos: cantidad,
-      precioBase,
+      precioBase: parametros.precioPorNino,
       precioEspecial: cuenta?.precioPorNino ?? null,
-      sumarValorYako: cobro?.sumarValorYako ?? false,
-      valorYakoFamilia: cobro?.valorYakoFamilia ?? null,
-      porcentajeYako,
+      cobrosFamiliaPeriodo: cobrosMapa.get(academiaId) ?? [],
+      porcentajeYako: parametros.porcentajeReparto,
     });
 
-    return { periodo, cantidad, precio: calculo.precioUnitario, total: calculo.total, cobrable };
+    return {
+      periodo,
+      cantidad,
+      precio: calculo.precioUnitario,
+      total: calculo.total,
+      modalidad: calculo.modalidad,
+      tramos: calculo.tramos,
+      ninosEnReparto: calculo.ninosEnReparto,
+      totalReparto: calculo.totalReparto,
+      cobrable,
+    };
   }
 
   async facturasDe(academiaId: string, limite = 6): Promise<FacturaResumen[]> {
@@ -269,62 +298,68 @@ export class FacturacionService {
           )
       ).map((f) => f.academiaId),
     );
-    const { precioBase, porcentajeYako } = this.tarifaBase(parametros);
-    const cobrosMapa = await this.cobrosYakoDe(cuentas.map((c) => c.academiaId));
+    const cobrosMapa = await this.cobrosYakoPeriodoDe(
+      cuentas.map((c) => c.academiaId),
+      objetivo,
+    );
     let creadas = 0;
 
     for (const cuenta of cuentas) {
       if (yaFacturadas.has(cuenta.academiaId)) continue;
 
-      // El mes ya terminó: se mira completo aunque el cierre corra tarde.
-      const ninos = await this.facturables(cuenta.academiaId, objetivo, ultimoDia(objetivo));
+      try {
+        // El mes ya terminó: se mira completo aunque el cierre corra tarde.
+        const ninos = await this.facturables(cuenta.academiaId, objetivo, ultimoDia(objetivo));
 
-      if (ninos.length === 0) continue;
+        if (ninos.length === 0) continue;
 
-      const cobro = cobrosMapa.get(cuenta.academiaId);
-      const calculo = calcularFacturaAcademia({
-        cantidadNinos: ninos.length,
-        precioBase,
-        precioEspecial: cuenta.precioPorNino,
-        sumarValorYako: cobro?.sumarValorYako ?? false,
-        valorYakoFamilia: cobro?.valorYakoFamilia ?? null,
-        porcentajeYako,
-      });
-      const venceEn = fechaVencimiento(objetivo, parametros);
+        const calculo = calcularFacturaAcademia({
+          cantidadNinos: ninos.length,
+          precioBase: parametros.precioPorNino,
+          precioEspecial: cuenta.precioPorNino,
+          cobrosFamiliaPeriodo: cobrosMapa.get(cuenta.academiaId) ?? [],
+          porcentajeYako: parametros.porcentajeReparto,
+        });
+        const venceEn = fechaVencimiento(objetivo, parametros);
 
-      const factura = await this.db.db.transaction(async (tx) => {
-        const [nueva] = await tx
-          .insert(facturas)
-          .values({
-            academiaId: cuenta.academiaId,
-            anio: objetivo.anio,
-            mes: objetivo.mes,
-            cantidadNinos: ninos.length,
-            precioUnitario: calculo.precioUnitario,
-            total: calculo.total,
-            venceEn,
-          })
-          .onConflictDoNothing()
-          .returning({ id: facturas.id, total: facturas.total });
+        const factura = await this.db.db.transaction(async (tx) => {
+          const [nueva] = await tx
+            .insert(facturas)
+            .values({
+              academiaId: cuenta.academiaId,
+              anio: objetivo.anio,
+              mes: objetivo.mes,
+              cantidadNinos: ninos.length,
+              precioUnitario: calculo.precioUnitario,
+              total: calculo.total,
+              venceEn,
+            })
+            .onConflictDoNothing()
+            .returning({ id: facturas.id, total: facturas.total });
 
-        if (!nueva) return null;
+          if (!nueva) return null;
 
-        await tx.insert(facturasDetalle).values(
-          ninos.map((n) => ({
-            facturaId: nueva.id,
-            personaId: n.personaId,
-            nombre: n.nombre,
-            diasActivos: n.diasActivos,
-          })),
+          await tx.insert(facturasDetalle).values(
+            ninos.map((n) => ({
+              facturaId: nueva.id,
+              personaId: n.personaId,
+              nombre: n.nombre,
+              diasActivos: n.diasActivos,
+            })),
+          );
+
+          return nueva;
+        });
+
+        if (!factura) continue;
+
+        creadas++;
+        await this.eventosDominio?.emitirNovedadStaff({ academiaId: cuenta.academiaId });
+      } catch (error) {
+        this.logger.error(
+          `Error cerrando factura de academia ${cuenta.academiaId} (${objetivo.anio}-${objetivo.mes}): ${error instanceof Error ? error.message : String(error)}`,
         );
-
-        return nueva;
-      });
-
-      if (!factura) continue;
-
-      creadas++;
-      await this.eventosDominio?.emitirNovedadStaff({ academiaId: cuenta.academiaId });
+      }
     }
 
     return creadas;

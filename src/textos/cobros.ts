@@ -132,8 +132,8 @@ export const textos = {
   botonCobroPuntual: '➕ Cobro puntual',
   botonSumarYako: '➕ Sumar valor Yako',
   botonQuitarYako: '➖ Quitar valor Yako',
-  yakoSumado:
-    '✅ Desde la próxima mensualidad se suma el valor de Yako por niño, en una línea aparte. El pronto pago no lo descuenta y a los becados no se les cobra. Las mensualidades que ya salieron no cambian.',
+  yakoSumado: (valor: number) =>
+    `✅ Desde la próxima mensualidad se suma ${pesos(valor)} por niño (en una línea aparte; puedes ajustar este valor desde el panel). El pronto pago no lo descuenta y a los becados no se les cobra. Las mensualidades que ya salieron no cambian.`,
   yakoExenta: 'Tu academia no le paga a Yako, así que no hay nada que sumar a las mensualidades.',
   yakoQuitado:
     '✅ Desde la próxima mensualidad ya no se suma el valor de Yako. Las que ya salieron no cambian.',

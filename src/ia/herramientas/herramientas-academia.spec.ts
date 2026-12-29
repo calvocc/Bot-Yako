@@ -170,7 +170,11 @@ function datosPrueba(): {
       instruccionesPago: 'Nequi',
       cobrosDesde: '2026-01-01',
       sumarValorYako: false,
-      valorYako: 5000,
+      valorYakoFamilia: null,
+      valorYakoMinimoFamilia: 4200,
+      porcentajeYako: 60,
+      precioEspecialYako: null,
+      valorYako: 2500,
     },
     facturacionYako: {
       estado: 'al_dia',

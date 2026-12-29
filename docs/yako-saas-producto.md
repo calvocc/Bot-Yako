@@ -193,7 +193,7 @@ Una **red social privada por equipo**, en orden cronológico y sin nada público
 3. **El valor se calcula con la cantidad exacta de niños activos del período:** si tuvo 51 niños activos, paga 51. Ni más ni menos.
 4. **Todas las funcionalidades están incluidas** para todas las academias y sus familias (incluyendo la bolsa mensual de 50 mensajes utility y 4 anuncios de WhatsApp por niño activo).
 5. **Se paga mes vencido**, como los recibos de servicios públicos: el día 1 se factura el mes que terminó, con plazo hasta el **día 5**.
-6. **Tarifa base configurable en entorno (`YAKO_PRECIO_BASE_POR_NINO`, por defecto \$2.500 COP):** permite ajustar el precio base sin desplegar código.
+6. **Tarifa base configurable en entorno (`YAKO_PRECIO_POR_NINO`, por defecto \$2.500 COP):** permite ajustar el precio base sin desplegar código.
 
 ### 6.2 Dos modalidades de cobro (según decida la academia)
 

@@ -223,6 +223,8 @@ export class FacturacionFlujo {
               estimado.cantidad,
               estimado.precio,
               estimado.cobrable,
+              estimado.total,
+              estimado.tramos,
             ),
             lineas.length ? [textos.tituloFacturas, ...lineas].join('\n') : '',
           ),

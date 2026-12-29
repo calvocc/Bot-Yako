@@ -5,18 +5,29 @@
  * 1) La academia absorbe el costo: tramos progresivos por volumen de niños
  *    activos (1–100: 100%, 101–250: 80%, 251+: 60% del valor base en `.env`),
  *    sin piso mínimo mensual.
- * 2) La academia traslada el cobro a los padres (`sumarValorYako` con valor
- *    libre `valorYakoFamilia`): reparto 60% Yako / 40% academia, con un mínimo
- *    al padre que garantiza al menos el valor base para Yako.
+ * 2) La academia traslada el cobro a los padres (`cuentas_cobro.valor_yako > 0`
+ *    en el período): reparto 60% Yako / 40% academia sobre lo realmente cobrado
+ *    (con mínimo `precioBase` para Yako), y los niños activos sin ese cobro en
+ *    su mensualidad (ej. becados o altas tardías) se cobran por tramos.
  */
 
 export const PRECIO_BASE_POR_DEFECTO = 2500;
 export const PORCENTAJE_REPARTO_POR_DEFECTO = 60;
+/** Tope razonable por niño al trasladar Yako a familias: evita desbordes de `integer` al facturar. */
+export const VALOR_MAXIMO_YAKO_FAMILIA = 100_000;
 
 export interface TramoTarifa {
   desde: number;
   hasta: number | null;
   precio: number;
+}
+
+export interface DesgloseTramo {
+  desde: number;
+  hasta: number | null;
+  cantidad: number;
+  precio: number;
+  subtotal: number;
 }
 
 export interface RepartoCobroFamilia {
@@ -27,10 +38,16 @@ export interface RepartoCobroFamilia {
 
 export interface CalculoFacturaAcademia {
   cantidadNinos: number;
-  /** Precio unitario efectivo (o promedio redondeado en tramos). */
+  /** Precio unitario efectivo (o promedio redondeado cuando hay varios tramos o reparto mixto). */
   precioUnitario: number;
   total: number;
   modalidad: 'especial' | 'reparto' | 'tramos';
+  /** Desglose de niños cobrados por tramos progresivos (vacío en `especial` o si todos fueron reparto). */
+  tramos: readonly DesgloseTramo[];
+  /** Niños del período cuya mensualidad incluyó `valor_yako > 0` (facturados por reparto). */
+  ninosEnReparto: number;
+  /** Total correspondiente a los niños facturados por reparto. */
+  totalReparto: number;
 }
 
 function redondearCentena(valor: number): number {
@@ -77,36 +94,58 @@ export function repartoCobroFamilia(
   };
 }
 
+/** Desglose progresivo por tramos: solo devuelve los tramos con al menos 1 niño. */
+export function desglosePorTramos(cantidadNinos: number, precioBase: number): DesgloseTramo[] {
+  if (cantidadNinos <= 0 || precioBase <= 0) return [];
+  const [t1, t2, t3] = tramosDeTarifa(precioBase);
+  const cantidades = [
+    Math.min(cantidadNinos, 100),
+    Math.min(Math.max(cantidadNinos - 100, 0), 150),
+    Math.max(cantidadNinos - 250, 0),
+  ];
+  const tramos = [t1, t2, t3];
+  const resultado: DesgloseTramo[] = [];
+  for (let i = 0; i < tramos.length; i++) {
+    const cantidad = cantidades[i];
+    if (cantidad > 0) {
+      resultado.push({
+        desde: tramos[i].desde,
+        hasta: tramos[i].hasta,
+        cantidad,
+        precio: tramos[i].precio,
+        subtotal: cantidad * tramos[i].precio,
+      });
+    }
+  }
+  return resultado;
+}
+
 /** Suma progresiva por tramos: los primeros 100 a tramo 1, 101–250 a tramo 2, 251+ a tramo 3. */
 export function totalPorTramos(cantidadNinos: number, precioBase: number): number {
-  if (cantidadNinos <= 0 || precioBase <= 0) return 0;
-  const [t1, t2, t3] = tramosDeTarifa(precioBase);
-  const en1 = Math.min(cantidadNinos, 100);
-  const en2 = Math.min(Math.max(cantidadNinos - 100, 0), 150);
-  const en3 = Math.max(cantidadNinos - 250, 0);
-  return en1 * t1.precio + en2 * t2.precio + en3 * t3.precio;
+  return desglosePorTramos(cantidadNinos, precioBase).reduce((acc, t) => acc + t.subtotal, 0);
 }
 
 /**
  * Calcula la factura mensual de una academia según su modalidad:
  * 1. `precioEspecial` (tarifa manual acordada en `cuentas_academia.precio_por_nino`).
- * 2. `sumarValorYako` con `valorYakoFamilia` configurado: 60% para Yako (mínimo `precioBase`).
+ * 2. `cobrosFamiliaPeriodo`: montos `valor_yako > 0` realmente emitidos en `cuentas_cobro`
+ *    del período (sin anuladas). Cada niño con cobro se liquida al `porcentajeYako`%
+ *    (mínimo `precioBase`); los niños activos restantes sin ese cobro (ej. becados)
+ *    se cobran por tramos progresivos.
  * 3. Estándar (academia absorbe): tramos progresivos sin piso mínimo.
  */
 export function calcularFacturaAcademia(entrada: {
   cantidadNinos: number;
   precioBase: number;
   precioEspecial: number | null;
-  sumarValorYako: boolean;
-  valorYakoFamilia: number | null;
+  cobrosFamiliaPeriodo?: readonly number[];
   porcentajeYako?: number;
 }): CalculoFacturaAcademia {
   const {
     cantidadNinos,
     precioBase,
     precioEspecial,
-    sumarValorYako,
-    valorYakoFamilia,
+    cobrosFamiliaPeriodo = [],
     porcentajeYako = PORCENTAJE_REPARTO_POR_DEFECTO,
   } = entrada;
 
@@ -116,25 +155,44 @@ export function calcularFacturaAcademia(entrada: {
       precioUnitario: precioEspecial,
       total: cantidadNinos * precioEspecial,
       modalidad: 'especial',
+      tramos: [],
+      ninosEnReparto: 0,
+      totalReparto: 0,
     };
   }
 
-  if (sumarValorYako && valorYakoFamilia !== null && valorYakoFamilia > 0) {
-    const { parteYako } = repartoCobroFamilia(valorYakoFamilia, porcentajeYako);
-    const unitario = Math.max(precioBase, parteYako);
+  const cobrosValidos = cobrosFamiliaPeriodo.filter((v) => v > 0);
+  if (cobrosValidos.length > 0 && cantidadNinos > 0) {
+    const tomados = cobrosValidos.slice(0, cantidadNinos);
+    const totalReparto = tomados.reduce((acc, valorFamilia) => {
+      const { parteYako } = repartoCobroFamilia(valorFamilia, porcentajeYako);
+      return acc + Math.max(precioBase, parteYako);
+    }, 0);
+    const ninosSinCobroYako = Math.max(0, cantidadNinos - tomados.length);
+    const tramos = desglosePorTramos(ninosSinCobroYako, precioBase);
+    const totalTramos = tramos.reduce((acc, t) => acc + t.subtotal, 0);
+    const total = totalReparto + totalTramos;
+
     return {
       cantidadNinos,
-      precioUnitario: unitario,
-      total: cantidadNinos * unitario,
+      precioUnitario: Math.round(total / cantidadNinos),
+      total,
       modalidad: 'reparto',
+      tramos,
+      ninosEnReparto: tomados.length,
+      totalReparto,
     };
   }
 
-  const total = totalPorTramos(cantidadNinos, precioBase);
+  const tramos = desglosePorTramos(cantidadNinos, precioBase);
+  const total = tramos.reduce((acc, t) => acc + t.subtotal, 0);
   return {
     cantidadNinos,
     precioUnitario: cantidadNinos > 0 ? Math.round(total / cantidadNinos) : precioBase,
     total,
     modalidad: 'tramos',
+    tramos,
+    ninosEnReparto: 0,
+    totalReparto: 0,
   };
 }

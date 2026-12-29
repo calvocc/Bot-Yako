@@ -2,10 +2,11 @@ import { eq } from 'drizzle-orm';
 import type { EjecutorDb } from '../db/db.service';
 import { cuentasAcademia, parametrosFacturacion } from '../db/schema';
 import { sumarDias } from '../partidos/fechas';
-import { PRECIO_BASE_POR_DEFECTO } from './tarifas';
+import { PORCENTAJE_REPARTO_POR_DEFECTO, PRECIO_BASE_POR_DEFECTO } from './tarifas';
 
 export interface ParametrosFacturacion {
   precioPorNino: number;
+  porcentajeReparto: number;
   diasGracia: number;
   diaVencimiento: number;
   diaSoloLectura: number;
@@ -18,6 +19,7 @@ export interface ParametrosFacturacion {
  */
 const POR_DEFECTO: ParametrosFacturacion = {
   precioPorNino: PRECIO_BASE_POR_DEFECTO,
+  porcentajeReparto: PORCENTAJE_REPARTO_POR_DEFECTO,
   diasGracia: 30,
   diaVencimiento: 5,
   diaSoloLectura: 10,
@@ -25,12 +27,14 @@ const POR_DEFECTO: ParametrosFacturacion = {
 };
 
 /** `env.schema.ts` ya lo validó al arrancar. */
-function delEntorno(clave: 'YAKO_PRECIO_POR_NINO' | 'YAKO_DIAS_PRUEBA'): number | undefined {
+function delEntorno(
+  clave: 'YAKO_PRECIO_POR_NINO' | 'YAKO_DIAS_PRUEBA' | 'YAKO_PORCENTAJE_REPARTO',
+): number | undefined {
   const valor = process.env[clave]?.trim();
   return valor ? Number(valor) : undefined;
 }
 
-/** El precio y los días de prueba del `.env` mandan sobre los de la tabla. */
+/** El precio, el porcentaje de reparto y los días de prueba del `.env` mandan sobre los de la tabla. */
 export async function leerParametros(ejecutor: EjecutorDb): Promise<ParametrosFacturacion> {
   const [fila] = await ejecutor
     .select({
@@ -49,6 +53,7 @@ export async function leerParametros(ejecutor: EjecutorDb): Promise<ParametrosFa
   return {
     ...base,
     precioPorNino: delEntorno('YAKO_PRECIO_POR_NINO') ?? base.precioPorNino,
+    porcentajeReparto: delEntorno('YAKO_PORCENTAJE_REPARTO') ?? PORCENTAJE_REPARTO_POR_DEFECTO,
     diasGracia: delEntorno('YAKO_DIAS_PRUEBA') ?? base.diasGracia,
   };
 }
