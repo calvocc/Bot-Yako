@@ -9,7 +9,7 @@ import {
 import { eq } from 'drizzle-orm';
 import { type Competencia, CompetenciasService } from '../competencias/competencias.service';
 import { limpiarNombre } from '../core/limpiar-nombre';
-import { DbService } from '../db/db.service';
+import { DbService, type EjecutorDb } from '../db/db.service';
 import { equipos, eventos, jugadores, partidos } from '../db/schema';
 import { EquiposService } from '../equipos/equipos.service';
 import { ColaEventosEnVivoService } from '../eventos/cola-eventos-vivo.service';
@@ -29,7 +29,7 @@ import { hoyLocal, parsearFechaHablada } from '../partidos/fechas';
 import type { Partido } from '../partidos/partido.mapper';
 import { PartidosService } from '../partidos/partidos.service';
 import { competenciaParecida, palabrasDe, RegistroInterprete } from '../partidos/pedido-partido';
-import { TiemposService } from '../partidos/tiempos.service';
+import { seOlvidoTerminar, TiemposService } from '../partidos/tiempos.service';
 import { AutorizacionesService } from '../retencion/autorizaciones.service';
 import { AccesoService } from './acceso.service';
 import { AvisosStaffService } from './avisos-staff.service';
@@ -142,9 +142,22 @@ export class PartidoVivoService {
     partidoId: string,
     escritura = false,
   ): Promise<Registrador> {
-    const partido = await this.partidos.obtener(partidoId);
+    let partido = await this.partidos.obtener(partidoId);
     if (!partido) throw new NotFoundException('Partido no encontrado');
+    const suyo = await this.registradorDe(sesion, partido, escritura);
+    if (escritura && seOlvidoTerminar(partido)) {
+      await this.tiempos.terminarOlvidado(partidoId);
+      partido = (await this.partidos.obtener(partidoId)) ?? partido;
+    }
 
+    return { ...suyo, partido };
+  }
+
+  private async registradorDe(
+    sesion: SesionActiva,
+    partido: Partido,
+    escritura: boolean,
+  ): Promise<Registrador> {
     if (sesion.cara === 'academia') {
       const { academiaId } = await this.acceso.exigirEquipoSesion(
         sesion,
@@ -317,26 +330,42 @@ export class PartidoVivoService {
   async escoger(
     sesion: SesionActiva,
     equipoId: string,
-    { usuarioId, partidoId }: { usuarioId: string; partidoId?: string | null },
+    {
+      usuarioId,
+      partidoId,
+      todaLaTemporada = false,
+    }: { usuarioId: string; partidoId?: string | null; todaLaTemporada?: boolean },
   ): Promise<void> {
     await this.entrenador(sesion, equipoId, true);
-    const partido = partidoId ? await this.partidoDe(equipoId, partidoId) : null;
-    if (partido?.estado === 'cerrado') throw yaCerrado();
+    const desde = partidoId ? await this.partidoDe(equipoId, partidoId) : null;
+    if (desde?.estado === 'cerrado') throw yaCerrado();
+    const partido = todaLaTemporada ? null : desde;
     // Quien ya lo puede registrar por la temporada no necesita otra fila ni otro aviso.
     if (partido && (await this.colaboradores.puedeRegistrar(usuarioId, partido))) return;
-    const escogido = await this.colaboradores.escoger({
-      equipoId,
-      usuarioId,
-      partido,
-      temporada: temporadaDe(partido?.fecha ?? hoyLocal()),
-      escogidoPor: sesion.usuarioId,
+    const avisado = await this.db.db.transaction(async (tx) => {
+      const escogido = await this.colaboradores.escoger(
+        {
+          equipoId,
+          usuarioId,
+          partido,
+          temporada: temporadaDe(desde?.fecha ?? hoyLocal()),
+          escogidoPor: sesion.usuarioId,
+        },
+        tx,
+      );
+      if (!escogido) {
+        throw new BadRequestException('Solo puedes escoger acudientes del equipo que usan Yako');
+      }
+      if (!escogido.nuevo || usuarioId === sesion.usuarioId) return false;
+      await this.avisos.apuntarEscogido(tx, {
+        usuarioId,
+        equipoId,
+        partidoId: partido?.id ?? null,
+      });
+
+      return true;
     });
-    if (!escogido) {
-      throw new BadRequestException('Solo puedes escoger acudientes del equipo que usan Yako');
-    }
-    if (escogido.nuevo && usuarioId !== sesion.usuarioId) {
-      await this.avisos.alEscoger({ usuarioId, equipoId, partidoId: partido?.id ?? null });
-    }
+    if (avisado) this.avisos.enviarYa();
   }
 
   async quitar(sesion: SesionActiva, equipoId: string, colaboradorId: string): Promise<void> {
@@ -400,11 +429,14 @@ export class PartidoVivoService {
     jugadorIds: readonly string[],
   ): Promise<EstadoPartidoPanel> {
     const { partido } = await this.exigirAbierto(sesion, partidoId);
-    if (partido.modoCarga || partido.tiempoEstado !== 'no_iniciado') {
+    await this.exigirDelEquipo(partido.equipoId, jugadorIds);
+    const como = await this.alineacion.guardarTitularesAntesDeEmpezar(partidoId, sesion.usuarioId, [
+      ...new Set(jugadorIds),
+    ]);
+    if (como === 'partido_cerrado') throw yaCerrado();
+    if (como === 'ya_empezo') {
       throw new ConflictException('El partido ya empezó. Usa «Cambio» para mover jugadores.');
     }
-    await this.exigirDelEquipo(partido.equipoId, jugadorIds);
-    await this.alineacion.guardarTitulares(partidoId, sesion.usuarioId, [...new Set(jugadorIds)]);
 
     return this.estado(sesion, partidoId);
   }
@@ -502,6 +534,8 @@ export class PartidoVivoService {
       .where(eq(eventos.id, dato.id));
     if (previo) {
       if (previo.partidoId !== partidoId) throw new ConflictException('Ese evento ya existe');
+      // La primera vez pudo guardarse y caerse antes de avisarle al bot.
+      await this.cache.invalidarPartido(partidoId);
 
       return { resultado: 'registrado', estado: await this.vista(sesion, suyo) };
     }
@@ -509,6 +543,8 @@ export class PartidoVivoService {
     if (!partido.modoCarga) throw new ConflictException('El partido no ha empezado');
     const enVivo = partido.modoCarga === 'en_vivo';
     const quienes = await this.jugadoresDelEvento(partido, dato, enVivo);
+
+    const ocurridoEn = enVivo ? await this.momento(partidoId, dato.haceSegundos, ahora) : undefined;
 
     const resultado = await this.eventos.registrar({
       id: dato.id,
@@ -519,15 +555,30 @@ export class PartidoVivoService {
       reportadoPor: sesion.usuarioId,
       forzar: dato.forzar,
       origen: partido.modoCarga,
-      ocurridoEn: enVivo ? await this.momento(partidoId, dato.haceSegundos, ahora) : undefined,
+      ocurridoEn,
+      compararConOtros: true,
+      revisar: async (tx, bloqueado) => {
+        const { jugadorId, jugadorEntraId } = quienes;
+        if (!jugadorId) return;
+        if (!ocurridoEn) {
+          // Sin reloj, quien anotó jugó aunque no lo hayan marcado.
+          await this.alineacion.agregarSiHaceFalta(partidoId, jugadorId, sesion.usuarioId, tx);
+        } else if (jugadorEntraId) {
+          const enCancha = await this.alineacion.enCanchaDe(partidoId, tx);
+          if (enCancha.size > 0 && (!enCancha.has(jugadorId) || enCancha.has(jugadorEntraId))) {
+            throw new ConflictException(
+              'Ese cambio ya no se puede: revisa quién está en la cancha',
+            );
+          }
+        } else await this.exigirQueJugara(bloqueado, jugadorId, ocurridoEn, tx);
+      },
     });
     if (resultado.tipo === 'no_existe') throw new NotFoundException('Partido no encontrado');
     if (resultado.tipo === 'partido_cerrado') throw yaCerrado();
     const repetido = resultado.tipo === 'posible_duplicado' && resultado.reciente.id !== dato.id;
     if (!repetido) {
-      // Sin reloj, quien anotó jugó aunque no lo hayan marcado.
-      if (!enVivo && quienes.jugadorId) {
-        await this.alineacion.agregarSiHaceFalta(partidoId, quienes.jugadorId, sesion.usuarioId);
+      if (resultado.tipo === 'registrado' && enVivo) {
+        this.cola.anotarReciente(partidoId, resultado.evento);
       }
       await this.cache.invalidarPartido(partidoId);
     }
@@ -576,12 +627,27 @@ export class PartidoVivoService {
       throw new BadRequestException('Escoge quién sale y quién entra');
     }
     await this.exigirDelEquipo(partido.equipoId, [jugadorId, jugadorEntraId]);
-    const enCancha = await this.alineacion.enCanchaDe(partido.id);
-    if (enCancha.size > 0 && (!enCancha.has(jugadorId) || enCancha.has(jugadorEntraId))) {
-      throw new ConflictException('Ese cambio ya no se puede: revisa quién está en la cancha');
-    }
 
     return { jugadorId, jugadorEntraId };
+  }
+
+  /**
+   * Como en el bot: quien está en la banca no puede anotar, o los minutos jugados
+   * dejan de ser ciertos. Con el tiempo detenido se completa lo que faltó, así que
+   * basta con que haya jugado.
+   */
+  private async exigirQueJugara(
+    { id, tiempoEstado }: Partido,
+    jugadorId: string,
+    momento: Date,
+    tx: EjecutorDb,
+  ): Promise<void> {
+    if (await this.alineacion.estabaEnCancha(id, jugadorId, momento, tx)) return;
+    if (tiempoEstado !== 'en_curso') {
+      if ((await this.alineacion.participantesDe(id, tx)).includes(jugadorId)) return;
+      throw new ConflictException('Ese jugador no jugó este partido');
+    }
+    throw new ConflictException('Ese jugador está en la banca. Anota primero el cambio.');
   }
 
   async borrarEvento(
@@ -589,10 +655,20 @@ export class PartidoVivoService {
     partidoId: string,
     eventoId: string,
   ): Promise<EstadoPartidoPanel> {
-    await this.exigirAbierto(sesion, partidoId);
-    const { tipo } = await this.eventos.borrar(partidoId, eventoId, sesion.usuarioId);
+    const { partido } = await this.exigirAbierto(sesion, partidoId);
+    const { tipo } = await this.eventos.borrar(
+      partidoId,
+      eventoId,
+      sesion.usuarioId,
+      async (tx, { jugadorId }) => {
+        if (partido.modoCarga === 'post_partido' && jugadorId) {
+          await this.alineacion.quitarSiSobra(partidoId, jugadorId, tx);
+        }
+      },
+    );
     if (tipo === 'partido_cerrado') throw yaCerrado();
     this.cola.limpiarRecientesDePartido(partidoId);
+    if (partido.modoCarga === 'post_partido') await this.cache.invalidarPartido(partidoId);
 
     return this.estado(sesion, partidoId);
   }
@@ -605,13 +681,31 @@ export class PartidoVivoService {
   ): Promise<EstadoPartidoPanel> {
     const { partido } = await this.exigirAbierto(sesion, partidoId);
     await this.exigirDelEquipo(partido.equipoId, [jugadorId]);
-    const { tipo } = await this.eventos.reasignarJugador(partidoId, eventoId, jugadorId);
+    const { tipo } = await this.eventos.reasignarJugador(
+      partidoId,
+      eventoId,
+      jugadorId,
+      async (tx, antes, bloqueado) => {
+        if (partido.modoCarga === 'en_vivo') {
+          await this.exigirQueJugara(bloqueado, jugadorId, antes.creadoEn, tx);
+          return;
+        }
+        await this.alineacion.agregarSiHaceFalta(
+          partidoId,
+          jugadorId,
+          sesion.usuarioId,
+          tx,
+          eventoId,
+        );
+        if (antes.jugadorId && antes.jugadorId !== jugadorId) {
+          await this.alineacion.quitarSiSobra(partidoId, antes.jugadorId, tx);
+        }
+      },
+    );
     if (tipo === 'partido_cerrado') throw yaCerrado();
     if (tipo !== 'reasignado') throw new NotFoundException('Ese evento ya no está');
-    if (partido.modoCarga === 'post_partido') {
-      await this.alineacion.agregarSiHaceFalta(partidoId, jugadorId, sesion.usuarioId);
-    }
     this.cola.limpiarRecientesDePartido(partidoId);
+    if (partido.modoCarga === 'post_partido') await this.cache.invalidarPartido(partidoId);
 
     return this.estado(sesion, partidoId);
   }
@@ -622,13 +716,22 @@ export class PartidoVivoService {
   async cerrar(
     sesion: SesionActiva,
     partidoId: string,
-    marcador: { propio: number; rival: number },
+    datos: { propio: number; rival: number; vistoPropio?: number; vistoRival?: number },
   ): Promise<EstadoPartidoPanel> {
+    const { vistoPropio, vistoRival, ...marcador } = datos;
     await this.cola.drenar(partidoId);
     const { partido } = await this.exigirRegistrador(sesion, partidoId, true);
     if (partido.estado !== 'cerrado') {
       if (!partido.modoCarga) throw new ConflictException('El partido no ha empezado');
-      await this.partidos.cerrar(partidoId, sesion.usuarioId, marcador);
+      await this.partidos.cerrar(partidoId, sesion.usuarioId, marcador, (hoy) => {
+        // Otra persona anotó un gol mientras lo revisaba: que lo vea antes de cerrar.
+        if (
+          (vistoPropio ?? hoy.marcadorPropio) !== hoy.marcadorPropio ||
+          (vistoRival ?? hoy.marcadorRival) !== hoy.marcadorRival
+        ) {
+          throw new ConflictException('El marcador acaba de cambiar. Míralo otra vez y cierra.');
+        }
+      });
     }
 
     return this.estado(sesion, partidoId);
@@ -636,9 +739,9 @@ export class PartidoVivoService {
 
   /** El que cerró un acudiente lo reabre el entrenador; los demás, solo el director. */
   async reabrir(sesion: SesionActiva, partidoId: string): Promise<EstadoPartidoPanel> {
-    const { partido } = await this.exigirRegistrador(sesion, partidoId, true);
-    if (partido.estado === 'cerrado') {
-      if (!(await this.puedeReabrir(sesion, partido))) {
+    const suyo = await this.exigirRegistrador(sesion, partidoId, true);
+    if (suyo.partido.estado === 'cerrado') {
+      if (!(await this.puedeReabrir(sesion, suyo))) {
         throw new ForbiddenException('Este partido lo reabre el director');
       }
       await this.partidos.reabrir(partidoId);
@@ -648,12 +751,16 @@ export class PartidoVivoService {
     return this.estado(sesion, partidoId);
   }
 
-  private async puedeReabrir(sesion: SesionActiva, partido: Partido): Promise<boolean> {
+  private async puedeReabrir(
+    sesion: SesionActiva,
+    { partido, academiaId }: Registrador,
+  ): Promise<boolean> {
     if (sesion.cara !== 'academia' || partido.estado !== 'cerrado') return false;
     if (
       partido.cerradoPor &&
       partido.cerradoPor !== sesion.usuarioId &&
-      (await this.colaboradores.fueEscogido(partido.cerradoPor, partido))
+      (await this.colaboradores.fueEscogido(partido.cerradoPor, partido)) &&
+      !(await this.llevaElEquipo(partido.cerradoPor, academiaId, partido.equipoId))
     ) {
       return true;
     }
@@ -661,6 +768,22 @@ export class PartidoVivoService {
     return this.acceso.exigirEquipoSesion(sesion, partido.equipoId, 'admin').then(
       () => true,
       () => false,
+    );
+  }
+
+  /** Un director o un entrenador también puede ser acudiente: lo que cierra vale como suyo. */
+  private async llevaElEquipo(
+    usuarioId: string,
+    academiaId: string,
+    equipoId: string,
+  ): Promise<boolean> {
+    const accesos = await this.acceso.academiasDe(usuarioId);
+
+    return accesos.some(
+      (a) =>
+        a.academiaId === academiaId &&
+        a.permisos.includes('equipos_editar') &&
+        (a.todosLosEquipos || a.equipoIds.includes(equipoId)),
     );
   }
 
@@ -701,7 +824,7 @@ export class PartidoVivoService {
         this.tiempos.tiemposDe(partido.id),
         this.eventos.delPartido(partido.id),
         this.partidos.nombreDe(partido.cerradoPor),
-        this.puedeReabrir(sesion, partido),
+        this.puedeReabrir(sesion, { partido, academiaId }),
       ]);
     const nombrar = await this.nombresPara(
       sesion,

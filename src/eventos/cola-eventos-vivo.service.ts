@@ -206,6 +206,13 @@ export class ColaEventosEnVivoService implements OnModuleDestroy {
     }
   }
 
+  /** Lo que se registró en el panel: el bot pregunta si es el mismo antes de aceptarlo. */
+  anotarReciente(partidoId: string, evento: EventoCargado): void {
+    const previo = this.recientes.get(this.claveDedup(partidoId, evento.tipo, evento.equipoOrigen));
+
+    if (!previo || previo.creadoEn <= evento.creadoEn) this.guardarReciente(partidoId, evento);
+  }
+
   /** Limpia el rastro de dedup local (p. ej. tras `deshacer` o `borrar`). */
   limpiarRecientesDePartido(partidoId: string): void {
     const prefijo = `${partidoId}:`;

@@ -45,7 +45,7 @@ import {
 import { SUBIDAS_DE_NIVEL } from '../comunidad/publicaciones.service';
 import { resumirAportes, resumirHechos } from '../comunidad/resumen';
 import { TypedConfigService } from '../config/config.service';
-import { DbService } from '../db/db.service';
+import { DbService, type EjecutorDb } from '../db/db.service';
 import {
   accesosJugador,
   acudientesContacto,
@@ -356,14 +356,16 @@ export class AvisosService implements OnModuleDestroy {
 
   /**
    * El entrenador lo escogió para registrar un partido, o los de la temporada si
-   * no hay partido. Volver a escogerlo después de quitarlo lo avisa otra vez.
+   * no hay partido. Volver a escogerlo después de quitarlo lo avisa otra vez. Va en
+   * la transacción que lo escoge: o quedan las dos cosas, o ninguna.
    */
-  async alEscoger(
+  async apuntarEscogido(
+    tx: EjecutorDb,
     quien: { usuarioId: string; equipoId: string; partidoId: string | null },
     ahora: Date = new Date(),
   ): Promise<void> {
     const nuevo = { fecha: hoyLocal(ahora), creadoEn: ahora, enviarDesde: cuandoEscribir(ahora) };
-    await this.db.db
+    await tx
       .insert(avisos)
       .values({ tipo: 'registrar', ...quien, ...nuevo })
       .onConflictDoUpdate({
@@ -385,7 +387,11 @@ export class AvisosService implements OnModuleDestroy {
           textoHash: null,
         },
       });
-    this.enSegundoPlano(this.enviarPendientes(ahora));
+  }
+
+  /** Envía ya lo que esté listo, sin hacer esperar a quien lo pidió. */
+  enviarYa(): void {
+    this.enSegundoPlano(this.enviarPendientes(new Date()));
   }
 
   /**

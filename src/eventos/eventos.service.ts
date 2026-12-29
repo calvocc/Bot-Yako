@@ -35,6 +35,16 @@ export interface SolicitudEvento {
    * señal). Decide el minuto, el orden y con qué se compara para no repetirlo.
    */
   ocurridoEn?: Date;
+  /**
+   * Sin reloj pueden registrar dos personas: pregunta si otra ya anotó lo mismo,
+   * sin importar hace cuánto. El bot no lo pide: ahí carga una sola.
+   */
+  compararConOtros?: boolean;
+  /**
+   * Corre con el partido bloqueado, justo antes de guardar: lo que se revise aquí
+   * no cambia hasta que el evento quede. Si lanza, no se guarda nada.
+   */
+  revisar?: (tx: EjecutorDb, partido: Partido) => Promise<void>;
   /** Tiempos cacheados para evitar un SELECT extra cuando coinciden con el partido bloqueado. */
   tiemposCacheados?: readonly TiempoJugado[];
   /** Datos ya conocidos del jugador para evitar el triple LEFT JOIN de `detalleDe` tras el INSERT. */
@@ -139,6 +149,20 @@ export class EventosService {
 
       const esPostPartido = solicitud.origen === 'post_partido';
 
+      // Ya llegó: revisarlo otra vez lo rechazaría por lo que él mismo cambió.
+      if (solicitud.revisar && solicitud.id) {
+        const guardado = await this.detalleDe(tx, solicitud.id);
+
+        if (guardado) {
+          return {
+            tipo: 'registrado' as const,
+            evento: guardado,
+            partido,
+            marcador: { propio: partido.marcadorPropio, rival: partido.marcadorRival },
+          };
+        }
+      }
+
       // La ventana de 60s existe para la carrera de dos toques casi
       // simultáneos en vivo; una carga post partido no tiene ese escenario.
       if (!esPostPartido && !solicitud.forzar) {
@@ -159,6 +183,14 @@ export class EventosService {
           return { tipo: 'posible_duplicado' as const, reciente };
         }
       }
+
+      if (esPostPartido && solicitud.compararConOtros && !solicitud.forzar) {
+        const reciente = await this.igualDeOtraPersona(tx, solicitud);
+
+        if (reciente) return { tipo: 'posible_duplicado' as const, reciente };
+      }
+
+      await solicitud.revisar?.(tx, partido);
 
       // Post partido no tiene reloj: `contextoDeCarga` asume un partido que
       // se está jugando en este momento, así que acá ni se llama. Si ya
@@ -332,7 +364,12 @@ export class EventosService {
    * trigger, igual que al deshacer. Mismo `for update` sobre el partido que
    * `registrar()`, para no intercalarse con una carga en curso.
    */
-  async borrar(partidoId: string, eventoId: string, usuarioId: string): Promise<ResultadoBorrado> {
+  async borrar(
+    partidoId: string,
+    eventoId: string,
+    usuarioId: string,
+    alBorrar?: (tx: EjecutorDb, evento: EventoCargado) => Promise<void>,
+  ): Promise<ResultadoBorrado> {
     const resultado = await this.db.db.transaction(async (tx) => {
       const partido = await this.leerPartido(tx, partidoId);
 
@@ -355,6 +392,8 @@ export class EventosService {
 
       // De otro partido, o alguien ya lo borró entre que se listó y se tocó.
       if (!detalle || borradas.length === 0) return { tipo: 'ya_no_esta' as const };
+
+      await alBorrar?.(tx, detalle);
 
       const [actualizado] = await tx
         .select({
@@ -382,12 +421,14 @@ export class EventosService {
   /**
    * Reasigna el jugador de un evento recién cargado (atajo "Cambiar jugador"
    * tras auto-asignación al arquero en cancha). Mismo lock `for update` sobre
-   * el partido para no intercalarse con el cierre.
+   * el partido para no intercalarse con el cierre. `alReasignar` recibe el evento
+   * como estaba; si lanza, no cambia nada.
    */
   async reasignarJugador(
     partidoId: string,
     eventoId: string,
     jugadorId: string,
+    alReasignar?: (tx: EjecutorDb, antes: EventoCargado, partido: Partido) => Promise<void>,
   ): Promise<ResultadoReasignar> {
     return this.db.db.transaction(async (tx) => {
       const partido = await this.leerPartido(tx, partidoId);
@@ -405,6 +446,7 @@ export class EventosService {
 
       if (!jugadorValido) return { tipo: 'jugador_invalido' as const };
 
+      const antes = alReasignar ? await this.detalleDe(tx, eventoId) : null;
       const actualizados = await tx
         .update(eventos)
         .set({ jugadorId })
@@ -420,6 +462,7 @@ export class EventosService {
         .returning({ id: eventos.id });
 
       if (actualizados.length === 0) return { tipo: 'ya_no_esta' as const };
+      if (antes) await alReasignar?.(tx, antes, partido);
 
       const detalle = await this.detalleDe(tx, eventoId);
 
@@ -518,6 +561,25 @@ export class EventosService {
       cercanos[0] ??
       null
     );
+  }
+
+  private async igualDeOtraPersona(
+    tx: EjecutorDb,
+    solicitud: SolicitudEvento,
+  ): Promise<EventoCargado | null> {
+    const suyos = await this.consulta(tx)
+      .where(
+        and(
+          eq(eventos.partidoId, solicitud.partidoId),
+          eq(eventos.tipo, solicitud.tipo),
+          eq(eventos.equipoOrigen, solicitud.equipoOrigen),
+          ne(eventos.reportadoPor, solicitud.reportadoPor),
+          isNull(eventos.eliminadoEn),
+        ),
+      )
+      .orderBy(desc(eventos.creadoEn));
+
+    return suyos.find((e) => puedeSerDuplicado(comparableDe(e), comparableDe(solicitud))) ?? null;
   }
 
   private construirEventoDesdeCache(

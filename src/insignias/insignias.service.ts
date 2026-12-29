@@ -886,7 +886,8 @@ export class InsigniasService {
         and (c.retirado_en is null or e.creado_en <= c.retirado_en)
       join jugadores j on j.equipo_id = c.equipo_id
         and ${esAcudiente(sql`c.usuario_id`, sql`j.persona_id`)}
-      where c.equipo_id = ${equipoId} and c.temporada = ${temporada}
+      where c.equipo_id = ${equipoId}
+        and (c.partido_id is not null or c.temporada = ${temporada})
       order by fecha, partido_id`);
     const porJugador = new Map<string, { partidoId: string; fecha: string }[]>();
     for (const f of filas) {

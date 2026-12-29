@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { type INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { and, eq, inArray, isNull, like } from 'drizzle-orm';
+import { and, eq, inArray, isNull, like, sql } from 'drizzle-orm';
 import request from 'supertest';
 import type { App } from 'supertest/types';
 import { AcademiasService } from '../src/academias/academias.service';
@@ -29,6 +29,7 @@ import {
   usuariosEquipos,
 } from '../src/db/schema';
 import { EquiposService } from '../src/equipos/equipos.service';
+import { ColaEventosEnVivoService } from '../src/eventos/cola-eventos-vivo.service';
 import { EventosService } from '../src/eventos/eventos.service';
 import { JugadoresService } from '../src/jugadores/jugadores.service';
 import { AlineacionService } from '../src/partidos/alineacion.service';
@@ -613,6 +614,227 @@ describe('Partido en vivo desde el panel (e2e)', () => {
       .where(eq(partidoColaboradores.partidoId, id));
     await vivo(profe, 'post', id, '/cerrar', { propio: 1, rival: 0 });
     expect(await insignias(tomas.id)).toEqual(['familia_colaboradora_1']);
+  });
+
+  it('no anota a quien está en la banca, ni saca dos veces al mismo', async () => {
+    const id = await crear('Pumas');
+    await empezar(profe, id);
+    await adelantar(id, 20);
+    const ruta = `/partidos/${id}/vivo/eventos`;
+    const { estado } = await anotar(profe, id, { tipo: 'pase', jugadorId: tomas.id });
+    await pedir(profe, 'post', ruta, evento({ jugadorId: ivan.id })).expect(409);
+    await pedir(profe, 'patch', `${ruta}/${estado.eventos[0].id}`, { jugadorId: ivan.id }).expect(
+      409,
+    );
+    const cambio = { tipo: 'cambio' as const, jugadorId: samuel.id, jugadorEntraId: ivan.id };
+    const estados = await Promise.all(
+      [tomas.id, samuel.id].map(
+        async (sale) =>
+          (
+            await pedir(
+              profe,
+              'post',
+              ruta,
+              evento({ ...cambio, jugadorId: sale, haceSegundos: 300, forzar: true }),
+            )
+          ).status,
+      ),
+    );
+    // Los dos meten a Iván: entra uno solo.
+    expect(estados.sort()).toEqual([200, 409]);
+    await anotar(profe, id, { jugadorId: ivan.id });
+    // Lo de antes de que entrara no puede ser suyo.
+    await pedir(
+      profe,
+      'post',
+      ruta,
+      evento({ tipo: 'regate', jugadorId: ivan.id, haceSegundos: 900 }),
+    ).expect(409);
+  });
+
+  it('con los titulares ya en juego, escogerlos otra vez no los cambia', async () => {
+    const id = await crear('Cuervos');
+    await Promise.all(
+      [profe, directora].map((q) =>
+        pedir(q, 'put', `/partidos/${id}/vivo/titulares`, {
+          jugadorIds: [tomas.id, samuel.id],
+        }).expect(200),
+      ),
+    );
+    await vivo(profe, 'post', id, '/iniciar');
+    await pedir(profe, 'put', `/partidos/${id}/vivo/titulares`, { jugadorIds: [ivan.id] }).expect(
+      409,
+    );
+    const { jugadores: todos } = await vivo(profe, 'get', id);
+    expect(todos.filter((j) => j.enCancha)).toHaveLength(2);
+  });
+
+  it('sin reloj pregunta por lo que otra persona ya anotó, y corregir limpia quién jugó', async () => {
+    const id = await crear('Gansos', sumarDias(hoy, -1));
+    await escoger(diana, id);
+    await vivo(profe, 'post', id, '/despues');
+    const mio = evento({ jugadorId: ivan.id });
+    await pedir(profe, 'post', `/partidos/${id}/vivo/eventos`, mio).expect(200);
+    const igual = evento({ jugadorId: ivan.id });
+    const pregunta = await anotar(diana, id, igual);
+    expect(pregunta).toMatchObject({ resultado: 'posible_duplicado', reciente: { id: mio.id } });
+    expect(pregunta.estado.marcador.propio).toBe(1);
+    // Él mismo sí puede repetir: fueron dos.
+    const jugo = (e: EstadoPartidoPanel) =>
+      e.jugadores
+        .filter((j) => j.jugo)
+        .map((j) => j.id)
+        .sort();
+    const otro = await anotar(profe, id, { jugadorId: ivan.id });
+    expect(otro.resultado).toBe('registrado');
+    await vivo(profe, 'delete', id, `/eventos/${mio.id}`);
+    expect(jugo(await vivo(profe, 'get', id))).toEqual([ivan.id]);
+    const segundo = otro.estado.eventos[1].id;
+    const cambiado = await vivo(profe, 'patch', id, `/eventos/${segundo}`, {
+      jugadorId: tomas.id,
+    });
+    expect(jugo(cambiado)).toEqual([tomas.id]);
+    expect(jugo(await vivo(profe, 'delete', id, `/eventos/${segundo}`))).toEqual([]);
+    // Al que marcaron a mano no se le quita.
+    await vivo(profe, 'patch', id, '/participantes', { agregar: [samuel.id], quitar: [] });
+    const gol = await anotar(profe, id, { jugadorId: samuel.id });
+    expect(jugo(await vivo(profe, 'delete', id, `/eventos/${gol.estado.eventos[0].id}`))).toEqual([
+      samuel.id,
+    ]);
+  });
+
+  it('un tiempo que nadie terminó queda con lo que duraba', async () => {
+    const id = await crear('Tucanes');
+    await empezar(profe, id);
+    await adelantar(id, 26 * 60);
+    await db.db
+      .update(partidos)
+      .set({ tiempoIniciadoEn: new Date(Date.now() - 26 * 3_600_000) })
+      .where(eq(partidos.id, id));
+    const { estado } = await anotar(profe, id, { jugadorId: tomas.id });
+    expect(estado.tiempo).toEqual({ actual: 1, estado: 'finalizado' });
+    expect(estado.eventos[0]).toMatchObject({ tiempo: 1, minuto: 25 });
+  });
+
+  it('no cierra con un marcador que ya cambió', async () => {
+    const id = await crear('Garzas');
+    await empezar(profe, id);
+    await anotar(directora, id, { jugadorId: tomas.id });
+    const cuerpo = { propio: 0, rival: 0, vistoPropio: 0, vistoRival: 0 };
+    await pedir(profe, 'post', `/partidos/${id}/vivo/cerrar`, cuerpo).expect(409);
+    const bien = await vivo(profe, 'post', id, '/cerrar', {
+      propio: 1,
+      rival: 2,
+      vistoPropio: 1,
+      vistoRival: 0,
+    });
+    expect(bien.marcador).toEqual({ propio: 1, rival: 2 });
+  });
+
+  it('el bot pregunta por lo que se acaba de anotar en el panel', async () => {
+    const id = await crear('Halcones');
+    await empezar(profe, id);
+    const gol = evento({ equipoOrigen: 'rival' });
+    await pedir(profe, 'post', `/partidos/${id}/vivo/eventos`, gol).expect(200);
+    const partido = await app.get(PartidosService).obtener(id);
+    const bot = await app.get(ColaEventosEnVivoService).registrarOptimista({
+      solicitud: {
+        partidoId: id,
+        tipo: 'gol',
+        equipoOrigen: 'rival',
+        reportadoPor: directora.id,
+      },
+      estado: { partido, tiempos: [] },
+    } as unknown as Parameters<ColaEventosEnVivoService['registrarOptimista']>[0]);
+    expect(bot).toMatchObject({ tipo: 'posible_duplicado', reciente: { id: gol.id } });
+  });
+
+  it('la temporada es la del partido, y el permiso de un partido sigue a su fecha', async () => {
+    await quitarDeLaLista();
+    const otroAnio = `${Number(hoy.slice(0, 4)) + 1}-01-15`;
+    const base = `/equipos/${equipoId}/colaboradores`;
+    const enero = await crear('Patos', otroAnio);
+    await pedir(profe, 'post', base, {
+      usuarioId: raul.id,
+      partidoId: enero,
+      todaLaTemporada: true,
+    }).expect(204);
+    await vivo(raul, 'get', enero);
+    await pedir(raul, 'post', `/familia/registrar/equipos/${equipoId}/no-puedo`).expect(204);
+    await pedir(raul, 'get', `/partidos/${enero}/vivo`).expect(404);
+
+    const movido = await crear('Loros');
+    await escoger(diana, movido);
+    await db.db.update(partidos).set({ fecha: otroAnio }).where(eq(partidos.id, movido));
+    await vivo(diana, 'get', movido);
+    const lista = await pedir(profe, 'get', `${base}?partidoId=${movido}`).expect(200);
+    expect((lista.body as { escogidos: object[] }).escogidos).toEqual(
+      expect.arrayContaining([expect.objectContaining({ usuarioId: diana.id })]),
+    );
+  });
+
+  it('quitar de un partido al fijo que avisó que falta no lo deja entrar', async () => {
+    await quitarDeLaLista();
+    const id = await crear('Zorros');
+    await escoger(raul);
+    await pedir(raul, 'post', `/familia/registrar/partidos/${id}/no-puedo`).expect(204);
+    const base = `/equipos/${equipoId}/colaboradores`;
+    const lista = await pedir(profe, 'get', `${base}?partidoId=${id}`).expect(200);
+    const fila = (lista.body as { escogidos: { id: string; alcance: string }[] }).escogidos.find(
+      (e) => e.alcance === 'partido',
+    );
+    await pedir(profe, 'delete', `${base}/${fila?.id}`).expect(204);
+    await pedir(raul, 'get', `/partidos/${id}/vivo`).expect(404);
+  });
+
+  it('si quien lo escogió ya no lleva el equipo, el «No puedo» le llega a otra persona', async () => {
+    await quitarDeLaLista();
+    const id = await crear('Lobos');
+    await escoger(diana, id);
+    await db.db
+      .update(partidoColaboradores)
+      .set({ escogidoPor: elena.id })
+      .where(eq(partidoColaboradores.partidoId, id));
+    await pedir(diana, 'post', `/familia/registrar/partidos/${id}/no-puedo`).expect(204);
+    const avisos = await db.db
+      .select({ usuarioId: avisosStaff.usuarioId })
+      .from(avisosStaff)
+      .innerJoin(
+        partidoColaboradores,
+        sql`${avisosStaff.referencia} like ${partidoColaboradores.id} || ':%'`,
+      )
+      .where(eq(partidoColaboradores.partidoId, id));
+    expect(avisos.map((a) => a.usuarioId)).toEqual(
+      expect.arrayContaining([profe.id, directora.id]),
+    );
+  });
+
+  it('lo que cerró el director no lo reabre el entrenador, aunque también sea acudiente', async () => {
+    const id = await crear('Tigres');
+    await empezar(profe, id);
+    await db.db.insert(partidoColaboradores).values({
+      equipoId,
+      usuarioId: directora.id,
+      partidoId: id,
+      temporada: Number(hoy.slice(0, 4)),
+    });
+    await vivo(directora, 'post', id, '/cerrar', { propio: 0, rival: 0 });
+    expect((await vivo(profe, 'get', id)).puede.reabrir).toBe(false);
+    await pedir(profe, 'post', `/partidos/${id}/vivo/reabrir`).expect(403);
+  });
+
+  it('si el aviso falla, no queda escogido a medias', async () => {
+    await quitarDeLaLista();
+    const id = await crear('Osos');
+    const falla = jest
+      .spyOn(app.get(AvisosService), 'apuntarEscogido')
+      .mockRejectedValueOnce(new Error('se cayó'));
+    await pedir(profe, 'post', `/equipos/${equipoId}/colaboradores`, {
+      usuarioId: diana.id,
+      partidoId: id,
+    }).expect(500);
+    falla.mockRestore();
+    await pedir(diana, 'get', `/partidos/${id}/vivo`).expect(404);
   });
 
   it('deja de entrar si su hijo sale del equipo o Yako bloqueó la cuenta', async () => {

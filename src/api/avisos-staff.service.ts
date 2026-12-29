@@ -766,17 +766,24 @@ export class AvisosStaffService implements OnModuleDestroy {
       };
     };
     const repartir = (lista: readonly Novedad[]) =>
-      lista.flatMap((n) =>
-        (personalDe.get(n.academiaId) ?? [])
+      lista.flatMap((n) => {
+        const alcanza = (personalDe.get(n.academiaId) ?? []).filter(({ acceso }) =>
+          leLlega(acceso, n.tipo, n.equipoIds),
+        );
+        // Quien lo escogió ya no lleva el equipo: lo sabe quien lo lleva ahora.
+        const sinDueno =
+          n.tipo === 'colaborador_no_puede' &&
+          !alcanza.some(({ usuarioId }) => usuarioId === n.soloPara);
+
+        return alcanza
           .filter(
-            ({ usuarioId, acceso }) =>
+            ({ usuarioId }) =>
               usuarioId !== n.actorId &&
               usuarioId !== n.menosPara &&
-              (n.soloPara === undefined || n.soloPara === usuarioId) &&
-              leLlega(acceso, n.tipo, n.equipoIds),
+              (n.soloPara === undefined || sinDueno || n.soloPara === usuarioId),
           )
-          .map((p) => filaDe(n, p)),
-      );
+          .map((p) => filaDe(n, p));
+      });
 
     let guardados = 0;
     for (const grupo of enGrupos(repartir(novedades.filter((n) => !n.renovar)), 500)) {

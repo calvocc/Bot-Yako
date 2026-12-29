@@ -1,10 +1,13 @@
 import { Injectable, Optional } from '@nestjs/common';
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { CacheRapidaService } from '../core/cache/cache-rapida.service';
 import { claveEnCancha } from '../core/cache/claves-cache';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import { eventos, partidos, partidoTitulares } from '../db/schema';
 import { calcularMinutosJugados, type CambioJugado, derivarEnCancha } from './alineacion';
+
+/** Entre dos celulares, un cambio y lo que pasó en esa jugada pueden llegar en desorden. */
+const MARGEN_CAMBIO_MS = 60_000;
 
 @Injectable()
 export class AlineacionService {
@@ -82,6 +85,35 @@ export class AlineacionService {
     await this.cache?.invalidar(claveEnCancha(partidoId));
   }
 
+  /** Como `guardarTitulares`, pero solo si nadie lo inició mientras se escogían. */
+  async guardarTitularesAntesDeEmpezar(
+    partidoId: string,
+    usuarioId: string,
+    titularesIds: readonly string[],
+  ): Promise<'guardados' | 'ya_empezo' | 'partido_cerrado'> {
+    const resultado = await this.db.db.transaction(async (tx) => {
+      const [partido] = await tx
+        .select({
+          estado: partidos.estado,
+          modo: partidos.modoCarga,
+          tiempo: partidos.tiempoEstado,
+        })
+        .from(partidos)
+        .where(eq(partidos.id, partidoId))
+        .for('update');
+
+      if (partido?.estado === 'cerrado') return 'partido_cerrado' as const;
+      if (partido?.modo || partido?.tiempo !== 'no_iniciado') return 'ya_empezo' as const;
+      await this.guardarTitulares(partidoId, usuarioId, titularesIds, tx);
+
+      return 'guardados' as const;
+    });
+
+    if (resultado === 'guardados') await this.cache?.invalidar(claveEnCancha(partidoId));
+
+    return resultado;
+  }
+
   /**
    * Borra la titular guardada, si la hay.
    *
@@ -114,6 +146,31 @@ export class AlineacionService {
     ]);
 
     return derivarEnCancha(titulares, cambios);
+  }
+
+  /** Si jugaba en ese momento. Sin titulares no se sabe, y no se le niega a nadie. */
+  async estabaEnCancha(
+    partidoId: string,
+    jugadorId: string,
+    momento: Date,
+    tx?: EjecutorDb,
+  ): Promise<boolean> {
+    const [titulares, cambios] = await Promise.all([
+      this.titularesDe(partidoId, tx),
+      this.cambiosDe(partidoId, tx),
+    ]);
+    if (titulares.length === 0) return true;
+    const desde = momento.getTime() - MARGEN_CAMBIO_MS;
+    const hasta = momento.getTime() + MARGEN_CAMBIO_MS;
+    const antes = cambios.filter((c) => c.creadoEn.getTime() <= desde);
+
+    return (
+      derivarEnCancha(titulares, antes).has(jugadorId) ||
+      cambios.some(
+        (c) =>
+          c.entra === jugadorId && c.creadoEn.getTime() > desde && c.creadoEn.getTime() <= hasta,
+      )
+    );
   }
 
   /**
@@ -256,7 +313,9 @@ export class AlineacionService {
   }
 
   /**
-   * Suma un jugador a la cancha si todavía no estaba.
+   * Suma un jugador a la cancha si todavía no estaba. Si lo suma un evento
+   * (`eventoId`, o uno que se guarda en la misma transacción), queda con la hora
+   * exacta de ese evento: así `quitarSiSobra` lo distingue de quien alguien marcó.
    *
    * Para cuando alguien que nadie había titularizado ni hecho entrar por
    * cambio aparece de golpe —un chico que se sumó tarde y anota un gol,
@@ -269,20 +328,43 @@ export class AlineacionService {
     jugadorId: string,
     usuarioId: string,
     tx?: EjecutorDb,
+    eventoId?: string,
   ): Promise<void> {
+    const creadoEn = eventoId
+      ? sql`(select e.creado_en from eventos e where e.id = ${eventoId})`
+      : undefined;
     await (tx ?? this.db.db)
       .insert(partidoTitulares)
-      .values({ partidoId, jugadorId, creadoPor: usuarioId })
+      .values({ partidoId, jugadorId, creadoPor: usuarioId, creadoEn })
       .onConflictDoNothing();
     if (!tx) await this.cache?.invalidar(claveEnCancha(partidoId));
   }
 
-  private async cambiosDe(partidoId: string, tx?: EjecutorDb): Promise<CambioJugado[]> {
+  /**
+   * Quita a quien solo contaba como que jugó por un evento que se borró o que era
+   * de otro. A quien marcaron en «¿Quiénes jugaron?», o tiene más eventos, no.
+   */
+  async quitarSiSobra(partidoId: string, jugadorId: string, tx: EjecutorDb): Promise<void> {
+    await tx.execute(sql`
+      delete from partido_titulares t
+      where t.partido_id = ${partidoId} and t.jugador_id = ${jugadorId}
+        and exists (select 1 from eventos e
+          where e.partido_id = t.partido_id and e.creado_en = t.creado_en)
+        and not exists (select 1 from eventos e
+          where e.partido_id = t.partido_id and e.eliminado_en is null
+            and t.jugador_id in (e.jugador_id, e.jugador_entra_id))`);
+  }
+
+  private async cambiosDe(
+    partidoId: string,
+    tx?: EjecutorDb,
+  ): Promise<(CambioJugado & { creadoEn: Date })[]> {
     const filas = await (tx ?? this.db.db)
       .select({
         sale: eventos.jugadorId,
         entra: eventos.jugadorEntraId,
         minuto: eventos.minutoCalculado,
+        creadoEn: eventos.creadoEn,
       })
       .from(eventos)
       .where(
@@ -296,6 +378,8 @@ export class AlineacionService {
 
     // El check de la base exige los dos jugadores en un cambio; el filtro es
     // solo para que TypeScript lo sepa también.
-    return filas.filter((f): f is CambioJugado => f.sale !== null && f.entra !== null);
+    return filas.filter(
+      (f): f is CambioJugado & { creadoEn: Date } => f.sale !== null && f.entra !== null,
+    );
   }
 }

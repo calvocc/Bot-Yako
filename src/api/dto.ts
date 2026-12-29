@@ -799,6 +799,11 @@ export class EscogerColaboradorDto {
   @IsOptional()
   @IsUUID()
   partidoId?: string | null;
+
+  /** Con partido: para todos los de la temporada en la que se juega ese. */
+  @IsOptional()
+  @IsBoolean()
+  todaLaTemporada?: boolean;
 }
 
 export class TitularesDto {
@@ -864,6 +869,17 @@ export class CambiarJugadorDto {
 }
 
 export class CerrarPartidoDto {
+  /** Lo que sumaban los goles en su pantalla: si ya cambió, no se cierra. */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  vistoPropio?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  vistoRival?: number;
+
   @IsInt()
   @Min(0)
   @Max(99)

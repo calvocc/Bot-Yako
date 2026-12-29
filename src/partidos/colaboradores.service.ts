@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { and, eq, isNull, sql } from 'drizzle-orm';
-import { DbService } from '../db/db.service';
+import { and, eq, gte, isNull, sql } from 'drizzle-orm';
+import { DbService, type EjecutorDb } from '../db/db.service';
 import { jugadores, partidoColaboradores } from '../db/schema';
 import { condicionJugadorVisible, esAcudiente } from '../jugadores/visibilidad';
 import { hoyLocal, sumarDias } from './fechas';
@@ -62,8 +62,12 @@ export class ColaboradoresService {
   constructor(private readonly db: DbService) {}
 
   /** Los acudientes del equipo que ya entraron a Yako. */
-  async candidatos(equipoId: string, usuarioId?: string): Promise<Candidato[]> {
-    const filas = await this.db.db.execute<{
+  async candidatos(
+    equipoId: string,
+    usuarioId?: string,
+    tx: EjecutorDb = this.db.db,
+  ): Promise<Candidato[]> {
+    const filas = await tx.execute<{
       usuario_id: string;
       nombre: string | null;
       parentesco: string | null;
@@ -122,8 +126,9 @@ export class ColaboradoresService {
             where ac.usuario_id = c.usuario_id order by ac.creado_en limit 1),
           u.nombre, 'Acudiente') as nombre
       from partido_colaboradores c join usuarios u on u.id = c.usuario_id
-      where c.equipo_id = ${equipoId} and c.temporada = ${temporada} and c.retirado_en is null
-        and (c.partido_id is null or c.partido_id = ${partidoId}::uuid)
+      where c.equipo_id = ${equipoId} and c.retirado_en is null
+        and (c.partido_id = ${partidoId}::uuid
+          or (c.partido_id is null and c.temporada = ${temporada}))
         and ${conHijoEn(sql`c.usuario_id`, sql`c.equipo_id`)}
       order by nombre, c.creado_en`);
 
@@ -172,17 +177,20 @@ export class ColaboradoresService {
    * `null` si no es un acudiente de ese equipo; `nuevo` si hay que avisarle:
    * volver a escoger a quien ya estaba no cambia nada.
    */
-  async escoger(datos: {
-    equipoId: string;
-    usuarioId: string;
-    partido: PartidoBasico | null;
-    temporada: number;
-    escogidoPor: string;
-  }): Promise<{ nuevo: boolean } | null> {
+  async escoger(
+    datos: {
+      equipoId: string;
+      usuarioId: string;
+      partido: PartidoBasico | null;
+      temporada: number;
+      escogidoPor: string;
+    },
+    tx: EjecutorDb = this.db.db,
+  ): Promise<{ nuevo: boolean } | null> {
     const { equipoId, usuarioId, partido, temporada, escogidoPor } = datos;
-    if ((await this.candidatos(equipoId, usuarioId)).length === 0) return null;
+    if ((await this.candidatos(equipoId, usuarioId, tx)).length === 0) return null;
     const c = partidoColaboradores;
-    const filas = await this.db.db
+    const filas = await tx
       .insert(c)
       .values({ equipoId, usuarioId, partidoId: partido?.id ?? null, temporada, escogidoPor })
       .onConflictDoUpdate({
@@ -205,6 +213,16 @@ export class ColaboradoresService {
 
   /** Deja de poder registrar; lo que ya registró se queda. */
   async quitar(equipoId: string, colaboradorId: string): Promise<boolean> {
+    const [suya] = await this.db.db.execute<{ solo_falta: boolean }>(sql`
+      select c.no_puede_en is not null and exists (select 1 from partido_colaboradores fija
+          where fija.usuario_id = c.usuario_id and fija.equipo_id = c.equipo_id
+            and fija.partido_id is null and fija.retirado_en is null
+            and fija.no_puede_en is null) as solo_falta
+      from partido_colaboradores c
+      where c.id = ${colaboradorId} and c.equipo_id = ${equipoId}
+        and c.partido_id is not null and c.retirado_en is null`);
+    // Es de la temporada y avisó que a este falta: sin esa fila volvería a entrar.
+    if (suya?.solo_falta) return true;
     const filas = await this.db.db
       .update(partidoColaboradores)
       .set({ retiradoEn: new Date() })
@@ -231,8 +249,8 @@ export class ColaboradoresService {
       select c.equipo_id, c.usuario_id, ${partido.id}::uuid, c.temporada, c.escogido_por, now()
       from partido_colaboradores c
       where c.usuario_id = ${usuarioId} and c.equipo_id = ${partido.equipoId}
-        and c.temporada = ${temporadaDe(partido.fecha)}
-        and (c.partido_id = ${partido.id} or c.partido_id is null)
+        and (c.partido_id = ${partido.id}
+          or (c.partido_id is null and c.temporada = ${temporadaDe(partido.fecha)}))
         and c.retirado_en is null and c.no_puede_en is null
       order by c.partido_id nulls last limit 1
       on conflict (partido_id, usuario_id)
@@ -252,7 +270,8 @@ export class ColaboradoresService {
         and(
           eq(c.usuarioId, usuarioId),
           eq(c.equipoId, equipoId),
-          eq(c.temporada, temporadaDe(hoyLocal())),
+          // En diciembre ya puede estar para la que viene.
+          gte(c.temporada, temporadaDe(hoyLocal())),
           isNull(c.partidoId),
           isNull(c.retiradoEn),
           isNull(c.noPuedeEn),
@@ -307,9 +326,9 @@ export class ColaboradoresService {
   /** Los equipos en los que está para toda la temporada. */
   async temporadasDe(usuarioId: string): Promise<{ equipoId: string; equipoNombre: string }[]> {
     const filas = await this.db.db.execute<{ id: string; nombre: string }>(sql`
-      select e.id, e.nombre from partido_colaboradores c join equipos e on e.id = c.equipo_id
+      select distinct e.id, e.nombre from partido_colaboradores c join equipos e on e.id = c.equipo_id
       where c.usuario_id = ${usuarioId} and c.partido_id is null and c.retirado_en is null
-        and c.no_puede_en is null and c.temporada = ${temporadaDe(hoyLocal())}
+        and c.no_puede_en is null and c.temporada >= ${temporadaDe(hoyLocal())}
         and ${sinBloqueo(sql`c.usuario_id`)} and ${conHijoEn(sql`c.usuario_id`, sql`c.equipo_id`)}
       order by e.nombre`);
 
@@ -335,8 +354,9 @@ function encargado(
 ) {
   return sql`exists (select 1 from partido_colaboradores c1
       where c1.usuario_id = ${usuario} and c1.equipo_id = ${equipo}
-        and c1.temporada = ${temporada} and c1.retirado_en is null and c1.no_puede_en is null
-        and (c1.partido_id is null or c1.partido_id = ${partido}))
+        and c1.retirado_en is null and c1.no_puede_en is null
+        and (c1.partido_id = ${partido}
+          or (c1.partido_id is null and c1.temporada = ${temporada})))
     and not exists (select 1 from partido_colaboradores c2
       where c2.usuario_id = ${usuario} and c2.partido_id = ${partido}
         and c2.retirado_en is null and c2.no_puede_en is not null)`;
