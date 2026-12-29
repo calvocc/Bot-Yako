@@ -117,11 +117,13 @@ export const envSchema = z
     YAKO_ALERTAS_CHAT_ID: z.string().min(1).optional(),
 
     /**
-     * Precio al mes por niño activo y días de prueba de una academia nueva. Son los que se
-     * facturan y los que muestra la página de inicio. Sin ellos valen los de la tabla
-     * `parametros_facturacion`.
+     * Precio al mes por niño activo (tarifa base de tramo 1: 1–100; tramo 2: 80%; tramo 3: 60%),
+     * porcentaje de reparto para Yako al trasladar el cobro a familias, y días de prueba.
+     * Son los que se facturan y los que muestra la página de inicio. Sin precio o días en `.env`
+     * valen los de la tabla `parametros_facturacion`.
      */
     YAKO_PRECIO_POR_NINO: z.coerce.number().int().min(0).optional(),
+    YAKO_PORCENTAJE_REPARTO: z.coerce.number().int().min(1).max(100).optional(),
     YAKO_DIAS_PRUEBA: z.coerce.number().int().min(1).max(365).optional(),
 
     /** Correo que recibe las solicitudes de las páginas públicas. */

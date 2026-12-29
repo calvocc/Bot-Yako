@@ -99,6 +99,9 @@ export class CobrosApiController {
     if (cuerpo.sumarValorYako !== undefined) {
       cambios.push({ campo: 'valor_yako', sumar: cuerpo.sumarValorYako });
     }
+    if (cuerpo.valorYakoFamilia !== undefined) {
+      cambios.push({ campo: 'valor_yako_familia', valor: cuerpo.valorYakoFamilia });
+    }
 
     const res = await this.cobros.configurarVarios(academiaId, cambios, usuarioId);
     if (res.tipo === 'invalido') {

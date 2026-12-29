@@ -470,6 +470,13 @@
       "when": 1798510371767,
       "tag": "0066_colaboradores",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1798556528792,
+      "tag": "0067_precios_tramos_y_reparto",
+      "breakpoints": true
     }
   ]
 }

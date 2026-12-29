@@ -1,11 +1,12 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
-import { and, asc, desc, eq, gte, inArray, isNull, lte, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lte, ne, or } from 'drizzle-orm';
 import { CacheRapidaService } from '../core/cache/cache-rapida.service';
 import { EventosDominio } from '../core/eventos-dominio/eventos-dominio.service';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import {
   academias,
   cuentasAcademia,
+  cuentasCobro,
   facturas,
   facturasDetalle,
   pagosYako,
@@ -32,6 +33,7 @@ import {
   type NinoConRangos,
   type Periodo,
 } from './periodos';
+import { calcularFacturaAcademia, type DesgloseTramo } from './tarifas';
 
 export interface FacturaResumen {
   id: string;
@@ -49,6 +51,14 @@ export interface Estimado {
   cantidad: number;
   precio: number;
   total: number;
+  /** Modalidad aplicada al cálculo del período. */
+  modalidad: 'especial' | 'reparto' | 'tramos';
+  /** Desglose por tramos progresivos (cuando aplica). */
+  tramos: readonly DesgloseTramo[];
+  /** Cantidad de niños facturados mediante reparto sobre lo cobrado a familias. */
+  ninosEnReparto: number;
+  /** Total correspondiente a los niños facturados por reparto. */
+  totalReparto: number;
   /** El mes en curso se va a facturar (no es gracia ni cuenta exenta). */
   cobrable: boolean;
 }
@@ -97,6 +107,52 @@ export class FacturacionService {
     @Optional() private readonly eventosDominio?: EventosDominio,
   ) {}
 
+  /**
+   * Lee los valores `valor_yako > 0` realmente emitidos en mensualidades no anuladas
+   * del período (un monto por niño activo). Así el reparto se liquida sobre lo que
+   * efectivamente se cobró a las familias y no según cambios de última hora.
+   */
+  private async cobrosYakoPeriodoDe(
+    academiaIds: readonly string[],
+    periodo: Periodo,
+  ): Promise<Map<string, number[]>> {
+    if (academiaIds.length === 0) return new Map();
+    const filas = await this.db.db
+      .select({
+        academiaId: cuentasCobro.academiaId,
+        personaId: cuentasCobro.personaId,
+        valorYako: cuentasCobro.valorYako,
+      })
+      .from(cuentasCobro)
+      .where(
+        and(
+          inArray(cuentasCobro.academiaId, [...academiaIds]),
+          eq(cuentasCobro.concepto, 'mensualidad'),
+          eq(cuentasCobro.anio, periodo.anio),
+          eq(cuentasCobro.mes, periodo.mes),
+          ne(cuentasCobro.estado, 'anulada'),
+          gt(cuentasCobro.valorYako, 0),
+        ),
+      );
+
+    // Un valor por niño en caso de existir más de una fila histórica no anulada.
+    const porAcademia = new Map<string, Map<string, number>>();
+    for (const f of filas) {
+      let ninos = porAcademia.get(f.academiaId);
+      if (!ninos) {
+        ninos = new Map<string, number>();
+        porAcademia.set(f.academiaId, ninos);
+      }
+      ninos.set(f.personaId, f.valorYako);
+    }
+
+    const resultado = new Map<string, number[]>();
+    for (const [academiaId, ninos] of porAcademia.entries()) {
+      resultado.set(academiaId, [...ninos.values()]);
+    }
+    return resultado;
+  }
+
   parametros(): Promise<ParametrosFacturacion> {
     return leerParametros(this.db.db);
   }
@@ -138,12 +194,32 @@ export class FacturacionService {
     await this.ninos.aplicarCierres(hoy, academiaId);
 
     const periodo = periodoDe(hoy);
-    const [cuenta, parametros] = await Promise.all([this.cuenta(academiaId), this.parametros()]);
-    const precio = cuenta?.precioPorNino ?? parametros.precioPorNino;
+    const [cuenta, parametros, cobrosMapa] = await Promise.all([
+      this.cuenta(academiaId),
+      this.parametros(),
+      this.cobrosYakoPeriodoDe([academiaId], periodo),
+    ]);
     const cantidad = (await this.facturables(academiaId, periodo, hoy)).length;
     const cobrable = cuenta ? periodoFacturable(periodo, cuenta) : false;
+    const calculo = calcularFacturaAcademia({
+      cantidadNinos: cantidad,
+      precioBase: parametros.precioPorNino,
+      precioEspecial: cuenta?.precioPorNino ?? null,
+      cobrosFamiliaPeriodo: cobrosMapa.get(academiaId) ?? [],
+      porcentajeYako: parametros.porcentajeReparto,
+    });
 
-    return { periodo, cantidad, precio, total: cantidad * precio, cobrable };
+    return {
+      periodo,
+      cantidad,
+      precio: calculo.precioUnitario,
+      total: calculo.total,
+      modalidad: calculo.modalidad,
+      tramos: calculo.tramos,
+      ninosEnReparto: calculo.ninosEnReparto,
+      totalReparto: calculo.totalReparto,
+      cobrable,
+    };
   }
 
   async facturasDe(academiaId: string, limite = 6): Promise<FacturaResumen[]> {
@@ -222,52 +298,68 @@ export class FacturacionService {
           )
       ).map((f) => f.academiaId),
     );
+    const cobrosMapa = await this.cobrosYakoPeriodoDe(
+      cuentas.map((c) => c.academiaId),
+      objetivo,
+    );
     let creadas = 0;
 
     for (const cuenta of cuentas) {
       if (yaFacturadas.has(cuenta.academiaId)) continue;
 
-      // El mes ya terminó: se mira completo aunque el cierre corra tarde.
-      const ninos = await this.facturables(cuenta.academiaId, objetivo, ultimoDia(objetivo));
+      try {
+        // El mes ya terminó: se mira completo aunque el cierre corra tarde.
+        const ninos = await this.facturables(cuenta.academiaId, objetivo, ultimoDia(objetivo));
 
-      if (ninos.length === 0) continue;
+        if (ninos.length === 0) continue;
 
-      const precio = cuenta.precioPorNino ?? parametros.precioPorNino;
-      const venceEn = fechaVencimiento(objetivo, parametros);
+        const calculo = calcularFacturaAcademia({
+          cantidadNinos: ninos.length,
+          precioBase: parametros.precioPorNino,
+          precioEspecial: cuenta.precioPorNino,
+          cobrosFamiliaPeriodo: cobrosMapa.get(cuenta.academiaId) ?? [],
+          porcentajeYako: parametros.porcentajeReparto,
+        });
+        const venceEn = fechaVencimiento(objetivo, parametros);
 
-      const factura = await this.db.db.transaction(async (tx) => {
-        const [nueva] = await tx
-          .insert(facturas)
-          .values({
-            academiaId: cuenta.academiaId,
-            anio: objetivo.anio,
-            mes: objetivo.mes,
-            cantidadNinos: ninos.length,
-            precioUnitario: precio,
-            total: ninos.length * precio,
-            venceEn,
-          })
-          .onConflictDoNothing()
-          .returning({ id: facturas.id, total: facturas.total });
+        const factura = await this.db.db.transaction(async (tx) => {
+          const [nueva] = await tx
+            .insert(facturas)
+            .values({
+              academiaId: cuenta.academiaId,
+              anio: objetivo.anio,
+              mes: objetivo.mes,
+              cantidadNinos: ninos.length,
+              precioUnitario: calculo.precioUnitario,
+              total: calculo.total,
+              venceEn,
+            })
+            .onConflictDoNothing()
+            .returning({ id: facturas.id, total: facturas.total });
 
-        if (!nueva) return null;
+          if (!nueva) return null;
 
-        await tx.insert(facturasDetalle).values(
-          ninos.map((n) => ({
-            facturaId: nueva.id,
-            personaId: n.personaId,
-            nombre: n.nombre,
-            diasActivos: n.diasActivos,
-          })),
+          await tx.insert(facturasDetalle).values(
+            ninos.map((n) => ({
+              facturaId: nueva.id,
+              personaId: n.personaId,
+              nombre: n.nombre,
+              diasActivos: n.diasActivos,
+            })),
+          );
+
+          return nueva;
+        });
+
+        if (!factura) continue;
+
+        creadas++;
+        await this.eventosDominio?.emitirNovedadStaff({ academiaId: cuenta.academiaId });
+      } catch (error) {
+        this.logger.error(
+          `Error cerrando factura de academia ${cuenta.academiaId} (${objetivo.anio}-${objetivo.mes}): ${error instanceof Error ? error.message : String(error)}`,
         );
-
-        return nueva;
-      });
-
-      if (!factura) continue;
-
-      creadas++;
-      await this.eventosDominio?.emitirNovedadStaff({ academiaId: cuenta.academiaId });
+      }
     }
 
     return creadas;

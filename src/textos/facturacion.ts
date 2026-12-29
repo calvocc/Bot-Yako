@@ -71,10 +71,34 @@ export const textos = {
       ...(facturas ? ['', facturas] : []),
     ].join('\n'),
 
-  estimado: (anio: number, mes: number, cantidad: number, precio: number, cobrable: boolean) =>
-    cobrable
-      ? `📅 Este mes (${nombreMes(anio, mes)}): ${ninos(cantidad)} activos × ${pesos(precio)} = ${pesos(cantidad * precio)}, se factura el 1 del mes que viene.`
-      : `📅 Este mes (${nombreMes(anio, mes)}): ${ninos(cantidad)} activos. No se factura.`,
+  estimado: (
+    anio: number,
+    mes: number,
+    cantidad: number,
+    precio: number,
+    cobrable: boolean,
+    total?: number,
+    tramos: readonly { cantidad: number; precio: number }[] = [],
+    reparto: { ninos: number; total: number } = { ninos: 0, total: 0 },
+  ) => {
+    if (!cobrable) {
+      return `📅 Este mes (${nombreMes(anio, mes)}): ${ninos(cantidad)} activos. No se factura.`;
+    }
+    const monto = total ?? cantidad * precio;
+    const partes = [
+      ...(reparto.ninos > 0
+        ? [`${pesos(reparto.total)} de ${reparto.ninos} con cobro a la familia`]
+        : []),
+      ...tramos.map((t) => `${t.cantidad} × ${pesos(t.precio)}`),
+    ];
+    if (partes.length > 1) {
+      return `📅 Este mes (${nombreMes(anio, mes)}): ${ninos(cantidad)} activos (${partes.join(' + ')} = ${pesos(monto)}), se factura el 1 del mes que viene.`;
+    }
+    if (monto !== cantidad * precio) {
+      return `📅 Este mes (${nombreMes(anio, mes)}): ${ninos(cantidad)} activos · ${pesos(monto)}, se factura el 1 del mes que viene.`;
+    }
+    return `📅 Este mes (${nombreMes(anio, mes)}): ${ninos(cantidad)} activos × ${pesos(precio)} = ${pesos(monto)}, se factura el 1 del mes que viene.`;
+  },
 
   lineaFactura: (anio: number, mes: number, total: number, estado: string, venceEn: string) =>
     `• ${nombreMes(anio, mes)}: ${pesos(total)} — ${
@@ -105,7 +129,9 @@ export const textos = {
         (f) => `• ${f.nombre} — ${f.diasActivos} día${f.diasActivos === 1 ? '' : 's'} activo`,
       ),
       '',
-      `${ninos(filas.length)} × ${pesos(precio)} = ${pesos(total)}`,
+      filas.length * precio === total
+        ? `${ninos(filas.length)} × ${pesos(precio)} = ${pesos(total)}`
+        : `${ninos(filas.length)} activos · Total: ${pesos(total)}`,
       'Se cobra todo niño que estuvo activo al menos un día del mes, una sola vez.',
     ].join('\n'),
 

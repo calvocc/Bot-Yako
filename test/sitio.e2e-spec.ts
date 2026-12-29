@@ -57,12 +57,23 @@ describe('Páginas públicas de Yako (e2e)', () => {
     try {
       delete process.env.YAKO_PRECIO_POR_NINO;
       delete process.env.YAKO_DIAS_PRUEBA;
-      await http().get('/api/v1/sitio/plan').expect(200, {
-        precioPorNino: 5000,
-        diasPrueba: 30,
-        diaPago: 5,
-        diasPruebaInvitada: 30,
-      });
+      await http()
+        .get('/api/v1/sitio/plan')
+        .expect(200, {
+          precioPorNino: 5000,
+          diasPrueba: 30,
+          diaPago: 5,
+          diasPruebaInvitada: 30,
+          tarifa: {
+            tramos: [
+              { desde: 1, hasta: 100, precio: 5000 },
+              { desde: 101, hasta: 250, precio: 4000 },
+              { desde: 251, hasta: null, precio: 3000 },
+            ],
+            porcentajeYako: 60,
+            minimoFamilia: 8400,
+          },
+        });
 
       process.env.YAKO_PRECIO_POR_NINO = '6500';
       process.env.YAKO_DIAS_PRUEBA = '15';

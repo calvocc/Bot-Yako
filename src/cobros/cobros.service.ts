@@ -18,6 +18,7 @@ import {
   usuariosJugadores,
 } from '../db/schema';
 import { leerParametros } from '../facturacion/cuentas.repo';
+import { minimoCobroFamilia, VALOR_MAXIMO_YAKO_FAMILIA } from '../facturacion/tarifas';
 import { NotificadorService } from '../facturacion/notificador.service';
 import {
   type Periodo,
@@ -63,22 +64,52 @@ export interface ConfiguracionCobros {
   cobrosDesde: string | null;
   sumarValorYako: boolean;
   /**
+   * Valor libre que la academia cobra al padre por plataforma digital (null = usa tarifa base).
+   * Con reparto 60% Yako / 40% academia, el mínimo es `valorYakoMinimoFamilia`.
+   */
+  valorYakoFamilia: number | null;
+  /** Mínimo permitido para `valorYakoFamilia` según el precio base en `.env`. */
+  valorYakoMinimoFamilia: number;
+  /** Porcentaje del cobro al padre que corresponde a Yako (por defecto 60). */
+  porcentajeYako: number;
+  /** Lo mínimo que Yako factura por niño en el reparto, aunque el porcentaje dé menos. */
+  precioBaseYako: number;
+  /**
+   * Tarifa especial negociada en `cuentas_academia.precio_por_nino` (`null` si usa tarifa estándar).
+   * Cuando no es `null`, Yako siempre factura este monto fijo por niño en lugar del porcentaje de reparto.
+   */
+  precioEspecialYako: number | null;
+  /**
    * Lo que se sumaría por Yako a cada mensualidad con la opción encendida:
-   * el precio por niño de la academia, o 0 si es exenta.
+   * el valor elegido para la familia (o el precio por niño), o 0 si es exenta.
    */
   valorYako: number;
 }
+
+/** Lo que está en la tabla, sin lo que se calcula con la tarifa vigente. */
+type ConfiguracionGuardada = Omit<
+  ConfiguracionCobros,
+  | 'valorYako'
+  | 'valorYakoMinimoFamilia'
+  | 'porcentajeYako'
+  | 'precioBaseYako'
+  | 'precioEspecialYako'
+>;
 
 export type CambioConfiguracion =
   | { campo: 'valor'; valor: number }
   | { campo: 'vencimiento'; dia: number }
   | { campo: 'pronto_pago'; prontoPago: { porcentaje: number; hastaDia: number } | null }
   | { campo: 'instrucciones'; texto: string | null }
-  | { campo: 'valor_yako'; sumar: boolean };
+  | { campo: 'valor_yako'; sumar: boolean }
+  | { campo: 'valor_yako_familia'; valor: number | null };
 
 export type ResultadoConfiguracion =
   | { tipo: 'guardado' }
-  | { tipo: 'invalido'; motivo: 'dia' | 'porcentaje' | 'pronto_despues_de_vencer' | 'valor' };
+  | {
+      tipo: 'invalido';
+      motivo: 'dia' | 'porcentaje' | 'pronto_despues_de_vencer' | 'valor' | 'valor_yako_minimo';
+    };
 
 export type ResultadoActivar =
   | { tipo: 'activado'; desde: string; generadas: number }
@@ -293,15 +324,29 @@ export class CobrosService {
       leerParametros(this.db.db),
     ]);
 
+    const precioBase = parametros.precioPorNino;
+    const porcentajeYako = parametros.porcentajeReparto;
+    const precioEspecialYako = cuenta?.precioPorNino ?? null;
+    const base = configuracionDeFila(fila);
+    const valorYakoMinimoFamilia =
+      precioEspecialYako !== null
+        ? precioEspecialYako
+        : minimoCobroFamilia(precioBase, porcentajeYako);
+
     return {
-      ...configuracionDeFila(fila),
+      ...base,
+      valorYakoMinimoFamilia,
+      porcentajeYako,
+      precioBaseYako: precioBase,
+      precioEspecialYako,
       valorYako: valorYakoDe(
         {
           sumarValorYako: true,
+          valorYakoFamilia: base.valorYakoFamilia,
           estadoCuenta: cuenta?.estado ?? null,
-          precioPorNino: cuenta?.precioPorNino ?? null,
+          precioPorNino: precioEspecialYako,
         },
-        parametros.precioPorNino,
+        precioBase,
       ),
     };
   }
@@ -341,6 +386,7 @@ export class CobrosService {
         .limit(1);
 
       const nueva = configuracionDeFila(fila);
+      const antesSumar = nueva.sumarValorYako;
 
       for (const cambio of cambios) {
         const invalido = aplicarCambioCampo(nueva, cambio);
@@ -349,6 +395,42 @@ export class CobrosService {
 
       if (nueva.prontoPago && nueva.prontoPago.hastaDia > nueva.diaVencimiento) {
         return { tipo: 'invalido' as const, motivo: 'pronto_despues_de_vencer' as const };
+      }
+
+      const cambioValorFamilia = cambios.some(
+        (c) => c.campo === 'valor_yako_familia' && c.valor !== null,
+      );
+      const encendioSumar = !antesSumar && nueva.sumarValorYako;
+
+      if (cambioValorFamilia || encendioSumar) {
+        const [[cuenta], parametros] = await Promise.all([
+          tx
+            .select({
+              estado: cuentasAcademia.estado,
+              precioPorNino: cuentasAcademia.precioPorNino,
+            })
+            .from(cuentasAcademia)
+            .where(eq(cuentasAcademia.academiaId, academiaId))
+            .limit(1),
+          leerParametros(tx),
+        ]);
+        const exenta = !cuenta || cuenta.estado === 'exenta' || cuenta.estado === 'invitada';
+        const minimo = exenta
+          ? 0
+          : cuenta.precioPorNino !== null
+            ? cuenta.precioPorNino
+            : minimoCobroFamilia(parametros.precioPorNino, parametros.porcentajeReparto);
+
+        // Si enciende «Sumar» sin haber elegido un valor (ej. desde el bot), se guarda el mínimo.
+        if (encendioSumar && !cambioValorFamilia && minimo > 0) {
+          if (nueva.valorYakoFamilia === null || nueva.valorYakoFamilia < minimo) {
+            nueva.valorYakoFamilia = minimo;
+          }
+        }
+
+        if (nueva.valorYakoFamilia !== null && nueva.valorYakoFamilia < minimo) {
+          return { tipo: 'invalido' as const, motivo: 'valor_yako_minimo' as const };
+        }
       }
 
       await tx
@@ -360,6 +442,7 @@ export class CobrosService {
           prontoPagoHastaDia: nueva.prontoPago?.hastaDia ?? null,
           instruccionesPago: nueva.instruccionesPago,
           sumarValorYako: nueva.sumarValorYako,
+          valorYakoFamilia: nueva.valorYakoFamilia,
           actualizadoPor: usuarioId,
           actualizadoEn: new Date(),
         })
@@ -590,6 +673,7 @@ export class CobrosService {
         prontoPagoPorcentaje: configuracionCobros.prontoPagoPorcentaje,
         prontoPagoHastaDia: configuracionCobros.prontoPagoHastaDia,
         sumarValorYako: configuracionCobros.sumarValorYako,
+        valorYakoFamilia: configuracionCobros.valorYakoFamilia,
         estadoCuenta: cuentasAcademia.estado,
         precioPorNino: cuentasAcademia.precioPorNino,
       })
@@ -924,6 +1008,7 @@ export class CobrosService {
           prontoPagoPorcentaje: configuracionCobros.prontoPagoPorcentaje,
           prontoPagoHastaDia: configuracionCobros.prontoPagoHastaDia,
           sumarValorYako: configuracionCobros.sumarValorYako,
+          valorYakoFamilia: configuracionCobros.valorYakoFamilia,
           estadoCuenta: cuentasAcademia.estado,
           precioPorNino: cuentasAcademia.precioPorNino,
         })
@@ -1627,7 +1712,12 @@ interface ConfigMensualidad {
  * nada a Yako, así que tampoco se le traslada nada a las familias.
  */
 export function valorYakoDe(
-  fila: { sumarValorYako: boolean; estadoCuenta: string | null; precioPorNino: number | null },
+  fila: {
+    sumarValorYako: boolean;
+    valorYakoFamilia?: number | null;
+    estadoCuenta: string | null;
+    precioPorNino: number | null;
+  },
   precioGeneral: number,
 ): number {
   // Sin cuenta, exenta o invitada no paga a Yako, así que no se traslada nada a las familias.
@@ -1638,6 +1728,10 @@ export function valorYakoDe(
     fila.estadoCuenta === 'invitada'
   ) {
     return 0;
+  }
+
+  if (fila.valorYakoFamilia !== undefined && fila.valorYakoFamilia !== null) {
+    return fila.valorYakoFamilia;
   }
 
   return fila.precioPorNino ?? precioGeneral;
@@ -1702,7 +1796,7 @@ function descuentoDeFila(tipo: string | null, valor: number | null): DescuentoNi
 
 function configuracionDeFila(
   fila: typeof configuracionCobros.$inferSelect | undefined,
-): Omit<ConfiguracionCobros, 'valorYako'> {
+): ConfiguracionGuardada {
   return {
     valorMensualidad: fila?.valorMensualidad ?? null,
     diaVencimiento: fila?.diaVencimiento ?? 10,
@@ -1713,12 +1807,13 @@ function configuracionDeFila(
     instruccionesPago: fila?.instruccionesPago ?? null,
     cobrosDesde: fila?.cobrosDesde ?? null,
     sumarValorYako: fila?.sumarValorYako ?? false,
+    valorYakoFamilia: fila?.valorYakoFamilia ?? null,
   };
 }
 
 /** Aplica el cambio individual sobre `config` (sin validar cruce con vencimiento). */
 function aplicarCambioCampo(
-  config: Omit<ConfiguracionCobros, 'valorYako'>,
+  config: ConfiguracionGuardada,
   cambio: CambioConfiguracion,
 ): Extract<ResultadoConfiguracion, { tipo: 'invalido' }> | null {
   switch (cambio.campo) {
@@ -1751,6 +1846,17 @@ function aplicarCambioCampo(
       break;
     case 'valor_yako':
       config.sumarValorYako = cambio.sumar;
+      break;
+    case 'valor_yako_familia':
+      if (
+        cambio.valor !== null &&
+        (!Number.isInteger(cambio.valor) ||
+          cambio.valor <= 0 ||
+          cambio.valor > VALOR_MAXIMO_YAKO_FAMILIA)
+      ) {
+        return { tipo: 'invalido', motivo: 'valor' };
+      }
+      config.valorYakoFamilia = cambio.valor;
       break;
   }
 

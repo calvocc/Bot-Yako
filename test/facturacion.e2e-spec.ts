@@ -99,6 +99,9 @@ describe('Facturación de Yako (e2e)', () => {
     const deFact = sql`(select f.id from facturas f join academias a on a.id = f.academia_id where a.nombre like 'FACT %')`;
     await db.db.execute(sql`delete from pagos_yako where factura_id in ${deFact}`);
     await db.db.execute(sql`delete from facturas where id in ${deFact}`);
+    await db.db.execute(
+      sql`delete from cuentas_cobro where academia_id in (select id from academias where nombre like 'FACT %')`,
+    );
     await db.db.execute(sql`delete from academias where nombre like 'FACT %'`);
   };
 
@@ -418,6 +421,44 @@ describe('Facturación de Yako (e2e)', () => {
       cobrable: true,
     });
     expect((await facturacion.estimado(academia.id, '2027-01-20')).cobrable).toBe(false);
+  });
+
+  it('reparto 60/40: liquida según cuentas_cobro.valor_yako del período y cobra becados por tramos', async () => {
+    const antes = process.env.YAKO_PRECIO_POR_NINO;
+    process.env.YAKO_PRECIO_POR_NINO = '2500';
+    try {
+      const { academia, juan } = await escenario('Reparto real');
+      const juanPersonaId = await personaDe(juan.id);
+
+      // Solo 1 de los 2 niños recibió cobro de $5.000 por Yako (el otro es becado / sin valor_yako).
+      await db.db.execute(sql`
+        insert into cuentas_cobro (
+          academia_id, persona_id, concepto, anio, mes,
+          valor_base, descuento_nino, valor_yako, valor, vence_en
+        )
+        values (
+          ${academia.id}, ${juanPersonaId}, 'mensualidad', 2027, 3,
+          80000, 0, 5000, 85000, '2027-03-10'
+        )
+      `);
+
+      // Aunque sumarValorYako esté apagado al cierre, la factura usa lo realmente cobrado:
+      // 1 niño en reparto (60% de $5.000 = $3.000) + 1 niño sin cobro por tramos ($2.500) = $5.500.
+      expect(await facturacion.estimado(academia.id, '2027-03-20')).toMatchObject({
+        cantidad: 2,
+        total: 5500,
+        modalidad: 'reparto',
+        ninosEnReparto: 1,
+        totalReparto: 3000,
+      });
+
+      expect(await facturacion.cerrarPeriodo(MARZO, '2027-04-01', academia.id)).toBe(1);
+      const [factura] = await facturacion.facturasDe(academia.id);
+      expect(factura).toMatchObject({ cantidadNinos: 2, total: 5500 });
+    } finally {
+      if (antes === undefined) delete process.env.YAKO_PRECIO_POR_NINO;
+      else process.env.YAKO_PRECIO_POR_NINO = antes;
+    }
   });
 
   describe('POST /tareas/diarias', () => {

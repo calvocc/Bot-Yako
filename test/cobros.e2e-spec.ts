@@ -852,32 +852,42 @@ describe('Cobros a familias (e2e)', () => {
       null,
     );
 
+    // Con tarifa base de tabla (5000), al encender «Sumar» sin valor previo guarda el mínimo (8400).
     expect((await cobros.configuracion(academia.id)).valorYako).toBe(5000);
     await cobros.configurar(academia.id, { campo: 'valor_yako', sumar: true }, null);
+    expect((await cobros.configuracion(academia.id)).valorYakoFamilia).toBe(8400);
+
+    // Rechaza valores por debajo del mínimo o por encima del tope máximo ($100.000).
+    expect(
+      await cobros.configurar(academia.id, { campo: 'valor_yako_familia', valor: 3000 }, null),
+    ).toEqual({ tipo: 'invalido', motivo: 'valor_yako_minimo' });
+    expect(
+      await cobros.configurar(academia.id, { campo: 'valor_yako_familia', valor: 500_000 }, null),
+    ).toEqual({ tipo: 'invalido', motivo: 'valor' });
 
     adaptador.limpiar();
     expect(await cobros.generarMensualidades('2027-03-01', academia.id)).toBe(1);
 
     const [juan] = await cuentasDe(academia.id);
-    // 80.000 + 5.000; el 10% de pronto pago solo sobre los 80.000.
+    // 80.000 + 8.400; el 10% de pronto pago solo sobre los 80.000.
     expect(juan).toMatchObject({
       nombre: 'Juan',
       valor_base: 80000,
-      valor_yako: 5000,
-      valor: 85000,
-      valor_pronto_pago: 77000,
+      valor_yako: 8400,
+      valor: 88400,
+      valor_pronto_pago: 80400,
     });
     expect(textosA(papa.chatId).join('\n')).toMatch(
-      /85\.000 \(mensualidad .*80\.000 \+ plataforma Yako .*5\.000\)/,
+      /88\.400 \(mensualidad .*80\.000 \+ plataforma Yako .*8\.400\)/,
     );
 
     const [pendiente] = await cobros.pendientesDe(academia.id, juanId, '2027-03-02');
-    expect(pendiente.valorYako).toBe(5000);
+    expect(pendiente.valorYako).toBe(8400);
     expect(
       await cobros.registrarPago({
         academiaId: academia.id,
         cuentaId: juan.id as string,
-        monto: 77000,
+        monto: 80400,
         medio: 'efectivo',
         fecha: '2027-03-04',
         hoy: '2027-03-04',
@@ -885,6 +895,21 @@ describe('Cobros a familias (e2e)', () => {
     ).toMatchObject({
       estado: { pagada: true, modalidad: 'pronto_pago', descuentoAplicado: 8000 },
     });
+
+    // Subir la tarifa base no bloquea cambiar otro campo (ej. vencimiento) ni apagar «Sumar».
+    const antesPrecio = process.env.YAKO_PRECIO_POR_NINO;
+    process.env.YAKO_PRECIO_POR_NINO = '7000';
+    try {
+      expect(await cobros.configurar(academia.id, { campo: 'vencimiento', dia: 12 }, null)).toEqual(
+        { tipo: 'guardado' },
+      );
+      expect(
+        await cobros.configurar(academia.id, { campo: 'valor_yako', sumar: false }, null),
+      ).toEqual({ tipo: 'guardado' });
+    } finally {
+      if (antesPrecio === undefined) delete process.env.YAKO_PRECIO_POR_NINO;
+      else process.env.YAKO_PRECIO_POR_NINO = antesPrecio;
+    }
 
     // Exenta: Yako no le cobra a la academia, así que no se traslada nada.
     await db.db.execute(
@@ -1038,8 +1063,8 @@ describe('Cobros a familias (e2e)', () => {
     await procesador.procesar(textoDePrueba('/cobros', admin));
     expect(adaptador.ultimo.respuesta.texto).toContain('Valor de Yako: no se suma');
     await procesador.procesar(seleccionDePrueba('cb:yako', admin));
-    expect(adaptador.ultimo.respuesta.texto).toContain(textos.yakoSumado);
-    expect(adaptador.ultimo.respuesta.texto).toMatch(/Valor de Yako: se suma .*5\.000/);
+    expect(adaptador.ultimo.respuesta.texto).toContain(textos.yakoSumado(8400));
+    expect(adaptador.ultimo.respuesta.texto).toMatch(/Valor de Yako: se suma .*8\.400/);
     expect(adaptador.ultimosBotones.map((b) => b.id)).toContain('cb:yako');
 
     await procesador.procesar(seleccionDePrueba('cb:pago', admin));

@@ -30,6 +30,7 @@ import {
 } from 'class-validator';
 import { tipoComunicadoEnum, tipoEventoEnum, tipoReaccionEnum } from '../db/schema';
 import { LIMITES_FORMATO } from '../equipos/equipos.service';
+import { VALOR_MAXIMO_YAKO_FAMILIA } from '../facturacion/tarifas';
 import type { TipoComunicado } from './comunicados-tipos';
 import { PARENTESCOS_FAMILIAR, type ParentescoFamiliar } from './familiares-invitados.service';
 import { MAX_DIAS_INVITADO, MIN_DIAS_INVITADO } from './invitados.service';
@@ -397,6 +398,13 @@ export class ConfigurarCobrosDto {
   @IsOptional()
   @IsBoolean()
   sumarValorYako?: boolean;
+
+  @IsOptional()
+  @ValidateIf((_, value: unknown) => value !== null)
+  @IsInt()
+  @Min(1)
+  @Max(VALOR_MAXIMO_YAKO_FAMILIA)
+  valorYakoFamilia?: number | null;
 }
 
 export class ValorEquipoDto {

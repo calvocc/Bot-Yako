@@ -16,6 +16,25 @@ describe('facturacion', () => {
     expect(textos.estimado(2027, 3, 51, 5000, false)).toContain('No se factura');
   });
 
+  it('el estimado por partes suma lo que dice el total', () => {
+    const tramos = [
+      { cantidad: 100, precio: 2500 },
+      { cantidad: 40, precio: 2000 },
+    ];
+    expect(textos.estimado(2027, 3, 140, 2357, true, 330000, tramos)).toMatch(
+      /140 niños activos \(100 × .*2\.500 \+ 40 × .*2\.000 = .*330\.000\)/,
+    );
+    expect(
+      textos.estimado(2027, 3, 150, 2400, true, 360000, tramos, { ninos: 10, total: 30000 }),
+    ).toMatch(
+      /\(.*30\.000 de 10 con cobro a la familia \+ 100 × .*2\.500 \+ 40 × .*2\.000 = .*360\.000\)/,
+    );
+    // Todos con el mismo cobro a la familia: basta con niños por precio.
+    expect(
+      textos.estimado(2027, 3, 10, 3000, true, 30000, [], { ninos: 10, total: 30000 }),
+    ).toMatch(/10 niños activos × .*3\.000 = .*30\.000/);
+  });
+
   it('el detalle explica la regla de al menos un día', () => {
     const texto = textos.detalle(2027, 3, [{ nombre: 'Juan', diasActivos: 1 }], 5000, 5000);
 
