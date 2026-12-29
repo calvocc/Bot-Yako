@@ -1063,8 +1063,8 @@ describe('Cobros a familias (e2e)', () => {
     await procesador.procesar(textoDePrueba('/cobros', admin));
     expect(adaptador.ultimo.respuesta.texto).toContain('Valor de Yako: no se suma');
     await procesador.procesar(seleccionDePrueba('cb:yako', admin));
-    expect(adaptador.ultimo.respuesta.texto).toContain(textos.yakoSumado);
-    expect(adaptador.ultimo.respuesta.texto).toMatch(/Valor de Yako: se suma .*5\.000/);
+    expect(adaptador.ultimo.respuesta.texto).toContain(textos.yakoSumado(8400));
+    expect(adaptador.ultimo.respuesta.texto).toMatch(/Valor de Yako: se suma .*8\.400/);
     expect(adaptador.ultimosBotones.map((b) => b.id)).toContain('cb:yako');
 
     await procesador.procesar(seleccionDePrueba('cb:pago', admin));

@@ -99,6 +99,9 @@ describe('Facturación de Yako (e2e)', () => {
     const deFact = sql`(select f.id from facturas f join academias a on a.id = f.academia_id where a.nombre like 'FACT %')`;
     await db.db.execute(sql`delete from pagos_yako where factura_id in ${deFact}`);
     await db.db.execute(sql`delete from facturas where id in ${deFact}`);
+    await db.db.execute(
+      sql`delete from cuentas_cobro where academia_id in (select id from academias where nombre like 'FACT %')`,
+    );
     await db.db.execute(sql`delete from academias where nombre like 'FACT %'`);
   };
 

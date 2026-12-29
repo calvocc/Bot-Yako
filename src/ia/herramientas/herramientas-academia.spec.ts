@@ -173,6 +173,7 @@ function datosPrueba(): {
       valorYakoFamilia: null,
       valorYakoMinimoFamilia: 4200,
       porcentajeYako: 60,
+      precioBaseYako: 2500,
       precioEspecialYako: null,
       valorYako: 2500,
     },

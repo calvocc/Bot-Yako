@@ -3540,7 +3540,10 @@ export function documentoOpenApi(): DocumentoOpenApi {
           summary: 'Valores vigentes de Yako para sus páginas públicas (sin sesión)',
           tags: ['Sitio'],
           responses: {
-            '200': { description: 'Precio por niño, días de prueba y día de pago' },
+            '200': {
+              description:
+                'Precio por niño, tramos y reparto con las familias, días de prueba y día de pago',
+            },
           },
         },
       },

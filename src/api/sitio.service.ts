@@ -5,6 +5,7 @@ import { CorreoService } from '../correo/correo.service';
 import { DbService } from '../db/db.service';
 import { solicitudesSitio } from '../db/schema';
 import { leerParametros } from '../facturacion/cuentas.repo';
+import { minimoCobroFamilia, tramosDeTarifa } from '../facturacion/tarifas';
 import { NotificadorService } from '../facturacion/notificador.service';
 import { DIAS_PRUEBA_INVITADA } from '../torneos/invitada/ciclo';
 import type { SolicitudSitioDto } from './sitio.dto';
@@ -38,6 +39,11 @@ export class SitioService {
       diasPrueba: p.diasGracia,
       diaPago: p.diaVencimiento,
       diasPruebaInvitada: DIAS_PRUEBA_INVITADA,
+      tarifa: {
+        tramos: tramosDeTarifa(p.precioPorNino),
+        porcentajeYako: p.porcentajeReparto,
+        minimoFamilia: minimoCobroFamilia(p.precioPorNino, p.porcentajeReparto),
+      },
     };
   }
 

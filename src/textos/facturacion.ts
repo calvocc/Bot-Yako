@@ -78,15 +78,21 @@ export const textos = {
     precio: number,
     cobrable: boolean,
     total?: number,
-    tramos?: readonly { cantidad: number; precio: number }[],
+    tramos: readonly { cantidad: number; precio: number }[] = [],
+    reparto: { ninos: number; total: number } = { ninos: 0, total: 0 },
   ) => {
     if (!cobrable) {
       return `📅 Este mes (${nombreMes(anio, mes)}): ${ninos(cantidad)} activos. No se factura.`;
     }
     const monto = total ?? cantidad * precio;
-    if (tramos && tramos.length > 1) {
-      const partes = tramos.map((t) => `${t.cantidad} × ${pesos(t.precio)}`).join(' + ');
-      return `📅 Este mes (${nombreMes(anio, mes)}): ${ninos(cantidad)} activos (${partes} = ${pesos(monto)}), se factura el 1 del mes que viene.`;
+    const partes = [
+      ...(reparto.ninos > 0
+        ? [`${pesos(reparto.total)} de ${reparto.ninos} con cobro a la familia`]
+        : []),
+      ...tramos.map((t) => `${t.cantidad} × ${pesos(t.precio)}`),
+    ];
+    if (partes.length > 1) {
+      return `📅 Este mes (${nombreMes(anio, mes)}): ${ninos(cantidad)} activos (${partes.join(' + ')} = ${pesos(monto)}), se factura el 1 del mes que viene.`;
     }
     if (monto !== cantidad * precio) {
       return `📅 Este mes (${nombreMes(anio, mes)}): ${ninos(cantidad)} activos · ${pesos(monto)}, se factura el 1 del mes que viene.`;

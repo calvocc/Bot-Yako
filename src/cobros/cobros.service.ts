@@ -72,6 +72,8 @@ export interface ConfiguracionCobros {
   valorYakoMinimoFamilia: number;
   /** Porcentaje del cobro al padre que corresponde a Yako (por defecto 60). */
   porcentajeYako: number;
+  /** Lo mínimo que Yako factura por niño en el reparto, aunque el porcentaje dé menos. */
+  precioBaseYako: number;
   /**
    * Tarifa especial negociada en `cuentas_academia.precio_por_nino` (`null` si usa tarifa estándar).
    * Cuando no es `null`, Yako siempre factura este monto fijo por niño en lugar del porcentaje de reparto.
@@ -83,6 +85,16 @@ export interface ConfiguracionCobros {
    */
   valorYako: number;
 }
+
+/** Lo que está en la tabla, sin lo que se calcula con la tarifa vigente. */
+type ConfiguracionGuardada = Omit<
+  ConfiguracionCobros,
+  | 'valorYako'
+  | 'valorYakoMinimoFamilia'
+  | 'porcentajeYako'
+  | 'precioBaseYako'
+  | 'precioEspecialYako'
+>;
 
 export type CambioConfiguracion =
   | { campo: 'valor'; valor: number }
@@ -325,6 +337,7 @@ export class CobrosService {
       ...base,
       valorYakoMinimoFamilia,
       porcentajeYako,
+      precioBaseYako: precioBase,
       precioEspecialYako,
       valorYako: valorYakoDe(
         {
@@ -1783,10 +1796,7 @@ function descuentoDeFila(tipo: string | null, valor: number | null): DescuentoNi
 
 function configuracionDeFila(
   fila: typeof configuracionCobros.$inferSelect | undefined,
-): Omit<
-  ConfiguracionCobros,
-  'valorYako' | 'valorYakoMinimoFamilia' | 'porcentajeYako' | 'precioEspecialYako'
-> {
+): ConfiguracionGuardada {
   return {
     valorMensualidad: fila?.valorMensualidad ?? null,
     diaVencimiento: fila?.diaVencimiento ?? 10,
@@ -1803,10 +1813,7 @@ function configuracionDeFila(
 
 /** Aplica el cambio individual sobre `config` (sin validar cruce con vencimiento). */
 function aplicarCambioCampo(
-  config: Omit<
-    ConfiguracionCobros,
-    'valorYako' | 'valorYakoMinimoFamilia' | 'porcentajeYako' | 'precioEspecialYako'
-  >,
+  config: ConfiguracionGuardada,
   cambio: CambioConfiguracion,
 ): Extract<ResultadoConfiguracion, { tipo: 'invalido' }> | null {
   switch (cambio.campo) {
