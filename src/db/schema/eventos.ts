@@ -1,5 +1,5 @@
 import { relations, sql } from 'drizzle-orm';
-import { check, index, pgTable, smallint, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { check, index, pgTable, smallint, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { equipoOrigenEventoEnum, origenEventoEnum, tipoEventoEnum } from './enums';
 import { usuarios } from './identidad';
 import { jugadores } from './organizacion';
@@ -96,6 +96,35 @@ export const eventos = pgTable(
     ),
   ],
 );
+
+/**
+ * Cuando dos personas anotan lo mismo y una lo manda después, por falta de señal.
+ *
+ * `unido` y `duda` tienen el evento en `eliminado_en`, así ninguna cuenta lo
+ * suma: el primero ya contó en el otro, y el segundo espera a que alguien diga
+ * si fue el mismo gol. `distinto` es que alguien ya dijo que no, y cuenta.
+ */
+export const eventosRepetidos = pgTable(
+  'eventos_repetidos',
+  {
+    eventoId: uuid('evento_id')
+      .primaryKey()
+      .references(() => eventos.id, { onDelete: 'cascade' }),
+    repetidoDe: uuid('repetido_de')
+      .notNull()
+      .references(() => eventos.id, { onDelete: 'cascade' }),
+    estado: text('estado', { enum: ['unido', 'duda', 'distinto'] }).notNull(),
+    /** Nulo si lo unió Yako. */
+    decididoPor: uuid('decidido_por').references(() => usuarios.id, { onDelete: 'set null' }),
+    decididoEn: timestamp('decidido_en', { withTimezone: true }),
+    creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_eventos_repetidos_de').on(t.repetidoDe),
+    check('eventos_repetidos_estado_check', sql`${t.estado} in ('unido', 'duda', 'distinto')`),
+    check('eventos_repetidos_otro_check', sql`${t.eventoId} <> ${t.repetidoDe}`),
+  ],
+).enableRLS();
 
 export const eventosRelations = relations(eventos, ({ one }) => ({
   partido: one(partidos, { fields: [eventos.partidoId], references: [partidos.id] }),

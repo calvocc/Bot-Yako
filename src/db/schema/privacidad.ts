@@ -1,4 +1,4 @@
-import { boolean, index, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { boolean, index, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { estadoSolicitudPrivacidadEnum, tipoSolicitudPrivacidadEnum } from './enums';
 import { usuarios } from './identidad';
 import { academias, personas } from './organizacion';
@@ -37,3 +37,20 @@ export const solicitudesPrivacidad = pgTable(
     index('idx_solicitudes_privacidad_persona').on(t.personaId),
   ],
 );
+
+/**
+ * Los términos que aceptó la academia, por versión. Desde la `v2` confirma que
+ * tiene la autorización de los jugadores, y quien registra ve sus nombres completos.
+ */
+export const terminosAceptados = pgTable(
+  'terminos_aceptados',
+  {
+    academiaId: uuid('academia_id')
+      .notNull()
+      .references(() => academias.id, { onDelete: 'cascade' }),
+    version: text('version').notNull(),
+    usuarioId: uuid('usuario_id').references(() => usuarios.id, { onDelete: 'set null' }),
+    aceptadoEn: timestamp('aceptado_en', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.academiaId, t.version] })],
+).enableRLS();

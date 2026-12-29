@@ -38,6 +38,63 @@ export function derivarEnCancha(
   return enCancha;
 }
 
+export interface CambioConHora {
+  id: string;
+  sale: string;
+  entra: string;
+  creadoEn: Date;
+}
+
+/** Dos celulares pueden anotar el mismo cambio con unos minutos de diferencia. */
+const MISMO_CAMBIO_MS = 10 * 60_000;
+
+/**
+ * ¿Un cambio que llega tarde cabe entre los que ya había? Choca si quien sale no
+ * estaba, si quien entra ya estaba, o si deja sin sentido uno posterior. `mismo`
+ * es el que ya decía lo mismo a una hora parecida.
+ */
+export function chocaElCambio(
+  titulares: readonly string[],
+  cambios: readonly CambioConHora[],
+  nuevo: CambioConHora,
+): { mismo: string | null } | null {
+  const enCancha = new Set(titulares);
+  const todos = [...cambios, nuevo].sort((a, b) => a.creadoEn.getTime() - b.creadoEn.getTime());
+  let yaPaso = false;
+  for (const c of todos) {
+    const sirve = enCancha.has(c.sale) && !enCancha.has(c.entra);
+    if (c === nuevo) yaPaso = true;
+    // Los que ya estaban mal antes de este no son su culpa.
+    if (!sirve && yaPaso) {
+      const mismo = cambios.find(
+        (x) =>
+          x.sale === nuevo.sale &&
+          x.entra === nuevo.entra &&
+          Math.abs(x.creadoEn.getTime() - nuevo.creadoEn.getTime()) <= MISMO_CAMBIO_MS,
+      );
+      if (mismo || c === nuevo || conEl(titulares, cambios, c)) return { mismo: mismo?.id ?? null };
+    }
+    enCancha.delete(c.sale);
+    enCancha.add(c.entra);
+  }
+
+  return null;
+}
+
+/** Si ese cambio servía antes de que llegara el nuevo. */
+function conEl(
+  titulares: readonly string[],
+  cambios: readonly CambioConHora[],
+  cual: CambioConHora,
+): boolean {
+  const antes = derivarEnCancha(
+    titulares,
+    cambios.slice(0, cambios.indexOf(cual)).map((c) => ({ ...c, minuto: null })),
+  );
+
+  return antes.has(cual.sale) && !antes.has(cual.entra);
+}
+
 /**
  * Minutos jugados por cada jugador, para el bono de cierre de `puntaje.ts`
  * (valla invicta / goles recibidos exige ≥60% de los minutos a un

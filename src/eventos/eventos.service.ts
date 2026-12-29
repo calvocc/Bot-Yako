@@ -1,16 +1,20 @@
-import { Injectable, Optional } from '@nestjs/common';
-import { and, desc, eq, gt, isNull, lt, ne, sql } from 'drizzle-orm';
+import { ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { and, desc, eq, gt, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { CacheRapidaService } from '../core/cache/cache-rapida.service';
 import { claveEnCancha, claveEstadoPartido } from '../core/cache/claves-cache';
 import { DbService, type EjecutorDb } from '../db/db.service';
-import { eventos, jugadores, partidos, usuarios } from '../db/schema';
+import { eventos, eventosRepetidos, jugadores, partidos, usuarios } from '../db/schema';
 import type { Posicion } from '../jugadores/posicion';
 import { calcularMinuto, contextoEn, type TiempoJugado } from '../partidos/minuto';
 import { mapearPartido, type Partido } from '../partidos/partido.mapper';
 import { TiemposService } from '../partidos/tiempos.service';
 import { puedeSerDuplicado, VENTANA_DEDUP_MS, type EventoComparable } from './dedup';
-import { mueveElMarcador, type EquipoOrigen, type TipoEvento } from './evento.tipos';
+import { esGol, mueveElMarcador, type EquipoOrigen, type TipoEvento } from './evento.tipos';
+import { type Anotado, buscarRepetido, confirmadoTras } from './repetidos';
+
+/** Lo que se tocó justo al terminar el partido, antes de saber que otro lo cerró. */
+const MARGEN_CIERRE_MS = 15 * 60_000;
 
 export interface SolicitudEvento {
   /** UUID pre-generado en la app (opcional, usado por el guardado optimista). */
@@ -89,6 +93,41 @@ export type ResultadoRegistro =
   | { tipo: 'posible_duplicado'; reciente: EventoCargado }
   | { tipo: 'partido_cerrado'; partido: Partido }
   | { tipo: 'no_existe' };
+
+/** Un evento que llega del celular, quizá mucho después de tocarlo. */
+export interface EventoDelCelular {
+  id: string;
+  partidoId: string;
+  tipo: TipoEvento;
+  equipoOrigen: EquipoOrigen;
+  jugadorId: string | null;
+  jugadorEntraId: string | null;
+  reportadoPor: string;
+  /** Cuándo lo tocó. */
+  en: Date;
+  /** No tenía señal: puede repetir lo que otra persona anotó sin que lo viera. */
+  tardio: boolean;
+  vistos?: readonly string[];
+  /**
+   * Con el partido bloqueado y sin repetido a la vista. Si devuelve un id, es el
+   * mismo que ese; si lanza, no se guarda nada.
+   */
+  revisar: (tx: EjecutorDb, partido: Partido, en: Date) => Promise<string | null>;
+}
+
+export interface ResultadoCelular {
+  como: 'listo' | 'unido' | 'duda';
+  /** Solo si se guardó ahora. */
+  evento: EventoCargado | null;
+  /** Ya estaba cerrado y quedó distinto: hay que volver a contar. */
+  cambioCerrado: boolean;
+}
+
+export interface EventoRepetido {
+  estado: 'unido' | 'duda' | 'distinto';
+  repetidoDe: string;
+  evento: EventoCargado;
+}
 
 export type ResultadoBorrado =
   | { tipo: 'borrado'; evento: EventoCargado; marcador: Marcador }
@@ -333,6 +372,7 @@ export class EventosService {
 
       // Alguien más lo deshizo entre la lectura y la escritura.
       if (borradas.length === 0) return { tipo: 'sin_eventos' as const };
+      await this.soltarRepetidos(tx, partidoId, ultimo.id);
 
       const [actualizado] = await tx
         .select({
@@ -377,6 +417,7 @@ export class EventosService {
       if (partido.estado === 'cerrado') return { tipo: 'partido_cerrado' as const };
 
       const detalle = await this.detalleDe(tx, eventoId);
+      await this.soltarRepetidos(tx, partidoId, eventoId);
 
       const borradas = await tx
         .update(eventos)
@@ -474,6 +515,261 @@ export class EventosService {
         marcador: { propio: partido.marcadorPropio, rival: partido.marcadorRival },
       };
     });
+  }
+
+  /**
+   * Guarda lo que se tocó en un celular, con la hora en que se tocó, aunque
+   * llegue horas después y aunque otra persona ya haya cerrado el partido. Lo que
+   * otra persona también anotó no cuenta dos veces.
+   */
+  async anotarDelCelular(s: EventoDelCelular): Promise<ResultadoCelular> {
+    const resultado = await this.db.db.transaction(async (tx): Promise<ResultadoCelular> => {
+      const partido = await this.leerPartido(tx, s.partidoId);
+      if (!partido) throw new NotFoundException('Partido no encontrado');
+      const [previo] = await tx
+        .select({ partidoId: eventos.partidoId, estado: eventosRepetidos.estado })
+        .from(eventos)
+        .leftJoin(eventosRepetidos, eq(eventosRepetidos.eventoId, eventos.id))
+        .where(eq(eventos.id, s.id));
+      if (previo) {
+        if (previo.partidoId !== s.partidoId) throw new ConflictException('Ese evento ya existe');
+        const como = previo.estado === 'unido' || previo.estado === 'duda' ? previo.estado : null;
+
+        return { como: como ?? 'listo', evento: null, cambioCerrado: false };
+      }
+      if (
+        partido.estado === 'cerrado' &&
+        s.en.getTime() > (partido.cerradoEn?.getTime() ?? 0) + MARGEN_CIERRE_MS
+      ) {
+        throw new ConflictException('El partido ya se cerró');
+      }
+      if (!partido.modoCarga) throw new ConflictException('El partido no ha empezado');
+      const sinReloj = partido.modoCarga === 'post_partido';
+      const tiempos = sinReloj ? [] : await this.tiempos.tiemposDe(partido.id, tx);
+      const en = new Date(Math.max(s.en.getTime(), tiempos[0]?.iniciadoEn.getTime() ?? 0));
+      const nuevo: Anotado = { ...s, creadoEn: en };
+      const otros = await tx
+        .select({
+          id: eventos.id,
+          tipo: eventos.tipo,
+          equipoOrigen: eventos.equipoOrigen,
+          jugadorId: eventos.jugadorId,
+          jugadorEntraId: eventos.jugadorEntraId,
+          creadoEn: eventos.creadoEn,
+        })
+        .from(eventos)
+        .where(
+          and(
+            eq(eventos.partidoId, partido.id),
+            ne(eventos.reportadoPor, s.reportadoPor),
+            isNull(eventos.eliminadoEn),
+            sql`not exists (select 1 from eventos_repetidos r join eventos c on c.id = r.evento_id
+              where r.repetido_de = ${eventos.id} and c.reportado_por = ${s.reportadoPor})`,
+          ),
+        );
+      let repetido = buscarRepetido(nuevo, otros, {
+        sinReloj,
+        conDudas: s.tardio,
+        vistos: s.vistos,
+      });
+      if (!repetido) {
+        const mismo = await s.revisar(tx, partido, en);
+        if (mismo) repetido = { id: mismo, como: 'unido' };
+      }
+
+      const contexto = sinReloj
+        ? null
+        : (contextoEn(tiempos, partido, en) ?? (await this.tiempos.contextoDeCarga(partido, tx)));
+      await tx.insert(eventos).values({
+        id: s.id,
+        partidoId: partido.id,
+        tipo: s.tipo,
+        equipoOrigen: s.equipoOrigen,
+        jugadorId: s.jugadorId,
+        jugadorEntraId: s.jugadorEntraId,
+        tiempo: contexto?.tiempo ?? null,
+        minutoCalculado: contexto?.minuto.minuto ?? null,
+        origen: partido.modoCarga,
+        reportadoPor: s.reportadoPor,
+        // Sin reloj manda la hora de la transacción: `quitarSiSobra` la compara.
+        ...(sinReloj ? {} : { creadoEn: en }),
+        ...(repetido ? { eliminadoEn: new Date(), eliminadoPor: s.reportadoPor } : {}),
+      });
+      if (repetido) {
+        await tx
+          .insert(eventosRepetidos)
+          .values({ eventoId: s.id, repetidoDe: repetido.id, estado: repetido.como });
+        if (repetido.como === 'unido') await this.completarAutor(tx, repetido.id, s.id);
+      } else if (partido.estado === 'cerrado') {
+        await this.ajustarConfirmado(tx, partido);
+      }
+
+      return {
+        como: repetido?.como ?? 'listo',
+        evento: repetido ? null : await this.detalleDe(tx, s.id),
+        cambioCerrado: partido.estado === 'cerrado' && !repetido,
+      };
+    });
+    if (resultado.evento) await this.invalidarTrasMutacion(s.partidoId, s.tipo);
+
+    return resultado;
+  }
+
+  /** «Fue el mismo» o «Fueron dos», y también separar lo que Yako unió. */
+  async decidirRepetido(
+    partidoId: string,
+    eventoId: string,
+    usuarioId: string,
+    esElMismo: boolean,
+  ): Promise<{ cambioCerrado: boolean }> {
+    const resultado = await this.db.db.transaction(async (tx) => {
+      const partido = await this.leerPartido(tx, partidoId);
+      const [fila] = await tx
+        .select({
+          de: eventosRepetidos.repetidoDe,
+          tipo: eventos.tipo,
+          estado: eventosRepetidos.estado,
+        })
+        .from(eventosRepetidos)
+        .innerJoin(eventos, eq(eventos.id, eventosRepetidos.eventoId))
+        .where(and(eq(eventosRepetidos.eventoId, eventoId), eq(eventos.partidoId, partidoId)));
+      if (!partido || !fila) throw new NotFoundException('Ese evento ya no está');
+      // Separar un cambio dejaría a alguien entrando dos veces.
+      if (fila.tipo === 'cambio') throw new ConflictException('Un cambio no se puede separar');
+      const estado = esElMismo ? ('unido' as const) : ('distinto' as const);
+      if (fila.estado === estado) return { cambioCerrado: false, tipo: null };
+      const [otro] = await tx
+        .select({ eliminadoEn: eventos.eliminadoEn })
+        .from(eventos)
+        .where(eq(eventos.id, fila.de));
+      if (esElMismo && otro.eliminadoEn) {
+        throw new ConflictException('El otro ya lo borraron. Déjalo como otro gol.');
+      }
+      await tx
+        .update(eventosRepetidos)
+        .set({ estado, decididoPor: usuarioId, decididoEn: new Date() })
+        .where(eq(eventosRepetidos.eventoId, eventoId));
+      await tx
+        .update(eventos)
+        .set(
+          esElMismo
+            ? { eliminadoEn: new Date(), eliminadoPor: usuarioId }
+            : { eliminadoEn: null, eliminadoPor: null },
+        )
+        .where(
+          and(
+            eq(eventos.id, eventoId),
+            esElMismo ? isNull(eventos.eliminadoEn) : sql`${eventos.eliminadoEn} is not null`,
+          ),
+        );
+      if (esElMismo) await this.completarAutor(tx, fila.de, eventoId);
+      const cerrado = partido.estado === 'cerrado';
+      if (cerrado) await this.ajustarConfirmado(tx, partido);
+
+      // De «duda» a «el mismo» no cambia nada de lo que ya se había contado.
+      return {
+        cambioCerrado: cerrado && !(esElMismo && fila.estado === 'duda'),
+        tipo: fila.tipo,
+      };
+    });
+    if (resultado.tipo) await this.invalidarTrasMutacion(partidoId, resultado.tipo);
+
+    return { cambioCerrado: resultado.cambioCerrado };
+  }
+
+  /** Lo que dos personas anotaron, con lo que quedó por fuera de la cuenta. */
+  async repetidosDe(partidoId: string): Promise<EventoRepetido[]> {
+    const filas = await this.db.db
+      .select({
+        id: eventosRepetidos.eventoId,
+        repetidoDe: eventosRepetidos.repetidoDe,
+        estado: eventosRepetidos.estado,
+      })
+      .from(eventosRepetidos)
+      .innerJoin(eventos, eq(eventos.id, eventosRepetidos.eventoId))
+      .where(eq(eventos.partidoId, partidoId));
+    if (filas.length === 0) return [];
+    const cargados = await this.consulta(this.db.db)
+      .where(
+        inArray(
+          eventos.id,
+          filas.map((f) => f.id),
+        ),
+      )
+      .orderBy(eventos.creadoEn);
+    const porId = new Map(filas.map((f) => [f.id, f]));
+
+    return cargados.flatMap((evento) => {
+      const fila = porId.get(evento.id);
+
+      return fila ? [{ estado: fila.estado, repetidoDe: fila.repetidoDe, evento }] : [];
+    });
+  }
+
+  /**
+   * Antes de borrar uno: deja de ser repetido de otro, y los que esperaban a
+   * saber si eran el mismo ya no tienen con qué confundirse y cuentan.
+   */
+  private async soltarRepetidos(
+    tx: EjecutorDb,
+    partidoId: string,
+    eventoId: string,
+  ): Promise<void> {
+    const [suyo] = await tx
+      .select({ id: eventos.id })
+      .from(eventos)
+      .where(and(eq(eventos.id, eventoId), eq(eventos.partidoId, partidoId)));
+    if (!suyo) return;
+    await tx.delete(eventosRepetidos).where(eq(eventosRepetidos.eventoId, eventoId));
+    const sueltos = await tx
+      .delete(eventosRepetidos)
+      .where(and(eq(eventosRepetidos.repetidoDe, eventoId), eq(eventosRepetidos.estado, 'duda')))
+      .returning({ id: eventosRepetidos.eventoId });
+    if (sueltos.length === 0) return;
+    await tx
+      .update(eventos)
+      .set({ eliminadoEn: null, eliminadoPor: null })
+      .where(
+        inArray(
+          eventos.id,
+          sueltos.map((s) => s.id),
+        ),
+      );
+  }
+
+  /** Si el que contó no decía de quién fue el gol y el otro sí, se le pone. */
+  private async completarAutor(tx: EjecutorDb, id: string, otroId: string): Promise<void> {
+    const otro = await this.detalleDe(tx, otroId);
+    if (!otro?.jugadorId || !esGol(otro.tipo)) return;
+    await tx
+      .update(eventos)
+      .set({ jugadorId: otro.jugadorId })
+      .where(
+        and(
+          eq(eventos.id, id),
+          eq(eventos.equipoOrigen, 'propio'),
+          ne(eventos.tipo, 'autogol'),
+          isNull(eventos.jugadorId),
+        ),
+      );
+  }
+
+  private async ajustarConfirmado(tx: EjecutorDb, antes: Partido): Promise<void> {
+    const despues = await this.leerPartido(tx, antes.id);
+    if (!despues) return;
+    const derivado = (p: Partido) => ({ propio: p.marcadorPropio, rival: p.marcadorRival });
+    const { propio, rival } = confirmadoTras(
+      {
+        propio: antes.marcadorPropioConfirmado ?? antes.marcadorPropio,
+        rival: antes.marcadorRivalConfirmado ?? antes.marcadorRival,
+      },
+      derivado(antes),
+      derivado(despues),
+    );
+    await tx
+      .update(partidos)
+      .set({ marcadorPropioConfirmado: propio, marcadorRivalConfirmado: rival })
+      .where(eq(partidos.id, antes.id));
   }
 
   /** Eventos vigentes del partido, en orden cronológico. Es la base del resumen. */

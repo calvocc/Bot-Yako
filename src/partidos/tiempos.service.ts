@@ -1,4 +1,4 @@
-import { Injectable, Optional } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { CacheRapidaService } from '../core/cache/cache-rapida.service';
 import { claveEnCancha, claveEstadoPartido } from '../core/cache/claves-cache';
@@ -92,6 +92,8 @@ export class TiemposService {
     partidoId: string,
     usuarioId: string,
     titularesIds: readonly string[] = [],
+    /** Cuándo se tocó, si el celular estaba sin señal. */
+    ahora: Date = new Date(),
   ): Promise<ResultadoInicio> {
     const resultado = await this.db.db.transaction(async (tx) => {
       const partido = await this.bloquear(tx, partidoId);
@@ -108,8 +110,6 @@ export class TiemposService {
       if (!(await this.alineacion.hayTitulares(partidoId, tx))) {
         return { tipo: 'sin_titulares' as const, partido };
       }
-
-      const ahora = new Date();
 
       await tx.insert(partidoTiempos).values({
         partidoId,
@@ -301,6 +301,115 @@ export class TiemposService {
   }
 
   /**
+   * El fin de un tiempo que se tocó sin señal, a la hora en que se tocó. Si ya lo
+   * había terminado alguien, vale el suyo; si lo cerró Yako por olvidado, vale este.
+   */
+  async terminarEn(
+    partidoId: string,
+    usuarioId: string,
+    numero: number,
+    en: Date,
+  ): Promise<{ cambioCerrado: boolean }> {
+    return this.conTiempos(partidoId, async (tx, partido, tiempos) => {
+      const suyo = tiempos.find((t) => t.numero === numero);
+      const siguiente = tiempos.find((t) => t.numero === numero + 1);
+      if (!suyo || (suyo.finalizadoEn && suyo.finalizadoPor)) return false;
+      const fin = Math.max(
+        suyo.iniciadoEn.getTime(),
+        Math.min(en.getTime(), siguiente?.iniciadoEn.getTime() ?? Infinity),
+      );
+      await tx
+        .update(partidoTiempos)
+        .set({ finalizadoEn: new Date(fin), finalizadoPor: usuarioId })
+        .where(and(eq(partidoTiempos.partidoId, partidoId), eq(partidoTiempos.numero, numero)));
+      if (partido.tiempoActual === numero) {
+        await tx
+          .update(partidos)
+          .set({ tiempoEstado: 'finalizado' })
+          .where(eq(partidos.id, partidoId));
+      }
+
+      return true;
+    });
+  }
+
+  /** El inicio de un tiempo que se tocó sin señal. Si ya había empezado, vale ese. */
+  async empezarEn(
+    partidoId: string,
+    usuarioId: string,
+    numero: number,
+    en: Date,
+  ): Promise<{ cambioCerrado: boolean }> {
+    return this.conTiempos(partidoId, async (tx, partido, tiempos) => {
+      if (tiempos.some((t) => t.numero === numero)) return false;
+      const anterior = tiempos.find((t) => t.numero === numero - 1);
+      if (!anterior || numero > partido.cantidadTiempos) {
+        throw new ConflictException('Ese tiempo no se puede iniciar');
+      }
+      const inicio = new Date(Math.max(en.getTime(), anterior.iniciadoEn.getTime()));
+      // El anterior terminó antes, aunque quien lo cerró lo haya tocado después.
+      if (!anterior.finalizadoEn || anterior.finalizadoEn > inicio) {
+        await tx
+          .update(partidoTiempos)
+          .set({ finalizadoEn: inicio, finalizadoPor: anterior.finalizadoPor ?? usuarioId })
+          .where(
+            and(eq(partidoTiempos.partidoId, partidoId), eq(partidoTiempos.numero, numero - 1)),
+          );
+      }
+      await tx
+        .insert(partidoTiempos)
+        .values({ partidoId, numero, iniciadoEn: inicio, iniciadoPor: usuarioId });
+      await tx
+        .update(partidos)
+        .set({
+          tiempoActual: numero,
+          tiempoIniciadoEn: inicio,
+          ...(partido.estado === 'cerrado' ? {} : { tiempoEstado: 'en_curso' as const }),
+        })
+        .where(eq(partidos.id, partidoId));
+
+      return true;
+    });
+  }
+
+  /** De un partido ya cerrado no queda ningún tiempo corriendo: va hasta lo último que pasó. */
+  async cerrarSueltos(partidoId: string): Promise<void> {
+    await this.db.db.execute(sql`
+      update partido_tiempos t set finalizado_en = greatest(t.iniciado_en,
+        (select max(e.creado_en) from eventos e where e.partido_id = t.partido_id
+          and e.tiempo = t.numero and e.eliminado_en is null))
+      from partidos p
+      where p.id = t.partido_id and p.id = ${partidoId} and p.estado = 'cerrado'
+        and t.finalizado_en is null`);
+  }
+
+  private async conTiempos(
+    partidoId: string,
+    fn: (
+      tx: EjecutorDb,
+      partido: Partido,
+      tiempos: (typeof partidoTiempos.$inferSelect)[],
+    ) => Promise<boolean>,
+  ): Promise<{ cambioCerrado: boolean }> {
+    const resultado = await this.db.db.transaction(async (tx) => {
+      const partido = await this.bloquear(tx, partidoId);
+      if (!partido) throw new NotFoundException('Partido no encontrado');
+      if (partido.modoCarga !== 'en_vivo') return { cambio: false, cambioCerrado: false };
+      const tiempos = await tx
+        .select()
+        .from(partidoTiempos)
+        .where(eq(partidoTiempos.partidoId, partidoId))
+        .orderBy(asc(partidoTiempos.numero));
+      const cambio = await fn(tx, partido, tiempos);
+
+      return { cambio, cambioCerrado: cambio && partido.estado === 'cerrado' };
+    });
+    if (resultado.cambio) await this.cache?.invalidar(claveEstadoPartido(partidoId));
+
+    return { cambioCerrado: resultado.cambioCerrado };
+  }
+
+  /**
    * Termina el tiempo que nadie terminó. Queda con lo que duraba en el papel, o
    * hasta lo último que se registró: contar las horas de más inflaría los minutos
    * de todos los niños.
@@ -328,10 +437,18 @@ export class TiemposService {
   }
 
   /** Cierra el tiempo abierto, si lo hay. Lo usa el cierre del partido. */
-  async cerrarTiempoAbierto(tx: EjecutorDb, partidoId: string, usuarioId: string): Promise<void> {
+  async cerrarTiempoAbierto(
+    tx: EjecutorDb,
+    partidoId: string,
+    usuarioId: string,
+    en: Date = new Date(),
+  ): Promise<void> {
     await tx
       .update(partidoTiempos)
-      .set({ finalizadoEn: new Date(), finalizadoPor: usuarioId })
+      .set({
+        finalizadoEn: sql`greatest(${partidoTiempos.iniciadoEn}, ${en.toISOString()}::timestamptz)`,
+        finalizadoPor: usuarioId,
+      })
       .where(and(eq(partidoTiempos.partidoId, partidoId), isNull(partidoTiempos.finalizadoEn)));
   }
 

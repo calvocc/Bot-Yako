@@ -20,6 +20,8 @@ import {
   usuarios,
 } from '../db/schema';
 import { AuthService } from '../auth/auth.service';
+import { PrivacidadService } from '../privacidad/privacidad.service';
+import { VERSION_TERMINOS_USO } from '../privacidad/reglas-privacidad';
 import { AliadosService } from '../torneos/aliados.service';
 import { AccesoService } from './acceso.service';
 import { AutenticadoGuard, Sesion } from './autenticado.guard';
@@ -37,6 +39,7 @@ export class YoController {
     private readonly sesiones: SesionesService,
     private readonly config: TypedConfigService,
     private readonly aliados: AliadosService,
+    private readonly privacidad: PrivacidadService,
   ) {}
 
   @Get('yo')
@@ -74,7 +77,7 @@ export class YoController {
     }
 
     // Todo a la vez: el panel pide esto en cada pantalla.
-    const [[usuario], { academias, cuentas }, carasDisponibles, organizadoresLista] =
+    const [[usuario], { academias, cuentas, aceptaron }, carasDisponibles, organizadoresLista] =
       await Promise.all([
         this.db.db
           .select({ id: usuarios.id, nombre: usuarios.nombre })
@@ -84,7 +87,7 @@ export class YoController {
         // Una sesión de familia no lista las academias ni organizadores de staff.
         sesion.cara === 'academia'
           ? this.academiasConCuenta(sesion.usuarioId)
-          : { academias: [], cuentas: [] },
+          : { academias: [], cuentas: [], aceptaron: new Set<string>() },
         this.auth.carasDisponiblesDe(sesion.usuarioId),
         sesion.cara === 'academia' ? this.aliados.listarOrganizadoresDe(sesion.usuarioId) : [],
       ]);
@@ -107,6 +110,9 @@ export class YoController {
           todosLosEquipos,
           cargo,
           estadoCuenta: estadoPorAcademia.get(academiaId) ?? null,
+          // Los acepta quien dirige; a los demás no se les pregunta.
+          terminosPorAceptar:
+            rol === 'admin' && !aceptaron.has(academiaId) ? VERSION_TERMINOS_USO : null,
         }),
       ),
       organizadores: organizadoresLista,
@@ -116,14 +122,17 @@ export class YoController {
   private async academiasConCuenta(usuarioId: string) {
     const academias = await this.acceso.academiasDe(usuarioId);
     const ids = academias.map((a) => a.academiaId);
-    const cuentas = ids.length
-      ? await this.db.db
-          .select({ academiaId: cuentasAcademia.academiaId, estado: cuentasAcademia.estado })
-          .from(cuentasAcademia)
-          .where(inArray(cuentasAcademia.academiaId, ids))
-      : [];
+    const [cuentas, aceptaron] = await Promise.all([
+      ids.length
+        ? this.db.db
+            .select({ academiaId: cuentasAcademia.academiaId, estado: cuentasAcademia.estado })
+            .from(cuentasAcademia)
+            .where(inArray(cuentasAcademia.academiaId, ids))
+        : [],
+      this.privacidad.conTerminos(ids),
+    ]);
 
-    return { academias, cuentas };
+    return { academias, cuentas, aceptaron };
   }
 
   @Post('auth/salir')

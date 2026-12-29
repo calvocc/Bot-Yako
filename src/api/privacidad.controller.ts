@@ -3,6 +3,8 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -12,7 +14,11 @@ import {
 import { PrivacidadService } from '../privacidad/privacidad.service';
 import { AccesoService } from './acceso.service';
 import { AutenticadoGuard, Sesion } from './autenticado.guard';
-import { CrearSolicitudPrivacidadDto, ResolverSolicitudPrivacidadDto } from './privacidad.dto';
+import {
+  AceptarTerminosDto,
+  CrearSolicitudPrivacidadDto,
+  ResolverSolicitudPrivacidadDto,
+} from './privacidad.dto';
 import type { SesionActiva } from './sesiones.service';
 
 const uuid = new ParseUUIDPipe();
@@ -66,6 +72,19 @@ export class PrivacidadController {
       motivo: cuerpo.motivo,
     });
     return { solicitud };
+  }
+
+  /** Los acepta quien dirige la academia; también si está en solo lectura. */
+  @Post('academias/:academiaId/terminos')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async aceptarTerminos(
+    @Sesion() sesion: SesionActiva,
+    @Param('academiaId', uuid) academiaId: string,
+    @Body() { version }: AceptarTerminosDto,
+  ): Promise<void> {
+    const usuarioId = staff(sesion);
+    await this.acceso.exigirAcademia(usuarioId, academiaId, 'admin');
+    await this.privacidad.aceptarTerminos(academiaId, usuarioId, version);
   }
 
   @Get('academias/:academiaId/privacidad/solicitudes')

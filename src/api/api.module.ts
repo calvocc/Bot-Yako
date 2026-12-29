@@ -106,6 +106,7 @@ import {
 } from './partido-vivo.controller';
 import { ListaController } from './lista.controller';
 import { ListaService } from './lista.service';
+import { SincronizarVivoService } from './sincronizar-vivo.service';
 import { PartidoVivoService } from './partido-vivo.service';
 import { PersonalController } from './personal.controller';
 import { PersonalPublicoController } from './personal-publico.controller';
@@ -222,6 +223,7 @@ import { YoController } from './yo.controller';
     SitioService,
     PartidoVivoService,
     ListaService,
+    SincronizarVivoService,
   ],
   exports: [
     SesionesService,

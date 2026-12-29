@@ -14,7 +14,12 @@ import { equipos, eventos, jugadores, partidos } from '../db/schema';
 import { EquiposService } from '../equipos/equipos.service';
 import { ColaEventosEnVivoService } from '../eventos/cola-eventos-vivo.service';
 import { type EquipoOrigen, EVENTOS, type TipoEvento } from '../eventos/evento.tipos';
-import { type EventoCargado, EventosService } from '../eventos/eventos.service';
+import {
+  type EventoCargado,
+  type EventoRepetido,
+  EventosService,
+} from '../eventos/eventos.service';
+import { confirmadoTras, ladoQueSuma } from '../eventos/repetidos';
 import { iniciales, nombreCortoEnEquipo } from '../insignias/nombres';
 import { type Jugador, JugadoresService } from '../jugadores/jugadores.service';
 import { AlineacionService } from '../partidos/alineacion.service';
@@ -30,11 +35,17 @@ import type { Partido } from '../partidos/partido.mapper';
 import { PartidosService } from '../partidos/partidos.service';
 import { competenciaParecida, palabrasDe, RegistroInterprete } from '../partidos/pedido-partido';
 import { seOlvidoTerminar, TiemposService } from '../partidos/tiempos.service';
+import { PrivacidadService } from '../privacidad/privacidad.service';
 import { AutorizacionesService } from '../retencion/autorizaciones.service';
 import { AccesoService } from './acceso.service';
 import { AvisosStaffService } from './avisos-staff.service';
 import { AvisosService } from './avisos.service';
 import type { SesionActiva } from './sesiones.service';
+import {
+  type PasoVivo,
+  type ResultadoPaso,
+  SincronizarVivoService,
+} from './sincronizar-vivo.service';
 
 /** Lo más atrás que se acepta un evento guardado sin señal. */
 const MAX_ATRASO_MS = 30 * 60_000;
@@ -83,6 +94,29 @@ export interface EstadoPartidoPanel {
   registraron: { nombre: string; soyYo: boolean; eventos: number }[];
   cierre: { nombre: string; soyYo: boolean; en: string } | null;
   puede: { reabrir: boolean; escoger: boolean };
+  /** Goles que pudieron ser el mismo. No cuentan hasta que alguien responda. */
+  dudas: DudaVivo[];
+  /** Lo que anotaron dos personas y contó una sola vez. */
+  unidos: UnidoVivo[];
+}
+
+export interface DudaVivo {
+  /** El que falta por contar: con este se responde. */
+  id: string;
+  evento: EventoVivo;
+  otro: EventoVivo;
+  siFueElMismo: { propio: number; rival: number };
+  siFueronDos: { propio: number; rival: number };
+}
+
+export interface UnidoVivo {
+  id: string;
+  /** El que contó. */
+  evento: EventoVivo;
+  /** El otro, que no cuenta. */
+  repetido: EventoVivo;
+  /** Un cambio no: alguien entraría dos veces. */
+  separable: boolean;
 }
 
 export interface NuevoEventoVivo {
@@ -129,6 +163,8 @@ export class PartidoVivoService {
     private readonly autorizaciones: AutorizacionesService,
     private readonly avisos: AvisosService,
     private readonly avisosStaff: AvisosStaffService,
+    private readonly privacidad: PrivacidadService,
+    private readonly sincronizador: SincronizarVivoService,
   ) {}
 
   // --- Quién entra ------------------------------------------------------
@@ -141,12 +177,14 @@ export class PartidoVivoService {
     sesion: SesionActiva,
     partidoId: string,
     escritura = false,
+    /** La hora de lo que se va a guardar: puede ser de hace rato. */
+    en: Date = new Date(),
   ): Promise<Registrador> {
     let partido = await this.partidos.obtener(partidoId);
     if (!partido) throw new NotFoundException('Partido no encontrado');
     const suyo = await this.registradorDe(sesion, partido, escritura);
-    if (escritura && seOlvidoTerminar(partido)) {
-      await this.tiempos.terminarOlvidado(partidoId);
+    if (escritura && seOlvidoTerminar(partido, en)) {
+      await this.tiempos.terminarOlvidado(partidoId, en);
       partido = (await this.partidos.obtener(partidoId)) ?? partido;
     }
 
@@ -592,6 +630,61 @@ export class PartidoVivoService {
     };
   }
 
+  /**
+   * Lo que se guardó en el celular sin señal, en orden y con hace cuánto se tocó.
+   * También es como llega todo lo que se registra en vivo.
+   */
+  async sincronizar(
+    sesion: SesionActiva,
+    partidoId: string,
+    pasos: readonly PasoVivo[],
+    ahora: Date = new Date(),
+  ): Promise<{ resultados: ResultadoPaso[]; estado: EstadoPartidoPanel }> {
+    await this.cola.drenar(partidoId);
+    const primero = new Date(ahora.getTime() - (pasos[0]?.haceMs ?? 0));
+    const { partido } = await this.exigirRegistrador(sesion, partidoId, true, primero);
+    const resultados = await this.sincronizador.aplicar(
+      partidoId,
+      sesion.usuarioId,
+      pasos,
+      {
+        delEquipo: async (ids) => {
+          const suyos = new Set((await this.jugadores.listar(partido.equipoId)).map((j) => j.id));
+
+          return ids.filter((id) => suyos.has(id));
+        },
+        exigirQueSeaElDia: (p) => this.exigirQueSeaElDia(p),
+        jugadores: (p, evento, enVivo) => this.jugadoresDelEvento(p, evento, enVivo),
+      },
+      ahora,
+    );
+    await this.cache.invalidarPartido(partidoId);
+
+    return { resultados, estado: await this.estado(sesion, partidoId) };
+  }
+
+  /** «¿Fue el mismo gol?», y separar lo que Yako unió. También con el partido cerrado. */
+  async decidirRepetido(
+    sesion: SesionActiva,
+    partidoId: string,
+    eventoId: string,
+    esElMismo: boolean,
+  ): Promise<EstadoPartidoPanel> {
+    await this.cola.drenar(partidoId);
+    await this.exigirRegistrador(sesion, partidoId, true);
+    const { cambioCerrado } = await this.eventos.decidirRepetido(
+      partidoId,
+      eventoId,
+      sesion.usuarioId,
+      esElMismo,
+    );
+    if (cambioCerrado) await this.partidos.recontarCerrado(partidoId);
+    this.cola.limpiarRecientesDePartido(partidoId);
+    await this.cache.invalidarPartido(partidoId);
+
+    return this.estado(sesion, partidoId);
+  }
+
   /** Cuándo pasó: ni antes del pitazo inicial ni hace más de media hora. */
   private async momento(partidoId: string, haceSegundos = 0, ahora: Date): Promise<Date> {
     const [primero] = await this.tiempos.tiemposDe(partidoId);
@@ -723,7 +816,7 @@ export class PartidoVivoService {
     const { partido } = await this.exigirRegistrador(sesion, partidoId, true);
     if (partido.estado !== 'cerrado') {
       if (!partido.modoCarga) throw new ConflictException('El partido no ha empezado');
-      await this.partidos.cerrar(partidoId, sesion.usuarioId, marcador, (hoy) => {
+      await this.partidos.cerrar(partidoId, sesion.usuarioId, (hoy) => {
         // Otra persona anotó un gol mientras lo revisaba: que lo vea antes de cerrar.
         if (
           (vistoPropio ?? hoy.marcadorPropio) !== hoy.marcadorPropio ||
@@ -731,6 +824,8 @@ export class PartidoVivoService {
         ) {
           throw new ConflictException('El marcador acaba de cambiar. Míralo otra vez y cierra.');
         }
+
+        return marcador;
       });
     }
 
@@ -815,28 +910,37 @@ export class PartidoVivoService {
     sesion: SesionActiva,
     { partido, academiaId }: Registrador,
   ): Promise<EstadoPartidoPanel> {
-    const [equipo, plantilla, enCancha, participantes, tiempos, cargados, cerro, reabre] =
-      await Promise.all([
-        this.equipos.obtener(partido.equipoId),
-        this.jugadores.listar(partido.equipoId),
-        this.alineacion.enCanchaDe(partido.id),
-        this.alineacion.participantesDe(partido.id),
-        this.tiempos.tiemposDe(partido.id),
-        this.eventos.delPartido(partido.id),
-        this.partidos.nombreDe(partido.cerradoPor),
-        this.puedeReabrir(sesion, { partido, academiaId }),
-      ]);
-    const nombrar = await this.nombresPara(
-      sesion,
-      academiaId,
-      partido.equipoId,
+    const [
+      equipo,
       plantilla,
+      enCancha,
+      participantes,
+      tiempos,
       cargados,
-    );
+      cerro,
+      reabre,
+      repetidos,
+    ] = await Promise.all([
+      this.equipos.obtener(partido.equipoId),
+      this.jugadores.listar(partido.equipoId),
+      this.alineacion.enCanchaDe(partido.id),
+      this.alineacion.participantesDe(partido.id),
+      this.tiempos.tiemposDe(partido.id),
+      this.eventos.delPartido(partido.id),
+      this.partidos.nombreDe(partido.cerradoPor),
+      this.puedeReabrir(sesion, { partido, academiaId }),
+      this.eventos.repetidosDe(partido.id),
+    ]);
+    const nombrar = await this.nombresPara(sesion, academiaId, partido.equipoId, plantilla, [
+      ...cargados,
+      ...repetidos.map((r) => r.evento),
+    ]);
     const jugaron = new Set(participantes);
     const vistos = cargados.map((e) => eventoVivo(e, sesion.usuarioId, nombrar));
     const registraron = new Map<string, EstadoPartidoPanel['registraron'][number]>();
-    for (const e of cargados) {
+    // Quien anotó lo mismo que otra persona también ayudó.
+    const sinContar = repetidos.filter((r) => r.estado !== 'distinto').map((r) => r.evento);
+    for (const e of [...cargados, ...sinContar]) {
       const suyo = registraron.get(e.reportadoPor) ?? {
         nombre: e.reportanteNombre ?? 'Alguien',
         soyYo: e.reportadoPor === sesion.usuarioId,
@@ -883,7 +987,46 @@ export class PartidoVivoService {
           }
         : null,
       puede: { reabrir: reabre, escoger: sesion.cara === 'academia' },
+      ...this.repetidosVisibles(partido, vistos, repetidos, (e) =>
+        eventoVivo(e, sesion.usuarioId, nombrar),
+      ),
     };
+  }
+
+  private repetidosVisibles(
+    partido: Partido,
+    vistos: readonly EventoVivo[],
+    repetidos: readonly EventoRepetido[],
+    ver: (e: EventoCargado) => EventoVivo,
+  ): Pick<EstadoPartidoPanel, 'dudas' | 'unidos'> {
+    const porId = new Map(vistos.map((e) => [e.id, e]));
+    const goles = { propio: partido.marcadorPropio, rival: partido.marcadorRival };
+    const hoy = {
+      propio: partido.marcadorPropioConfirmado ?? goles.propio,
+      rival: partido.marcadorRivalConfirmado ?? goles.rival,
+    };
+    const dudas: DudaVivo[] = [];
+    const unidos: UnidoVivo[] = [];
+    for (const { estado, repetidoDe, evento } of repetidos) {
+      const otro = porId.get(repetidoDe);
+      // Si borraron el que contaba, ya no hay nada que separar.
+      if (!otro) continue;
+      if (estado === 'unido') {
+        const separable = evento.tipo !== 'cambio';
+        unidos.push({ id: evento.id, evento: otro, repetido: ver(evento), separable });
+      }
+      const lado = ladoQueSuma(evento.tipo, evento.equipoOrigen);
+      if (estado !== 'duda' || !lado) continue;
+      dudas.push({
+        id: evento.id,
+        evento: ver(evento),
+        otro,
+        siFueElMismo: hoy,
+        siFueronDos: confirmadoTras(hoy, goles, { ...goles, [lado]: goles[lado] + 1 }),
+      });
+    }
+
+    return { dudas, unidos };
   }
 
   private async eventoVisible(
@@ -901,9 +1044,10 @@ export class PartidoVivoService {
   }
 
   /**
-   * El personal ve los nombres de siempre. El acudiente ve «Tomás H.» si esa
-   * familia dejó mostrar el nombre en el equipo, y si no, «T. H.». El de su
-   * hijo siempre.
+   * El personal ve los nombres de siempre. El acudiente que registra también,
+   * desde que la academia acepta los términos donde confirma que tiene la
+   * autorización de los jugadores. Antes de eso ve «Tomás H.» si esa familia dejó
+   * mostrar el nombre en el equipo, y si no, «T. H.». El de su hijo siempre.
    */
   private async nombresPara(
     sesion: SesionActiva,
@@ -912,7 +1056,9 @@ export class PartidoVivoService {
     plantilla: readonly Jugador[],
     cargados: readonly EventoCargado[],
   ): Promise<(jugadorId: string, nombre: string) => string> {
-    if (sesion.cara === 'academia') return (_, nombre) => nombre;
+    if (sesion.cara === 'academia' || (await this.privacidad.aceptoTerminos(academiaId))) {
+      return (_, nombre) => nombre;
+    }
     const personas = new Map(plantilla.map((j) => [j.id, j.personaId ?? null]));
     const faltan = cargados
       .flatMap((e) => [e.jugadorId, e.jugadorEntraId])

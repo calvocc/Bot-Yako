@@ -4,7 +4,12 @@ import { CacheRapidaService } from '../core/cache/cache-rapida.service';
 import { claveEnCancha } from '../core/cache/claves-cache';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import { eventos, partidos, partidoTitulares } from '../db/schema';
-import { calcularMinutosJugados, type CambioJugado, derivarEnCancha } from './alineacion';
+import {
+  calcularMinutosJugados,
+  type CambioConHora,
+  type CambioJugado,
+  derivarEnCancha,
+} from './alineacion';
 
 /** Entre dos celulares, un cambio y lo que pasó en esa jugada pueden llegar en desorden. */
 const MARGEN_CAMBIO_MS = 60_000;
@@ -355,12 +360,26 @@ export class AlineacionService {
             and t.jugador_id in (e.jugador_id, e.jugador_entra_id))`);
   }
 
+  /** Los titulares y cada cambio con su hora, del primero al último. */
+  async conCambios(
+    partidoId: string,
+    tx: EjecutorDb,
+  ): Promise<{ titulares: string[]; cambios: CambioConHora[] }> {
+    const [titulares, cambios] = await Promise.all([
+      this.titularesDe(partidoId, tx),
+      this.cambiosDe(partidoId, tx),
+    ]);
+
+    return { titulares, cambios };
+  }
+
   private async cambiosDe(
     partidoId: string,
     tx?: EjecutorDb,
-  ): Promise<(CambioJugado & { creadoEn: Date })[]> {
+  ): Promise<(CambioJugado & CambioConHora)[]> {
     const filas = await (tx ?? this.db.db)
       .select({
+        id: eventos.id,
         sale: eventos.jugadorId,
         entra: eventos.jugadorEntraId,
         minuto: eventos.minutoCalculado,
@@ -379,7 +398,7 @@ export class AlineacionService {
     // El check de la base exige los dos jugadores en un cambio; el filtro es
     // solo para que TypeScript lo sepa también.
     return filas.filter(
-      (f): f is CambioJugado & { creadoEn: Date } => f.sale !== null && f.entra !== null,
+      (f): f is CambioJugado & CambioConHora => f.sale !== null && f.entra !== null,
     );
   }
 }

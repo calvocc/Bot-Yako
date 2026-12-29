@@ -15,6 +15,7 @@ import {
   Equals,
   IsArray,
   IsBoolean,
+  IsDefined,
   IsIn,
   IsISO8601,
   IsInt,
@@ -999,6 +1000,119 @@ export class EventoVivoDto {
 export class CambiarJugadorDto {
   @IsUUID()
   jugadorId!: string;
+}
+
+/** Lo más viejo que se recibe de un celular que estuvo sin señal. */
+const MAX_HACE_MS = 30 * 24 * 3_600_000;
+
+class EventoDePasoDto {
+  @IsUUID()
+  id!: string;
+
+  @IsIn(tipoEventoEnum.enumValues)
+  tipo!: (typeof tipoEventoEnum.enumValues)[number];
+
+  @IsIn(['propio', 'rival'])
+  equipoOrigen!: 'propio' | 'rival';
+
+  @IsOptional()
+  @IsUUID()
+  jugadorId?: string | null;
+
+  @IsOptional()
+  @IsUUID()
+  jugadorEntraId?: string | null;
+
+  /** Lo de otras personas que ya veía al tocar este. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(300)
+  @IsUUID(undefined, { each: true })
+  vistos?: string[];
+}
+
+class MarcadorDePasoDto {
+  @IsInt()
+  @Min(0)
+  @Max(99)
+  propio!: number;
+
+  @IsInt()
+  @Min(0)
+  @Max(99)
+  rival!: number;
+
+  @IsInt()
+  @Min(0)
+  vistoPropio!: number;
+
+  @IsInt()
+  @Min(0)
+  vistoRival!: number;
+}
+
+const PASOS = [
+  'titulares',
+  'iniciar',
+  'empezar_tiempo',
+  'fin_tiempo',
+  'evento',
+  'borrar',
+  'cerrar',
+] as const;
+
+/** Cada paso exige solo lo suyo; lo demás se ignora. */
+class PasoVivoDto {
+  @IsIn(PASOS)
+  paso!: (typeof PASOS)[number];
+
+  @IsInt()
+  @Min(0)
+  @Max(MAX_HACE_MS)
+  haceMs!: number;
+
+  @ValidateIf((p: PasoVivoDto) => p.paso === 'titulares')
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(100)
+  @IsUUID(undefined, { each: true })
+  jugadorIds?: string[];
+
+  @ValidateIf((p: PasoVivoDto) => p.paso === 'empezar_tiempo' || p.paso === 'fin_tiempo')
+  @IsInt()
+  @Min(1)
+  @Max(LIMITES_FORMATO.tiemposMax)
+  numero?: number;
+
+  @ValidateIf((p: PasoVivoDto) => p.paso === 'evento')
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => EventoDePasoDto)
+  evento?: EventoDePasoDto;
+
+  @ValidateIf((p: PasoVivoDto) => p.paso === 'borrar')
+  @IsUUID()
+  eventoId?: string;
+
+  @ValidateIf((p: PasoVivoDto) => p.paso === 'cerrar')
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => MarcadorDePasoDto)
+  marcador?: MarcadorDePasoDto;
+}
+
+export class SincronizarVivoDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(50)
+  @ValidateNested({ each: true })
+  @Type(() => PasoVivoDto)
+  pasos!: PasoVivoDto[];
+}
+
+export class DecidirRepetidoDto {
+  @IsBoolean()
+  esElMismo!: boolean;
 }
 
 export class CerrarPartidoDto {

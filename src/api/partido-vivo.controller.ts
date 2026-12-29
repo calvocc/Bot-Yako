@@ -21,13 +21,16 @@ import {
   CerrarPartidoDto,
   ColaboradoresQuery,
   CrearPartidoDto,
+  DecidirRepetidoDto,
   EscogerColaboradorDto,
   EventoVivoDto,
   LeerPartidoDto,
+  SincronizarVivoDto,
   TiempoVivoDto,
   TitularesDto,
 } from './dto';
 import { PartidoVivoService } from './partido-vivo.service';
+import type { PasoVivo } from './sincronizar-vivo.service';
 import type { SesionActiva } from './sesiones.service';
 
 const uuid = new ParseUUIDPipe();
@@ -107,6 +110,27 @@ export class PartidoVivoController {
     @Body() dato: EventoVivoDto,
   ) {
     return this.vivo.registrarEvento(sesion, id, dato);
+  }
+
+  /** Lo guardado sin señal: en orden, y se puede repetir sin que se duplique. */
+  @Post('sincronizar')
+  @HttpCode(HttpStatus.OK)
+  sincronizar(
+    @Sesion() sesion: SesionActiva,
+    @Param('partidoId', uuid) id: string,
+    @Body() { pasos }: SincronizarVivoDto,
+  ) {
+    return this.vivo.sincronizar(sesion, id, pasos as PasoVivo[]);
+  }
+
+  @Put('repetidos/:eventoId')
+  decidirRepetido(
+    @Sesion() sesion: SesionActiva,
+    @Param('partidoId', uuid) id: string,
+    @Param('eventoId', uuid) eventoId: string,
+    @Body() { esElMismo }: DecidirRepetidoDto,
+  ) {
+    return this.vivo.decidirRepetido(sesion, id, eventoId, esElMismo);
   }
 
   @Patch('eventos/:eventoId')

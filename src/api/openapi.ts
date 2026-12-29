@@ -756,6 +756,86 @@ export function documentoOpenApi(): DocumentoOpenApi {
           },
         }),
       },
+      '/partidos/{partidoId}/vivo/sincronizar': {
+        post: enVivo(
+          'Recibe en orden lo que se tocó en el celular, también si estuvo sin señal. Repetirlo no duplica nada',
+          {
+            cuerpo: {
+              type: 'object',
+              required: ['pasos'],
+              properties: {
+                pasos: {
+                  type: 'array',
+                  maxItems: 50,
+                  items: {
+                    type: 'object',
+                    required: ['paso', 'haceMs'],
+                    description:
+                      'titulares: jugadorIds · empezar_tiempo y fin_tiempo: numero · evento: evento · borrar: eventoId · cerrar: marcador',
+                    properties: {
+                      paso: {
+                        type: 'string',
+                        enum: [
+                          'titulares',
+                          'iniciar',
+                          'empezar_tiempo',
+                          'fin_tiempo',
+                          'evento',
+                          'borrar',
+                          'cerrar',
+                        ],
+                      },
+                      haceMs: {
+                        type: 'integer',
+                        minimum: 0,
+                        description: 'Hace cuánto se tocó, en milisegundos',
+                      },
+                      jugadorIds: listaIds,
+                      numero: { type: 'integer', minimum: 1, maximum: 6 },
+                      eventoId: idJson,
+                      evento: {
+                        type: 'object',
+                        required: ['id', 'tipo', 'equipoOrigen'],
+                        properties: {
+                          id: idJson,
+                          tipo: { type: 'string', enum: [...tipoEventoEnum.enumValues] },
+                          equipoOrigen: { type: 'string', enum: ['propio', 'rival'] },
+                          jugadorId: idJson,
+                          jugadorEntraId: idJson,
+                          vistos: {
+                            ...listaIds,
+                            description: 'Lo de otras personas que ya veía al tocar este',
+                          },
+                        },
+                      },
+                      marcador: {
+                        type: 'object',
+                        required: ['propio', 'rival', 'vistoPropio', 'vistoRival'],
+                        properties: {
+                          propio: { type: 'integer', minimum: 0, maximum: 99 },
+                          rival: { type: 'integer', minimum: 0, maximum: 99 },
+                          vistoPropio: { type: 'integer', minimum: 0 },
+                          vistoRival: { type: 'integer', minimum: 0 },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        ),
+      },
+      '/partidos/{partidoId}/vivo/repetidos/{eventoId}': {
+        put: enVivo('Dice si dos anotaciones fueron lo mismo, también con el partido cerrado', {
+          evento: true,
+          cuerpo: {
+            type: 'object',
+            required: ['esElMismo'],
+            properties: { esElMismo: { type: 'boolean' } },
+          },
+        }),
+      },
       '/partidos/{partidoId}/vivo/reabrir': {
         post: enVivo('Reabre para corregir: el entrenador si lo cerró un acudiente; si no, admin'),
       },
@@ -4134,6 +4214,27 @@ export function documentoOpenApi(): DocumentoOpenApi {
             },
           }),
           responses: { '201': { description: 'Solicitud radicada con número YKP-XXXXXX' } },
+        },
+      },
+      '/academias/{academiaId}/terminos': {
+        post: {
+          summary:
+            'Quien dirige acepta los términos y confirma las autorizaciones de los jugadores',
+          tags: ['Privacidad'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['version', 'autorizaciones'],
+            properties: {
+              version: { type: 'string', example: 'v2' },
+              autorizaciones: { type: 'boolean', enum: [true] },
+            },
+          }),
+          responses: {
+            '204': { description: 'Aceptados' },
+            '409': { description: 'Esa ya no es la versión vigente' },
+          },
         },
       },
       '/academias/{academiaId}/privacidad/solicitudes': {
