@@ -129,7 +129,15 @@ export class PushService implements OnModuleDestroy {
     d: DestinoPush & { nombre: string; instalada: boolean },
   ): Promise<void> {
     const valores = { ...dueno(quien, sesionId), ...d };
+    const deSuSesion =
+      'usuarioId' in quien
+        ? eq(pushDispositivos.sesionId, sesionId)
+        : eq(pushDispositivos.accesoId, sesionId);
     await this.db.db.transaction(async (tx) => {
+      // Una sesión es un solo navegador: si cambió de dirección, la vieja ya no sirve.
+      await tx
+        .delete(pushDispositivos)
+        .where(and(deSuSesion, ne(pushDispositivos.endpoint, d.endpoint)));
       await tx
         .insert(pushDispositivos)
         .values(valores)

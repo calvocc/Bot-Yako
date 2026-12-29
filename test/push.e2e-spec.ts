@@ -242,6 +242,8 @@ describe('Avisos en el navegador (e2e)', () => {
     await pedir('post', '/notificaciones/dispositivos', mama.token, malo).expect(400);
     await pedir('post', '/notificaciones/dispositivos', tokenNino, navegador('x')).expect(401);
 
+    // El mismo navegador con otra dirección reemplaza a la vieja.
+    await prender(mama.token, 'mama-antes');
     await prender(mama.token, 'mama');
     // Dos veces en el mismo no lo repite.
     const body = (await prender(mama.token, 'mama')).body as Notificaciones;
