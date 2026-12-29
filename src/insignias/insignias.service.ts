@@ -677,7 +677,7 @@ export class InsigniasService {
     const [datos, asistencia, diasSemana, programados, deTorneo, guardados] = await Promise.all([
       this.ambitos.datosDe(equipoId, temporada, { tipo: 'temporada' }),
       this.entrenamientosSvc.asistenciaPorFecha(equipoId, temporada, hoy),
-      this.entrenamientosSvc.diasRecurrentes(equipoId),
+      this.entrenamientosSvc.reglas(equipoId).then((reglas) => reglas.map((r) => r.dia)),
       this.db.db
         .select({ tiempos: partidos.cantidadTiempos, minutos: partidos.minutosPorTiempo })
         .from(partidos)

@@ -8,6 +8,7 @@ import {
   cuentasCobro,
   denunciasFoto,
   descuentosNino,
+  entrenamientoMarcas,
   entrenamientoPresentes,
   equipos,
   eventos,
@@ -665,6 +666,40 @@ export class NinosService {
       .update(entrenamientoPresentes)
       .set({ jugadorId: prin.id })
       .where(eq(entrenamientoPresentes.jugadorId, dup.id));
+    await tx
+      .delete(entrenamientoMarcas)
+      .where(
+        and(
+          eq(entrenamientoMarcas.jugadorId, dup.id),
+          inArray(
+            entrenamientoMarcas.entrenamientoId,
+            tx
+              .select({ id: entrenamientoMarcas.entrenamientoId })
+              .from(entrenamientoMarcas)
+              .where(eq(entrenamientoMarcas.jugadorId, prin.id)),
+          ),
+        ),
+      );
+    await tx
+      .update(entrenamientoMarcas)
+      .set({ jugadorId: prin.id })
+      .where(eq(entrenamientoMarcas.jugadorId, dup.id));
+    // Si fue con cualquiera de las dos fichas, fue.
+    await tx
+      .update(entrenamientoMarcas)
+      .set({ presente: true })
+      .where(
+        and(
+          eq(entrenamientoMarcas.jugadorId, prin.id),
+          inArray(
+            entrenamientoMarcas.entrenamientoId,
+            tx
+              .select({ id: entrenamientoPresentes.entrenamientoId })
+              .from(entrenamientoPresentes)
+              .where(eq(entrenamientoPresentes.jugadorId, prin.id)),
+          ),
+        ),
+      );
 
     // 5. Papás vinculados e invitaciones de jugador.
     const tutoresPrin = await tx

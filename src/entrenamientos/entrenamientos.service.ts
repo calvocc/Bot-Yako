@@ -1,9 +1,10 @@
 import { condicionJugadorVisible } from '../jugadores/visibilidad';
 import { Injectable, Optional } from '@nestjs/common';
-import { and, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { EventosDominio } from '../core/eventos-dominio/eventos-dominio.service';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import {
+  entrenamientoMarcas,
   entrenamientoPresentes,
   entrenamientoRecurrenteDias,
   entrenamientos,
@@ -43,6 +44,20 @@ export interface ResumenAsistenciaEquipo {
   promedioAsistencia: number | null;
 }
 
+/** Un día de la semana en que el equipo entrena, y desde qué fecha. */
+export interface ReglaEntreno {
+  dia: number;
+  desde: string;
+  recurrenteId: string;
+}
+
+export interface Marca {
+  jugadorId: string;
+  presente: boolean;
+  /** Cuándo se tocó. `null`: no lo tocaron, así que no le gana a ninguna otra marca. */
+  marcadoEn: Date | null;
+}
+
 /** Un entrenamiento con la lista tomada y quiénes fueron. */
 export interface AsistenciaEquipoFecha {
   fecha: string;
@@ -70,9 +85,30 @@ function mapearEntrenamiento(fila: typeof entrenamientos.$inferSelect): Entrenam
  * El día de la semana de una fecha `yyyy-mm-dd`, sin pasar por husos horarios
  * -- mismo criterio que `sumarDias` en `partidos/fechas.ts`. 0 = domingo.
  */
-function diaSemanaDe(fechaIso: string): number {
+export function diaSemanaDe(fechaIso: string): number {
   return new Date(`${fechaIso}T00:00:00Z`).getUTCDay();
 }
+
+/** La regla por la que hay entrenamiento ese día, si la hay. */
+export function reglaDe(reglas: readonly ReglaEntreno[], fecha: string): ReglaEntreno | null {
+  const dia = diaSemanaDe(fecha);
+
+  return reglas.find((r) => r.dia === dia && r.desde <= fecha) ?? null;
+}
+
+/** El primer día de entrenamiento desde esa fecha, o `null` sin reglas. */
+export function primeraFecha(reglas: readonly ReglaEntreno[], desde: string): string | null {
+  const fechas = reglas.map((r) => {
+    const inicio = r.desde > desde ? r.desde : desde;
+
+    return sumarDias(inicio, (r.dia - diaSemanaDe(inicio) + 7) % 7);
+  });
+
+  return fechas.sort()[0] ?? null;
+}
+
+/** Hasta cuándo se pregunta «¿cómo te fue hoy?» después de un entrenamiento. */
+const DIAS_VOZ_NINO = 1;
 
 /**
  * Entrenamientos y asistencia (RF nuevo: tomar asistencia por equipo).
@@ -117,7 +153,7 @@ export class EntrenamientosService {
     return this.db.db.transaction(async (tx) => {
       const [regla] = await tx
         .insert(entrenamientosRecurrentes)
-        .values({ equipoId, creadoPor })
+        .values({ equipoId, creadoPor, desde: fechaAncla })
         .returning();
 
       await tx
@@ -161,6 +197,7 @@ export class EntrenamientosService {
         and(
           eq(entrenamientosRecurrentes.equipoId, equipoId),
           eq(entrenamientosRecurrentes.activo, true),
+          or(isNull(entrenamientosRecurrentes.desde), lte(entrenamientosRecurrentes.desde, hoy)),
           eq(entrenamientoRecurrenteDias.diaSemana, diaSemanaDe(hoy)),
         ),
       )
@@ -179,33 +216,7 @@ export class EntrenamientosService {
    * hay nada, creá uno nuevo" -- que sería mal consejo si la regla ya existe.
    */
   async proximaFechaRecurrente(equipoId: string, hoy: string = hoyLocal()): Promise<string | null> {
-    const reglas = await this.db.db
-      .select({ diaSemana: entrenamientoRecurrenteDias.diaSemana })
-      .from(entrenamientosRecurrentes)
-      .innerJoin(
-        entrenamientoRecurrenteDias,
-        eq(entrenamientoRecurrenteDias.recurrenteId, entrenamientosRecurrentes.id),
-      )
-      .where(
-        and(
-          eq(entrenamientosRecurrentes.equipoId, equipoId),
-          eq(entrenamientosRecurrentes.activo, true),
-        ),
-      );
-
-    if (reglas.length === 0) return null;
-
-    const dias = new Set(reglas.map((r) => r.diaSemana));
-
-    // Como máximo una vuelta a la semana: si `dias` no está vacío, alguna de
-    // las próximas 7 fechas (hoy incluido) cae en uno de esos días.
-    for (let i = 0; i < 7; i++) {
-      const candidata = sumarDias(hoy, i);
-
-      if (dias.has(diaSemanaDe(candidata))) return candidata;
-    }
-
-    return null; // Defensivo: no debería alcanzarse con `dias` no vacío.
+    return primeraFecha(await this.reglas(equipoId), hoy);
   }
 
   /**
@@ -218,8 +229,8 @@ export class EntrenamientosService {
     hoy: string = hoyLocal(),
   ): Promise<string[]> {
     const ventana = Array.from({ length: dias }, (_, i) => sumarDias(hoy, i));
-    const [diasSemana, puntuales] = await Promise.all([
-      this.diasRecurrentes(equipoId),
+    const [reglas, puntuales] = await Promise.all([
+      this.reglas(equipoId),
       this.db.db
         .select({ fecha: entrenamientos.fecha })
         .from(entrenamientos)
@@ -227,7 +238,7 @@ export class EntrenamientosService {
     ]);
     const creadas = new Set(puntuales.map((p) => p.fecha));
 
-    return ventana.filter((f) => creadas.has(f) || diasSemana.includes(diaSemanaDe(f)));
+    return ventana.filter((f) => creadas.has(f) || reglaDe(reglas, f) !== null);
   }
 
   /** Sesiones de un equipo sin asistencia tomada todavía, más recientes primero. */
@@ -241,6 +252,11 @@ export class EntrenamientosService {
           sql`not exists (
             select 1 from ${entrenamientoPresentes}
             where ${entrenamientoPresentes.entrenamientoId} = ${entrenamientos.id}
+          )`,
+          // «No vino nadie» también es una lista pasada.
+          sql`not exists (
+            select 1 from ${entrenamientoMarcas}
+            where ${entrenamientoMarcas.entrenamientoId} = ${entrenamientos.id}
           )`,
         ),
       )
@@ -261,24 +277,141 @@ export class EntrenamientosService {
     usuarioId: string,
     jugadorIds: readonly string[],
   ): Promise<void> {
-    const valores = jugadorIds.map((jugadorId) => ({
-      entrenamientoId,
-      jugadorId,
-      creadoPor: usuarioId,
-    }));
+    const marcadoEn = new Date();
 
     await this.db.db.transaction(async (tx) => {
+      const [{ equipoId }] = await tx
+        .select({ equipoId: entrenamientos.equipoId })
+        .from(entrenamientos)
+        .where(eq(entrenamientos.id, entrenamientoId))
+        .for('update');
+      const plantilla = await this.jugadores.listar(equipoId, false, tx);
+      const presentes = new Set(jugadorIds);
+      const todos = [...new Set([...plantilla.map((j) => j.id), ...jugadorIds])];
+
       await tx
         .delete(entrenamientoPresentes)
         .where(eq(entrenamientoPresentes.entrenamientoId, entrenamientoId));
+      await tx
+        .delete(entrenamientoMarcas)
+        .where(eq(entrenamientoMarcas.entrenamientoId, entrenamientoId));
 
-      if (valores.length > 0) {
-        await tx.insert(entrenamientoPresentes).values(valores);
+      if (presentes.size > 0) {
+        await tx.insert(entrenamientoPresentes).values(
+          [...presentes].map((jugadorId) => ({
+            entrenamientoId,
+            jugadorId,
+            creadoPor: usuarioId,
+          })),
+        );
+      }
+      if (todos.length > 0) {
+        await tx.insert(entrenamientoMarcas).values(
+          todos.map((jugadorId) => ({
+            entrenamientoId,
+            jugadorId,
+            presente: presentes.has(jugadorId),
+            marcadoEn,
+            usuarioId,
+          })),
+        );
       }
     });
 
     if (jugadorIds.length > 0) {
       await this.eventosDominio?.emitirAsistenciaGuardada({ entrenamientoId, jugadorIds });
+    }
+  }
+
+  /**
+   * La lista desde el panel: junta lo que marcó cada persona, niño por niño, y
+   * gana la marca más nueva aunque llegue después. Volver a mandar lo mismo no
+   * cambia nada. Un niño que nadie tocó queda en que no llegó, sin quitarle la
+   * marca a quien sí lo tocó.
+   */
+  async juntarMarcas(
+    {
+      equipoId,
+      fecha,
+      recurrenteId,
+    }: { equipoId: string; fecha: string; recurrenteId: string | null },
+    usuarioId: string,
+    marcas: readonly Marca[],
+    hoy: string = hoyLocal(),
+  ): Promise<void> {
+    const { entrenamientoId, llegaron } = await this.db.db.transaction(async (tx) => {
+      const { id } = await this.materializar(equipoId, fecha, usuarioId, recurrenteId, tx);
+      await tx
+        .select({ id: entrenamientos.id })
+        .from(entrenamientos)
+        .where(eq(entrenamientos.id, id))
+        .for('update');
+      const [previas, presentes, delEquipo] = await Promise.all([
+        tx.select().from(entrenamientoMarcas).where(eq(entrenamientoMarcas.entrenamientoId, id)),
+        tx
+          .select({ jugadorId: entrenamientoPresentes.jugadorId })
+          .from(entrenamientoPresentes)
+          .where(eq(entrenamientoPresentes.entrenamientoId, id)),
+        this.jugadores.listar(equipoId, false, tx),
+      ]);
+      const marcaDe = new Map(previas.map((m) => [m.jugadorId, m]));
+      const estaba = new Set(presentes.map((p) => p.jugadorId));
+      // Uno que salió del equipo mientras la lista esperaba señal no la frena.
+      const suyos = new Set(delEquipo.map((j) => j.id));
+      const nuevas = marcas.filter((m) => {
+        if (!suyos.has(m.jugadorId)) return false;
+        const previa = marcaDe.get(m.jugadorId);
+        if (!m.marcadoEn) return !previa && !estaba.has(m.jugadorId);
+
+        return !previa?.marcadoEn || m.marcadoEn >= previa.marcadoEn;
+      });
+      const entran = nuevas.filter((m) => m.presente && !estaba.has(m.jugadorId));
+      const salen = nuevas.filter((m) => !m.presente && estaba.has(m.jugadorId));
+
+      if (nuevas.length > 0) {
+        await tx
+          .insert(entrenamientoMarcas)
+          .values(nuevas.map((m) => ({ ...m, entrenamientoId: id, usuarioId })))
+          .onConflictDoUpdate({
+            target: [entrenamientoMarcas.entrenamientoId, entrenamientoMarcas.jugadorId],
+            set: {
+              presente: sql`excluded.presente`,
+              marcadoEn: sql`excluded.marcado_en`,
+              usuarioId: sql`excluded.usuario_id`,
+              guardadoEn: sql`now()`,
+            },
+          });
+      }
+      if (entran.length > 0) {
+        await tx.insert(entrenamientoPresentes).values(
+          entran.map(({ jugadorId }) => ({
+            entrenamientoId: id,
+            jugadorId,
+            creadoPor: usuarioId,
+          })),
+        );
+      }
+      if (salen.length > 0) {
+        await tx.delete(entrenamientoPresentes).where(
+          and(
+            eq(entrenamientoPresentes.entrenamientoId, id),
+            inArray(
+              entrenamientoPresentes.jugadorId,
+              salen.map((m) => m.jugadorId),
+            ),
+          ),
+        );
+      }
+
+      return { entrenamientoId: id, llegaron: entran.map((m) => m.jugadorId) };
+    });
+
+    // Una lista vieja que se completa hoy no pregunta «¿cómo te fue?» a destiempo.
+    if (llegaron.length > 0 && fecha >= sumarDias(hoy, -DIAS_VOZ_NINO)) {
+      await this.eventosDominio?.emitirAsistenciaGuardada({
+        entrenamientoId,
+        jugadorIds: llegaron,
+      });
     }
   }
 
@@ -416,10 +549,15 @@ export class EntrenamientosService {
     return [...porFecha].map(([fecha, presentes]) => ({ fecha, presentes }));
   }
 
-  /** Días de la semana (0 = domingo) en que el equipo entrena según sus reglas activas. */
-  async diasRecurrentes(equipoId: string): Promise<number[]> {
+  /** Los días en que el equipo entrena según sus reglas activas, sin repetir. */
+  async reglas(equipoId: string): Promise<ReglaEntreno[]> {
     const filas = await this.db.db
-      .selectDistinct({ dia: entrenamientoRecurrenteDias.diaSemana })
+      .select({
+        dia: entrenamientoRecurrenteDias.diaSemana,
+        recurrenteId: entrenamientosRecurrentes.id,
+        desde: entrenamientosRecurrentes.desde,
+        creadoEn: entrenamientosRecurrentes.creadoEn,
+      })
       .from(entrenamientoRecurrenteDias)
       .innerJoin(
         entrenamientosRecurrentes,
@@ -431,8 +569,15 @@ export class EntrenamientosService {
           eq(entrenamientosRecurrentes.activo, true),
         ),
       );
+    const porDia = new Map<number, ReglaEntreno>();
 
-    return filas.map((f) => f.dia);
+    for (const { dia, recurrenteId, desde: puesta, creadoEn } of filas) {
+      const desde = puesta ?? hoyLocal(creadoEn);
+      const otra = porDia.get(dia);
+      if (!otra || desde < otra.desde) porDia.set(dia, { dia, desde, recurrenteId });
+    }
+
+    return [...porDia.values()].sort((a, b) => a.dia - b.dia);
   }
 
   /** Cuántos entrenamientos lleva un equipo y su % de asistencia promedio, para `/asistencias` sin argumento. */

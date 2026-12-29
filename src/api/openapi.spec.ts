@@ -56,6 +56,8 @@ describe('documentoOpenApi', () => {
       '/academias/{academiaId}/partidos/recientes',
       '/equipos/{equipoId}/alertas',
       '/equipos/{equipoId}/entrenamientos',
+      '/equipos/{equipoId}/lista',
+      '/equipos/{equipoId}/lista/{fecha}',
       '/equipos/{equipoId}/entrenamientos/{entrenamientoId}',
       '/academias/{academiaId}/ninos',
       '/academias/{academiaId}/ninos/duplicados',

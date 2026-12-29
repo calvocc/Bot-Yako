@@ -104,6 +104,8 @@ import {
   PartidoVivoController,
   RegistrarFamiliaController,
 } from './partido-vivo.controller';
+import { ListaController } from './lista.controller';
+import { ListaService } from './lista.service';
 import { PartidoVivoService } from './partido-vivo.service';
 import { PersonalController } from './personal.controller';
 import { PersonalPublicoController } from './personal-publico.controller';
@@ -185,6 +187,7 @@ import { YoController } from './yo.controller';
     AnunciosController,
     SitioController,
     PartidoVivoController,
+    ListaController,
     PartidosEquipoController,
     RegistrarFamiliaController,
     OpenApiController,
@@ -218,6 +221,7 @@ import { YoController } from './yo.controller';
     CorreoService,
     SitioService,
     PartidoVivoService,
+    ListaService,
   ],
   exports: [
     SesionesService,

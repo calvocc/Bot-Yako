@@ -834,6 +834,82 @@ export function documentoOpenApi(): DocumentoOpenApi {
           parameters: [paramUuid('equipoId')],
           responses: { '200': { description: 'Sesiones de entrenamiento' } },
         },
+        post: {
+          summary: 'Agrega un entrenamiento de un día, o los de todas las semanas desde una fecha',
+          tags: ['Equipos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('equipoId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['desde'],
+            properties: {
+              desde: { type: 'string', format: 'date' },
+              dias: {
+                type: 'array',
+                items: { type: 'integer', minimum: 0, maximum: 6 },
+                description: '0 = domingo. Sin días, es solo esa fecha',
+              },
+              objetivo: { type: ['string', 'null'], maxLength: 300 },
+            },
+          }),
+          responses: {
+            '200': { description: 'Los entrenamientos del equipo, como en `lista`' },
+            '409': { description: 'Ya entrenan esos días' },
+          },
+        },
+      },
+      '/equipos/{equipoId}/lista': {
+        get: {
+          summary: 'Lo necesario para pasar lista: días, niños y entrenamientos recientes',
+          tags: ['Equipos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('equipoId')],
+          responses: { '200': { description: 'Días, niños y entrenamientos' } },
+        },
+      },
+      '/equipos/{equipoId}/lista/{fecha}': {
+        put: {
+          summary: 'Junta lo que marcó esta persona: por cada niño queda la marca más nueva',
+          tags: ['Equipos'],
+          security: SEGURIDAD_SESION,
+          parameters: [
+            paramUuid('equipoId'),
+            {
+              name: 'fecha',
+              in: 'path',
+              required: true,
+              schema: { type: 'string', format: 'date' },
+            },
+          ],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['marcas'],
+            properties: {
+              marcas: {
+                type: 'array',
+                minItems: 1,
+                maxItems: 100,
+                items: {
+                  type: 'object',
+                  required: ['jugadorId', 'presente'],
+                  properties: {
+                    jugadorId: { type: 'string', format: 'uuid' },
+                    presente: { type: 'boolean' },
+                    haceSegundos: {
+                      type: 'integer',
+                      minimum: 0,
+                      description: 'Hace cuánto se tocó. Sin esto, nadie lo tocó',
+                    },
+                  },
+                },
+              },
+            },
+          }),
+          responses: {
+            '200': { description: 'Los entrenamientos del equipo, ya con esta lista' },
+            '404': { description: 'Ese día no hay entrenamiento' },
+          },
+        },
       },
       '/equipos/{equipoId}/entrenamientos/{entrenamientoId}': {
         patch: {
