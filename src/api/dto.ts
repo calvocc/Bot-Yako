@@ -10,6 +10,8 @@ import { AJUSTES_STAFF, type AjusteStaff, type GrupoAviso } from '../comunidad/a
 import {
   ArrayMaxSize,
   ArrayMinSize,
+  ArrayNotEmpty,
+  ArrayUnique,
   Equals,
   IsArray,
   IsBoolean,
@@ -220,6 +222,61 @@ export class ActualizarEntrenamientoDto {
   @IsString()
   @MaxLength(2000)
   ejercicios?: string | null;
+}
+
+export class FechaParam {
+  @Matches(/^20\d{2}-\d{2}-\d{2}$/)
+  @IsISO8601({ strict: true })
+  fecha!: string;
+
+  // El pipe global mira todos los parámetros de la ruta.
+  @IsUUID()
+  equipoId!: string;
+}
+
+export class MarcaListaDto {
+  @IsUUID()
+  jugadorId!: string;
+
+  @IsBoolean()
+  presente!: boolean;
+
+  /** Hace cuánto se tocó. Sin esto, nadie lo tocó. */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  haceSegundos?: number;
+}
+
+export class GuardarListaDto {
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayMaxSize(500)
+  @ArrayUnique((m: MarcaListaDto) => m.jugadorId)
+  @ValidateNested({ each: true })
+  @Type(() => MarcaListaDto)
+  marcas!: MarcaListaDto[];
+}
+
+export class AgregarEntrenamientoDto {
+  @Matches(/^20\d{2}-\d{2}-\d{2}$/)
+  @IsISO8601({ strict: true })
+  desde!: string;
+
+  /** 0 = domingo. Sin días, es solo esa fecha. */
+  @IsOptional()
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayUnique()
+  @IsInt({ each: true })
+  @Min(0, { each: true })
+  @Max(6, { each: true })
+  dias?: number[];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  objetivo?: string | null;
 }
 
 export class DestinoComunicadoDto {

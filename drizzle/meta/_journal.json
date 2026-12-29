@@ -484,6 +484,13 @@
       "when": 1798565514974,
       "tag": "0068_avisos_push",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1798573547585,
+      "tag": "0069_lista_entrenamiento",
+      "breakpoints": true
     }
   ]
 }

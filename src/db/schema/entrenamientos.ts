@@ -5,6 +5,7 @@ import {
   date,
   index,
   pgTable,
+  primaryKey,
   smallint,
   text,
   timestamp,
@@ -30,6 +31,8 @@ export const entrenamientosRecurrentes = pgTable('entrenamientos_recurrentes', {
   // Permite "apagar" la recurrencia a futuro sin borrar el historial de
   // sesiones ya creadas por ella.
   activo: boolean('activo').notNull().default(true),
+  /** Desde qué fecha aplica; `null` en las de antes: desde que se crearon. */
+  desde: date('desde'),
   creadoPor: uuid('creado_por')
     .notNull()
     .references(() => usuarios.id),
@@ -107,6 +110,33 @@ export const entrenamientoPresentes = pgTable(
     creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [unique('entrenamiento_presentes_key').on(t.entrenamientoId, t.jugadorId)],
+);
+
+/**
+ * Lo último que se marcó de cada niño en la lista, y cuándo. Dos personas pueden
+ * pasarla a la vez y una sin señal: gana la marca más nueva, no la que llega de
+ * última. `entrenamiento_presentes` sigue siendo de donde todos leen quién fue;
+ * esta tabla la mantiene y además distingue «no vino nadie» de «sin pasar».
+ */
+export const entrenamientoMarcas = pgTable(
+  'entrenamiento_marcas',
+  {
+    entrenamientoId: uuid('entrenamiento_id')
+      .notNull()
+      .references(() => entrenamientos.id, { onDelete: 'cascade' }),
+    jugadorId: uuid('jugador_id')
+      .notNull()
+      .references(() => jugadores.id, { onDelete: 'cascade' }),
+    presente: boolean('presente').notNull(),
+    /** Cuándo se tocó; `null` si nadie lo tocó y quedó en que no llegó. */
+    marcadoEn: timestamp('marcado_en', { withTimezone: true }),
+    usuarioId: uuid('usuario_id').references(() => usuarios.id, { onDelete: 'set null' }),
+    guardadoEn: timestamp('guardado_en', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.entrenamientoId, t.jugadorId] }),
+    index('idx_entrenamiento_marcas_jugador').on(t.jugadorId),
+  ],
 );
 
 export const entrenamientosRecurrentesRelations = relations(

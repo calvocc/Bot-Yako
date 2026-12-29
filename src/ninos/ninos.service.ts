@@ -8,6 +8,7 @@ import {
   cuentasCobro,
   denunciasFoto,
   descuentosNino,
+  entrenamientoMarcas,
   entrenamientoPresentes,
   equipos,
   eventos,
@@ -665,6 +666,50 @@ export class NinosService {
       .update(entrenamientoPresentes)
       .set({ jugadorId: prin.id })
       .where(eq(entrenamientoPresentes.jugadorId, dup.id));
+    // La hora es la de la marca más nueva: así una lista vieja que llegue tarde no la cambia.
+    await tx.execute(sql`
+      update ${entrenamientoMarcas} p
+         set presente = d.presente, marcado_en = d.marcado_en, usuario_id = d.usuario_id
+        from ${entrenamientoMarcas} d
+       where p.jugador_id = ${prin.id}
+         and d.jugador_id = ${dup.id}
+         and d.entrenamiento_id = p.entrenamiento_id
+         and d.marcado_en is not null
+         and (p.marcado_en is null or d.marcado_en > p.marcado_en)`);
+    await tx
+      .delete(entrenamientoMarcas)
+      .where(
+        and(
+          eq(entrenamientoMarcas.jugadorId, dup.id),
+          inArray(
+            entrenamientoMarcas.entrenamientoId,
+            tx
+              .select({ id: entrenamientoMarcas.entrenamientoId })
+              .from(entrenamientoMarcas)
+              .where(eq(entrenamientoMarcas.jugadorId, prin.id)),
+          ),
+        ),
+      );
+    await tx
+      .update(entrenamientoMarcas)
+      .set({ jugadorId: prin.id })
+      .where(eq(entrenamientoMarcas.jugadorId, dup.id));
+    // Si fue con cualquiera de las dos fichas, fue.
+    await tx
+      .update(entrenamientoMarcas)
+      .set({ presente: true })
+      .where(
+        and(
+          eq(entrenamientoMarcas.jugadorId, prin.id),
+          inArray(
+            entrenamientoMarcas.entrenamientoId,
+            tx
+              .select({ id: entrenamientoPresentes.entrenamientoId })
+              .from(entrenamientoPresentes)
+              .where(eq(entrenamientoPresentes.jugadorId, prin.id)),
+          ),
+        ),
+      );
 
     // 5. Papás vinculados e invitaciones de jugador.
     const tutoresPrin = await tx
