@@ -9,6 +9,7 @@ import { AvisosWhatsappModule } from '../channels/whatsapp/avisos-whatsapp.modul
 import { AvisosWhatsappService } from '../channels/whatsapp/avisos-whatsapp.service';
 import { CobrosModule } from '../cobros.module';
 import { CobrosService } from '../cobros/cobros.service';
+import { CorreoService } from '../correo/correo.service';
 import { ComprobantesService } from '../cobros/comprobantes.service';
 import { ComunidadModule } from '../comunidad/comunidad.module';
 import { ConversacionModule } from '../conversacion/conversacion.module';
@@ -95,6 +96,8 @@ import { PersonalPublicoController } from './personal-publico.controller';
 import { PrivacidadController } from './privacidad.controller';
 import { RetencionApiController } from './retencion.controller';
 import { SesionesService } from './sesiones.service';
+import { SitioController } from './sitio.controller';
+import { SitioService } from './sitio.service';
 import { TorneoInvitacionController } from './torneo-invitacion.controller';
 import { TorneoPublicoController } from './torneo-publico.controller';
 import { TorneosController } from './torneos.controller';
@@ -163,6 +166,7 @@ import { YoController } from './yo.controller';
     ComunidadDenunciasController,
     ComunidadYakoController,
     AnunciosController,
+    SitioController,
     OpenApiController,
   ],
   providers: [
@@ -191,6 +195,8 @@ import { YoController } from './yo.controller';
     AvisosStaffService,
     FamiliaresInvitadosService,
     FamiliarGuard,
+    CorreoService,
+    SitioService,
   ],
   exports: [
     SesionesService,
@@ -230,6 +236,7 @@ export class ApiModule implements OnModuleInit {
     private readonly comunicados: ComunicadosService,
     private readonly anuncios: AnunciosService,
     private readonly whatsapp: AvisosWhatsappService,
+    private readonly sitio: SitioService,
   ) {}
 
   onModuleInit(): void {
@@ -249,6 +256,9 @@ export class ApiModule implements OnModuleInit {
       if (invitacion) alFinal.push(invitacion);
     });
     this.eventosDominio.alHaberNovedadStaff((ev) => this.avisosStaff.alHaberNovedad(ev));
+    this.tareas.registrarCadaHora('solicitudes_sitio', (ahora) =>
+      this.sitio.enviarPendientes(ahora),
+    );
     this.tareas.registrar('avisos_vencidos', () => this.avisos.borrarVencidos());
     this.tareas.registrar('avisos_staff_vencidos', () => this.avisosStaff.borrarVencidos());
     this.tareas.registrarCadaHora('avisos_staff', (ahora) =>

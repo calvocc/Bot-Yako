@@ -832,7 +832,7 @@ describe('Carga en vivo, conversación completa (e2e)', () => {
       // las notas/MVP.
       // Jacob: 2 goles sin posición (1.4 c/u) + victoria (0.3) = +3.1 → nota 9.1.
       // Andrés: 1 gol (1.4) - 1 amarilla (0.4) + victoria (0.3) = +1.3 → nota 7.3.
-      expect(textos).toContain('MVP del partido: Jacob (9.1) — 2 goles');
+      expect(textos).toContain('Figura del partido: Jacob (9.1) — 2 goles');
 
       const partido = (await partidos.recientesDe(equipo.id))[0];
       expect(partido.modoCarga).toBe('post_partido');

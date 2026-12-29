@@ -134,7 +134,7 @@ describe('TelegramAdapter', () => {
     const contenido = Buffer.from('png-falso');
 
     const res = await adaptador.enviar(destino, {
-      texto: '⭐ MVP del partido: José Riaño (9.4)',
+      texto: '⭐ Figura del partido: José Riaño (9.4)',
       foto: { nombre: 'Yako - MVP - José Riaño.png', contenido },
     });
 
@@ -143,7 +143,7 @@ describe('TelegramAdapter', () => {
     expect(enviarFoto).toHaveBeenCalledWith(
       '1001',
       { source: contenido, filename: 'Yako - MVP - José Riaño.png' },
-      expect.objectContaining({ caption: '⭐ MVP del partido: José Riaño (9.4)' }),
+      expect.objectContaining({ caption: '⭐ Figura del partido: José Riaño (9.4)' }),
     );
   });
 });
