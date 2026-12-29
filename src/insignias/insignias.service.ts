@@ -109,6 +109,8 @@ export interface InsigniasEnEquipo extends NivelVista {
   metas: number[];
   faltan: number | null;
   logros: LogroGanado[];
+  /** Partidos que registró su familia: el avance de «Familia colaboradora». */
+  partidosFamilia: number;
 }
 
 export interface InsigniasJugador {
@@ -126,7 +128,9 @@ export interface FilaNivelesStaff {
   nombre: string;
   dorsal: number | null;
   /** `null` si aún no entrena ni juega en la temporada. */
-  progreso: (NivelVista & Pick<InsigniasEnEquipo, 'puntos' | 'faltan' | 'logros'>) | null;
+  progreso:
+    | (NivelVista & Pick<InsigniasEnEquipo, 'puntos' | 'faltan' | 'logros' | 'partidosFamilia'>)
+    | null;
 }
 
 export interface FilaNivelesFamilia extends NivelVista {
@@ -158,7 +162,12 @@ interface FilaCalculada {
   nombre: string;
   dorsal: number | null;
   /** `null` hasta su primer entrenamiento o partido de la temporada. */
-  calculo: { puntos: PuntosTemporada; avance: AvanceNivel; logros: LogroGanado[] } | null;
+  calculo: {
+    puntos: PuntosTemporada;
+    avance: AvanceNivel;
+    logros: LogroGanado[];
+    partidosFamilia: number;
+  } | null;
 }
 
 /**
@@ -327,6 +336,7 @@ export class InsigniasService {
         metas: calculo.avance.metas,
         faltan: calculo.avance.faltan,
         logros: calculo.logros,
+        partidosFamilia: calculo.partidosFamilia,
       });
     }
 
@@ -378,6 +388,7 @@ export class InsigniasService {
           puntos: calculo.puntos,
           faltan: calculo.avance.faltan,
           logros: calculo.logros,
+          partidosFamilia: calculo.partidosFamilia,
         },
       })),
     };
@@ -752,6 +763,8 @@ export class InsigniasService {
         jugados.flatMap((p) => deTorneo.get(p.partidoId)?.categoriaId ?? []),
       );
 
+      const suyosDeLaFamilia = registrados.get(jugador.id) ?? [];
+
       return {
         ...base,
         calculo: {
@@ -766,8 +779,9 @@ export class InsigniasService {
                 .filter((c) => torneosJugados.has(c.categoriaId))
                 .map((c) => c.fecha)
                 .sort()[0] ?? null,
-            registrados: registrados.get(jugador.id),
+            registrados: suyosDeLaFamilia,
           }),
+          partidosFamilia: suyosDeLaFamilia.length,
         },
       };
     };

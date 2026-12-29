@@ -1037,7 +1037,7 @@ export class AvisosStaffService implements OnModuleDestroy {
       case 'dia':
         return `${academia}/avisos`;
       case 'colaborador_no_puede':
-        return partidoId ? `${equipo}/partidos/${partidoId}/vivo` : `${equipo}?tab=partidos`;
+        return partidoId ? `${equipo}/partidos/${partidoId}/quien` : `${equipo}/partidos/quien`;
       default:
         if (!equipoId) return academia;
         return partidoId ? `${equipo}/partidos/${partidoId}` : `${equipo}?tab=partidos`;

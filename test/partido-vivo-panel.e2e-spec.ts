@@ -586,6 +586,10 @@ describe('Partido en vivo desde el panel (e2e)', () => {
     expect(a.marcador).toEqual(b.marcador);
     expect(await insignias(tomas.id)).toEqual(['familia_colaboradora_1']);
     expect(await insignias(samuel.id)).toEqual([]);
+    const suya = await pedir(diana, 'get', `/familia/hijos/${tomas.personaId}/insignias`);
+    expect((suya.body as { equipos: object[] }).equipos).toEqual([
+      expect.objectContaining({ equipoId, partidosFamilia: 1 }),
+    ]);
 
     // La familia no reabre; el entrenador sí, porque lo cerró un acudiente.
     await pedir(diana, 'post', `/partidos/${id}/vivo/reabrir`).expect(403);
