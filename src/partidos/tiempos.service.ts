@@ -1,5 +1,5 @@
 import { Injectable, Optional } from '@nestjs/common';
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { CacheRapidaService } from '../core/cache/cache-rapida.service';
 import { claveEnCancha, claveEstadoPartido } from '../core/cache/claves-cache';
 import { DbService, type EjecutorDb } from '../db/db.service';
@@ -48,6 +48,17 @@ export type ResultadoFinTiempo =
   | { tipo: 'no_iniciado'; partido: Partido }
   | { tipo: 'cerrado'; partido: Partido }
   | { tipo: 'no_existe' };
+
+/** Ningún tiempo dura tanto: si sigue corriendo, se les olvidó terminarlo. */
+const HORAS_OLVIDADO = 3;
+
+export const seOlvidoTerminar = (
+  { tiempoEstado, tiempoIniciadoEn }: Pick<Partido, 'tiempoEstado' | 'tiempoIniciadoEn'>,
+  ahora: Date = new Date(),
+): boolean =>
+  tiempoEstado === 'en_curso' &&
+  tiempoIniciadoEn !== null &&
+  ahora.getTime() - tiempoIniciadoEn.getTime() > HORAS_OLVIDADO * 3_600_000;
 
 /**
  * Los tiempos del partido y el minuto que se deriva de ellos.
@@ -287,6 +298,33 @@ export class TiemposService {
     }
 
     return resultado;
+  }
+
+  /**
+   * Termina el tiempo que nadie terminó. Queda con lo que duraba en el papel, o
+   * hasta lo último que se registró: contar las horas de más inflaría los minutos
+   * de todos los niños.
+   */
+  async terminarOlvidado(partidoId: string, ahora: Date = new Date()): Promise<void> {
+    const termino = await this.db.db.transaction(async (tx) => {
+      const partido = await this.bloquear(tx, partidoId);
+      if (!partido || !seOlvidoTerminar(partido, ahora)) return false;
+      await tx.execute(sql`
+        update partido_tiempos t set finalizado_en = least(
+          t.iniciado_en + make_interval(hours => ${HORAS_OLVIDADO}),
+          greatest(
+            t.iniciado_en + make_interval(mins => ${partido.minutosPorTiempo}),
+            (select max(e.creado_en) from eventos e where e.partido_id = t.partido_id
+              and e.tiempo = t.numero and e.eliminado_en is null)))
+        where t.partido_id = ${partidoId} and t.finalizado_en is null`);
+      await tx
+        .update(partidos)
+        .set({ tiempoEstado: 'finalizado' })
+        .where(eq(partidos.id, partidoId));
+
+      return true;
+    });
+    if (termino) await this.cache?.invalidar(claveEstadoPartido(partidoId));
   }
 
   /** Cierra el tiempo abierto, si lo hay. Lo usa el cierre del partido. */

@@ -8,6 +8,7 @@ import { ColaEventosEnVivoService } from './eventos/cola-eventos-vivo.service';
 import { EventosService } from './eventos/eventos.service';
 import { OrganizacionModule } from './organizacion.module';
 import { AlineacionService } from './partidos/alineacion.service';
+import { ColaboradoresService } from './partidos/colaboradores.service';
 import { CachePartidoVivoService } from './partidos/cache-partido-vivo.service';
 import {
   CLAVE_PEDIDO,
@@ -36,6 +37,7 @@ import { ResumenService } from './resumen/resumen.service';
     PartidosService,
     TiemposService,
     AlineacionService,
+    ColaboradoresService,
     CachePartidoVivoService,
     EventosService,
     ColaEventosEnVivoService,
@@ -51,6 +53,7 @@ import { ResumenService } from './resumen/resumen.service';
     PartidosService,
     TiemposService,
     AlineacionService,
+    ColaboradoresService,
     CachePartidoVivoService,
     EventosService,
     ColaEventosEnVivoService,

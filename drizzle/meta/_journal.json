@@ -463,6 +463,13 @@
       "when": 1798499751737,
       "tag": "0065_solicitudes_sitio",
       "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1798510371767,
+      "tag": "0066_colaboradores",
+      "breakpoints": true
     }
   ]
 }

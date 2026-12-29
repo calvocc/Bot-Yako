@@ -347,6 +347,8 @@ export class PartidosService {
     partidoId: string,
     usuarioId: string,
     marcador: MarcadorConfirmado,
+    /** Con el partido bloqueado, antes de cerrarlo; si lanza, sigue abierto. */
+    revisar?: (partido: Partido) => void,
   ): Promise<ResultadoCierre> {
     const resultado = await this.db.db.transaction(async (tx) => {
       const [bloqueada] = await tx
@@ -367,6 +369,8 @@ export class PartidosService {
           porQuien: await this.nombreDe(partido.cerradoPor, tx),
         };
       }
+
+      revisar?.(partido);
 
       // Un tiempo que quedó corriendo se cierra con el partido; si no, el
       // minuto seguiría creciendo para siempre sobre un partido terminado.

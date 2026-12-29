@@ -91,6 +91,12 @@ import { OrganizadoresController } from './organizadores.controller';
 import { PagosPersonalController } from './pagos-personal.controller';
 import { PanelService } from './panel.service';
 import { PartidosPanelService } from './partidos-panel.service';
+import {
+  PartidosEquipoController,
+  PartidoVivoController,
+  RegistrarFamiliaController,
+} from './partido-vivo.controller';
+import { PartidoVivoService } from './partido-vivo.service';
 import { PersonalController } from './personal.controller';
 import { PersonalPublicoController } from './personal-publico.controller';
 import { PrivacidadController } from './privacidad.controller';
@@ -167,6 +173,9 @@ import { YoController } from './yo.controller';
     ComunidadYakoController,
     AnunciosController,
     SitioController,
+    PartidoVivoController,
+    PartidosEquipoController,
+    RegistrarFamiliaController,
     OpenApiController,
   ],
   providers: [
@@ -197,6 +206,7 @@ import { YoController } from './yo.controller';
     FamiliarGuard,
     CorreoService,
     SitioService,
+    PartidoVivoService,
   ],
   exports: [
     SesionesService,

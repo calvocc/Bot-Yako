@@ -34,6 +34,7 @@ import {
 import { EntrenamientosService } from '../entrenamientos/entrenamientos.service';
 import { AmbitoService, type DatosAmbito } from '../estadisticas/ambito';
 import { esDestacable, RATIO_MINIMO_VALLA_INVICTA, tuvoJugadas } from '../eventos/puntaje';
+import { esAcudiente } from '../jugadores/visibilidad';
 import { hoyLocal } from '../partidos/fechas';
 import type { Partido } from '../partidos/partido.mapper';
 import { AutorizacionesService } from '../retencion/autorizaciones.service';
@@ -108,6 +109,8 @@ export interface InsigniasEnEquipo extends NivelVista {
   metas: number[];
   faltan: number | null;
   logros: LogroGanado[];
+  /** Partidos que registró su familia: el avance de «Familia colaboradora». */
+  partidosFamilia: number;
 }
 
 export interface InsigniasJugador {
@@ -125,7 +128,9 @@ export interface FilaNivelesStaff {
   nombre: string;
   dorsal: number | null;
   /** `null` si aún no entrena ni juega en la temporada. */
-  progreso: (NivelVista & Pick<InsigniasEnEquipo, 'puntos' | 'faltan' | 'logros'>) | null;
+  progreso:
+    | (NivelVista & Pick<InsigniasEnEquipo, 'puntos' | 'faltan' | 'logros' | 'partidosFamilia'>)
+    | null;
 }
 
 export interface FilaNivelesFamilia extends NivelVista {
@@ -157,7 +162,12 @@ interface FilaCalculada {
   nombre: string;
   dorsal: number | null;
   /** `null` hasta su primer entrenamiento o partido de la temporada. */
-  calculo: { puntos: PuntosTemporada; avance: AvanceNivel; logros: LogroGanado[] } | null;
+  calculo: {
+    puntos: PuntosTemporada;
+    avance: AvanceNivel;
+    logros: LogroGanado[];
+    partidosFamilia: number;
+  } | null;
 }
 
 /**
@@ -326,6 +336,7 @@ export class InsigniasService {
         metas: calculo.avance.metas,
         faltan: calculo.avance.faltan,
         logros: calculo.logros,
+        partidosFamilia: calculo.partidosFamilia,
       });
     }
 
@@ -377,6 +388,7 @@ export class InsigniasService {
           puntos: calculo.puntos,
           faltan: calculo.avance.faltan,
           logros: calculo.logros,
+          partidosFamilia: calculo.partidosFamilia,
         },
       })),
     };
@@ -682,7 +694,10 @@ export class InsigniasService {
     ]);
 
     const ganado = new Map(guardados.map((g) => [g.jugadorId, g.nivel ?? 1]));
-    const copas = await this.copasGanadas(equipoId, temporada);
+    const [copas, registrados] = await Promise.all([
+      this.copasGanadas(equipoId, temporada),
+      this.partidosDeLaFamilia(equipoId, temporada),
+    ]);
     const activos = datos.plantilla.filter((j) => j.activo);
     const personaDe = await this.personasDe(activos.map((j) => j.id));
     const jugadosPor = partidosPorJugador(datos, deTorneo);
@@ -748,6 +763,8 @@ export class InsigniasService {
         jugados.flatMap((p) => deTorneo.get(p.partidoId)?.categoriaId ?? []),
       );
 
+      const suyosDeLaFamilia = registrados.get(jugador.id) ?? [];
+
       return {
         ...base,
         calculo: {
@@ -762,7 +779,9 @@ export class InsigniasService {
                 .filter((c) => torneosJugados.has(c.categoriaId))
                 .map((c) => c.fecha)
                 .sort()[0] ?? null,
+            registrados: suyosDeLaFamilia,
           }),
+          partidosFamilia: suyosDeLaFamilia.length,
         },
       };
     };
@@ -844,6 +863,40 @@ export class InsigniasService {
       );
 
     return new Map(filas.map((f) => [f.partidoId, { categoriaId: f.categoriaId }]));
+  }
+
+  /**
+   * Los partidos cerrados que registró algún acudiente del niño, de los que el
+   * entrenador le encargó. Dos acudientes en el mismo partido cuentan uno, y
+   * quitarlo después no borra lo que ya ayudó.
+   */
+  private async partidosDeLaFamilia(equipoId: string, temporada: number) {
+    const filas = await this.db.db.execute<{
+      jugador_id: string;
+      partido_id: string;
+      fecha: string;
+    }>(sql`
+      select distinct j.id as jugador_id, p.id as partido_id, p.fecha::text as fecha
+      from partido_colaboradores c
+      join partidos p on p.equipo_id = c.equipo_id and p.estado = 'cerrado'
+        and (p.id = c.partido_id or c.partido_id is null)
+        and p.fecha between ${`${temporada}-01-01`}::date and ${`${temporada}-12-31`}::date
+      join eventos e on e.partido_id = p.id and e.reportado_por = c.usuario_id
+        and e.eliminado_en is null and e.creado_en >= c.creado_en
+        and (c.retirado_en is null or e.creado_en <= c.retirado_en)
+      join jugadores j on j.equipo_id = c.equipo_id
+        and ${esAcudiente(sql`c.usuario_id`, sql`j.persona_id`)}
+      where c.equipo_id = ${equipoId}
+        and (c.partido_id is not null or c.temporada = ${temporada})
+      order by fecha, partido_id`);
+    const porJugador = new Map<string, { partidoId: string; fecha: string }[]>();
+    for (const f of filas) {
+      const suyos = porJugador.get(f.jugador_id) ?? [];
+      suyos.push({ partidoId: f.partido_id, fecha: f.fecha });
+      porJugador.set(f.jugador_id, suyos);
+    }
+
+    return porJugador;
   }
 
   /** Las copas (fases de llaves) cuya final ganó el equipo en la temporada. */

@@ -28,7 +28,8 @@ import {
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
-import { tipoComunicadoEnum, tipoReaccionEnum } from '../db/schema';
+import { tipoComunicadoEnum, tipoEventoEnum, tipoReaccionEnum } from '../db/schema';
+import { LIMITES_FORMATO } from '../equipos/equipos.service';
 import type { TipoComunicado } from './comunicados-tipos';
 import { PARENTESCOS_FAMILIAR, type ParentescoFamiliar } from './familiares-invitados.service';
 import { MAX_DIAS_INVITADO, MIN_DIAS_INVITADO } from './invitados.service';
@@ -743,4 +744,149 @@ export class ResponderEncuestaSalidaDto {
   @IsString()
   @Length(1, 40)
   volverian!: string;
+}
+
+export class LeerPartidoDto {
+  @Recortar()
+  @IsString()
+  @Length(3, 300)
+  texto!: string;
+}
+
+export class CrearPartidoDto {
+  @Recortar()
+  @IsString()
+  @Length(1, 60)
+  rival!: string;
+
+  @Matches(/^20\d{2}-\d{2}-\d{2}$/)
+  @IsISO8601({ strict: true })
+  fecha!: string;
+
+  /** Sin ninguna de las dos es un amistoso. */
+  @IsOptional()
+  @IsUUID()
+  competenciaId?: string | null;
+
+  @IsOptional()
+  @Recortar()
+  @IsString()
+  @MaxLength(60)
+  competenciaNueva?: string | null;
+
+  @IsInt()
+  @Min(LIMITES_FORMATO.tiemposMin)
+  @Max(LIMITES_FORMATO.tiemposMax)
+  tiempos!: number;
+
+  @IsInt()
+  @Min(LIMITES_FORMATO.minutosMin)
+  @Max(LIMITES_FORMATO.minutosMax)
+  minutos!: number;
+}
+
+export class ColaboradoresQuery {
+  @IsOptional()
+  @IsUUID()
+  partidoId?: string;
+}
+
+export class EscogerColaboradorDto {
+  @IsUUID()
+  usuarioId!: string;
+
+  /** Sin partido, es para toda la temporada. */
+  @IsOptional()
+  @IsUUID()
+  partidoId?: string | null;
+
+  /** Con partido: para todos los de la temporada en la que se juega ese. */
+  @IsOptional()
+  @IsBoolean()
+  todaLaTemporada?: boolean;
+}
+
+export class TitularesDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(40)
+  @IsUUID(undefined, { each: true })
+  jugadorIds!: string[];
+}
+
+export class AjustarParticipantesDto {
+  @IsArray()
+  @ArrayMaxSize(60)
+  @IsUUID(undefined, { each: true })
+  agregar!: string[];
+
+  @IsArray()
+  @ArrayMaxSize(60)
+  @IsUUID(undefined, { each: true })
+  quitar!: string[];
+}
+
+export class TiempoVivoDto {
+  @IsInt()
+  @Min(1)
+  @Max(LIMITES_FORMATO.tiemposMax)
+  numero!: number;
+}
+
+export class EventoVivoDto {
+  /** Lo pone el celular: así reenviarlo no lo repite. */
+  @IsUUID()
+  id!: string;
+
+  @IsIn(tipoEventoEnum.enumValues)
+  tipo!: (typeof tipoEventoEnum.enumValues)[number];
+
+  @IsIn(['propio', 'rival'])
+  equipoOrigen!: 'propio' | 'rival';
+
+  @IsOptional()
+  @IsUUID()
+  jugadorId?: string | null;
+
+  @IsOptional()
+  @IsUUID()
+  jugadorEntraId?: string | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(604_800)
+  haceSegundos?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  forzar?: boolean;
+}
+
+export class CambiarJugadorDto {
+  @IsUUID()
+  jugadorId!: string;
+}
+
+export class CerrarPartidoDto {
+  /** Lo que sumaban los goles en su pantalla: si ya cambió, no se cierra. */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  vistoPropio?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  vistoRival?: number;
+
+  @IsInt()
+  @Min(0)
+  @Max(99)
+  propio!: number;
+
+  @IsInt()
+  @Min(0)
+  @Max(99)
+  rival!: number;
 }

@@ -29,7 +29,13 @@ export type ContenidoAviso =
       hijos: HijoEnPartido[];
     }
   | { tipo: 'fotos'; rival: string; total: number; hijos: { nombre: string; sale: number }[] }
-  | { tipo: 'reacciones'; total: number; hijos: ReaccionesDeHijo[] };
+  | { tipo: 'reacciones'; total: number; hijos: ReaccionesDeHijo[] }
+  | {
+      tipo: 'registrar';
+      equipo: string;
+      /** `null`: todos los de la temporada. */
+      partido: { rival: string; fecha: string } | null;
+    };
 
 /** Lo que se le ofrece del muro a quien recibe el aviso de un partido. */
 export type InvitacionMuro = 'subir' | 'ver' | 'autorizar';
@@ -99,6 +105,16 @@ export function diaPorResumir(ahora: Date): { fecha: string; desde: Date; hasta:
   };
 }
 
+const FECHA_LARGA = new Intl.DateTimeFormat('es-CO', {
+  timeZone: 'UTC',
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+});
+/** "sábado 19 de diciembre". */
+export const diaLargo = (iso: string): string =>
+  FECHA_LARGA.format(new Date(`${iso}T12:00:00Z`)).replace(',', '');
+
 /** `['a', 'b', 'c']` → "a, b y c". */
 export function enumerar(partes: readonly string[]): string {
   if (partes.length < 2) return partes[0] ?? '';
@@ -149,6 +165,18 @@ export function textoEnYako(
           ? c.hijos.map((h) => `${h.nombre}: ${h.total}.`).join(' ')
           : nombres && `${nombres}.`,
     };
+  }
+
+  if (c.tipo === 'registrar') {
+    return c.partido
+      ? {
+          titulo: `Te escogieron para registrar ${c.equipo} – ${c.partido.rival}`,
+          texto: `Es el ${diaLargo(c.partido.fecha)}. Lo registras desde tu celular.`,
+        }
+      : {
+          titulo: `Te escogieron para registrar los partidos de ${c.equipo}`,
+          texto: 'Es para toda la temporada. Cada partido te sale en Inicio.',
+        };
   }
 
   if (!c.marcador) {
@@ -227,6 +255,13 @@ export function mensajeDePartido(
   ];
 
   return lineas.join('\n');
+}
+
+/** El mensaje a quien el entrenador escogió para registrar. */
+export function mensajeDeRegistrar(c: Extract<ContenidoAviso, { tipo: 'registrar' }>): string {
+  const { titulo, texto } = textoEnYako(c, 'familia');
+
+  return `📋 ${titulo}\n${texto}`;
 }
 
 /** Fotos y reacciones juntas, en un solo mensaje; vacío si no hubo nada. */

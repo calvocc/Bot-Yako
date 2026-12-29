@@ -253,7 +253,8 @@ export class AccesoService {
     return acceso;
   }
 
-  private async validarEscrituraAcademia(
+  /** Que la academia no esté en solo lectura ni bloqueada por el ciclo de invitada. */
+  async validarEscrituraAcademia(
     academiaId: string,
     ambito: AmbitoEscrituraAcademia,
     equipoIds?: string | readonly string[],
