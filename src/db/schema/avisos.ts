@@ -69,6 +69,14 @@ export const avisos = pgTable(
     uniqueIndex('uq_aviso_reacciones_persona')
       .on(t.personaId, t.fecha)
       .where(sql`tipo = 'reacciones'`),
+    // Los de `registrar`, dichos sin nombrarlo: un valor nuevo del enum no se puede
+    // usar en la migración que lo crea, y convertido a texto no sirve en un índice.
+    uniqueIndex('uq_aviso_registrar_partido')
+      .on(t.usuarioId, t.partidoId)
+      .where(sql`tipo not in ('partido', 'fotos', 'reacciones') and partido_id is not null`),
+    uniqueIndex('uq_aviso_registrar_temporada')
+      .on(t.usuarioId, t.equipoId)
+      .where(sql`partido_id is null and equipo_id is not null`),
     index('idx_avisos_usuario').on(t.usuarioId, t.creadoEn.desc()),
     index('idx_avisos_persona').on(t.personaId, t.creadoEn.desc()),
     index('idx_avisos_partido').on(t.partidoId),
@@ -79,11 +87,12 @@ export const avisos = pgTable(
     check('avisos_destino_check', sql`num_nonnulls(${t.usuarioId}, ${t.personaId}) = 1`),
     check(
       'avisos_partido_check',
-      sql`(${t.tipo} = 'reacciones') = (${t.partidoId} is null) and (${t.partidoId} is null) = (${t.equipoId} is null)`,
+      // Como texto: un valor nuevo del enum no se puede usar en la migración que lo crea.
+      sql`case ${t.tipo}::text when 'reacciones' then num_nonnulls(${t.partidoId}, ${t.equipoId}) = 0 when 'registrar' then ${t.equipoId} is not null else num_nonnulls(${t.partidoId}, ${t.equipoId}) = 2 end`,
     ),
     check(
       'avisos_ventana_check',
-      sql`num_nonnulls(${t.desde}, ${t.hasta}) = case when ${t.tipo} = 'partido' then 0 else 2 end`,
+      sql`num_nonnulls(${t.desde}, ${t.hasta}) = case when ${t.tipo}::text in ('partido', 'registrar') then 0 else 2 end`,
     ),
   ],
 );

@@ -32,6 +32,7 @@ import {
   type InvitacionMuro,
   enumerar,
   mensajeDelDia,
+  mensajeDeRegistrar,
   mensajeDePartido,
   type ReaccionesDeHijo,
   TEXTO_INVITACION,
@@ -54,6 +55,7 @@ import {
   fotos,
   identidadesUsuario,
   jugadores,
+  partidoColaboradores,
   partidos,
   personas,
   publicaciones,
@@ -88,6 +90,13 @@ const EN_PARALELO = 10;
 const MARGEN_NIVEL_MS = 5 * 60_000;
 /** WhatsApp no deja corregir un mensaje: va otro, a lo sumo uno por partido. */
 const CORREGIDO = ':corregido';
+
+const BOTON_DE: Record<typeof avisos.$inferSelect.tipo, string> = {
+  partido: 'Ver el partido',
+  registrar: 'Abrir Yako',
+  fotos: 'Abrir el muro',
+  reacciones: 'Abrir el muro',
+};
 
 export type Destinatario = { usuarioId: string } | { personaId: string };
 type Fila = typeof avisos.$inferSelect;
@@ -346,6 +355,40 @@ export class AvisosService implements OnModuleDestroy {
   }
 
   /**
+   * El entrenador lo escogió para registrar un partido, o los de la temporada si
+   * no hay partido. Volver a escogerlo después de quitarlo lo avisa otra vez.
+   */
+  async alEscoger(
+    quien: { usuarioId: string; equipoId: string; partidoId: string | null },
+    ahora: Date = new Date(),
+  ): Promise<void> {
+    const nuevo = { fecha: hoyLocal(ahora), creadoEn: ahora, enviarDesde: cuandoEscribir(ahora) };
+    await this.db.db
+      .insert(avisos)
+      .values({ tipo: 'registrar', ...quien, ...nuevo })
+      .onConflictDoUpdate({
+        ...(quien.partidoId
+          ? {
+              target: [avisos.usuarioId, avisos.partidoId],
+              targetWhere: sql`tipo not in ('partido', 'fotos', 'reacciones') and partido_id is not null`,
+            }
+          : {
+              target: [avisos.usuarioId, avisos.equipoId],
+              targetWhere: sql`partido_id is null and equipo_id is not null`,
+            }),
+        set: {
+          ...nuevo,
+          vistoEn: null,
+          intentos: 0,
+          enviadoEn: null,
+          mensajeId: null,
+          textoHash: null,
+        },
+      });
+    this.enSegundoPlano(this.enviarPendientes(ahora));
+  }
+
+  /**
    * Los avisos de las 7 p. m.: fotos y reacciones de las últimas 24 horas. Cada
    * quien los recibe de una sola vez, así que repetirlo no agrega nada.
    */
@@ -536,7 +579,9 @@ export class AvisosService implements OnModuleDestroy {
     const mensajes = new Map<string, { usuarioId: string; filas: Fila[] }>();
     for (const fila of tomados) {
       if (!fila.usuarioId) continue;
-      const clave = fila.tipo === 'partido' ? fila.id : `${fila.usuarioId}:${fila.fecha}`;
+      const clave = ['partido', 'registrar'].includes(fila.tipo)
+        ? fila.id
+        : `${fila.usuarioId}:${fila.fecha}`;
       const previo = mensajes.get(clave) ?? { usuarioId: fila.usuarioId, filas: [] };
       previo.filas.push(fila);
       mensajes.set(clave, previo);
@@ -737,7 +782,10 @@ export class AvisosService implements OnModuleDestroy {
     const editar = primera.mensajeId;
 
     try {
-      const quiere = primera.tipo === 'partido' ? destino?.partido : destino?.dia;
+      // Se lo pidieron a esa persona: llega aunque haya apagado los demás.
+      const quiere =
+        primera.tipo === 'registrar' ||
+        (primera.tipo === 'partido' ? destino?.partido : destino?.dia);
       const caduco = ahora.getTime() - primera.creadoEn.getTime() > CADUCA_MS;
       // Corregir un mensaje que ya tiene no depende de sus ajustes.
       if (!destino || (!editar && (!quiere || caduco))) {
@@ -775,9 +823,12 @@ export class AvisosService implements OnModuleDestroy {
                   : []),
                 {
                   id: 'aviso',
-                  texto: primera.tipo === 'partido' ? 'Ver el partido' : 'Abrir el muro',
+                  texto: BOTON_DE[primera.tipo],
                   url: enlace,
                 },
+                ...(primera.tipo === 'registrar'
+                  ? [{ id: 'no-puedo', texto: 'No puedo', url: this.enlaceNoPuedo() }]
+                  : []),
               ]
             : undefined,
           ...(editar ? { editarMensajeId: editar, soloEditar: true } : {}),
@@ -849,6 +900,7 @@ export class AvisosService implements OnModuleDestroy {
     const contenidos = armados.map((a) => a.contenido);
     const [primero] = contenidos;
     if (!primero) return '';
+    if (primero.tipo === 'registrar') return mensajeDeRegistrar(primero);
     if (primero.tipo !== 'partido') {
       return mensajeDelDia(contenidos, fila.fecha === hoyLocal(ahora));
     }
@@ -863,14 +915,30 @@ export class AvisosService implements OnModuleDestroy {
   }
 
   /** Telegram solo acepta enlaces públicos: sin `PANEL_ORIGEN` en https, va sin botón. */
+  private origenPanel(): string | null {
+    const origen = this.config.get('PANEL_ORIGEN')?.trim().replace(/\/+$/, '');
+
+    return origen?.startsWith('https://') ? origen : null;
+  }
+
+  /** Donde está el botón «No puedo». */
+  private enlaceNoPuedo(): string {
+    return `${this.origenPanel()}/familia/avisos`;
+  }
+
   private enlaceDe(
     armados: readonly Armado[],
     tipo: Fila['tipo'],
     personaId?: string,
   ): string | null {
-    const origen = this.config.get('PANEL_ORIGEN')?.trim().replace(/\/+$/, '');
-    if (!origen?.startsWith('https://')) return null;
+    const origen = this.origenPanel();
+    if (!origen) return null;
     const [{ destino }] = armados;
+    if (tipo === 'registrar') {
+      return destino.partidoId
+        ? `${origen}/familia/partidos/${destino.partidoId}/vivo`
+        : `${origen}/familia`;
+    }
     const muro = `${origen}/familia/muro/${personaId ?? destino.personaId}/${destino.equipoId}`;
 
     return tipo === 'partido' ? `${muro}/partidos/${destino.partidoId}` : muro;
@@ -1013,7 +1081,7 @@ export class AvisosService implements OnModuleDestroy {
     const dePartido = conPartido.filter((p) => p.fila.tipo === 'partido');
     const deFotos = conPartido.filter((p) => p.fila.tipo === 'fotos');
     const deReacciones = filas.filter((f) => f.tipo === 'reacciones');
-    const [partidosPorId, hechos, ganado, fotosPorHijo, recibidas] = await Promise.all([
+    const [partidosPorId, hechos, ganado, fotosPorHijo, recibidas, encargos] = await Promise.all([
       this.partidosDe(conPartido),
       this.muro.hechosDe(dePartido.map((p) => p.partidoId)),
       this.ganadoEnPartidos(
@@ -1022,6 +1090,10 @@ export class AvisosService implements OnModuleDestroy {
       ),
       this.fotosDe(quien, deFotos, hijos),
       this.reaccionesDe(quien, deReacciones, hijos),
+      this.encargosDe(
+        quien,
+        filas.some((f) => f.tipo === 'registrar'),
+      ),
     ]);
     // Con hijos en dos equipos hay que decir cuál; con uno, basta la academia.
     const nombreDe = ({ nino }: HijoEnEquipo, { equipo }: PartidoPanel) =>
@@ -1036,6 +1108,25 @@ export class AvisosService implements OnModuleDestroy {
       if (fila.tipo === 'reacciones') return armarReacciones(fila, recibidas.get(fila.id) ?? []);
       const partido = fila.partidoId ? partidosPorId.get(fila.partidoId) : undefined;
       const suyos = hijos.filter((h) => h.equipoId === fila.equipoId);
+      if (fila.tipo === 'registrar') {
+        const [h] = suyos;
+        const vigente = encargos.has(fila.partidoId ?? fila.equipoId ?? '');
+        if (!h || !vigente || partido?.estado === 'cerrado') return [];
+
+        return [
+          {
+            fila,
+            partido: partido ?? null,
+            destino: { ...destinoDe(h), partidoId: fila.partidoId },
+            academiaId: h.nino.academiaId,
+            contenido: {
+              tipo: 'registrar',
+              equipo: h.nino.equipos.find((e) => e.id === fila.equipoId)?.nombre ?? '',
+              partido: partido ? { rival: partido.rival, fecha: partido.fecha } : null,
+            },
+          },
+        ];
+      }
       if (!partido || suyos.length === 0) return [];
       const destinoA = (h: HijoEnEquipo) => ({ ...destinoDe(h), partidoId: partido.id });
 
@@ -1095,6 +1186,18 @@ export class AvisosService implements OnModuleDestroy {
         },
       ];
     });
+  }
+
+  /** Los partidos, y los equipos para la temporada, que tiene encargados hoy. */
+  private async encargosDe(quien: Destinatario, hace: boolean): Promise<Set<string>> {
+    if (!hace || !('usuarioId' in quien)) return new Set();
+    const c = partidoColaboradores;
+    const filas = await this.db.db
+      .select({ equipoId: c.equipoId, partidoId: c.partidoId })
+      .from(c)
+      .where(and(eq(c.usuarioId, quien.usuarioId), isNull(c.retiradoEn), isNull(c.noPuedeEn)));
+
+    return new Set(filas.map((f) => f.partidoId ?? f.equipoId));
   }
 
   private async partidosDe(filas: readonly { partidoId: string; equipoId: string }[]) {

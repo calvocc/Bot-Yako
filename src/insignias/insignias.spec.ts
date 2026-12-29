@@ -395,6 +395,30 @@ describe('insignias sueltas', () => {
   const calcular = (partidos: PartidoJugado[], entrenamientos: EntrenamientoJugador[] = []) =>
     calcularLogros({ partidos, entrenamientos, mesEnCurso: HOY_MES, campeonEl: null });
 
+  it('la familia que registra gana un grado con 1, 5 y 10 partidos', () => {
+    const registrados = Array.from({ length: 10 }, (_, i) => ({
+      partidoId: `p${i + 1}`,
+      fecha: `2026-03-${String(i + 1).padStart(2, '0')}`,
+    }));
+    const con = (cuantos: number) =>
+      calcularLogros({
+        partidos: [],
+        entrenamientos: [],
+        mesEnCurso: HOY_MES,
+        campeonEl: null,
+        registrados: registrados.slice(0, cuantos),
+      }).map((l) => [l.logro, l.partidoId]);
+    const primero = ['familia_colaboradora_1', 'p1'];
+
+    expect(con(0)).toEqual([]);
+    expect(con(4)).toEqual([primero]);
+    expect(con(10)).toEqual([
+      primero,
+      ['familia_colaboradora_2', 'p5'],
+      ['familia_colaboradora_3', 'p10'],
+    ]);
+  });
+
   it('guarda la primera vez de cada una, con su partido', () => {
     const logros = calcular([
       partido({ partidoId: 'b', fecha: '2026-04-01', goles: 3, figura: true }),

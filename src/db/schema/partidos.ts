@@ -152,6 +152,43 @@ export const partidoTitulares = pgTable(
   (t) => [unique('partido_titulares_partido_jugador_key').on(t.partidoId, t.jugadorId)],
 );
 
+/**
+ * Acudientes que el entrenador escogió para registrar: un partido, o todos los
+ * de la temporada si `partidoId` es nulo. No los vuelve personal de la academia.
+ * Quitarlos no borra la fila: lo que ya registraron cuenta para la insignia.
+ */
+export const partidoColaboradores = pgTable(
+  'partido_colaboradores',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    equipoId: uuid('equipo_id')
+      .notNull()
+      .references(() => equipos.id, { onDelete: 'cascade' }),
+    usuarioId: uuid('usuario_id')
+      .notNull()
+      .references(() => usuarios.id, { onDelete: 'cascade' }),
+    partidoId: uuid('partido_id').references(() => partidos.id, { onDelete: 'cascade' }),
+    /** El año de los partidos que puede registrar. */
+    temporada: smallint('temporada').notNull(),
+    escogidoPor: uuid('escogido_por').references(() => usuarios.id, { onDelete: 'set null' }),
+    creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
+    /** Avisó que no puede. Uno de temporada que no puede un partido tiene su fila aparte. */
+    noPuedeEn: timestamp('no_puede_en', { withTimezone: true }),
+    retiradoEn: timestamp('retirado_en', { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex('uq_partido_colaboradores_partido')
+      .on(t.partidoId, t.usuarioId)
+      .where(sql`${t.partidoId} is not null and ${t.retiradoEn} is null`),
+    uniqueIndex('uq_partido_colaboradores_temporada')
+      .on(t.equipoId, t.usuarioId, t.temporada)
+      .where(sql`${t.partidoId} is null and ${t.retiradoEn} is null`),
+    index('idx_partido_colaboradores_equipo').on(t.equipoId, t.temporada),
+    index('idx_partido_colaboradores_usuario').on(t.usuarioId),
+    index('idx_partido_colaboradores_escogido_por').on(t.escogidoPor),
+  ],
+);
+
 export const partidosRelations = relations(partidos, ({ one, many }) => ({
   equipo: one(equipos, { fields: [partidos.equipoId], references: [equipos.id] }),
   competencia: one(competencias, {

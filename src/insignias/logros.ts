@@ -11,6 +11,9 @@ export const LOGROS = [
   'juego_limpio',
   'debut_torneo',
   'campeon_copa',
+  'familia_colaboradora_1',
+  'familia_colaboradora_2',
+  'familia_colaboradora_3',
 ] as const;
 export type Logro = (typeof LOGROS)[number];
 
@@ -24,6 +27,9 @@ const NOMBRES: Record<Logro, string> = {
   juego_limpio: 'Juego limpio',
   debut_torneo: 'Debut en torneo',
   campeon_copa: 'Campeón de copa',
+  familia_colaboradora_1: 'Familia colaboradora',
+  familia_colaboradora_2: 'Familia colaboradora, segundo grado',
+  familia_colaboradora_3: 'Familia colaboradora, tercer grado',
 };
 
 /** El nombre que se lee; `null` si ya no existe. */
@@ -33,6 +39,12 @@ export const GOLES_HAT_TRICK = 3;
 export const ATAJADAS_MURO = 5;
 export const ENTRENAMIENTOS_RACHA_LARGA = 10;
 export const PARTIDOS_JUEGO_LIMPIO = 10;
+/** Partidos que registró su familia para cada grado. */
+export const PARTIDOS_FAMILIA = {
+  familia_colaboradora_1: 1,
+  familia_colaboradora_2: 5,
+  familia_colaboradora_3: 10,
+} as const satisfies Partial<Record<Logro, number>>;
 
 export interface LogroGanado {
   logro: Logro;
@@ -46,6 +58,8 @@ export function calcularLogros(entrada: {
   mesEnCurso: string;
   /** Fecha en que su equipo ganó una copa que él jugó. */
   campeonEl: string | null;
+  /** Los partidos que registró un acudiente escogido por el entrenador. */
+  registrados?: readonly { partidoId: string; fecha: string }[];
 }): LogroGanado[] {
   const entrenamientos = ordenar(entrada.entrenamientos);
   const partidos = ordenar(entrada.partidos);
@@ -99,6 +113,12 @@ export function calcularLogros(entrada: {
     partidos.find((p) => p.deTorneo),
   );
   porFecha('campeon_copa', entrada.campeonEl);
+
+  const registrados = ordenar(entrada.registrados ?? []);
+  for (const [logro, cuantos] of Object.entries(PARTIDOS_FAMILIA)) {
+    const partido = registrados[cuantos - 1];
+    if (partido) ganados.push({ logro: logro as Logro, ...partido });
+  }
 
   return ganados;
 }

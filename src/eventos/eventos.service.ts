@@ -1,12 +1,12 @@
 import { Injectable, Optional } from '@nestjs/common';
-import { and, desc, eq, gt, isNull, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, lt, ne, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { CacheRapidaService } from '../core/cache/cache-rapida.service';
 import { claveEnCancha, claveEstadoPartido } from '../core/cache/claves-cache';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import { eventos, jugadores, partidos, usuarios } from '../db/schema';
 import type { Posicion } from '../jugadores/posicion';
-import { calcularMinuto, type TiempoJugado } from '../partidos/minuto';
+import { calcularMinuto, contextoEn, type TiempoJugado } from '../partidos/minuto';
 import { mapearPartido, type Partido } from '../partidos/partido.mapper';
 import { TiemposService } from '../partidos/tiempos.service';
 import { puedeSerDuplicado, VENTANA_DEDUP_MS, type EventoComparable } from './dedup';
@@ -30,6 +30,11 @@ export interface SolicitudEvento {
    * real) y sin tiempo/minuto que calcular. Por defecto `en_vivo`.
    */
   origen?: 'en_vivo' | 'post_partido';
+  /**
+   * Cuándo se tocó el botón, si el evento llega después (el celular estaba sin
+   * señal). Decide el minuto, el orden y con qué se compara para no repetirlo.
+   */
+  ocurridoEn?: Date;
   /** Tiempos cacheados para evitar un SELECT extra cuando coinciden con el partido bloqueado. */
   tiemposCacheados?: readonly TiempoJugado[];
   /** Datos ya conocidos del jugador para evitar el triple LEFT JOIN de `detalleDe` tras el INSERT. */
@@ -166,7 +171,13 @@ export class EventosService {
               tiempo: Math.max(1, Math.min(partido.tiempoActual, partido.cantidadTiempos)),
               minuto: calcularMinuto(solicitud.tiemposCacheados, partido),
             }
-          : await this.tiempos.contextoDeCarga(partido, tx);
+          : ((solicitud.ocurridoEn &&
+              contextoEn(
+                await this.tiempos.tiemposDe(partido.id, tx),
+                partido,
+                solicitud.ocurridoEn,
+              )) ??
+            (await this.tiempos.contextoDeCarga(partido, tx)));
 
       const consultaInsert = tx.insert(eventos).values({
         ...(solicitud.id ? { id: solicitud.id } : {}),
@@ -179,6 +190,7 @@ export class EventosService {
         minutoCalculado: contexto?.minuto.minuto ?? null,
         origen: solicitud.origen ?? 'en_vivo',
         reportadoPor: solicitud.reportadoPor,
+        ...(solicitud.ocurridoEn ? { creadoEn: solicitud.ocurridoEn } : {}),
       });
 
       const [fila] = solicitud.id
@@ -480,9 +492,10 @@ export class EventosService {
     solicitud: SolicitudEvento,
     ahora: Date = new Date(),
   ): Promise<EventoCargado | null> {
-    const desde = new Date(ahora.getTime() - VENTANA_DEDUP_MS);
+    const { ocurridoEn } = solicitud;
+    const desde = new Date((ocurridoEn ?? ahora).getTime() - VENTANA_DEDUP_MS);
 
-    const [reciente] = await this.consulta(tx)
+    const cercanos = await this.consulta(tx)
       .where(
         and(
           eq(eventos.partidoId, solicitud.partidoId),
@@ -490,12 +503,21 @@ export class EventosService {
           eq(eventos.equipoOrigen, solicitud.equipoOrigen),
           isNull(eventos.eliminadoEn),
           gt(eventos.creadoEn, desde),
+          ocurridoEn
+            ? lt(eventos.creadoEn, new Date(ocurridoEn.getTime() + VENTANA_DEDUP_MS))
+            : undefined,
         ),
       )
       .orderBy(desc(eventos.creadoEn))
-      .limit(1);
+      .limit(ocurridoEn ? 20 : 1);
 
-    return reciente ?? null;
+    // Si llega tarde, el que se le parece puede no ser el último.
+    return (
+      cercanos.find((c) => c.id === solicitud.id) ??
+      cercanos.find((c) => puedeSerDuplicado(comparableDe(c), comparableDe(solicitud))) ??
+      cercanos[0] ??
+      null
+    );
   }
 
   private construirEventoDesdeCache(

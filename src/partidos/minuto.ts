@@ -82,6 +82,33 @@ export function calcularMinuto(
 }
 
 /**
+ * El tiempo y el minuto de algo que pasó en `momento`, que puede ser antes: un
+ * celular sin señal manda el evento después. Si en ese momento no se jugaba, va
+ * al final del tiempo anterior; nunca antes de que empezara el primero.
+ */
+export function contextoEn(
+  tiempos: readonly TiempoJugado[],
+  formato: FormatoTiempos,
+  momento: Date,
+): { tiempo: number; minuto: Minuto } | null {
+  const ordenados = [...tiempos].sort((a, b) => a.numero - b.numero);
+  const empezados = ordenados.filter((t) => t.iniciadoEn <= momento);
+  const jugados = empezados.length > 0 ? empezados : ordenados.slice(0, 1);
+  const actual = jugados.at(-1);
+  if (!actual) return null;
+  const termino = actual.finalizadoEn !== null && actual.finalizadoEn <= momento;
+
+  return {
+    tiempo: actual.numero,
+    minuto: calcularMinuto(
+      [...jugados.slice(0, -1), { ...actual, finalizadoEn: termino ? actual.finalizadoEn : null }],
+      formato,
+      momento,
+    ),
+  };
+}
+
+/**
  * Rótulo futbolístico del minuto: `25+3` cuando el tiempo se pasó de lo
  * configurado.
  *

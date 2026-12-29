@@ -1,6 +1,6 @@
 import type { tipoAvisoStaffEnum } from '../db/schema';
 import type { PermisoModulo } from '../personal/permisos';
-import { enumerar } from './avisos-texto';
+import { diaLargo, enumerar } from './avisos-texto';
 
 /**
  * Los avisos del personal de una academia: a quién le llega cada uno, qué se
@@ -175,6 +175,13 @@ export const REGLAS: Record<TipoAvisoStaff, Regla> = {
     icono: '📣',
     boton: 'Ver los anuncios',
   },
+  colaborador_no_puede: {
+    grupo: 'deportivo',
+    permiso: 'equipos_editar',
+    ajuste: null,
+    icono: '🙋',
+    boton: 'Escoger a otra persona',
+  },
 };
 
 export const TIPOS_STAFF = Object.keys(REGLAS) as TipoAvisoStaff[];
@@ -237,20 +244,12 @@ const cuantos = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? un
 
 const miles = (n: number) => n.toLocaleString('es-CO');
 
-const FECHA_LARGA = new Intl.DateTimeFormat('es-CO', {
-  timeZone: 'UTC',
-  weekday: 'long',
-  day: 'numeric',
-  month: 'long',
-});
 const FECHA_CORTA = new Intl.DateTimeFormat('es-CO', {
   timeZone: 'UTC',
   day: 'numeric',
   month: 'long',
 });
 const enUtc = (iso: string) => new Date(`${iso}T12:00:00Z`);
-/** "sábado 19 de diciembre". */
-export const diaLargo = (iso: string): string => FECHA_LARGA.format(enUtc(iso)).replace(',', '');
 /** "5 de enero". */
 export const diaCorto = (iso: string): string => FECHA_CORTA.format(enUtc(iso));
 
@@ -443,6 +442,21 @@ export const textosStaff = {
     titulo: 'Ya puedes usar tu paquete de anuncios',
     texto: `Recibimos el pago: tienes ${miles(mensajes)} mensajes más. Duran hasta que los gastes.`,
   }),
+
+  noPuede: (
+    quien: string,
+    equipo: string,
+    partido: { rival: string; fecha: string } | null,
+  ): TextoAviso =>
+    partido
+      ? {
+          titulo: `${quien} no puede registrar el partido contra ${partido.rival}`,
+          texto: `${equipo}, ${diaLargo(partido.fecha)}. Puedes escoger a otra persona.`,
+        }
+      : {
+          titulo: `${quien} no puede registrar los partidos de ${equipo}`,
+          texto: 'Puedes escoger a otra persona para la temporada.',
+        },
 
   pago: (monto: string, periodo: string): TextoAviso => ({
     titulo: 'Te registraron un pago',
