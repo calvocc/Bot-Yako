@@ -12,7 +12,7 @@ Decisiones que siguen vigentes:
 - Panel en Next.js que consume la API de Yako (NestJS), nunca Supabase directo. Vive en su propio repositorio: calvocc/yako-panel (sección 3g).
 - Postgres portable: nada de Supabase Auth, Storage ni PostgREST en código nuevo. Hoy el código no usa nada de Supabase.
 
-## Estado al 29 de diciembre de 2026: qué está listo y qué falta
+## Estado al 23 de diciembre de 2026: qué está listo y qué falta
 
 ### Listo (fusionado en `main`)
 
