@@ -5,6 +5,7 @@ import {
   ForbiddenException,
   Get,
   HttpCode,
+  HttpException,
   HttpStatus,
   NotFoundException,
   Param,
@@ -26,12 +27,12 @@ import { CanalesDto, DispositivoAlDiaDto, DispositivoPushDto } from './dto';
 import { Jugador, JugadorGuard } from './jugador.guard';
 import type { SesionActiva } from './sesiones.service';
 
-const datosDe = ({ endpoint, p256dh, auth, instalada, dispositivo }: DispositivoPushDto) => ({
-  endpoint,
-  p256dh,
-  auth,
-  instalada,
-  nombre: resumirDispositivo(dispositivo) ?? 'Navegador',
+const datosDe = <T extends DispositivoPushDto | DispositivoAlDiaDto>(d: T) => ({
+  endpoint: d.endpoint,
+  p256dh: d.p256dh,
+  auth: d.auth,
+  instalada: d.instalada as T['instalada'],
+  nombre: resumirDispositivo(d.dispositivo) ?? 'Navegador',
 });
 
 /** Por dónde quiere sus avisos cada adulto, y en qué navegadores le suenan. */
@@ -65,13 +66,14 @@ export class NotificacionesController {
         )
         .limit(1),
     ]);
+    const enTelegram = sesion.cara === 'familia' ? canales.telegram : canales.telegramStaff;
     const porWhatsapp = Boolean(whatsapp?.disponible && whatsapp.conectado && whatsapp.activo);
 
     return {
       /** Para suscribir el navegador; `null` si los de Yako están apagados. */
       clave: this.push.clave,
       yako: canales.yako && dispositivos.length > 0,
-      telegram: telegram ? (canales.telegram ?? !porWhatsapp) : null,
+      telegram: telegram ? (enTelegram ?? !porWhatsapp) : null,
       whatsapp: whatsapp?.disponible
         ? { conectado: whatsapp.conectado, activo: porWhatsapp }
         : null,
@@ -88,7 +90,11 @@ export class NotificacionesController {
     }
     await this.canales.guardar(usuarioId, {
       ...(yako === undefined ? {} : { yako }),
-      ...(telegram === undefined ? {} : { telegram }),
+      ...(telegram === undefined
+        ? {}
+        : sesion.cara === 'familia'
+          ? { telegram }
+          : { telegramStaff: telegram }),
     });
 
     return this.ver(sesion);
@@ -96,7 +102,7 @@ export class NotificacionesController {
 
   @Post('dispositivos')
   async agregar(@Sesion() sesion: SesionActiva, @Body() cuerpo: DispositivoPushDto) {
-    this.exigirActivo();
+    exigirActivo(this.push);
     await this.push.agregar(adulto(sesion), sesion.id, datosDe(cuerpo));
 
     return this.ver(sesion);
@@ -117,13 +123,8 @@ export class NotificacionesController {
   @Post('prueba')
   @HttpCode(HttpStatus.OK)
   async probar(@Sesion() sesion: SesionActiva) {
-    const ruta = sesion.cara === 'familia' ? '/familia/avisos' : '/';
-
-    return { llegaron: await this.push.probar(adulto(sesion), ruta) };
-  }
-
-  private exigirActivo(): void {
-    if (!this.push.activo) throw new NotFoundException('Los avisos de Yako están apagados');
+    // Suena en todos sus aparatos: cada uno abre los avisos de la cara que tenga.
+    return { llegaron: await probar(this.push, adulto(sesion), '/ir/avisos') };
   }
 }
 
@@ -143,7 +144,7 @@ export class NotificacionesJugadorController {
 
   @Post('dispositivos')
   async agregar(@Jugador() jugador: JugadorActivo, @Body() cuerpo: DispositivoPushDto) {
-    if (!this.push.activo) throw new NotFoundException('Los avisos de Yako están apagados');
+    exigirActivo(this.push);
     const { personaId, accesoId } = jugador;
     await this.push.agregar({ personaId }, accesoId, datosDe(cuerpo));
 
@@ -167,7 +168,7 @@ export class NotificacionesJugadorController {
   @Post('prueba')
   @HttpCode(HttpStatus.OK)
   async probar(@Jugador() { personaId }: JugadorActivo) {
-    return { llegaron: await this.push.probar({ personaId }, '/jugador/avisos') };
+    return { llegaron: await probar(this.push, { personaId }, '/jugador/avisos') };
   }
 }
 
@@ -177,7 +178,24 @@ async function alDia(
   sesionId: string,
   { anterior, ...d }: DispositivoAlDiaDto,
 ): Promise<boolean> {
-  return push.activo && (await push.alDia(quien, sesionId, { ...datosDe(d), anterior }));
+  // Apagados no es lo mismo que «ya no es tuyo»: el navegador borraría su suscripción.
+  exigirActivo(push);
+
+  return push.alDia(quien, sesionId, { ...datosDe(d), anterior });
+}
+
+function exigirActivo(push: PushService): void {
+  if (!push.activo) throw new NotFoundException('Los avisos de Yako están apagados');
+}
+
+async function probar(push: PushService, quien: QuienPush, ruta: string): Promise<number> {
+  exigirActivo(push);
+  const llegaron = await push.probar(quien, ruta);
+  if (llegaron === null) {
+    throw new HttpException('Espera unos segundos para otra prueba', HttpStatus.TOO_MANY_REQUESTS);
+  }
+
+  return llegaron;
 }
 
 async function quitar(push: PushService, quien: QuienPush, id: string): Promise<void> {

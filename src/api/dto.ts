@@ -629,9 +629,10 @@ export class AjusteAvisoStaffDto {
 }
 
 export class AjustesWhatsappDto {
-  /** Si quiere avisos por WhatsApp. */
+  /** Si quiere avisos por WhatsApp. Sin esto, queda como estaba. */
+  @IsOptional()
   @IsBoolean()
-  activo!: boolean;
+  activo?: boolean;
 
   @IsBoolean()
   partido!: boolean;
@@ -687,7 +688,7 @@ export class CanalesDto {
 }
 
 /** La suscripción que da el navegador (`PushSubscription`). */
-export class DispositivoPushDto {
+class SuscripcionPushDto {
   @EsEndpointPush()
   endpoint!: string;
 
@@ -697,9 +698,6 @@ export class DispositivoPushDto {
   @Matches(/^[A-Za-z0-9_-]{22}(==)?$/)
   auth!: string;
 
-  @IsBoolean()
-  instalada!: boolean;
-
   /** Su `User-Agent`: solo se guarda "Chrome en Android". */
   @IsOptional()
   @IsString()
@@ -707,7 +705,17 @@ export class DispositivoPushDto {
   dispositivo?: string;
 }
 
-export class DispositivoAlDiaDto extends DispositivoPushDto {
+export class DispositivoPushDto extends SuscripcionPushDto {
+  @IsBoolean()
+  instalada!: boolean;
+}
+
+export class DispositivoAlDiaDto extends SuscripcionPushDto {
+  /** Sin esto queda como estaba: el service worker no sabe si Yako está instalado. */
+  @IsOptional()
+  @IsBoolean()
+  instalada?: boolean;
+
   /** La dirección que tenía antes, si el navegador la cambió. */
   @IsOptional()
   @EsEndpointPush()

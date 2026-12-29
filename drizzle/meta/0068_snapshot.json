@@ -12318,6 +12318,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "telegram_staff": {
+          "name": "telegram_staff",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
         "cobros": {
           "name": "cobros",
           "type": "boolean",

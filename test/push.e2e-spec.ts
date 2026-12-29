@@ -260,9 +260,8 @@ describe('Avisos en el navegador (e2e)', () => {
     expect((await ver(ajena.token)).dispositivos).toEqual([]);
 
     await pedir('post', '/notificaciones/prueba', mama.token).expect(200, { llegaron: 1 });
-    expect(para('mama')).toMatchObject([
-      { titulo: 'Yako ya te puede avisar', ruta: '/familia/avisos' },
-    ]);
+    expect(para('mama')).toMatchObject([{ titulo: 'Yako ya te puede avisar', ruta: '/ir/avisos' }]);
+    await pedir('post', '/notificaciones/prueba', mama.token).expect(429);
   });
 
   it('un invitado con enlace no recibe avisos', async () => {
@@ -297,6 +296,13 @@ describe('Avisos en el navegador (e2e)', () => {
     expect(await alDia(ajena.token, 'nueva')).toBe(false);
     expect((await ver(mama.token)).dispositivos).toHaveLength(1);
     expect(await alDia(mama.token, 'mama', 'nueva')).toBe(true);
+
+    // El service worker no sabe si está instalado: queda lo que ya se sabía.
+    const sinSaber = navegador('mama', { instalada: undefined });
+    for (const cuerpo of [{ ...sinSaber, instalada: true }, sinSaber]) {
+      await pedir('put', '/notificaciones/dispositivos', mama.token, cuerpo).expect(200);
+      expect((await ver(mama.token)).dispositivos).toMatchObject([{ instalada: true }]);
+    }
   });
 
   let partidoId: string;
@@ -392,11 +398,14 @@ describe('Avisos en el navegador (e2e)', () => {
     await db.db.execute(sql`delete from cuentas_cobro where academia_id = ${academiaId}`);
     expect(await mandar(luego)).toEqual([]);
 
+    await cobrar();
     await pedir('put', '/familia/avisos/ajustes', mama.token, {
       partido: true,
       dia: true,
       cobros: false,
     }).expect(200);
+    // Lo apagó mientras el aviso esperaba la mañana.
+    expect(await mandar(luego)).toEqual([]);
     telegram.limpiar();
     await cobrar();
     expect(await mandar(luego)).toEqual([]);
@@ -414,6 +423,9 @@ describe('Avisos en el navegador (e2e)', () => {
   });
 
   it('cada quien escoge: sin Yako no suena, sin Telegram no llega allá', async () => {
+    await db.db
+      .insert(identidadesUsuario)
+      .values({ usuarioId: profe.id, canal: 'telegram', canalUserId: profe.chat });
     const apagado = await pedir('put', '/notificaciones', mama.token, {
       yako: false,
       telegram: false,
@@ -422,8 +434,18 @@ describe('Avisos en el navegador (e2e)', () => {
     await jugar('Lobos', 2, 0, alas('15:00'));
     await mandar(alas('15:01'));
     expect(para('mama')).toEqual([]);
-    expect(telegram.enviados).toEqual([]);
+    expect(telegram.enviados.map((e) => e.destino.chatId)).toEqual([profe.chat]);
 
+    // Quien es familia y personal escoge aparte: apagar uno no apaga el otro.
+    const comoStaff = await app.get(SesionesService).crear(mama.id, 'academia', 'test');
+    expect((await ver(comoStaff.token)).telegram).toBe(true);
+    await pedir('put', '/notificaciones', comoStaff.token, { telegram: false }).expect(200);
+    await pedir('put', '/notificaciones', mama.token, { telegram: true }).expect(200);
+    expect((await ver(comoStaff.token)).telegram).toBe(false);
+    await pedir('put', '/notificaciones', mama.token, { telegram: false }).expect(200);
+
+    await pedir('put', '/notificaciones', profe.token, { telegram: false }).expect(200);
+    telegram.limpiar();
     await pedir('put', '/notificaciones', mama.token, { yako: true }).expect(200);
     await jugar('Tigres', 2, 0, alas('15:10'));
     await mandar(alas('15:11'));
@@ -470,6 +492,9 @@ describe('Avisos en el navegador (e2e)', () => {
     encendido = false;
     expect((await ver(mama.token)).clave).toBeNull();
     await pedir('post', '/notificaciones/dispositivos', mama.token, navegador('mama')).expect(404);
+    // No es lo mismo que «ya no es tuyo».
+    await pedir('put', '/notificaciones/dispositivos', mama.token, navegador('mama')).expect(404);
+    await pedir('post', '/notificaciones/prueba', mama.token).expect(404);
     const antes = await db.db.$count(pushEnvios);
     await jugar('Linces', 2, 0, alas('18:30'));
     expect(await db.db.$count(pushEnvios)).toBe(antes);

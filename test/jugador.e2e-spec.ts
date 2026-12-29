@@ -490,6 +490,10 @@ describe('Vista del jugador (e2e)', () => {
 
       const yo = await get('/jugador/yo', sesion).expect(200);
       expect((yo.body as { fotoUrl: string }).fotoUrl).toBe('/api/jugador/foto?v=abc123');
+      // La misma en otra sesión: el panel reconoce al niño sin su identificador.
+      const { huella } = yo.body as { huella: string };
+      expect(huella).toMatch(/^[0-9a-f]{16}$/);
+      expect((await get('/jugador/yo', await entrar()).expect(200)).body).toMatchObject({ huella });
       const foto = await get('/jugador/foto', sesion).expect(200);
       expect(foto.headers['content-type']).toMatch(/^image\/png/);
       expect(foto.headers['cache-control']).toContain('private');

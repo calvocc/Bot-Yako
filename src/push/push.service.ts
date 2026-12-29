@@ -15,6 +15,7 @@ import { type DestinoPush, EnviadorPush } from './enviador-push';
 const DIAS_ENVIOS = 90;
 const MAX_DISPOSITIVOS = 10;
 const MAX_INTENTOS = 3;
+const ESPERA_PRUEBA_MS = 5_000;
 /** Quien toma un envío lo reserva este rato; si se cae, lo retoma la próxima corrida. */
 const RESERVA_MS = 10 * 60_000;
 /** Pasado día y medio ya no es noticia: queda en la campana. */
@@ -93,6 +94,8 @@ export class PushService implements OnModuleDestroy {
   private readonly logger = new Logger(PushService.name);
   private readonly armadores = new Map<TipoPush, ArmadorPush>();
   private readonly enCurso = new Set<Promise<unknown>>();
+  /** Hasta cuándo no puede pedir otro de prueba. */
+  private readonly pruebas = new Map<string, number>();
   private espera?: NodeJS.Timeout;
   private cerrando = false;
 
@@ -172,7 +175,7 @@ export class PushService implements OnModuleDestroy {
   async alDia(
     quien: QuienPush,
     sesionId: string,
-    { anterior, ...d }: DestinoPush & { nombre: string; instalada: boolean; anterior?: string },
+    { anterior, ...d }: DestinoPush & { nombre: string; instalada?: boolean; anterior?: string },
   ): Promise<boolean> {
     const suyos = and(
       deQuien(pushDispositivos, quien),
@@ -226,8 +229,12 @@ export class PushService implements OnModuleDestroy {
     return filas.map(({ sesion, ...f }) => ({ ...f, este: sesion === sesionId }));
   }
 
-  /** «Enviarme uno de prueba»: sale ya, a todos los suyos. */
-  async probar(quien: QuienPush, ruta: string): Promise<number> {
+  /** «Enviarme uno de prueba»: sale ya, a todos los suyos. `null` si acaba de pedir otro. */
+  async probar(quien: QuienPush, ruta: string): Promise<number | null> {
+    const ahora = Date.now();
+    for (const [clave, hasta] of this.pruebas) if (hasta <= ahora) this.pruebas.delete(clave);
+    if (this.pruebas.has(claveDe(quien))) return null;
+    this.pruebas.set(claveDe(quien), ahora + ESPERA_PRUEBA_MS);
     const suyos = (await this.destinos([quien])).get(claveDe(quien)) ?? [];
     const { llegaron } = await this.entregar(suyos, {
       titulo: 'Yako ya te puede avisar',

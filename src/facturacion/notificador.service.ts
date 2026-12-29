@@ -8,7 +8,7 @@ import { AvisosWhatsappService } from '../channels/whatsapp/avisos-whatsapp.serv
 import type { TipoEnvioWhatsapp } from '../channels/whatsapp/plantillas';
 import { TypedConfigService } from '../config/config.service';
 import { DbService } from '../db/db.service';
-import { type Canales, CanalesService } from '../push/canales.service';
+import { CanalesService, quiereAviso } from '../push/canales.service';
 import { claveDe, PushService } from '../push/push.service';
 import {
   acudientesContacto,
@@ -206,7 +206,7 @@ export class NotificadorService {
       tutores.flatMap(({ usuarioId, telegram }) => {
         const c = canales(usuarioId);
         const llega =
-          quiere(c, tipo) &&
+          quiereAviso(c, tipo) &&
           ((telegram.length > 0 && c.telegram !== false) ||
             enNavegador.has(claveDe({ usuarioId })));
         return llega ? [usuarioId] : [];
@@ -221,13 +221,14 @@ export class NotificadorService {
     alLlegar: (pendiente: T, enviados: number) => void,
   ): Promise<void> {
     const canales = await this.canales.deVarios(pendientes.map((p) => p.usuarioId));
-    const suyos = pendientes.filter((p) => quiere(canales(p.usuarioId), trata?.tipo));
+    const suyos = pendientes.filter((p) => quiereAviso(canales(p.usuarioId), trata?.tipo));
     const [porWhatsapp, enNavegador] = await Promise.all([
-      this.porWhatsapp(suyos, trata),
+      // WhatsApp mira su propio permiso, que es el que cuenta el resumen antes de enviar.
+      this.porWhatsapp(pendientes, trata),
       this.enNavegador(suyos, trata),
     ]);
     const llego = new Map<T, number>(
-      suyos.flatMap((p) =>
+      pendientes.flatMap((p) =>
         porWhatsapp.includes(p) || enNavegador.has(claveDe({ usuarioId: p.usuarioId }))
           ? [[p, 1] as const]
           : [],
@@ -393,13 +394,4 @@ export class NotificadorService {
       return null;
     }
   }
-}
-
-/** Los de cobros y comunicados se pueden apagar; los de un torneo, no. */
-function quiere(canales: Canales, tipo?: TipoEnvioWhatsapp): boolean {
-  if (tipo === 'comunicado') return canales.comunicados;
-
-  return tipo === 'cobro_nuevo' || tipo === 'cobro_recordatorio' || tipo === 'pago'
-    ? canales.cobros
-    : true;
 }

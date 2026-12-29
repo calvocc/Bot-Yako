@@ -7,7 +7,8 @@ import { AutorizarIngresoFlujo } from '../auth/autorizar-ingreso.flujo';
 import { PasskeysService } from '../auth/passkeys.service';
 import { PUSH_COBROS, pushDeTorneo } from '../comunidad/avisos-push';
 import { PushModule } from '../push/push.module';
-import { PushService } from '../push/push.service';
+import { CanalesService, quiereAviso } from '../push/canales.service';
+import { PushService, type QuienPush, type TipoPush } from '../push/push.service';
 import {
   NotificacionesController,
   NotificacionesJugadorController,
@@ -258,6 +259,7 @@ export class ApiModule implements OnModuleInit {
     private readonly whatsapp: AvisosWhatsappService,
     private readonly sitio: SitioService,
     private readonly push: PushService,
+    private readonly canales: CanalesService,
   ) {}
 
   onModuleInit(): void {
@@ -316,12 +318,17 @@ export class ApiModule implements OnModuleInit {
     this.push.registrar(['aviso_staff'], async (quien, pedidos) =>
       'usuarioId' in quien ? this.avisosStaff.armarPush(quien.usuarioId, pedidos) : [],
     );
-    this.push.registrar(['comunicado'], async (quien, pedidos) =>
-      'usuarioId' in quien ? this.comunicados.armarPush(quien.usuarioId, pedidos) : [],
+    // Los que esperaron a la mañana: pudo apagarlos entre tanto.
+    const loQuiere = async (quien: QuienPush, tipo: TipoPush) =>
+      'usuarioId' in quien && quiereAviso(await this.canales.de(quien.usuarioId), tipo);
+    this.push.registrar(['comunicado'], async (quien, pedidos, tipo) =>
+      'usuarioId' in quien && (await loQuiere(quien, tipo))
+        ? this.comunicados.armarPush(quien.usuarioId, pedidos)
+        : [],
     );
     for (const tipo of ['cobro_nuevo', 'cobro_recordatorio', 'pago'] as const) {
       this.push.registrar([tipo], async (quien, pedidos) => {
-        if (!('usuarioId' in quien)) return [];
+        if (!('usuarioId' in quien) || !(await loQuiere(quien, tipo))) return [];
         const referencias = pedidos.map((p) => p.referencia);
         const vigentes = await this.whatsapp.vigentes(quien.usuarioId, tipo, referencias);
 

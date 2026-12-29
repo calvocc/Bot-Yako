@@ -947,7 +947,7 @@ export class AvisosStaffService implements OnModuleDestroy {
         if (mensajeId) return true;
         const caduco = ahora.getTime() - creadoEn.getTime() > CADUCA_MS;
 
-        return !caduco && canales.telegram !== false && quiereTipo(tipo);
+        return !caduco && canales.telegramStaff !== false && quiereTipo(tipo);
       };
       armados = acceso && chatId ? await this.armar(usuarioId, acceso, filas.filter(quiere)) : [];
       if (acceso && armados.some((a) => a.fila.tipo === 'partido')) {

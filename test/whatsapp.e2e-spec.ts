@@ -1705,6 +1705,23 @@ describe('WhatsApp para las familias (e2e)', () => {
 
       const igual = await api('put', ruta, token, { partido: true, dia: false }).expect(200);
       expect(igual.body).toMatchObject({ dia: false, whatsapp });
+
+      // Cada uno mira lo suyo: apagado en Yako y Telegram, sigue por WhatsApp. Y sin
+      // `activo` no se pisa lo que dijo en el chat.
+      const tipos = { partido: true, cobros: true, comunicados: true };
+      const solo = await api('put', ruta, token, {
+        partido: true,
+        dia: true,
+        cobros: false,
+        whatsapp: tipos,
+      }).expect(200);
+      expect(solo.body).toMatchObject({ cobros: false, whatsapp: { activo: true, cobros: true } });
+      telegram.limpiar();
+      enviados = [];
+      await cobrar([liam]);
+      expect(await mandar()).toBe(1);
+      expect(enviados).toHaveLength(1);
+      expect(telegram.enviados).toEqual([]);
     });
 
     it('escoger WhatsApp y Telegram manda a los dos, y apagar los dos a ninguno', async () => {

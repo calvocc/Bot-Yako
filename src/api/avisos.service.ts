@@ -290,7 +290,7 @@ export class AvisosService implements OnModuleDestroy {
       cobros?: boolean;
       comunicados?: boolean;
       whatsapp?: {
-        activo: boolean;
+        activo?: boolean;
         partido: boolean;
         cobros: boolean;
         comunicados: boolean;

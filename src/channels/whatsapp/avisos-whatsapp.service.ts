@@ -22,7 +22,7 @@ import {
   whatsappEnvios,
   whatsappPermisos,
 } from '../../db/schema';
-import { CanalesService } from '../../push/canales.service';
+import { CanalesService, quiereAviso } from '../../push/canales.service';
 import { ChannelRegistry } from '../channel.registry';
 import type { RespuestaBot } from '../channel.types';
 import { type AnuncioParaEnviar, ID_SIN_ANUNCIOS, plantillaDeAnuncio } from './anuncio-plantilla';
@@ -275,13 +275,13 @@ export class AvisosWhatsappService implements OnModuleDestroy {
       activo,
       anuncios,
       ...cuales
-    }: { activo: boolean; anuncios?: boolean } & Record<
+    }: { activo?: boolean; anuncios?: boolean } & Record<
       Exclude<AjusteWhatsapp, 'anuncios'>,
       boolean
     >,
   ): Promise<void> {
     // A quien no ha contestado no se le anota un «no»: el chat le pregunta al conectar.
-    await this.activar(usuarioId, activo);
+    if (activo !== undefined) await this.activar(usuarioId, activo);
     if (anuncios !== undefined && ((await this.quiereAnuncios(usuarioId)) ?? false) !== anuncios) {
       await this.responderAnuncios(usuarioId, anuncios);
     }
@@ -586,7 +586,8 @@ export class AvisosWhatsappService implements OnModuleDestroy {
       return true;
     }
     // Si escogió, ya le salió por Telegram o no lo quiere ahí.
-    if ((await this.canales.de(usuarioId)).telegram !== null) return false;
+    const canales = await this.canales.de(usuarioId);
+    if (canales.telegram !== null || !quiereAviso(canales, filas[0].tipo)) return false;
     const registro = this.registro();
     const [identidad] = await this.db.db
       .select({ chatId: identidadesUsuario.canalUserId })

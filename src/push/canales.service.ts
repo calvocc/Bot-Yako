@@ -8,6 +8,8 @@ export interface Canales {
   yako: boolean;
   /** `null`: no ha escogido, y le llega por Telegram lo que no salió por WhatsApp. */
   telegram: boolean | null;
+  /** Lo mismo para los avisos del personal, que no salen por WhatsApp. */
+  telegramStaff: boolean | null;
   cobros: boolean;
   comunicados: boolean;
 }
@@ -15,11 +17,24 @@ export interface Canales {
 export const CANALES_DE_SIEMPRE: Canales = {
   yako: true,
   telegram: null,
+  telegramStaff: null,
   cobros: true,
   comunicados: true,
 };
 
-/** Por dónde quiere cada persona sus avisos. Vale para todas sus caras. */
+/**
+ * Los de cobros y comunicados se pueden apagar; los demás tienen su propio ajuste.
+ * Vale para Telegram y los navegadores: WhatsApp tiene su permiso aparte.
+ */
+export function quiereAviso(canales: Canales, tipo?: string): boolean {
+  if (tipo === 'comunicado') return canales.comunicados;
+
+  return tipo === 'cobro_nuevo' || tipo === 'cobro_recordatorio' || tipo === 'pago'
+    ? canales.cobros
+    : true;
+}
+
+/** Por dónde quiere cada persona sus avisos. */
 @Injectable()
 export class CanalesService {
   constructor(private readonly db: DbService) {}

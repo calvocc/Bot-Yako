@@ -100,7 +100,10 @@ export const avisosCanales = pgTable('avisos_canales', {
     .references(() => usuarios.id, { onDelete: 'cascade' }),
   /** En sus navegadores (`push_dispositivos`). */
   yako: boolean('yako').notNull().default(true),
+  /** El de los avisos de familia. */
   telegram: boolean('telegram'),
+  /** El de los avisos del personal: apagar uno no apaga el otro. */
+  telegramStaff: boolean('telegram_staff'),
   /** Los de partidos y fotos están en `avisos_preferencias`. */
   cobros: boolean('cobros').notNull().default(true),
   comunicados: boolean('comunicados').notNull().default(true),

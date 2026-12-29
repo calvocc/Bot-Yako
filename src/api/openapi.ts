@@ -1911,7 +1911,7 @@ export function documentoOpenApi(): DocumentoOpenApi {
               comunicados: { type: 'boolean' },
               whatsapp: {
                 type: 'object',
-                required: ['activo', 'partido', 'cobros', 'comunicados'],
+                required: ['partido', 'cobros', 'comunicados'],
                 properties: {
                   activo: { type: 'boolean' },
                   partido: { type: 'boolean' },
@@ -2148,10 +2148,13 @@ export function documentoOpenApi(): DocumentoOpenApi {
           security: SEGURIDAD_SESION,
           requestBody: jsonBody({
             ...SUSCRIPCION_PUSH,
+            // El service worker no sabe si Yako está instalado: sin `instalada` queda como estaba.
+            required: ['endpoint', 'p256dh', 'auth'],
             properties: { ...SUSCRIPCION_PUSH.properties, anterior: { type: 'string' } },
           }),
           responses: {
             '200': { description: '`activo`: si ese navegador sigue siendo de esta persona' },
+            '404': { description: 'Los avisos de Yako están apagados' },
           },
         },
       },
@@ -2169,7 +2172,11 @@ export function documentoOpenApi(): DocumentoOpenApi {
           summary: 'Manda un aviso de prueba a todos sus aparatos',
           tags: ['Sesión'],
           security: SEGURIDAD_SESION,
-          responses: { '200': { description: '`llegaron`: a cuántos salió' } },
+          responses: {
+            '200': { description: '`llegaron`: a cuántos salió' },
+            '404': { description: 'Los avisos de Yako están apagados' },
+            '429': { description: 'Acaba de pedir otra' },
+          },
         },
       },
       '/jugador/notificaciones': {
@@ -2202,10 +2209,13 @@ export function documentoOpenApi(): DocumentoOpenApi {
           security: SEGURIDAD_JUGADOR,
           requestBody: jsonBody({
             ...SUSCRIPCION_PUSH,
+            // El service worker no sabe si Yako está instalado: sin `instalada` queda como estaba.
+            required: ['endpoint', 'p256dh', 'auth'],
             properties: { ...SUSCRIPCION_PUSH.properties, anterior: { type: 'string' } },
           }),
           responses: {
             '200': { description: '`activo`: si ese navegador sigue siendo de esta persona' },
+            '404': { description: 'Los avisos de Yako están apagados' },
           },
         },
       },
@@ -2223,7 +2233,11 @@ export function documentoOpenApi(): DocumentoOpenApi {
           summary: 'Manda un aviso de prueba a todos sus aparatos',
           tags: ['Jugador'],
           security: SEGURIDAD_JUGADOR,
-          responses: { '200': { description: '`llegaron`: a cuántos salió' } },
+          responses: {
+            '200': { description: '`llegaron`: a cuántos salió' },
+            '404': { description: 'Los avisos de Yako están apagados' },
+            '429': { description: 'Acaba de pedir otra' },
+          },
         },
       },
       '/jugador/avisos': {

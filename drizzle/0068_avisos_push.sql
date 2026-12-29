@@ -2,6 +2,7 @@ CREATE TABLE "avisos_canales" (
 	"usuario_id" uuid PRIMARY KEY NOT NULL,
 	"yako" boolean DEFAULT true NOT NULL,
 	"telegram" boolean,
+	"telegram_staff" boolean,
 	"cobros" boolean DEFAULT true NOT NULL,
 	"comunicados" boolean DEFAULT true NOT NULL,
 	"actualizado_en" timestamp with time zone DEFAULT now() NOT NULL
