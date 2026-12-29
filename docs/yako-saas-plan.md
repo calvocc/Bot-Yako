@@ -909,6 +909,39 @@ En producción desde el 29 de diciembre de 2026, en tres partes. Es la misma pá
 - Probar en iPhone real los avisos, pasar lista y el partido sin señal. En Android ya se probaron los avisos.
 - Que un abogado revise la cláusula «Nombres de los jugadores».
 
+## 3q. Lo que todavía no se puede desde la app
+
+Salió del resumen de funciones por canal del 29 de diciembre. El orden es el de prioridad.
+
+### 1. Equipos, jugadores y acudientes (en diseño)
+
+Hoy los equipos y los jugadores solo se crean por Telegram, así que una academia que use solo la app no puede armar su plantilla. Diseño en el lienzo, filas «Equipos: crear, editar y archivar» y «Jugadores y acudientes desde la app».
+
+Decidido:
+
+- Crear, editar y «eliminar» equipos y jugadores desde la app. Eliminar nunca borra: archiva y se puede recuperar.
+- El acudiente se crea ahí mismo, al agregar al jugador.
+
+Propuesto en el diseño, por aprobar:
+
+- **Equipo:** nombre, formato, categoría, sede y entrenador. Archivarlo pregunta si sus niños pasan a otro equipo o quedan sin equipo. No se archiva con un partido en juego ni con un torneo sin terminar.
+- **Jugador:** uno por uno, pegando una lista que se revisa antes de guardar, o trayéndolo de otro equipo. Si ya está en la academia, se pregunta si es el mismo, para no duplicarlo ni cobrarlo dos veces.
+- **Sacar del equipo no es retirar de la academia.** Lo primero libera el dorsal y conserva sus cifras. Lo segundo sigue como hoy: deja de cobrarse al cierre del mes.
+- **Acudiente:** nombre, celular y parentesco, con el enlace de invitación listo para enviar. Se mantiene el máximo de 2 por niño.
+- **Permisos:** crear y archivar equipos, quien edita equipos y tiene todos los de la academia. Agregar y editar jugadores, quien edita ese equipo. Anotar acudientes, quien edita niños.
+- **Migración solo aditiva:** la marca de archivado del equipo. Las listas, los avisos, los cobros y el bot dejan de ofrecer los archivados; las cifras y los partidos se conservan.
+
+Partes: diseño aprobado, luego API (`Bot-Yako`) y después panel (`yako-panel`), un PR cada una.
+
+### 2. Preguntarle a la IA desde la app
+
+Las familias preguntan por su hijo en Telegram y WhatsApp, y el personal por un equipo en Telegram. Falta llevar las dos cosas a la app, con los mismos límites y la misma privacidad.
+
+### 3. Avisos por WhatsApp y pago en línea
+
+- Los avisos por WhatsApp están construidos y apagados. Se encienden cuando un abogado revise la política.
+- Pagar en línea (Wompi) no existe todavía. Hoy la academia registra cada pago.
+
 ## 4. Valores por definir (van en `parametros_facturacion`, no en el código)
 
 - Precio por niño: ya definido (`Bot-Yako#157`). Base de $2.500 (`YAKO_PRECIO_POR_NINO`): los primeros 100 niños al 100 %, del 101 al 250 al 80 % y desde el 251 al 60 %. O cobro a las familias, 60 % para Yako y 40 % para la academia (`YAKO_PORCENTAJE_REPARTO`). Un precio especial manda sobre los tramos.
