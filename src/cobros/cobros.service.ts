@@ -1,5 +1,6 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
+import { TypedConfigService } from '../config/config.service';
 import type { AvisoArmado } from '../channels/whatsapp/avisos-whatsapp.service';
 import type { TipoEnvioWhatsapp } from '../channels/whatsapp/plantillas';
 import { DbService, type EjecutorDb } from '../db/db.service';
@@ -18,6 +19,11 @@ import {
   usuariosJugadores,
 } from '../db/schema';
 import { leerParametros } from '../facturacion/cuentas.repo';
+import {
+  minimoCobroFamilia,
+  PORCENTAJE_REPARTO_POR_DEFECTO,
+  PRECIO_BASE_POR_DEFECTO,
+} from '../facturacion/tarifas';
 import { NotificadorService } from '../facturacion/notificador.service';
 import {
   type Periodo,
@@ -63,8 +69,17 @@ export interface ConfiguracionCobros {
   cobrosDesde: string | null;
   sumarValorYako: boolean;
   /**
+   * Valor libre que la academia cobra al padre por plataforma digital (null = usa tarifa base).
+   * Con reparto 60% Yako / 40% academia, el mínimo es `valorYakoMinimoFamilia`.
+   */
+  valorYakoFamilia: number | null;
+  /** Mínimo permitido para `valorYakoFamilia` según el precio base en `.env`. */
+  valorYakoMinimoFamilia: number;
+  /** Porcentaje del cobro al padre que corresponde a Yako (por defecto 60). */
+  porcentajeYako: number;
+  /**
    * Lo que se sumaría por Yako a cada mensualidad con la opción encendida:
-   * el precio por niño de la academia, o 0 si es exenta.
+   * el valor elegido para la familia (o el precio por niño), o 0 si es exenta.
    */
   valorYako: number;
 }
@@ -74,11 +89,15 @@ export type CambioConfiguracion =
   | { campo: 'vencimiento'; dia: number }
   | { campo: 'pronto_pago'; prontoPago: { porcentaje: number; hastaDia: number } | null }
   | { campo: 'instrucciones'; texto: string | null }
-  | { campo: 'valor_yako'; sumar: boolean };
+  | { campo: 'valor_yako'; sumar: boolean }
+  | { campo: 'valor_yako_familia'; valor: number | null };
 
 export type ResultadoConfiguracion =
   | { tipo: 'guardado' }
-  | { tipo: 'invalido'; motivo: 'dia' | 'porcentaje' | 'pronto_despues_de_vencer' | 'valor' };
+  | {
+      tipo: 'invalido';
+      motivo: 'dia' | 'porcentaje' | 'pronto_despues_de_vencer' | 'valor' | 'valor_yako_minimo';
+    };
 
 export type ResultadoActivar =
   | { tipo: 'activado'; desde: string; generadas: number }
@@ -271,7 +290,16 @@ export class CobrosService {
     private readonly db: DbService,
     private readonly ninos: NinosService,
     private readonly notificador: NotificadorService,
+    @Optional() private readonly config?: TypedConfigService,
   ) {}
+
+  private precioBaseYako(parametroDb: number): number {
+    return this.config?.get('YAKO_PRECIO_BASE_POR_NINO') ?? parametroDb ?? PRECIO_BASE_POR_DEFECTO;
+  }
+
+  private porcentajeReparto(): number {
+    return this.config?.get('YAKO_PORCENTAJE_REPARTO') ?? PORCENTAJE_REPARTO_POR_DEFECTO;
+  }
 
   /** Gancho de Fase 4C: academias invitadas fuera de prueba completa no generan cobros ni avisos. */
   registrarConsultaInvitadasSinCobros(fn: ConsultaInvitadasSinCobros): void {
@@ -293,15 +321,26 @@ export class CobrosService {
       leerParametros(this.db.db),
     ]);
 
+    const precioBase = this.precioBaseYako(parametros.precioPorNino);
+    const porcentajeYako = this.porcentajeReparto();
+    const base = configuracionDeFila(fila);
+    const valorYakoMinimoFamilia = minimoCobroFamilia(
+      cuenta?.precioPorNino ?? precioBase,
+      porcentajeYako,
+    );
+
     return {
-      ...configuracionDeFila(fila),
+      ...base,
+      valorYakoMinimoFamilia,
+      porcentajeYako,
       valorYako: valorYakoDe(
         {
           sumarValorYako: true,
+          valorYakoFamilia: base.valorYakoFamilia,
           estadoCuenta: cuenta?.estado ?? null,
           precioPorNino: cuenta?.precioPorNino ?? null,
         },
-        parametros.precioPorNino,
+        precioBase,
       ),
     };
   }
@@ -351,6 +390,24 @@ export class CobrosService {
         return { tipo: 'invalido' as const, motivo: 'pronto_despues_de_vencer' as const };
       }
 
+      if (nueva.valorYakoFamilia !== null) {
+        const [[cuenta], parametros] = await Promise.all([
+          tx
+            .select({ precioPorNino: cuentasAcademia.precioPorNino })
+            .from(cuentasAcademia)
+            .where(eq(cuentasAcademia.academiaId, academiaId))
+            .limit(1),
+          leerParametros(tx),
+        ]);
+        const minimo = minimoCobroFamilia(
+          cuenta?.precioPorNino ?? this.precioBaseYako(parametros.precioPorNino),
+          this.porcentajeReparto(),
+        );
+        if (nueva.valorYakoFamilia < minimo) {
+          return { tipo: 'invalido' as const, motivo: 'valor_yako_minimo' as const };
+        }
+      }
+
       await tx
         .update(configuracionCobros)
         .set({
@@ -360,6 +417,7 @@ export class CobrosService {
           prontoPagoHastaDia: nueva.prontoPago?.hastaDia ?? null,
           instruccionesPago: nueva.instruccionesPago,
           sumarValorYako: nueva.sumarValorYako,
+          valorYakoFamilia: nueva.valorYakoFamilia,
           actualizadoPor: usuarioId,
           actualizadoEn: new Date(),
         })
@@ -590,6 +648,7 @@ export class CobrosService {
         prontoPagoPorcentaje: configuracionCobros.prontoPagoPorcentaje,
         prontoPagoHastaDia: configuracionCobros.prontoPagoHastaDia,
         sumarValorYako: configuracionCobros.sumarValorYako,
+        valorYakoFamilia: configuracionCobros.valorYakoFamilia,
         estadoCuenta: cuentasAcademia.estado,
         precioPorNino: cuentasAcademia.precioPorNino,
       })
@@ -617,7 +676,9 @@ export class CobrosService {
         : new Set<string>();
     const habilitadas = configuradas.filter((f) => !bloqueadasInvitadas.has(f.academiaId));
     const precioGeneral =
-      habilitadas.length > 0 ? (await leerParametros(this.db.db)).precioPorNino : 0;
+      habilitadas.length > 0
+        ? this.precioBaseYako((await leerParametros(this.db.db)).precioPorNino)
+        : 0;
 
     for (const fila of habilitadas) {
       const config = { ...fila, valorYako: valorYakoDe(fila, precioGeneral) };
@@ -924,6 +985,7 @@ export class CobrosService {
           prontoPagoPorcentaje: configuracionCobros.prontoPagoPorcentaje,
           prontoPagoHastaDia: configuracionCobros.prontoPagoHastaDia,
           sumarValorYako: configuracionCobros.sumarValorYako,
+          valorYakoFamilia: configuracionCobros.valorYakoFamilia,
           estadoCuenta: cuentasAcademia.estado,
           precioPorNino: cuentasAcademia.precioPorNino,
         })
@@ -935,7 +997,7 @@ export class CobrosService {
         ? {
             ...fila,
             valorYako: fila.sumarValorYako
-              ? valorYakoDe(fila, (await leerParametros(tx)).precioPorNino)
+              ? valorYakoDe(fila, this.precioBaseYako((await leerParametros(tx)).precioPorNino))
               : 0,
           }
         : undefined;
@@ -1627,7 +1689,12 @@ interface ConfigMensualidad {
  * nada a Yako, así que tampoco se le traslada nada a las familias.
  */
 export function valorYakoDe(
-  fila: { sumarValorYako: boolean; estadoCuenta: string | null; precioPorNino: number | null },
+  fila: {
+    sumarValorYako: boolean;
+    valorYakoFamilia?: number | null;
+    estadoCuenta: string | null;
+    precioPorNino: number | null;
+  },
   precioGeneral: number,
 ): number {
   // Sin cuenta, exenta o invitada no paga a Yako, así que no se traslada nada a las familias.
@@ -1638,6 +1705,10 @@ export function valorYakoDe(
     fila.estadoCuenta === 'invitada'
   ) {
     return 0;
+  }
+
+  if (fila.valorYakoFamilia !== undefined && fila.valorYakoFamilia !== null) {
+    return fila.valorYakoFamilia;
   }
 
   return fila.precioPorNino ?? precioGeneral;
@@ -1702,7 +1773,7 @@ function descuentoDeFila(tipo: string | null, valor: number | null): DescuentoNi
 
 function configuracionDeFila(
   fila: typeof configuracionCobros.$inferSelect | undefined,
-): Omit<ConfiguracionCobros, 'valorYako'> {
+): Omit<ConfiguracionCobros, 'valorYako' | 'valorYakoMinimoFamilia' | 'porcentajeYako'> {
   return {
     valorMensualidad: fila?.valorMensualidad ?? null,
     diaVencimiento: fila?.diaVencimiento ?? 10,
@@ -1713,12 +1784,13 @@ function configuracionDeFila(
     instruccionesPago: fila?.instruccionesPago ?? null,
     cobrosDesde: fila?.cobrosDesde ?? null,
     sumarValorYako: fila?.sumarValorYako ?? false,
+    valorYakoFamilia: fila?.valorYakoFamilia ?? null,
   };
 }
 
 /** Aplica el cambio individual sobre `config` (sin validar cruce con vencimiento). */
 function aplicarCambioCampo(
-  config: Omit<ConfiguracionCobros, 'valorYako'>,
+  config: Omit<ConfiguracionCobros, 'valorYako' | 'valorYakoMinimoFamilia' | 'porcentajeYako'>,
   cambio: CambioConfiguracion,
 ): Extract<ResultadoConfiguracion, { tipo: 'invalido' }> | null {
   switch (cambio.campo) {
@@ -1751,6 +1823,12 @@ function aplicarCambioCampo(
       break;
     case 'valor_yako':
       config.sumarValorYako = cambio.sumar;
+      break;
+    case 'valor_yako_familia':
+      if (cambio.valor !== null && (!Number.isInteger(cambio.valor) || cambio.valor <= 0)) {
+        return { tipo: 'invalido', motivo: 'valor' };
+      }
+      config.valorYakoFamilia = cambio.valor;
       break;
   }
 

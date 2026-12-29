@@ -54,6 +54,11 @@ export const configuracionCobros = pgTable(
      * la familia lo ve en una línea aparte y el pronto pago no lo descuenta.
      */
     sumarValorYako: boolean('sumar_valor_yako').notNull().default(false),
+    /**
+     * Valor libre que la academia cobra al padre por plataforma digital (cuando
+     * `sumar_valor_yako` está activo). Reparto 60% Yako / 40% academia.
+     */
+    valorYakoFamilia: integer('valor_yako_familia'),
     /** Último número de comprobante de pago usado (consecutivo de la academia). */
     ultimoComprobante: integer('ultimo_comprobante').notNull().default(0),
     actualizadoPor: uuid('actualizado_por').references(() => usuarios.id, {

@@ -852,32 +852,32 @@ describe('Cobros a familias (e2e)', () => {
       null,
     );
 
-    expect((await cobros.configuracion(academia.id)).valorYako).toBe(5000);
+    expect((await cobros.configuracion(academia.id)).valorYako).toBe(2500);
     await cobros.configurar(academia.id, { campo: 'valor_yako', sumar: true }, null);
 
     adaptador.limpiar();
     expect(await cobros.generarMensualidades('2027-03-01', academia.id)).toBe(1);
 
     const [juan] = await cuentasDe(academia.id);
-    // 80.000 + 5.000; el 10% de pronto pago solo sobre los 80.000.
+    // 80.000 + 2.500; el 10% de pronto pago solo sobre los 80.000.
     expect(juan).toMatchObject({
       nombre: 'Juan',
       valor_base: 80000,
-      valor_yako: 5000,
-      valor: 85000,
-      valor_pronto_pago: 77000,
+      valor_yako: 2500,
+      valor: 82500,
+      valor_pronto_pago: 74500,
     });
     expect(textosA(papa.chatId).join('\n')).toMatch(
-      /85\.000 \(mensualidad .*80\.000 \+ plataforma Yako .*5\.000\)/,
+      /82\.500 \(mensualidad .*80\.000 \+ plataforma Yako .*2\.500\)/,
     );
 
     const [pendiente] = await cobros.pendientesDe(academia.id, juanId, '2027-03-02');
-    expect(pendiente.valorYako).toBe(5000);
+    expect(pendiente.valorYako).toBe(2500);
     expect(
       await cobros.registrarPago({
         academiaId: academia.id,
         cuentaId: juan.id as string,
-        monto: 77000,
+        monto: 74500,
         medio: 'efectivo',
         fecha: '2027-03-04',
         hoy: '2027-03-04',

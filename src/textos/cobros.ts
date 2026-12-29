@@ -160,6 +160,7 @@ export const textos = {
     pronto_despues_de_vencer:
       '⚠️ El pronto pago tiene que terminar el día del vencimiento o antes.',
     valor: '⚠️ La mensualidad tiene que ser mayor que cero.',
+    valor_yako_minimo: '⚠️ El valor de Yako a las familias está por debajo del mínimo permitido.',
   },
   activado: (desde: string, generadas: number) =>
     generadas > 0

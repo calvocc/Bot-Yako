@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import type { EjecutorDb } from '../db/db.service';
 import { cuentasAcademia, parametrosFacturacion } from '../db/schema';
 import { sumarDias } from '../partidos/fechas';
+import { PRECIO_BASE_POR_DEFECTO } from './tarifas';
 
 export interface ParametrosFacturacion {
   precioPorNino: number;
@@ -13,10 +14,10 @@ export interface ParametrosFacturacion {
 
 /**
  * Por si la fila no está (una base armada a mano): los valores iniciales de
- * la migración 0026.
+ * la migración 0026, con la tarifa base vigente.
  */
 const POR_DEFECTO: ParametrosFacturacion = {
-  precioPorNino: 5000,
+  precioPorNino: PRECIO_BASE_POR_DEFECTO,
   diasGracia: 30,
   diaVencimiento: 5,
   diaSoloLectura: 10,

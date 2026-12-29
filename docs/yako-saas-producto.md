@@ -188,33 +188,43 @@ Una **red social privada por equipo**, en orden cronológico y sin nada público
 ## 6. Modelo de precios para academias
 
 ### 6.1 Reglas
-1. **No hay plan gratis.** Cada academia nueva entra con un **período de gracia** para probar Yako completo.
-2. **La suscripción es por academia**, no por niño.
+1. **No hay plan gratis.** Cada academia nueva entra con un **período de gracia** (30 días) para probar Yako completo.
+2. **La suscripción es por academia**, sin piso mínimo mensual ni permanencia.
 3. **El valor se calcula con la cantidad exacta de niños activos del período:** si tuvo 51 niños activos, paga 51. Ni más ni menos.
-4. **Precio por niño activo:** entre **$3.000 y $5.000 COP al mes** (por definir).
-5. **Se paga mes vencido**, como los recibos de servicios públicos: a comienzo de mes se factura el mes que terminó.
-6. **Plazo de pago: hasta el día 5** de cada mes, igual que las mensualidades que las academias cobran a las familias.
-7. **La academia suma el valor por niño a la mensualidad** de cada familia. En la práctica lo pagan las familias, pero Yako le cobra el total a la academia.
-8. **Todas las funcionalidades están incluidas** para todas las academias y para todas sus familias. No hay planes ni módulos aparte.
+4. **Todas las funcionalidades están incluidas** para todas las academias y sus familias (incluyendo la bolsa mensual de 50 mensajes utility y 4 anuncios de WhatsApp por niño activo).
+5. **Se paga mes vencido**, como los recibos de servicios públicos: el día 1 se factura el mes que terminó, con plazo hasta el **día 5**.
+6. **Tarifa base configurable en entorno (`YAKO_PRECIO_BASE_POR_NINO`, por defecto \$2.500 COP):** permite ajustar el precio base sin desplegar código.
 
-### 6.2 Ciclo de facturación
+### 6.2 Dos modalidades de cobro (según decida la academia)
+
+**A) La academia absorbe el costo (tramos progresivos por volumen):**
+| Tramo de niños activos | Porcentaje del base | Con base \$2.500 COP |
+|---|---|---|
+| 1 a 100 niños | 100 % | **\$2.500 / niño** |
+| 101 a 250 niños | 80 % | **\$2.000 / niño** |
+| 251 niños en adelante | 60 % | **\$1.500 / niño** |
+
+Ejemplos de factura mensual (con base \$2.500):
+| Niños activos en el período | Cálculo por tramos | Valor de la factura | Promedio / niño |
+|---|---|---:|---:|
+| 30 | 30 × \$2.500 | **\$75.000** | \$2.500 |
+| 50 | 50 × \$2.500 | **\$125.000** | \$2.500 |
+| 100 | 100 × \$2.500 | **\$250.000** | \$2.500 |
+| 150 | (100 × \$2.500) + (50 × \$2.000) | **\$350.000** | \$2.333 |
+| 300 | (100 × \$2.500) + (150 × \$2.000) + (50 × \$1.500) | **\$625.000** | \$2.083 |
+
+**B) La academia traslada el cobro al padre (`sumarValorYako` con reparto 60/40):**
+- La academia puede sumar una línea aparte de plataforma digital a la mensualidad de cada familia eligiendo el valor `V` que desee cobrar.
+- El valor se reparte **60 % para Yako / 40 % de ganancia para la academia**.
+- **Valor mínimo permitido al padre:** el múltiplo de \$100 que garantice al menos el valor base para Yako (con base \$2.500 → mínimo **\$4.200/niño**: \$2.520 para Yako y \$1.680 para la academia; si cobran \$5.000 → \$3.000 Yako y \$2.000 academia).
+- Yako factura su parte (60 %) mes vencido por cada niño activo.
+
+### 6.3 Ciclo de facturación
 
 - **Período:** el mes calendario (del 1 al último día del mes).
 - **Día 1 del mes siguiente:** Yako cierra el período, cuenta los niños activos y genera la factura de la academia.
 - **Hasta el día 5:** la academia paga.
 - La academia recibe la factura con el **detalle de los niños** que se cobraron.
-
-**Ejemplo con $4.000 por niño:**
-- Durante enero la academia tuvo 51 niños activos.
-- El 1 de febrero recibe la factura de enero: 51 × $4.000 = **$204.000**.
-- Paga hasta el 5 de febrero.
-
-| Niños activos en el período | Valor de la factura |
-|---|---|
-| 12 | $48.000 |
-| 51 | $204.000 |
-| 80 | $320.000 |
-| 150 | $600.000 |
 
 **Encaja con el flujo de caja de la academia:** las familias le pagan la mensualidad hasta el día 5, y la academia paga a Yako en el mismo plazo, con plata que ya recaudó.
 

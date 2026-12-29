@@ -134,6 +134,10 @@ export const envSchema = z
     WHATSAPP_ANUNCIOS_ENABLED: booleanoDesdeTexto,
     /** Los anuncios que trae el plan cada mes: niños activos por este número. No se acumulan. */
     WHATSAPP_ANUNCIOS_POR_NINO: z.coerce.number().int().min(0).default(4),
+    /** Tarifa base mensual por niño activo en COP (tramo 1: 1–100; tramo 2: 80%; tramo 3: 60%). */
+    YAKO_PRECIO_BASE_POR_NINO: z.coerce.number().int().min(0).default(2500),
+    /** Porcentaje para Yako cuando la academia traslada el cobro al padre (el resto es de la academia). */
+    YAKO_PORCENTAJE_REPARTO: z.coerce.number().int().min(1).max(100).default(60),
     /** Paquetes que se pueden comprar, como `nombre:mensajes:pesos` separados por comas. */
     WHATSAPP_PAQUETES_ANUNCIOS: paquetesDesdeTexto.prefault(PAQUETES_ANUNCIOS),
     WHATSAPP_API_URL: z.string().url().default('https://graph.facebook.com'),

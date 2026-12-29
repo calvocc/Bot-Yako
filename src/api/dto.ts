@@ -396,6 +396,12 @@ export class ConfigurarCobrosDto {
   @IsOptional()
   @IsBoolean()
   sumarValorYako?: boolean;
+
+  @IsOptional()
+  @ValidateIf((_, value: unknown) => value !== null)
+  @IsInt()
+  @Min(1)
+  valorYakoFamilia?: number | null;
 }
 
 export class ValorEquipoDto {

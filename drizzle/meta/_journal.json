@@ -456,6 +456,13 @@
       "when": 1798486757237,
       "tag": "0064_invitado_secciones",
       "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1798502090834,
+      "tag": "0065_precios_tramos_y_reparto",
+      "breakpoints": true
     }
   ]
 }

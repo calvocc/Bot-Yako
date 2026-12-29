@@ -95,7 +95,7 @@ export const facturas = pgTable(
     index('idx_facturas_estado').on(t.estado, t.venceEn),
     index('idx_facturas_academia_estado').on(t.academiaId, t.estado),
     check('facturas_mes_check', sql`${t.mes} between 1 and 12`),
-    check('facturas_total_check', sql`${t.total} = ${t.cantidadNinos} * ${t.precioUnitario}`),
+    check('facturas_total_check', sql`${t.total} >= 0`),
     check('facturas_valores_check', sql`${t.cantidadNinos} >= 0 and ${t.precioUnitario} >= 0`),
   ],
 );

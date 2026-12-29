@@ -201,8 +201,8 @@ describe('Facturación de Yako (e2e)', () => {
       anio: 2027,
       mes: 3,
       cantidad_ninos: 2,
-      precio_unitario: 5000,
-      total: 10000,
+      precio_unitario: 2500,
+      total: 5000,
       vence_en: '2027-04-05',
       estado: 'pendiente',
     });
@@ -262,14 +262,14 @@ describe('Facturación de Yako (e2e)', () => {
     // Pagos que no cuentan.
     const id = factura.id as string;
     expect(
-      await facturacion.registrarPago({ facturaId: id, monto: 9000, referencia: 'FACT-1' }),
-    ).toMatchObject({ tipo: 'monto_insuficiente', total: 10000 });
+      await facturacion.registrarPago({ facturaId: id, monto: 4000, referencia: 'FACT-1' }),
+    ).toMatchObject({ tipo: 'monto_insuficiente', total: 5000 });
 
     // El pago bueno la saca de solo lectura.
     expect(
       await facturacion.registrarPago({
         facturaId: id,
-        monto: 10000,
+        monto: 5000,
         referencia: 'FACT-2',
         hoy: '2027-04-11',
       }),
@@ -277,7 +277,7 @@ describe('Facturación de Yako (e2e)', () => {
     expect((await facturacion.estadoDe(academia.id)).estado).toBe('al_dia');
 
     expect(
-      await facturacion.registrarPago({ facturaId: id, monto: 10000, referencia: 'FACT-3' }),
+      await facturacion.registrarPago({ facturaId: id, monto: 5000, referencia: 'FACT-3' }),
     ).toEqual({ tipo: 'ya_pagada' });
 
     adaptador.limpiar();
@@ -383,14 +383,14 @@ describe('Facturación de Yako (e2e)', () => {
 
     await facturacion.registrarPago({
       facturaId: marzo.id as string,
-      monto: 10000,
+      monto: 5000,
       referencia: 'FACT-REF',
     });
 
     expect(
       await facturacion.registrarPago({
         facturaId: abril.id as string,
-        monto: 10000,
+        monto: 5000,
         referencia: 'FACT-REF',
       }),
     ).toEqual({ tipo: 'referencia_repetida' });
@@ -413,7 +413,7 @@ describe('Facturación de Yako (e2e)', () => {
     expect(await facturacion.estimado(academia.id, '2027-03-20')).toMatchObject({
       periodo: MARZO,
       cantidad: 2,
-      total: 10000,
+      total: 5000,
       cobrable: true,
     });
     expect((await facturacion.estimado(academia.id, '2027-01-20')).cobrable).toBe(false);
