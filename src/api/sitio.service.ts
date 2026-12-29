@@ -7,6 +7,7 @@ import { solicitudesSitio } from '../db/schema';
 import { leerParametros } from '../facturacion/cuentas.repo';
 import { minimoCobroFamilia, tramosDeTarifa } from '../facturacion/tarifas';
 import { NotificadorService } from '../facturacion/notificador.service';
+import { VERSION_TERMINOS_USO } from '../privacidad/reglas-privacidad';
 import { DIAS_PRUEBA_INVITADA } from '../torneos/invitada/ciclo';
 import type { SolicitudSitioDto } from './sitio.dto';
 
@@ -39,6 +40,7 @@ export class SitioService {
       diasPrueba: p.diasGracia,
       diaPago: p.diaVencimiento,
       diasPruebaInvitada: DIAS_PRUEBA_INVITADA,
+      terminos: VERSION_TERMINOS_USO,
       tarifa: {
         tramos: tramosDeTarifa(p.precioPorNino),
         porcentajeYako: p.porcentajeReparto,

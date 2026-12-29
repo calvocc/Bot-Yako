@@ -1,5 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { AcademiasService } from '../academias/academias.service';
+import { celularLegible, FundarAcademiaService } from '../academias/fundar-academia.service';
+import { buscarMunicipios, describirMunicipio, esMunicipio } from '../academias/municipios';
+import { limpiarTexto, normalizarWhatsapp } from '../api/sitio.dto';
+import { TypedConfigService } from '../config/config.service';
+import { LIMITE_CARACTERES_TEXTO_BOTON } from '../channels/channel.types';
 import { botonComando } from '../conversacion/comandos';
 import type { ContextoFlujo, Entrada, Flujo, Paso, Transicion } from '../conversacion/flow.types';
 import { leerTexto } from '../conversacion/flow.types';
@@ -21,7 +25,9 @@ import {
 } from '../jugadores/pasos-plantilla';
 import { mensajeDeCanje } from '../invitaciones/mensajes-canje';
 import { textos as textosComunes } from '../textos/comunes';
+import { VERSION_TERMINOS_USO } from '../privacidad/reglas-privacidad';
 import { textos } from '../textos/onboarding';
+import { textos as textosAlta } from '../textos/alta-academia';
 
 export const FLUJO_ONBOARDING = 'onboarding';
 
@@ -29,6 +35,10 @@ const PASOS = {
   bienvenida: 'bienvenida',
   codigo: 'codigo',
   nombreAcademia: 'nombre-academia',
+  ciudad: 'ciudad',
+  nombrePersona: 'nombre-persona',
+  celular: 'celular',
+  confirmar: 'confirmar-academia',
   nombreEquipo: 'nombre-equipo',
   formato: 'formato',
   formatoCustom: 'formato-custom',
@@ -37,12 +47,20 @@ const PASOS = {
 
 const CLAVE_ACADEMIA_ID = 'academiaId';
 const CLAVE_ACADEMIA_NOMBRE = 'academiaNombre';
+const CLAVE_CIUDAD = 'ciudad';
+const CLAVE_PERSONA = 'nombrePersona';
+const CLAVE_CELULAR = 'celular';
 const CLAVE_EQUIPO_ID = 'equipoId';
 const CLAVE_EQUIPO_NOMBRE = 'equipoNombre';
 const CLAVE_NOMBRE_REPETIDO = 'nombreEquipoRepetido';
 const CLAVE_ERROR_CANJE = 'errorCanje';
 
 const OPCION_CREAR = 'onb:crear';
+const PREFIJO_CIUDAD = 'onb:ciu:';
+const OPCION_ACEPTO = 'onb:acepto';
+const OPCION_CORREGIR = 'onb:corregir';
+/** Más opciones no caben cómodas en el chat: se le pide escribir más. */
+const MAXIMO_CIUDADES = 8;
 const OPCION_CODIGO = 'onb:codigo';
 const PREFIJO_FORMATO = 'onb:fmt:';
 const OPCION_FORMATO_OTRO = 'onb:fmt:otro';
@@ -52,7 +70,8 @@ const CIERRE = textos.cierre();
 @Injectable()
 export class OnboardingFlujo {
   constructor(
-    private readonly academias: AcademiasService,
+    private readonly fundacion: FundarAcademiaService,
+    private readonly config: TypedConfigService,
     private readonly equipos: EquiposService,
     private readonly jugadores: JugadoresService,
     private readonly membresias: MembresiasService,
@@ -67,6 +86,10 @@ export class OnboardingFlujo {
         this.pasoBienvenida(),
         this.pasoCodigo(),
         this.pasoNombreAcademia(),
+        this.pasoCiudad(),
+        this.pasoNombrePersona(),
+        this.pasoCelular(),
+        this.pasoConfirmarAcademia(),
         this.pasoNombreEquipo(),
         this.pasoFormato(),
         this.pasoFormatoCustom(),
@@ -138,18 +161,26 @@ export class OnboardingFlujo {
         };
       },
 
-      recibir: (ctx: ContextoFlujo): Promise<Transicion> => {
+      recibir: async (ctx: ContextoFlujo): Promise<Transicion> => {
         const eleccion = ctx.mensaje.seleccionId ?? ctx.mensaje.texto?.toLowerCase() ?? '';
 
         if (eleccion === OPCION_CREAR || eleccion.includes('crear')) {
-          return Promise.resolve({ tipo: 'ir', pasoId: PASOS.nombreAcademia });
+          // La creó en la página y todavía no tiene equipos: sigue con esa, no con otra.
+          const situacion = ctx.usuarioId
+            ? await this.fundacion.situacionDe(ctx.usuarioId)
+            : ({ estado: 'libre' } as const);
+
+          if (situacion.estado === 'prueba_usada') return this.pruebaUsada();
+          if (situacion.estado === 'ya_dirige') return seguirConEquipo(situacion.academia);
+
+          return { tipo: 'ir', pasoId: PASOS.nombreAcademia };
         }
 
         if (eleccion === OPCION_CODIGO || eleccion.includes('invitaci')) {
-          return Promise.resolve({ tipo: 'ir', pasoId: PASOS.codigo });
+          return { tipo: 'ir', pasoId: PASOS.codigo };
         }
 
-        return Promise.resolve({
+        return {
           tipo: 'repetir',
           respuesta: {
             texto: textos.eligeUnaOpcion(),
@@ -158,7 +189,7 @@ export class OnboardingFlujo {
               { id: OPCION_CREAR, texto: textos.botonCrearAcademia },
             ],
           },
-        });
+        };
       },
     };
   }
@@ -203,24 +234,157 @@ export class OnboardingFlujo {
           respuesta: { texto: textos.preguntaNombreAcademia() },
         }),
 
-      recibir: async (ctx: ContextoFlujo): Promise<Transicion> => {
-        const nombre = ctx.mensaje.texto?.trim();
+      recibir: (ctx: ContextoFlujo): Promise<Transicion> => {
+        const nombre = textoLimpio(ctx);
 
-        if (!nombre || nombre.length < 2) {
-          return {
+        if (nombre.length < 2 || nombre.length > 80) {
+          return Promise.resolve({
             tipo: 'repetir',
             respuesta: { texto: textos.nombreAcademiaCorto() },
-          };
+          });
         }
 
-        const academia = await this.academias.crear(nombre);
-
-        return {
+        return Promise.resolve({
           tipo: 'ir',
-          pasoId: PASOS.nombreEquipo,
-          datos: { [CLAVE_ACADEMIA_ID]: academia.id, [CLAVE_ACADEMIA_NOMBRE]: academia.nombre },
-        };
+          pasoId: PASOS.ciudad,
+          datos: { [CLAVE_ACADEMIA_NOMBRE]: nombre },
+        });
       },
+    };
+  }
+
+  private pasoCiudad(): Paso {
+    return {
+      id: PASOS.ciudad,
+
+      entrar: () => Promise.resolve({ respuesta: { texto: textos.preguntaCiudad() } }),
+
+      recibir: (ctx: ContextoFlujo): Promise<Transicion> => {
+        const { seleccionId } = ctx.mensaje;
+        const elegida = seleccionId?.startsWith(PREFIJO_CIUDAD)
+          ? seleccionId.slice(PREFIJO_CIUDAD.length)
+          : '';
+        const halladas = elegida ? [] : buscarMunicipios(ctx.mensaje.texto ?? '');
+        const ciudad = halladas.length === 1 ? halladas[0].codigo : elegida;
+
+        if (esMunicipio(ciudad)) {
+          return Promise.resolve({
+            tipo: 'ir',
+            pasoId: PASOS.nombrePersona,
+            datos: { [CLAVE_CIUDAD]: ciudad },
+          });
+        }
+
+        const opciones = halladas.slice(0, MAXIMO_CIUDADES);
+
+        return Promise.resolve({
+          tipo: 'repetir',
+          respuesta: opciones.length
+            ? {
+                texto: textos.variasCiudades(
+                  opciones.map((m) => describirMunicipio(m.codigo)),
+                  halladas.length > opciones.length,
+                ),
+                botones: opciones.map((m, i) => ({
+                  id: `${PREFIJO_CIUDAD}${m.codigo}`,
+                  texto: `${i + 1}. ${m.nombre}`.slice(0, LIMITE_CARACTERES_TEXTO_BOTON),
+                })),
+              }
+            : { texto: textos.ciudadNoEncontrada() },
+        });
+      },
+    };
+  }
+
+  private pasoNombrePersona(): Paso {
+    return {
+      id: PASOS.nombrePersona,
+
+      entrar: () => Promise.resolve({ respuesta: { texto: textos.preguntaNombrePersona() } }),
+
+      recibir: (ctx: ContextoFlujo): Promise<Transicion> => {
+        const nombre = textoLimpio(ctx);
+
+        return Promise.resolve(
+          nombre.length < 2 || nombre.length > 80
+            ? { tipo: 'repetir', respuesta: { texto: textos.preguntaNombrePersona() } }
+            : { tipo: 'ir', pasoId: PASOS.celular, datos: { [CLAVE_PERSONA]: nombre } },
+        );
+      },
+    };
+  }
+
+  private pasoCelular(): Paso {
+    return {
+      id: PASOS.celular,
+
+      entrar: () => Promise.resolve({ respuesta: { texto: textos.preguntaCelular() } }),
+
+      recibir: (ctx: ContextoFlujo): Promise<Transicion> => {
+        const celular = String(normalizarWhatsapp(ctx.mensaje.texto?.trim() ?? ''));
+
+        return Promise.resolve(
+          /^573\d{9}$/.test(celular)
+            ? { tipo: 'ir', pasoId: PASOS.confirmar, datos: { [CLAVE_CELULAR]: celular } }
+            : { tipo: 'repetir', respuesta: { texto: textos.celularNoSirve() } },
+        );
+      },
+    };
+  }
+
+  /** Igual que en la página: nada se crea hasta que acepta los términos. */
+  private pasoConfirmarAcademia(): Paso {
+    const botones = [
+      { id: OPCION_ACEPTO, texto: textos.botonAceptar },
+      { id: OPCION_CORREGIR, texto: textos.botonCorregir },
+    ];
+
+    return {
+      id: PASOS.confirmar,
+
+      entrar: async (ctx: ContextoFlujo): Promise<Entrada> => ({
+        respuesta: {
+          texto: textos.confirmarAcademia({
+            academia: leerTexto(ctx.datos, CLAVE_ACADEMIA_NOMBRE),
+            ciudad: describirMunicipio(leerTexto(ctx.datos, CLAVE_CIUDAD)),
+            nombre: leerTexto(ctx.datos, CLAVE_PERSONA),
+            celular: celularLegible(leerTexto(ctx.datos, CLAVE_CELULAR)),
+            diasPrueba: await this.fundacion.diasDePrueba(),
+            sitio: this.config.get('PANEL_ORIGEN')?.replace(/\/+$/, '') ?? 'https://yako.futbol',
+          }),
+          botones,
+        },
+      }),
+
+      recibir: async (ctx: ContextoFlujo): Promise<Transicion> => {
+        const { seleccionId } = ctx.mensaje;
+
+        if (seleccionId === OPCION_CORREGIR) return { tipo: 'ir', pasoId: PASOS.nombreAcademia };
+        if (seleccionId !== OPCION_ACEPTO || !ctx.usuarioId) {
+          return { tipo: 'repetir', respuesta: { texto: textos.eligeUnaOpcion(), botones } };
+        }
+
+        // Pudo crearla en la página mientras tanto.
+        const situacion = await this.fundacion.situacionDe(ctx.usuarioId);
+        if (situacion.estado === 'ya_dirige') return seguirConEquipo(situacion.academia);
+
+        const academia = await this.fundacion.fundar(ctx.usuarioId, {
+          academia: leerTexto(ctx.datos, CLAVE_ACADEMIA_NOMBRE),
+          ciudad: leerTexto(ctx.datos, CLAVE_CIUDAD),
+          nombre: leerTexto(ctx.datos, CLAVE_PERSONA),
+          celular: leerTexto(ctx.datos, CLAVE_CELULAR),
+          terminos: VERSION_TERMINOS_USO,
+        });
+
+        return academia ? seguirConEquipo(academia) : this.pruebaUsada();
+      },
+    };
+  }
+
+  private pruebaUsada(): Transicion {
+    return {
+      tipo: 'finalizar',
+      respuesta: { texto: textosAlta.pruebaUsada(this.config.get('SOLICITUDES_CORREO')) },
     };
   }
 
@@ -383,4 +547,15 @@ export class OnboardingFlujo {
       ? { tipo: 'ir', pasoId: PASOS.codigo, datos: { [CLAVE_ERROR_CANJE]: respuesta.texto } }
       : { tipo: 'repetir', respuesta };
   }
+}
+
+const textoLimpio = (ctx: ContextoFlujo): string => String(limpiarTexto(ctx.mensaje.texto ?? ''));
+
+/** Con la academia ya creada, aquí o en la página, sigue el primer equipo. */
+function seguirConEquipo(academia: { id: string; nombre: string }): Transicion {
+  return {
+    tipo: 'ir',
+    pasoId: PASOS.nombreEquipo,
+    datos: { [CLAVE_ACADEMIA_ID]: academia.id, [CLAVE_ACADEMIA_NOMBRE]: academia.nombre },
+  };
 }

@@ -15,6 +15,7 @@ import {
   acudientesContacto,
   acudientesInvitaciones,
   categorias,
+  cuentasAcademia,
   entrenamientoPresentes,
   entrenamientoRecurrenteDias,
   entrenamientos,
@@ -279,6 +280,41 @@ export class PanelService {
         ninos: e.ninos,
         entrenadores: e.entrenadores,
       }));
+  }
+
+  /** Se marcan solos con lo que ya hay. `pruebaHasta` es `null` si no está en prueba. */
+  async primerosPasos(academiaId: string, hoy: string = hoyLocal()) {
+    const [[cuenta], [equipo], [nino], personal] = await Promise.all([
+      this.db.db
+        .select({ estado: cuentasAcademia.estado, graciaHasta: cuentasAcademia.graciaHasta })
+        .from(cuentasAcademia)
+        .where(eq(cuentasAcademia.academiaId, academiaId)),
+      this.db.db
+        .select({ id: equipos.id, nombre: equipos.nombre })
+        .from(equipos)
+        .where(eq(equipos.academiaId, academiaId))
+        .orderBy(asc(equipos.creadoEn))
+        .limit(1),
+      this.db.db
+        .select({ id: jugadores.id })
+        .from(jugadores)
+        .innerJoin(equipos, eq(equipos.id, jugadores.equipoId))
+        .where(and(eq(equipos.academiaId, academiaId), condicionJugadorVisible(hoy)))
+        .limit(1),
+      // La primera ficha es la de quien la dirige.
+      this.db.db
+        .select({ id: academiaPersonal.id })
+        .from(academiaPersonal)
+        .where(eq(academiaPersonal.academiaId, academiaId))
+        .limit(2),
+    ]);
+
+    return {
+      pruebaHasta: cuenta?.estado === 'gracia' ? cuenta.graciaHasta : null,
+      equipo: equipo ?? null,
+      jugadores: Boolean(nino),
+      personal: personal.length > 1,
+    };
   }
 
   /** Directorio de niños: pestañas, filtros, búsqueda y página de 25. */

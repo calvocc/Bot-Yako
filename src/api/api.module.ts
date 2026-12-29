@@ -1,6 +1,10 @@
 import { Module, type OnModuleInit } from '@nestjs/common';
 import { AuthController } from '../auth/auth.controller';
 import { AuthService } from '../auth/auth.service';
+import { FundarAcademiaService } from '../academias/fundar-academia.service';
+import { NotificadorService } from '../facturacion/notificador.service';
+import { AltaAcademiaFlujo } from '../auth/alta-academia.flujo';
+import { AltaAcademiaService } from '../auth/alta-academia.service';
 import { ChatsService } from '../auth/chats.service';
 import { ConectarChatFlujo } from '../auth/conectar-chat.flujo';
 import { AutorizarIngresoFlujo } from '../auth/autorizar-ingreso.flujo';
@@ -198,6 +202,8 @@ import { YoController } from './yo.controller';
     AccesoService,
     AuthService,
     ChatsService,
+    AltaAcademiaService,
+    AltaAcademiaFlujo,
     PasskeysService,
     AutorizarIngresoFlujo,
     ConectarChatFlujo,
@@ -230,6 +236,7 @@ import { YoController } from './yo.controller';
     InvitadosService,
     AuthService,
     ChatsService,
+    AltaAcademiaService,
     PasskeysService,
     AcudientesService,
     FamiliaService,
@@ -243,6 +250,10 @@ export class ApiModule implements OnModuleInit {
     private readonly invitadoFlujo: InvitadoFlujo,
     private readonly autorizarIngresoFlujo: AutorizarIngresoFlujo,
     private readonly conectarChatFlujo: ConectarChatFlujo,
+    private readonly altaAcademiaFlujo: AltaAcademiaFlujo,
+    private readonly altas: AltaAcademiaService,
+    private readonly fundacion: FundarAcademiaService,
+    private readonly notificador: NotificadorService,
     private readonly invitacionAcudienteFlujo: InvitacionAcudienteFlujo,
     private readonly acudientes: AcudientesService,
     private readonly acceso: AccesoService,
@@ -288,6 +299,7 @@ export class ApiModule implements OnModuleInit {
     this.tareas.registrarCadaHora('solicitudes_sitio', (ahora) =>
       this.sitio.enviarPendientes(ahora),
     );
+    this.tareas.registrar('altas_sin_confirmar', () => this.altas.borrarSinConfirmar());
     this.tareas.registrar('avisos_vencidos', () => this.avisos.borrarVencidos());
     this.tareas.registrar('avisos_staff_vencidos', () => this.avisosStaff.borrarVencidos());
     this.tareas.registrarCadaHora('avisos_staff', (ahora) =>
@@ -376,6 +388,10 @@ export class ApiModule implements OnModuleInit {
     this.registro.registrar(this.invitadoFlujo.construir());
     this.registro.registrar(this.autorizarIngresoFlujo.construir());
     this.registro.registrar(this.conectarChatFlujo.construir());
+    this.registro.registrar(this.altaAcademiaFlujo.construir());
+    this.fundacion.alFundar((a) =>
+      this.notificador.avisarEquipoYako(`Academia nueva: ${a.nombre}`),
+    );
     this.registro.registrar(this.invitacionAcudienteFlujo.construir());
     this.router.registrarComando('invitado', { tipo: 'flujo', flujoId: FLUJO_INVITADO });
 

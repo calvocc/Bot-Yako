@@ -64,6 +64,7 @@ describe('Páginas públicas de Yako (e2e)', () => {
           diasPrueba: 30,
           diaPago: 5,
           diasPruebaInvitada: 30,
+          terminos: 'v2',
           tarifa: {
             tramos: [
               { desde: 1, hasta: 100, precio: 5000 },

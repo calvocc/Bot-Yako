@@ -16,12 +16,15 @@ import { reservarUnaVez } from '../core/cache/reservar-una-vez';
 import { RedisService } from '../core/redis/redis.service';
 import { IdentidadService } from '../identidad/identidad.service';
 import { PersonalService } from '../personal/personal.service';
+import { textos as alta } from '../textos/alta-academia';
 import { textos as chats } from '../textos/chats';
 import { textos as invitaciones } from '../textos/invitaciones';
 import { textos } from '../textos/whatsapp';
+import { AltaAcademiaService } from './alta-academia.service';
 import { AuthService } from './auth.service';
 import { ChatsService } from './chats.service';
 import { codigoIngresoDesdeTexto } from './codigo-ingreso';
+import { respuestaAlta, respuestaPreguntaAlta } from './describir-alta';
 import { describirConexion } from './describir-conexion';
 
 const FLUJO = 'ingreso-whatsapp';
@@ -35,6 +38,8 @@ const ID = {
   invitacionNo: 'wa:acu:no:',
   usaTelegram: 'wa:per:tg:',
   esNuevo: 'wa:per:nuevo:',
+  crearSi: 'wa:aca:si:',
+  crearNo: 'wa:aca:no:',
   conectarSi: 'wa:con:si:',
   conectarNo: 'wa:con:no:',
   soyYo: 'wa:cel:si',
@@ -55,6 +60,7 @@ export class IngresoWhatsappService {
   constructor(
     private readonly auth: AuthService,
     private readonly chats: ChatsService,
+    private readonly altas: AltaAcademiaService,
     private readonly acudientes: AcudientesService,
     private readonly personal: PersonalService,
     private readonly identidad: IdentidadService,
@@ -125,6 +131,15 @@ export class IngresoWhatsappService {
       const [invitacion, codigo] = id.slice(ID.usaTelegram.length).split(':');
       return this.seguirEnTelegram(m, invitacion, codigo, usuarioId);
     }
+    if (id.startsWith(ID.crearSi)) {
+      const res = await this.altas.confirmar(id.slice(ID.crearSi.length), m);
+      return { texto: respuestaAlta(res, this.config.get('SOLICITUDES_CORREO')) };
+    }
+    if (id.startsWith(ID.crearNo)) {
+      const intentoId = id.slice(ID.crearNo.length);
+      const ok = await this.auth.rechazarIntento(intentoId, usuarioId, m.canal, m.canalUserId);
+      return { texto: ok ? alta.rechazada() : alta.vencida() };
+    }
     if (id.startsWith(ID.conectarSi)) {
       return this.conectarChat(m, id.slice(ID.conectarSi.length));
     }
@@ -159,6 +174,16 @@ export class IngresoWhatsappService {
     const intento = await this.auth.buscarPendientePorCodigo(codigo, m.canal);
 
     if (!intento) return this.preguntarConexion(m, codigo);
+
+    const academia = await this.altas.preguntar(codigo, m);
+
+    if (academia) {
+      return respuestaPreguntaAlta(
+        academia,
+        { si: ID.crearSi, no: ID.crearNo },
+        this.config.get('SOLICITUDES_CORREO'),
+      );
+    }
 
     const acceso = usuarioId ? await this.auth.describirAccesoDe(usuarioId) : null;
 

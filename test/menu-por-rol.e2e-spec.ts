@@ -21,6 +21,7 @@ import { IdentidadService } from '../src/identidad/identidad.service';
 import { MembresiasService } from '../src/identidad/membresias.service';
 import { OrganizacionModule } from '../src/organizacion.module';
 import { PartidosModule } from '../src/partidos.module';
+import { crearAcademiaPorChat } from './util-onboarding';
 
 /**
  * `/ayuda` (y el menú nativo de Telegram, via `ChannelAdapter.actualizarMenu`)
@@ -145,9 +146,7 @@ describe('Menú según el rol (e2e)', () => {
     const decir = (texto: string) => procesador.procesar(textoDePrueba(texto, usuario));
     const tocar = (id: string) => procesador.procesar(seleccionDePrueba(id, usuario));
 
-    await decir('/start');
-    await tocar('onb:crear');
-    await decir('MENU Recién creada');
+    await crearAcademiaPorChat(decir, tocar, 'MENU Recién creada');
     await decir('Sub-11');
     await tocar('onb:fmt:0');
 

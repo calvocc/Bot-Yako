@@ -913,21 +913,22 @@ En producción desde el 29 de diciembre de 2026, en tres partes. Es la misma pá
 
 Salió del resumen de funciones por canal del 29 de diciembre. El orden es el de prioridad.
 
-### 1. Crear la academia desde la página principal (en diseño)
+### 1. Crear la academia desde la página principal (diseño aprobado, API hecha, falta el panel)
 
-Hoy una academia solo nace por Telegram. La página principal apenas recibe una solicitud y alguien de Yako la atiende. Diseño en el lienzo, fila «Lo primero: crear la academia y a quien la dirige».
+Hasta ahora una academia solo nacía por Telegram, y la página principal apenas recibía una solicitud que alguien de Yako atendía. Diseño en el lienzo, fila «Lo primero: crear la academia y a quien la dirige».
 
 Decidido:
 
 - La academia se crea desde la página principal, junto con la cuenta de quien la dirige.
 - Se piden la ciudad y el celular. La ciudad es un selector que autocompleta con todos los municipios de Colombia.
+- **El bot de Telegram pide los mismos datos y aplica las mismas reglas.** Una sola pieza crea la academia, venga de la página, del perfil o del bot (`src/academias/fundar-academia.service.ts`).
 
-Propuesto en el diseño, por aprobar:
+Reglas aprobadas:
 
 - **Datos:** nombre de la academia, ciudad, nombre de la persona, celular y aceptación de los términos.
 - **Ciudad:** los 1.122 municipios, islas y áreas no municipalizadas de la DIVIPOLA del DANE, con su departamento, porque hay nombres repetidos (La Unión está en cuatro). Busca sin importar tildes. Se guarda el código, no el texto. La lista va en el repositorio.
 - **Celular:** es el dato de contacto de quien dirige. Lo que da acceso es la confirmación en el chat, no el número escrito.
-- **Migración solo aditiva:** la ciudad de la academia y el celular de contacto, vacíos en las que ya existen.
+- **Migración solo aditiva:** la ciudad de la academia, vacía en las que ya existen, y la tabla `altas_academia` (`0071`). El celular queda en la ficha de quien dirige. Un formulario que nadie confirma se borra al día siguiente.
 - **Confirmar en el chat:** por WhatsApp o Telegram, con el mismo código que ya usan las invitaciones. La academia, la cuenta y el cargo de dirección se crean juntos al confirmar, nunca antes: un formulario a medias no deja nada.
 - **Al entrar:** tres pasos que se marcan solos (equipo, jugadores, personal) y la fecha en que termina la prueba. Usa los días de `YAKO_DIAS_PRUEBA`.
 - **Quien ya usa Yako** la crea desde su perfil, con la misma cuenta.
@@ -935,7 +936,7 @@ Propuesto en el diseño, por aprobar:
 - **La solicitud de hoy se conserva** como «Prefiero que me ayuden».
 - **Contra abusos:** un límite por hora, un campo trampa y la confirmación desde un chat real.
 
-### 2. Equipos, jugadores y acudientes (en diseño)
+### 2. Equipos, jugadores y acudientes (diseño aprobado, falta construirlo)
 
 Es lo que sigue después de crear la academia. Hoy los equipos y los jugadores solo se crean por Telegram, así que una academia que use solo la app no puede armar su plantilla. Diseño en el lienzo, filas «Equipos: crear, editar y archivar» y «Jugadores y acudientes desde la app».
 
@@ -944,7 +945,7 @@ Decidido:
 - Crear, editar y «eliminar» equipos y jugadores desde la app. Eliminar nunca borra: archiva y se puede recuperar.
 - El acudiente se crea ahí mismo, al agregar al jugador.
 
-Propuesto en el diseño, por aprobar:
+Reglas aprobadas:
 
 - **Equipo:** nombre, formato, categoría, sede y entrenador. Archivarlo pregunta si sus niños pasan a otro equipo o quedan sin equipo. No se archiva con un partido en juego ni con un torneo sin terminar.
 - **Jugador:** uno por uno, pegando una lista que se revisa antes de guardar, o trayéndolo de otro equipo. Si ya está en la academia, se pregunta si es el mismo, para no duplicarlo ni cobrarlo dos veces.
@@ -953,7 +954,7 @@ Propuesto en el diseño, por aprobar:
 - **Permisos:** crear y archivar equipos, quien edita equipos y tiene todos los de la academia. Agregar y editar jugadores, quien edita ese equipo. Anotar acudientes, quien edita niños.
 - **Migración solo aditiva:** la marca de archivado del equipo. Las listas, los avisos, los cobros y el bot dejan de ofrecer los archivados; las cifras y los partidos se conservan.
 
-Partes: diseño aprobado, luego API (`Bot-Yako`) y después panel (`yako-panel`), un PR cada una.
+Partes: API (`Bot-Yako`) y después panel (`yako-panel`), un PR cada una.
 
 ### 3. Preguntarle a la IA desde la app
 

@@ -414,6 +414,37 @@ describe('WhatsApp para las familias (e2e)', () => {
     });
   });
 
+  describe('crear la academia', () => {
+    it('le abre la cuenta a alguien nuevo al confirmar, y entra', async () => {
+      const q = persona(NADIE);
+      const intento = (
+        await request(servidor())
+          .post('/api/v1/sitio/academias')
+          .send({
+            academia: 'WA Bosque',
+            ciudad: '05615',
+            nombre: 'Carolina Díaz',
+            celular: '300 555 0188',
+            terminos: 'v2',
+          })
+          .expect(201)
+      ).body as Intento;
+      expect(mensajeDe(intento)).toContain('Quiero crear mi academia en Yako');
+
+      try {
+        await escribir(q, mensajeDe(intento));
+        expect(dicho()).toContain('¿Creamos *WA Bosque* en Rionegro, Antioquia?');
+        expect(await cuentaDe(q)).toBeNull();
+        await tocar(q, 'Sí, crearla');
+        expect(dicho()).toContain('WA Bosque ya está en Yako');
+        expect(await estadoDe(intento)).toMatchObject({ estado: 'aprobado' });
+        expect(await cuentaDe(q)).not.toBeNull();
+      } finally {
+        await db.db.execute(sql`delete from academias where nombre = 'WA Bosque'`);
+      }
+    });
+  });
+
   describe('primera vez, por el celular que anotó la academia', () => {
     it('conecta a sus dos niños, entra, y la próxima vez solo confirma', async () => {
       await anotar(liam, 'Ana Ríos', ANA);

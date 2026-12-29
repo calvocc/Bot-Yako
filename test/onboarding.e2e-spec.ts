@@ -20,6 +20,7 @@ import { MembresiasService } from '../src/identidad/membresias.service';
 import { InvitacionesService } from '../src/invitaciones/invitaciones.service';
 import { JugadoresService } from '../src/jugadores/jugadores.service';
 import { OrganizacionModule } from '../src/organizacion.module';
+import { crearAcademiaPorChat } from './util-onboarding';
 
 /**
  * Conversaciones completas contra la base de datos real, sin Telegram.
@@ -41,6 +42,13 @@ describe('Onboarding y organización (e2e)', () => {
     const id = String(900000 + siguienteUsuario++);
     return { canalUserId: id, chatId: id };
   };
+
+  const crear = (quien: { canalUserId: string; chatId: string }, nombre: string) =>
+    crearAcademiaPorChat(
+      (t) => procesador.procesar(textoDePrueba(t, quien)),
+      (id) => procesador.procesar(seleccionDePrueba(id, quien)),
+      nombre,
+    );
 
   beforeAll(async () => {
     app = await Test.createTestingModule({
@@ -87,6 +95,27 @@ describe('Onboarding y organización (e2e)', () => {
       expect(adaptador.ultimoTexto).toContain('¿Cómo se llama la academia');
 
       await decir('E2E Ringo Amaya');
+      expect(adaptador.ultimoTexto).toContain('¿En qué ciudad');
+
+      await decir('Nohaytalpueblo');
+      expect(adaptador.ultimoTexto).toContain('No encuentro ese municipio');
+      await decir('la union');
+      expect(adaptador.ultimoTexto).toContain('4. La Unión, Valle del Cauca');
+      await tocar('onb:ciu:05400');
+      expect(adaptador.ultimoTexto).toContain('tu nombre');
+
+      await decir('Carolina Díaz');
+      await decir('604 555');
+      expect(adaptador.ultimoTexto).toContain('Revisa el número');
+      await decir('300 555 0188');
+      expect(adaptador.ultimoTexto).toContain('La Unión, Antioquia');
+      expect(adaptador.ultimoTexto).toContain('/terminos');
+      const [antes] = await db.db.execute(
+        sql`select count(*)::int n from academias where nombre = 'E2E Ringo Amaya'`,
+      );
+      expect(antes.n).toBe(0);
+
+      await tocar('onb:acepto');
       expect(adaptador.ultimoTexto).toContain('creada');
       expect(adaptador.ultimoTexto).toContain('primer equipo');
 
@@ -110,6 +139,23 @@ describe('Onboarding y organización (e2e)', () => {
       expect(equipos[0].rol).toBe('admin');
       expect(equipos[0].equipoNombre).toBe('Sub-11');
 
+      const [ficha] = await db.db.execute(sql`
+        select p.nombre, p.cargo, p.celular, p.estado, a.ciudad, t.version, c.estado cuenta
+        from academia_personal p
+        join academias a on a.id = p.academia_id
+        join terminos_aceptados t on t.academia_id = a.id
+        join cuentas_academia c on c.academia_id = a.id
+        where a.nombre = 'E2E Ringo Amaya'`);
+      expect(ficha).toEqual({
+        nombre: 'Carolina Díaz',
+        cargo: 'Dirección',
+        celular: '300 555 0188',
+        estado: 'activo',
+        ciudad: '05400',
+        version: 'v2',
+        cuenta: 'gracia',
+      });
+
       const plantilla = await app.get(JugadoresService).listar(equipos[0].equipoId);
       expect(plantilla.map((j) => j.nombre).sort()).toEqual(['Andrés', 'Jacob', 'Mateo']);
     });
@@ -119,9 +165,7 @@ describe('Onboarding y organización (e2e)', () => {
       const decir = (texto: string) => procesador.procesar(textoDePrueba(texto, usuario));
       const tocar = (id: string) => procesador.procesar(seleccionDePrueba(id, usuario));
 
-      await decir('/start');
-      await tocar('onb:crear');
-      await decir('E2E Dorsales');
+      await crearAcademiaPorChat(decir, tocar, 'E2E Dorsales');
       await decir('Sub-13');
       await tocar('onb:fmt:0');
 
@@ -134,14 +178,34 @@ describe('Onboarding y organización (e2e)', () => {
     });
   });
 
+  it('la prueba es una vez por persona, y con la academia sin equipos sigue con esa', async () => {
+    const usuario = nuevoUsuario();
+    const decir = (texto: string) => procesador.procesar(textoDePrueba(texto, usuario));
+    const tocar = (id: string) => procesador.procesar(seleccionDePrueba(id, usuario));
+
+    await crear(usuario, 'E2E Una vez');
+    await decir('/start');
+    await tocar('onb:crear');
+    expect(adaptador.ultimoTexto).toContain('E2E Una vez');
+    expect(adaptador.ultimoTexto).toContain('primer equipo');
+
+    // Sin equipos igual administra su academia: puede crear el primero.
+    await decir('/nuevoequipo');
+    expect(adaptador.ultimoTexto).toContain('equipo');
+    expect(adaptador.ultimoTexto).not.toContain('administrador');
+
+    await db.db.execute(sql`delete from academias where nombre = 'E2E Una vez'`);
+    await decir('/start');
+    await tocar('onb:crear');
+    expect(adaptador.ultimoTexto).toContain('una vez por persona');
+  });
+
   describe('invitaciones', () => {
     it('un invitado como Editor queda con ese rol y ve su equipo', async () => {
       const admin = nuevoUsuario();
       const papa = nuevoUsuario();
 
-      await procesador.procesar(textoDePrueba('/start', admin));
-      await procesador.procesar(seleccionDePrueba('onb:crear', admin));
-      await procesador.procesar(textoDePrueba('E2E Invitaciones', admin));
+      await crear(admin, 'E2E Invitaciones');
       await procesador.procesar(textoDePrueba('Sub-9', admin));
       await procesador.procesar(seleccionDePrueba('onb:fmt:0', admin));
       await procesador.procesar(textoDePrueba('/listo', admin));
@@ -220,9 +284,7 @@ describe('Onboarding y organización (e2e)', () => {
     it('no pregunta cuál equipo si el usuario tiene uno solo', async () => {
       const usuario = nuevoUsuario();
 
-      await procesador.procesar(textoDePrueba('/start', usuario));
-      await procesador.procesar(seleccionDePrueba('onb:crear', usuario));
-      await procesador.procesar(textoDePrueba('E2E Un equipo', usuario));
+      await crear(usuario, 'E2E Un equipo');
       await procesador.procesar(textoDePrueba('Sub-11', usuario));
       await procesador.procesar(seleccionDePrueba('onb:fmt:0', usuario));
       await procesador.procesar(textoDePrueba('/listo', usuario));
@@ -238,9 +300,7 @@ describe('Onboarding y organización (e2e)', () => {
     it('pregunta cuál equipo si el usuario tiene dos', async () => {
       const usuario = nuevoUsuario();
 
-      await procesador.procesar(textoDePrueba('/start', usuario));
-      await procesador.procesar(seleccionDePrueba('onb:crear', usuario));
-      await procesador.procesar(textoDePrueba('E2E Dos equipos', usuario));
+      await crear(usuario, 'E2E Dos equipos');
       await procesador.procesar(textoDePrueba('Sub-11', usuario));
       await procesador.procesar(seleccionDePrueba('onb:fmt:0', usuario));
       await procesador.procesar(textoDePrueba('/listo', usuario));

@@ -1,9 +1,12 @@
 import { Module, type OnModuleInit } from '@nestjs/common';
 import { AcademiasService } from './academias/academias.service';
+import { FundarAcademiaService } from './academias/fundar-academia.service';
 import { CLAVE_CODIGO_INGRESO } from './auth/autorizar-ingreso.flujo';
 import {
+  codigoAltaDesdeDeepLink,
   codigoConectarDesdeDeepLink,
   codigoIngresoDesdeDeepLink,
+  FLUJO_ALTA_ACADEMIA,
   FLUJO_AUTORIZAR_INGRESO,
   FLUJO_CONECTAR_CHAT,
 } from './auth/codigo-ingreso';
@@ -39,6 +42,7 @@ import { codigoDesdeDeepLink } from './invitaciones/invitaciones.service';
   imports: [ConversacionModule],
   providers: [
     AcademiasService,
+    FundarAcademiaService,
     EquiposService,
     EquiposHandler,
     JugadoresService,
@@ -54,7 +58,14 @@ import { codigoDesdeDeepLink } from './invitaciones/invitaciones.service';
     NinosService,
     NinosFlujo,
   ],
-  exports: [AcademiasService, EquiposService, JugadoresService, InvitacionesService, NinosService],
+  exports: [
+    FundarAcademiaService,
+    AcademiasService,
+    EquiposService,
+    JugadoresService,
+    InvitacionesService,
+    NinosService,
+  ],
 })
 export class OrganizacionModule implements OnModuleInit {
   constructor(
@@ -84,8 +95,9 @@ export class OrganizacionModule implements OnModuleInit {
     this.registro.registrar(this.permisos.construir());
     this.registro.registrar(this.ninos.construir());
 
-    // `/start` admite cuatro deep links:
+    // `/start` admite cinco deep links:
     // - `t.me/Bot?start=acu_XXX_YYY`: quien fue invitado (acudiente o personal) confirma y entra al panel.
+    // - `t.me/Bot?start=aca_XXX`: confirma la academia que pidió crear en la página principal.
     // - `t.me/Bot?start=con_XXX`: suma este Telegram a la cuenta que lo pidió en el panel.
     // - `t.me/Bot?start=login_XXX`: abre confirmación con botón para el panel web.
     // - `t.me/Bot?start=inv_XXX`: canjea invitación a equipo/jugador en onboarding.
@@ -109,6 +121,16 @@ export class OrganizacionModule implements OnModuleInit {
             tipo: 'delegar' as const,
             flujoId: FLUJO_CONECTAR_CHAT,
             datos: { codigoConectar: conectar },
+          });
+        }
+
+        const alta = ctx.argumento ? codigoAltaDesdeDeepLink(ctx.argumento) : null;
+
+        if (alta) {
+          return Promise.resolve({
+            tipo: 'delegar' as const,
+            flujoId: FLUJO_ALTA_ACADEMIA,
+            datos: { codigoAlta: alta },
           });
         }
 
