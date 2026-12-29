@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { and, asc, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
@@ -7,6 +8,8 @@ import { AvisosWhatsappService } from '../channels/whatsapp/avisos-whatsapp.serv
 import type { TipoEnvioWhatsapp } from '../channels/whatsapp/plantillas';
 import { TypedConfigService } from '../config/config.service';
 import { DbService } from '../db/db.service';
+import { type Canales, CanalesService } from '../push/canales.service';
+import { claveDe, PushService } from '../push/push.service';
 import {
   acudientesContacto,
   identidadesUsuario,
@@ -47,6 +50,8 @@ export class NotificadorService {
     private readonly db: DbService,
     private readonly moduleRef: ModuleRef,
     private readonly whatsapp: AvisosWhatsappService,
+    private readonly push: PushService,
+    private readonly canales: CanalesService,
     @Optional() private readonly config?: TypedConfigService,
   ) {}
 
@@ -143,15 +148,14 @@ export class NotificadorService {
    * el límite del canal. Devuelve cuántos mensajes salieron por niño.
    *
    * Con `trata` y `referencia`, a quien aceptó avisos por WhatsApp le llega por
-   * ahí y no por Telegram: queda en cola y cuenta como enviado.
+   * ahí y no por Telegram, salvo que haya escogido los dos: queda en cola y cuenta
+   * como enviado. También suena en los navegadores donde los prendió.
    */
   async avisarTutoresVarios(
     avisos: { personaId: string; texto: string; referencia?: string }[],
     trata?: TrataDe,
   ): Promise<Map<string, number>> {
     const enviados = new Map<string, number>();
-    const sumar = (personaId: string, n: number) =>
-      enviados.set(personaId, (enviados.get(personaId) ?? 0) + n);
     if (avisos.length === 0) return enviados;
 
     const tutores = await this.tutoresDe(avisos.map((a) => a.personaId));
@@ -160,12 +164,8 @@ export class NotificadorService {
       const aviso = avisoDe.get(t.personaId);
       return aviso ? [{ ...t, ...aviso }] : [];
     });
-    const porWhatsapp = await this.porWhatsapp(pendientes, trata);
-    for (const p of porWhatsapp) sumar(p.personaId, 1);
-
-    await this.porTelegram(
-      pendientes.filter((p) => !porWhatsapp.includes(p)),
-      (p, n) => sumar(p.personaId, n),
+    await this.repartir(pendientes, trata, ({ personaId }, n) =>
+      enviados.set(personaId, (enviados.get(personaId) ?? 0) + n),
     );
 
     return enviados;
@@ -185,14 +185,87 @@ export class NotificadorService {
       texto,
       referencia: trata.referencia,
     }));
-    const porWhatsapp = await this.porWhatsapp(pendientes, trata);
-    let enviados = porWhatsapp.length;
-    await this.porTelegram(
-      pendientes.filter((p) => !porWhatsapp.includes(p)),
-      (_, n) => (enviados += n),
-    );
+    let enviados = 0;
+    await this.repartir(pendientes, trata, (_, n) => (enviados += n));
 
     return enviados;
+  }
+
+  /** A cuáles de estos les llega un comunicado sin contar WhatsApp. */
+  async reciben(
+    tutores: readonly Pick<Tutor, 'usuarioId' | 'telegram'>[],
+    tipo: TipoEnvioWhatsapp,
+  ): Promise<Set<string>> {
+    const ids = tutores.map((t) => t.usuarioId);
+    const [canales, enNavegador] = await Promise.all([
+      this.canales.deVarios(ids),
+      this.push.quienesReciben(ids.map((usuarioId) => ({ usuarioId }))),
+    ]);
+
+    return new Set(
+      tutores.flatMap(({ usuarioId, telegram }) => {
+        const c = canales(usuarioId);
+        const llega =
+          quiere(c, tipo) &&
+          ((telegram.length > 0 && c.telegram !== false) ||
+            enNavegador.has(claveDe({ usuarioId })));
+        return llega ? [usuarioId] : [];
+      }),
+    );
+  }
+
+  /** Por los canales de cada quien. Un mismo aviso en dos canales cuenta una vez. */
+  private async repartir<T extends Tutor & { texto: string; referencia?: string }>(
+    pendientes: readonly T[],
+    trata: TrataDe | undefined,
+    alLlegar: (pendiente: T, enviados: number) => void,
+  ): Promise<void> {
+    const canales = await this.canales.deVarios(pendientes.map((p) => p.usuarioId));
+    const suyos = pendientes.filter((p) => quiere(canales(p.usuarioId), trata?.tipo));
+    const [porWhatsapp, enNavegador] = await Promise.all([
+      this.porWhatsapp(suyos, trata),
+      this.enNavegador(suyos, trata),
+    ]);
+    const llego = new Map<T, number>(
+      suyos.flatMap((p) =>
+        porWhatsapp.includes(p) || enNavegador.has(claveDe({ usuarioId: p.usuarioId }))
+          ? [[p, 1] as const]
+          : [],
+      ),
+    );
+    await this.porTelegram(
+      suyos.filter((p) => canales(p.usuarioId).telegram ?? !porWhatsapp.includes(p)),
+      (p, n) => llego.set(p, Math.max(n, llego.get(p) ?? 0)),
+    );
+    for (const [p, n] of llego) if (n > 0) alLlegar(p, n);
+  }
+
+  /** Sin `trata` es de un torneo: lo mismo para todo el equipo. */
+  private enNavegador(
+    pendientes: readonly (Tutor & { texto: string; referencia?: string })[],
+    trata?: TrataDe,
+  ): Promise<Set<string>> {
+    const quien = ({ usuarioId }: Tutor) => ({ usuarioId });
+    if (!trata) {
+      return this.push.encolar(
+        'torneo',
+        pendientes.map((p) => ({
+          quien: quien(p),
+          referencia: createHash('sha256').update(p.texto).digest('hex'),
+          texto: p.texto,
+        })),
+        { otraVez: true },
+      );
+    }
+    // La publicidad solo va por WhatsApp.
+    if (trata.tipo === 'partido' || trata.tipo === 'anuncio') return Promise.resolve(new Set());
+
+    return this.push.encolar(
+      trata.tipo,
+      pendientes.flatMap((p) =>
+        p.referencia ? [{ quien: quien(p), referencia: p.referencia }] : [],
+      ),
+    );
   }
 
   /**
@@ -320,4 +393,13 @@ export class NotificadorService {
       return null;
     }
   }
+}
+
+/** Los de cobros y comunicados se pueden apagar; los de un torneo, no. */
+function quiere(canales: Canales, tipo?: TipoEnvioWhatsapp): boolean {
+  if (tipo === 'comunicado') return canales.comunicados;
+
+  return tipo === 'cobro_nuevo' || tipo === 'cobro_recordatorio' || tipo === 'pago'
+    ? canales.cobros
+    : true;
 }

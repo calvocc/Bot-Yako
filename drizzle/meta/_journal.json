@@ -477,6 +477,13 @@
       "when": 1798556528792,
       "tag": "0067_precios_tramos_y_reparto",
       "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1798565514974,
+      "tag": "0068_avisos_push",
+      "breakpoints": true
     }
   ]
 }

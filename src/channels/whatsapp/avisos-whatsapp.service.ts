@@ -22,6 +22,7 @@ import {
   whatsappEnvios,
   whatsappPermisos,
 } from '../../db/schema';
+import { CanalesService } from '../../push/canales.service';
 import { ChannelRegistry } from '../channel.registry';
 import type { RespuestaBot } from '../channel.types';
 import { type AnuncioParaEnviar, ID_SIN_ANUNCIOS, plantillaDeAnuncio } from './anuncio-plantilla';
@@ -138,6 +139,7 @@ export class AvisosWhatsappService implements OnModuleDestroy {
     private readonly moduleRef: ModuleRef,
     private readonly adaptador: WhatsappAdapter,
     private readonly bolsa: BolsaWhatsappService,
+    private readonly canales: CanalesService,
   ) {}
 
   /** Lo que no alcanzó a salir queda en la base: lo toma la próxima corrida. */
@@ -279,9 +281,7 @@ export class AvisosWhatsappService implements OnModuleDestroy {
     >,
   ): Promise<void> {
     // A quien no ha contestado no se le anota un «no»: el chat le pregunta al conectar.
-    if (((await this.acepta(usuarioId)) ?? false) !== activo) {
-      await this.responder(usuarioId, activo);
-    }
+    await this.activar(usuarioId, activo);
     if (anuncios !== undefined && ((await this.quiereAnuncios(usuarioId)) ?? false) !== anuncios) {
       await this.responderAnuncios(usuarioId, anuncios);
     }
@@ -291,7 +291,14 @@ export class AvisosWhatsappService implements OnModuleDestroy {
       .onConflictDoUpdate({ target: whatsappPermisos.usuarioId, set: cuales });
   }
 
-  /** A quiénes de estos les llega ese aviso por WhatsApp, y por eso no por Telegram. */
+  /** Lo prende o lo apaga entero, sin tocar cuáles escogió. */
+  async activar(usuarioId: string, activo: boolean): Promise<void> {
+    if (((await this.acepta(usuarioId)) ?? false) !== activo) {
+      await this.responder(usuarioId, activo);
+    }
+  }
+
+  /** A quiénes de estos les llega ese aviso por WhatsApp. Por Telegram, solo si escogió los dos. */
   async quienesReciben(
     usuarioIds: readonly string[],
     tipo: TipoEnvioWhatsapp,
@@ -474,12 +481,20 @@ export class AvisosWhatsappService implements OnModuleDestroy {
     return enviados;
   }
 
+  /** Los que todavía dicen algo: el cobro que ya pagó, por ejemplo, no está. */
+  async vigentes(
+    usuarioId: string,
+    tipo: TipoEnvioWhatsapp,
+    referencias: string[],
+  ): Promise<AvisoArmado[]> {
+    return (await this.armadores.get(tipo)?.(usuarioId, referencias, tipo)) ?? [];
+  }
+
   private async armar(usuarioId: string, tipo: TipoEnvioWhatsapp, filas: readonly Fila[]) {
     const porReferencia = new Map(
       filas.filter((f) => f.tipo === tipo).map((f) => [f.referencia, f]),
     );
-    const armados =
-      (await this.armadores.get(tipo)?.(usuarioId, [...porReferencia.keys()], tipo)) ?? [];
+    const armados = await this.vigentes(usuarioId, tipo, [...porReferencia.keys()]);
 
     return armados.map((aviso) => ({
       aviso,
@@ -570,6 +585,8 @@ export class AvisosWhatsappService implements OnModuleDestroy {
       await aviso.telegram();
       return true;
     }
+    // Si escogió, ya le salió por Telegram o no lo quiere ahí.
+    if ((await this.canales.de(usuarioId)).telegram !== null) return false;
     const registro = this.registro();
     const [identidad] = await this.db.db
       .select({ chatId: identidadesUsuario.canalUserId })

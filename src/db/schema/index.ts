@@ -19,6 +19,7 @@ export * from './torneos';
 export * from './personal';
 export * from './pagos-personal';
 export * from './privacidad';
+export * from './push';
 export * from './insignias';
 export * from './comunidad';
 export * from './avisos';

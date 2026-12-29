@@ -454,6 +454,8 @@ describe('Avisos de Comunidad (e2e)', () => {
         telegram: { conectado: true },
         partido: true,
         dia: true,
+        cobros: true,
+        comunicados: true,
         whatsapp: {
           disponible: false,
           conectado: false,
@@ -608,6 +610,7 @@ describe('Avisos de Comunidad (e2e)', () => {
       'avisos_del_dia',
       'avisos_por_telegram',
       'avisos_por_whatsapp',
+      'avisos_navegador',
     ]);
     expect(fallidas).toEqual([]);
   });

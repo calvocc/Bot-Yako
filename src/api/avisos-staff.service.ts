@@ -19,6 +19,7 @@ import { ChannelRegistry } from '../channels/channel.registry';
 import { BolsaWhatsappService, nivelDe } from '../channels/whatsapp/bolsa-whatsapp.service';
 import type { MensajeAdicional } from '../channels/channel.types';
 import { CobrosService } from '../cobros/cobros.service';
+import { pushStaff } from '../comunidad/avisos-push';
 import {
   type AjusteStaff,
   ajustesDe,
@@ -64,6 +65,8 @@ import {
 } from '../db/schema';
 import { hoyLocal, sumarDias, ZONA_HORARIA } from '../partidos/fechas';
 import { rangoPeriodoPago } from '../personal/calculo-pagos';
+import { CanalesService } from '../push/canales.service';
+import { type PedidoPush, type PushArmado, PushService } from '../push/push.service';
 import { nombreMes, pesos } from '../textos/facturacion';
 import { TorneosService } from '../torneos/torneos.service';
 import { AccesoService, type AccesoAcademia } from './acceso.service';
@@ -102,6 +105,12 @@ const HORA_ABIERTOS = 8;
 const HORA_CARTERA = 8;
 
 type Fila = typeof avisosStaff.$inferSelect;
+const PARA_SONAR = {
+  id: avisosStaff.id,
+  usuarioId: avisosStaff.usuarioId,
+  enviarDesde: avisosStaff.enviarDesde,
+  urgente: avisosStaff.urgente,
+};
 type Persona = { usuarioId: string; acceso: AccesoAcademia };
 
 /** Algo que pasó, sin decidir todavía a quién le llega. */
@@ -193,6 +202,8 @@ export class AvisosStaffService implements OnModuleDestroy {
     private readonly fotosComunidad: ComunidadFotosService,
     private readonly avisosFamilia: AvisosService,
     private readonly bolsa: BolsaWhatsappService,
+    private readonly push: PushService,
+    private readonly canales: CanalesService,
   ) {}
 
   async onModuleDestroy(): Promise<void> {
@@ -361,7 +372,7 @@ export class AvisosStaffService implements OnModuleDestroy {
    * contado. Si al ir a mandarlo lo estaban corrigiendo, no salió: sale ahora.
    */
   async alCerrarPartido(partidoId: string, equipoId: string, ahora: Date = new Date()) {
-    await this.db.db
+    const corregidos = await this.db.db
       .update(avisosStaff)
       .set({
         enviarDesde: sql`case when ${avisosStaff.mensajeId} is not null
@@ -383,7 +394,9 @@ export class AvisosStaffService implements OnModuleDestroy {
             ),
           ),
         ),
-      );
+      )
+      .returning({ id: avisosStaff.id, usuarioId: avisosStaff.usuarioId });
+    await this.sonar(corregidos, ahora);
     const [equipo] = await this.db.db
       .select({ academiaId: equipos.academiaId })
       .from(equipos)
@@ -791,8 +804,9 @@ export class AvisosStaffService implements OnModuleDestroy {
         .insert(avisosStaff)
         .values(grupo)
         .onConflictDoNothing()
-        .returning({ id: avisosStaff.id });
+        .returning(PARA_SONAR);
       guardados += filas.length;
+      await this.sonar(filas, ahora);
     }
     for (const grupo of enGrupos(repartir(novedades.filter((n) => n.renovar)), 500)) {
       const filas = await this.db.db
@@ -816,8 +830,9 @@ export class AvisosStaffService implements OnModuleDestroy {
             textoHash: null,
           },
         })
-        .returning({ id: avisosStaff.id });
+        .returning(PARA_SONAR);
       guardados += filas.length;
+      await this.sonar(filas, ahora, true);
     }
 
     return guardados;
@@ -909,7 +924,7 @@ export class AvisosStaffService implements OnModuleDestroy {
     let puedeSubir: (equipoId: string | null) => boolean = () => false;
     let chatId: string | undefined;
     try {
-      const [[acceso], [identidad], [prefs]] = await Promise.all([
+      const [[acceso], [identidad], quiereTipo, canales] = await Promise.all([
         this.acceso
           .academiasDe(usuarioId)
           .then((todas) => todas.filter((a) => a.academiaId === academiaId)),
@@ -924,19 +939,15 @@ export class AvisosStaffService implements OnModuleDestroy {
           )
           .orderBy(desc(identidadesUsuario.creadoEn))
           .limit(1),
-        this.db.db
-          .select({ apagados: avisosStaffPreferencias.apagados })
-          .from(avisosStaffPreferencias)
-          .where(this.prefsDe(usuarioId, academiaId))
-          .limit(1),
+        this.loQueQuiere(usuarioId, academiaId),
+        this.canales.de(usuarioId),
       ]);
       chatId = identidad?.chatId;
       const quiere = ({ tipo, mensajeId, creadoEn }: Fila) => {
         if (mensajeId) return true;
-        const { ajuste } = REGLAS[tipo];
         const caduco = ahora.getTime() - creadoEn.getTime() > CADUCA_MS;
 
-        return !caduco && (!ajuste || !prefs?.apagados.includes(ajuste));
+        return !caduco && canales.telegram !== false && quiereTipo(tipo);
       };
       armados = acceso && chatId ? await this.armar(usuarioId, acceso, filas.filter(quiere)) : [];
       if (acceso && armados.some((a) => a.fila.tipo === 'partido')) {
@@ -1011,10 +1022,14 @@ export class AvisosStaffService implements OnModuleDestroy {
     return origen?.startsWith('https://') ? origen : null;
   }
 
-  private enlaceDe({ fila, destino }: Armado): string | null {
+  private enlaceDe(armado: Armado): string | null {
     const origen = this.origenPanel();
-    if (!origen) return null;
-    const academia = `${origen}/a/${fila.academiaId}`;
+
+    return origen && `${origen}${this.rutaDe(armado)}`;
+  }
+
+  private rutaDe({ fila, destino }: Armado): string {
+    const academia = `/a/${fila.academiaId}`;
     const { equipoId, partidoId, personaId } = destino;
     const equipo = `${academia}/equipos/${equipoId}`;
 
@@ -1049,6 +1064,99 @@ export class AvisosStaffService implements OnModuleDestroy {
         if (!equipoId) return academia;
         return partidoId ? `${equipo}/partidos/${partidoId}` : `${equipo}?tab=partidos`;
     }
+  }
+
+  /** Los que no apagó en esa academia; los de siempre no se apagan. */
+  private async loQueQuiere(
+    usuarioId: string,
+    academiaId: string,
+  ): Promise<(tipo: TipoAvisoStaff) => boolean> {
+    const [prefs] = await this.db.db
+      .select({ apagados: avisosStaffPreferencias.apagados })
+      .from(avisosStaffPreferencias)
+      .where(this.prefsDe(usuarioId, academiaId))
+      .limit(1);
+
+    return (tipo) => {
+      const { ajuste } = REGLAS[tipo];
+
+      return !ajuste || !prefs?.apagados.includes(ajuste);
+    };
+  }
+
+  // ------------------------------------------------------ En el navegador
+
+  private async sonar(
+    filas: readonly {
+      id: string;
+      usuarioId: string;
+      enviarDesde?: Date | null;
+      urgente?: boolean;
+    }[],
+    ahora: Date,
+    otraVez = false,
+  ): Promise<void> {
+    await this.push.encolar(
+      'aviso_staff',
+      filas.flatMap(({ id, usuarioId, enviarDesde, urgente }) =>
+        // Los viejos, y los partidos de quien los recibe en el resumen, no suenan.
+        enviarDesde === null ? [] : [{ referencia: id, quien: { usuarioId }, urgente }],
+      ),
+      { ahora, otraVez },
+    );
+  }
+
+  /** Lo que dicen esos avisos en la pantalla bloqueada. */
+  async armarPush(usuarioId: string, pedidos: readonly PedidoPush[]): Promise<PushArmado[]> {
+    const filas = await this.db.db
+      .select()
+      .from(avisosStaff)
+      .where(
+        and(
+          eq(avisosStaff.usuarioId, usuarioId),
+          inArray(
+            avisosStaff.id,
+            pedidos.map((p) => p.referencia),
+          ),
+        ),
+      )
+      .orderBy(avisosStaff.creadoEn);
+    const accesos = await this.acceso.academiasDe(usuarioId);
+    const corregidos = new Set(pedidos.filter((p) => p.yaSalio).map((p) => p.referencia));
+    const porAcademia = await Promise.all(
+      accesos.map(async (acceso) => {
+        const suyas = filas.filter((f) => f.academiaId === acceso.academiaId);
+        if (suyas.length === 0) return [];
+        const quiere = await this.loQueQuiere(usuarioId, acceso.academiaId);
+
+        return this.armar(
+          usuarioId,
+          acceso,
+          suyas.filter((f) => quiere(f.tipo)),
+        );
+      }),
+    );
+
+    return porAcademia.flat().flatMap((a): PushArmado[] => {
+      const mensaje = a.mensaje ?? mensajeStaff(a.fila.tipo, a);
+      if (!mensaje) return [];
+      const { titulo, texto } = pushStaff(a.fila.tipo, a, mensaje);
+
+      return [
+        {
+          referencias: [a.fila.id],
+          mensajes: [
+            {
+              titulo: corregidos.has(a.fila.id) ? `Corregido: ${titulo}` : titulo,
+              texto,
+              ruta: this.rutaDe(a),
+              etiqueta: `staff:${a.fila.id}`,
+            },
+          ],
+          huella: mensaje,
+        },
+      ];
+    });
   }
 
   private registro(): ChannelRegistry | null {

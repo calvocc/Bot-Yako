@@ -234,6 +234,19 @@ están en el entorno, mandan sobre los de la tabla: con ellos se factura y son l
 página de inicio. Una factura ya emitida no cambia. Las academias que existían al aplicar la
 migración 0026 quedaron `exentas`: nunca se facturan ni se bloquean.
 
+## Avisos en el navegador y en la app instalada
+
+Suenan en el celular o el computador de cada persona, con la app instalada o sin ella (en iPhone,
+solo instalada). No cuestan por mensaje. Van apagados hasta poner las llaves:
+
+1. En un computador, correr `npx web-push generate-vapid-keys`. Salen dos llaves, juntas.
+2. Ponerlas **directamente en Dokploy**, en las variables de `yako-bot`: `PUSH_VAPID_PUBLICA` y
+   `PUSH_VAPID_PRIVADA`. La privada no va en chats, correos ni en el repositorio.
+3. Desplegar. En los ajustes de avisos del panel aparece «Dónde suena».
+
+`PUSH_CONTACTO` es opcional (por defecto `mailto:hola@yako.futbol`): a ese correo escriben Google o
+Apple si algo falla. Si se cambian las llaves, cada persona tiene que prenderlos otra vez.
+
 ## Solicitudes de las páginas públicas
 
 Los formularios de `yako.futbol` y `yako.futbol/torneos` guardan cada solicitud en
