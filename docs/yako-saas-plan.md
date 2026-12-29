@@ -920,10 +920,14 @@ Hoy una academia solo nace por Telegram. La página principal apenas recibe una 
 Decidido:
 
 - La academia se crea desde la página principal, junto con la cuenta de quien la dirige.
+- Se piden la ciudad y el celular. La ciudad es un selector que autocompleta con todos los municipios de Colombia.
 
 Propuesto en el diseño, por aprobar:
 
-- **Datos:** nombre de la academia, nombre de la persona y aceptación de los términos.
+- **Datos:** nombre de la academia, ciudad, nombre de la persona, celular y aceptación de los términos.
+- **Ciudad:** los 1.122 municipios, islas y áreas no municipalizadas de la DIVIPOLA del DANE, con su departamento, porque hay nombres repetidos (La Unión está en cuatro). Busca sin importar tildes. Se guarda el código, no el texto. La lista va en el repositorio.
+- **Celular:** es el dato de contacto de quien dirige. Lo que da acceso es la confirmación en el chat, no el número escrito.
+- **Migración solo aditiva:** la ciudad de la academia y el celular de contacto, vacíos en las que ya existen.
 - **Confirmar en el chat:** por WhatsApp o Telegram, con el mismo código que ya usan las invitaciones. La academia, la cuenta y el cargo de dirección se crean juntos al confirmar, nunca antes: un formulario a medias no deja nada.
 - **Al entrar:** tres pasos que se marcan solos (equipo, jugadores, personal) y la fecha en que termina la prueba. Usa los días de `YAKO_DIAS_PRUEBA`.
 - **Quien ya usa Yako** la crea desde su perfil, con la misma cuenta.
