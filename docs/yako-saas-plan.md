@@ -67,8 +67,9 @@ Decisiones que siguen vigentes:
 | Reloj de las tareas dentro del bot                              | calvocc/Bot-Yako#136                                                                 | La tarea de cada hora y la diaria de las 7 a. m. corren solas, con reintentos, sin un cron externo (`docs/despliegue.md`)                                                                                                                                                                                                                                                                                                                                                                               | —                |
 | Avisos del personal                                             | calvocc/Bot-Yako#137; calvocc/yako-panel#46                                          | Campana, «Por resolver», lista por día y ajustes de Telegram, según los permisos y los equipos de cada persona (sección 3n)                                                                                                                                                                                                                                                                                                                                                                             | 0059             |
 | Comunidad: fotos al terminar el partido                         | calvocc/Bot-Yako#139; calvocc/yako-panel#47                                          | El aviso de partido terminado invita a subir fotos y las listas de partidos muestran cuántas tiene cada uno (sección 3n)                                                                                                                                                                                                                                                                                                                                                                                | —                |
+| Partidos en vivo desde el panel                                 | calvocc/Bot-Yako#155; calvocc/yako-panel#60                                          | Crear el partido y registrarlo en vivo o después de jugado desde el panel, con acudientes escogidos por el entrenador e insignia «Familia colaboradora» (sección 3o)                                                                                                                                                                                                                                                                                                                                    |
 
-Detallado por entrega en las secciones 3, 3b, 3c, 3d, 3e, 3f, 3g, 3h, 3i, 3j, 3k, 3l, 3m y 3n (y en `docs/plan-torneos-saas.md` para Fase 4 y `docs/yako-comunidad.md` para Comunidad); para #75, #76, #77, #79, #80 y #81, en la descripción de cada PR.
+Detallado por entrega en las secciones 3, 3b, 3c, 3d, 3e, 3f, 3g, 3h, 3i, 3j, 3k, 3l, 3m, 3n y 3o (y en `docs/plan-torneos-saas.md` para Fase 4 y `docs/yako-comunidad.md` para Comunidad); para #75, #76, #77, #79, #80 y #81, en la descripción de cada PR.
 
 ### Diseño del panel (aprobado)
 
@@ -92,7 +93,7 @@ El diseño está publicado en un artifact (lienzo de diseño): https://claude.ai
 2. **Wompi (pagos en línea):** pago en línea de la factura de Yako (cuenta de Yako), mensualidades de familias (cuenta de cada academia) e inscripciones de torneos. Se activa cuando haya cuenta verificada.
 3. **Correo transaccional:** la subida directa de fotos de menores a Cloudflare R2 privado ya está (`Bot-Yako#115`, `yako-panel#33`).
    - **Correo (ej. Resend):** envío automático de invitaciones a torneos y personal por email (hoy se comparten por enlace / WhatsApp).
-4. **Producción y la regla de la sección 0:** sacar un `pg_dump` completo (guardado fuera de Dokploy y Supabase, con prueba de restauración y verificación de huella) antes de aplicar las migraciones nuevas en producción (la última es `0059_avisos_staff.sql`, ya aplicada).
+4. **Producción y la regla de la sección 0:** sacar un `pg_dump` completo (guardado fuera de Dokploy y Supabase, con prueba de restauración y verificación de huella) antes de aplicar las migraciones nuevas en producción (la última es `0066_colaboradores.sql`, ya aplicada).
 5. **Mejoras de IA en entrenamientos (sin dependencias externas):** la creación de partidos escribiéndolos en el bot ya está (`docs/yako-flujo-conversacion.md`, sección 3).
    - **Sugerencia de ejercicios con IA** para sesiones de entrenamiento.
 6. **Revisión legal final y valores definitivos de negocio:** todo el producto Ley 1581 ya quedó implementado (`Bot-Yako#109` y `yako-panel#27`); solo falta la validación formal con abogado de los textos `v1` de `/privacidad` y `/terminos`, y fijar los valores definitivos de la sección 4 (`parametros_facturacion` y `.env` de organizadores aliados).
@@ -119,7 +120,7 @@ La base de producción tiene **datos reales** del equipo con el que se probó el
 | 1. Academia, equipos, personal y pagos al staff | ✅ Sedes, categorías, gestión completa de entrenadores y personal del staff con permisos por módulo, perfiles rápidos, asignación de equipos, pagos a entrenadores con pre-liquidación/PDF y «Mis pagos», vínculo padre-hijo, panel del director y comunicados (`Bot-Yako#78, #79, #107, #116`, `yako-panel#3` a `#8`, `#24`, `#34`)                                                             | —                                                                                                                  |
 | Niño activo/inactivo                            | ✅ Persona por academia con estado activo/inactivo/archivado, salida programada, historial, duplicados por nombre y fecha con fusión (PR #69, #77, #79, `yako-panel#3`)                                                                                                                                                                                                                          | —                                                                                                                  |
 | 2. Entrenamientos                               | ✅ Sesiones, recurrencia por días, asistencia, objetivos y ejercicios por sesión en API y panel (PR #79, `yako-panel#3`)                                                                                                                                                                                                                                                                         | Sugerencia de ejercicios con IA queda para después                                                                 |
-| 3. Partidos en vivo y estadísticas              | ✅ Completo: varios registradores, reloj, minuto, deduplicación, minutos jugados, modo post partido, nota por posición, Carta MVP, carga rápida y creación de partidos con IA en el bot (`Bot-Yako#75, #76, #119`)                                                                                                                                                                               | —                                                                                                                  |
+| 3. Partidos en vivo y estadísticas              | ✅ Completo: varios registradores, reloj, minuto, deduplicación, minutos jugados, modo post partido, nota por posición, Carta MVP, carga rápida y creación de partidos con IA en el bot (`Bot-Yako#75, #76, #119`), y lo mismo desde el panel, con acudientes que ayudan a registrar (`Bot-Yako#155`, `yako-panel#60`)                                                                           | —                                                                                                                  |
 | 4. Análisis con IA                              | ✅ Herramientas por equipo, jugador y **a nivel academia** (cartera, retención, entrenadores) con alias para menores y pantalla en el panel (PR #81, `yako-panel#4`)                                                                                                                                                                                                                             | —                                                                                                                  |
 | 5. Reportes                                     | ✅ PDF de equipo, jugador y partido, resumen por campeonato y pestaña Partidos en `/invitado`; tracking silencioso en `/familia` (`Bot-Yako#91`, `yako-panel#28, #32`)                                                                                                                                                                                                                           | Confirmar apertura de PDFs enviados fuera del portal (mensajería)                                                  |
 | 6. Cobros a familias                            | ✅ Mensualidades, cobros puntuales, pronto pago, abonos, cartera, recordatorios, comprobante y paz y salvo, con pago manual en bot y panel (PR #71, #72, #73, #87, `yako-panel#4`, `#7`)                                                                                                                                                                                                         | Pago con Wompi (cuenta de cada academia)                                                                           |
@@ -425,7 +426,7 @@ Migración `0033_panel_api_base`, solo aditiva: tablas nuevas `sedes`, `categori
 
 ### WhatsApp para las familias
 
-Decidido el 23 de diciembre de 2026. Un solo número de Yako para todas las academias; cada mensaje dice de cuál viene. Los partidos en vivo y los avisos del personal siguen en Telegram. Tres partes, un PR por parte:
+Decidido el 23 de diciembre de 2026. Un solo número de Yako para todas las academias; cada mensaje dice de cuál viene. Los partidos en vivo (también en el panel, sección 3o) y los avisos del personal siguen en Telegram. Tres partes, un PR por parte:
 
 1. **Recibir, responder y entrar** (API construida, apagada con `WHATSAPP_ENABLED=false` hasta tener número). Sin migración.
 2. **Consultas y preguntas a la IA** (API construida, apagada con la parte 1): botones de próximo partido, último resultado, mis pagos y abrir Yako, y preguntas libres sobre su hijo con el tope de 5 al día por persona. Sin migración.
@@ -632,6 +633,7 @@ Son coleccionables y no cambian el nivel. Cada una se gana una vez por temporada
 - Primer gol, Hat-trick, Muro (5 atajadas en un partido) y Figura del partido.
 - Racha de 10, Mes perfecto y Juego limpio (10 partidos sin tarjetas).
 - Debut en torneo y Campeón de copa.
+- Familia colaboradora, en tres grados (sección 3o). No suma puntos.
 
 ### Ranking del equipo y privacidad
 
@@ -832,6 +834,37 @@ Son los dos detalles de fotos que faltaban de [`docs/yako-comunidad.md`](yako-co
 - Hacer una invitación real de principio a fin: a un acudiente y a un familiar.
 - Vincular a las familias de 2015 Azul con la invitación a acudientes. Al 23 de diciembre de 2026 ninguno ha conectado su cuenta.
 - Revisar con el abogado las autorizaciones, el compromiso del familiar invitado con las fotos, el texto nuevo de `/privacidad`, los niños del equipo rival en las fotos, los plazos de evidencia, el reporte a las autoridades y el Decreto 769 de 2026.
+
+## 3o. Partidos en vivo desde el panel y familias colaboradoras
+
+En producción desde el 29 de diciembre de 2026 (`Bot-Yako#155`, `yako-panel#60`). El bot sigue igual y los dos se pueden usar a la vez en el mismo partido.
+
+### Decisiones
+
+- El entrenador escoge acudientes **para un partido o para toda la temporada**. No pasan a ser personal: no ven fichas, cobros ni nada más de la academia.
+- El acudiente puede hacer **todo, también cerrar** el partido. No puede crear, escoger a otros ni reabrir.
+- **Sin puntos, solo insignia:** el nivel depende solo de lo que hace el niño.
+- Lo que cierra un acudiente lo reabre el entrenador; los demás partidos cerrados, solo el director.
+- Quien registra ve dorsal y nombre corto, o iniciales si esa familia no autorizó `nombre_en_equipo`.
+
+### Cómo funciona
+
+- **Crear:** con formulario o escribiéndolo en una frase que la IA convierte en datos. Los de campeonato siguen saliendo del calendario.
+- **En vivo:** la misma pantalla para entrenador y acudiente, con las reglas del bot: titulares, reloj, cambios, deshacer, corregir y la pregunta cuando dos personas anotan lo mismo. También después de jugado, sin reloj.
+- **Mala señal:** los eventos se guardan en el celular y salen al volver la conexión, con el minuto en que se tocaron (hasta 30 minutos atrás). No se puede cerrar con eventos pendientes en ese celular.
+- **Protecciones:** no se anota nada a quien está en la banca con el reloj andando; un tiempo que nadie terminó en 3 horas se cierra con lo que duraba; y no se cierra con un marcador que cambió mientras se confirmaba.
+- **Avisos:** al escogido, por la campana y Telegram, con «No puedo», que le avisa al entrenador. Por WhatsApp no sale solo: el entrenador manda el enlace desde el suyo.
+- **Insignia «Familia colaboradora»:** 1, 5 y 10 partidos cerrados en la temporada con al menos un evento registrado por la familia. Dos acudientes en el mismo partido cuentan una vez. No cuenta partidos de antes.
+
+### Dónde está
+
+- Migración `0066_colaboradores`, solo aditiva: tabla `partido_colaboradores` con RLS y los tipos de aviso `registrar` y `colaborador_no_puede`.
+- API: `src/api/partido-vivo.service.ts` (acceso comprobado en cada petición) y `src/partidos/colaboradores.service.ts`.
+- Panel: `components/vivo/` y `lib/vivo.ts`.
+
+### Falta
+
+- Registrar un partido real desde un celular en la cancha, con un acudiente escogido.
 
 ## 4. Valores por definir (van en `parametros_facturacion`, no en el código)
 
