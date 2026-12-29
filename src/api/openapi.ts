@@ -111,6 +111,19 @@ const CUERPO_TIEMPO = {
   properties: { numero: { type: 'integer', minimum: 1, maximum: 6 } },
 };
 
+/** La suscripción que da el navegador. */
+const SUSCRIPCION_PUSH = {
+  type: 'object',
+  required: ['endpoint', 'p256dh', 'auth', 'instalada'],
+  properties: {
+    endpoint: { type: 'string', description: 'Del servicio de avisos del navegador' },
+    p256dh: { type: 'string' },
+    auth: { type: 'string' },
+    instalada: { type: 'boolean', description: 'Si es la app instalada' },
+    dispositivo: { type: 'string', description: 'Su `User-Agent`' },
+  },
+};
+
 const ANTES_DE = {
   name: 'antesDe',
   in: 'query' as const,
@@ -1894,9 +1907,11 @@ export function documentoOpenApi(): DocumentoOpenApi {
             properties: {
               partido: { type: 'boolean' },
               dia: { type: 'boolean' },
+              cobros: { type: 'boolean' },
+              comunicados: { type: 'boolean' },
               whatsapp: {
                 type: 'object',
-                required: ['activo', 'partido', 'cobros', 'comunicados'],
+                required: ['partido', 'cobros', 'comunicados'],
                 properties: {
                   activo: { type: 'boolean' },
                   partido: { type: 'boolean' },
@@ -2086,6 +2101,142 @@ export function documentoOpenApi(): DocumentoOpenApi {
           responses: {
             '200': { description: 'La reacción de quien mira' },
             '409': { description: 'El partido está en corrección' },
+          },
+        },
+      },
+      '/notificaciones': {
+        get: {
+          summary: 'En qué navegadores le suenan los avisos y por dónde los quiere',
+          tags: ['Sesión'],
+          security: SEGURIDAD_SESION,
+          responses: {
+            '200': {
+              description:
+                '`clave` para suscribir el navegador (`null` si están apagados) y `dispositivos`, con `yako`, `telegram` y `whatsapp`',
+            },
+          },
+        },
+        put: {
+          summary: 'Escoge por dónde recibe los avisos; puede prender varios o ninguno',
+          tags: ['Sesión'],
+          security: SEGURIDAD_SESION,
+          requestBody: jsonBody({
+            type: 'object',
+            properties: {
+              yako: { type: 'boolean' },
+              telegram: { type: 'boolean' },
+              whatsapp: { type: 'boolean' },
+            },
+          }),
+          responses: { '200': { description: 'Los canales como quedaron' } },
+        },
+      },
+      '/notificaciones/dispositivos': {
+        post: {
+          summary: 'Prende los avisos en este navegador',
+          tags: ['Sesión'],
+          security: SEGURIDAD_SESION,
+          requestBody: jsonBody(SUSCRIPCION_PUSH),
+          responses: {
+            '201': { description: 'Los aparatos como quedaron' },
+            '404': { description: 'Los avisos de Yako están apagados' },
+          },
+        },
+        put: {
+          summary: 'Al abrir Yako, pone al día la dirección del navegador',
+          tags: ['Sesión'],
+          security: SEGURIDAD_SESION,
+          requestBody: jsonBody({
+            ...SUSCRIPCION_PUSH,
+            // El service worker no sabe si Yako está instalado: sin `instalada` queda como estaba.
+            required: ['endpoint', 'p256dh', 'auth'],
+            properties: { ...SUSCRIPCION_PUSH.properties, anterior: { type: 'string' } },
+          }),
+          responses: {
+            '200': { description: '`activo`: si ese navegador sigue siendo de esta persona' },
+            '404': { description: 'Los avisos de Yako están apagados' },
+          },
+        },
+      },
+      '/notificaciones/dispositivos/{id}': {
+        delete: {
+          summary: 'Deja de avisar en ese aparato',
+          tags: ['Sesión'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('id')],
+          responses: { '204': { description: 'Quitado' }, '404': { description: 'No es suyo' } },
+        },
+      },
+      '/notificaciones/prueba': {
+        post: {
+          summary: 'Manda un aviso de prueba a todos sus aparatos',
+          tags: ['Sesión'],
+          security: SEGURIDAD_SESION,
+          responses: {
+            '200': { description: '`llegaron`: a cuántos salió' },
+            '404': { description: 'Los avisos de Yako están apagados' },
+            '429': { description: 'Acaba de pedir otra' },
+          },
+        },
+      },
+      '/jugador/notificaciones': {
+        get: {
+          summary: 'En qué navegadores le suenan los avisos',
+          tags: ['Jugador'],
+          security: SEGURIDAD_JUGADOR,
+          responses: {
+            '200': {
+              description:
+                '`clave` para suscribir el navegador (`null` si están apagados) y `dispositivos`',
+            },
+          },
+        },
+      },
+      '/jugador/notificaciones/dispositivos': {
+        post: {
+          summary: 'Prende los avisos en este navegador',
+          tags: ['Jugador'],
+          security: SEGURIDAD_JUGADOR,
+          requestBody: jsonBody(SUSCRIPCION_PUSH),
+          responses: {
+            '201': { description: 'Los aparatos como quedaron' },
+            '404': { description: 'Los avisos de Yako están apagados' },
+          },
+        },
+        put: {
+          summary: 'Al abrir Yako, pone al día la dirección del navegador',
+          tags: ['Jugador'],
+          security: SEGURIDAD_JUGADOR,
+          requestBody: jsonBody({
+            ...SUSCRIPCION_PUSH,
+            // El service worker no sabe si Yako está instalado: sin `instalada` queda como estaba.
+            required: ['endpoint', 'p256dh', 'auth'],
+            properties: { ...SUSCRIPCION_PUSH.properties, anterior: { type: 'string' } },
+          }),
+          responses: {
+            '200': { description: '`activo`: si ese navegador sigue siendo de esta persona' },
+            '404': { description: 'Los avisos de Yako están apagados' },
+          },
+        },
+      },
+      '/jugador/notificaciones/dispositivos/{id}': {
+        delete: {
+          summary: 'Deja de avisar en ese aparato',
+          tags: ['Jugador'],
+          security: SEGURIDAD_JUGADOR,
+          parameters: [paramUuid('id')],
+          responses: { '204': { description: 'Quitado' }, '404': { description: 'No es suyo' } },
+        },
+      },
+      '/jugador/notificaciones/prueba': {
+        post: {
+          summary: 'Manda un aviso de prueba a todos sus aparatos',
+          tags: ['Jugador'],
+          security: SEGURIDAD_JUGADOR,
+          responses: {
+            '200': { description: '`llegaron`: a cuántos salió' },
+            '404': { description: 'Los avisos de Yako están apagados' },
+            '429': { description: 'Acaba de pedir otra' },
           },
         },
       },

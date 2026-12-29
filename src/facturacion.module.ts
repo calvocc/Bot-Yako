@@ -8,6 +8,7 @@ import { AlertaCambiosService } from './facturacion/alerta-cambios.service';
 import { FacturacionFlujo, FLUJO_FACTURACION } from './facturacion/facturacion.flujo';
 import { FacturacionService } from './facturacion/facturacion.service';
 import { NotificadorService } from './facturacion/notificador.service';
+import { PushModule } from './push/push.module';
 import { PaquetesAnunciosService } from './facturacion/paquetes-anuncios.service';
 import { MembresiasService } from './identidad/membresias.service';
 import { OrganizacionModule } from './organizacion.module';
@@ -40,7 +41,7 @@ const ROL_DE = new Map<string, DefinicionComando['rolMinimo']>(
  * manual, `/facturacion`, la tarea diaria y el modo solo lectura.
  */
 @Module({
-  imports: [AvisosWhatsappModule, ConversacionModule, OrganizacionModule],
+  imports: [AvisosWhatsappModule, ConversacionModule, OrganizacionModule, PushModule],
   controllers: [TareasController],
   providers: [
     FacturacionService,

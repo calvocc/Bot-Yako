@@ -23,6 +23,7 @@ import {
 } from './jugador';
 import { lineaDeJugador, type LineaJugador, type PartidoPanel } from './partidos-panel';
 import { PartidosPanelService } from './partidos-panel.service';
+import { hashToken } from './sesion';
 
 /** Hasta dónde mira "Próximos entrenos". */
 export const DIAS_ENTRENOS_JUGADOR = 14;
@@ -59,6 +60,8 @@ export class JugadorService {
     const nino = await this.nino(personaId);
 
     return {
+      // Para distinguirlo en un celular compartido, sin sacar su identificador.
+      huella: hashToken(personaId).slice(0, 16),
       nombre: nino.nombre,
       academiaNombre: nino.academiaNombre,
       equipos: nino.equipos,

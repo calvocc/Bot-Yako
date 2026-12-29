@@ -134,6 +134,25 @@ export const envSchema = z
     /** Quién firma el correo: su dominio debe estar verificado en Resend. */
     CORREO_REMITENTE: z.string().min(3).default('Yako <avisos@yako.futbol>'),
 
+    /**
+     * Avisos en el navegador y en la app instalada (Web Push). Las dos llaves salen de
+     * `npx web-push generate-vapid-keys`; sin ellas quedan apagados. Cambiarlas
+     * obliga a cada persona a prenderlos otra vez.
+     */
+    PUSH_VAPID_PUBLICA: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{87}$/, 'PUSH_VAPID_PUBLICA debe ser la llave pública VAPID')
+      .optional(),
+    PUSH_VAPID_PRIVADA: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{43}$/, 'PUSH_VAPID_PRIVADA debe ser la llave privada VAPID')
+      .optional(),
+    /** A quién le escriben Google o Apple si algo falla. */
+    PUSH_CONTACTO: z
+      .string()
+      .regex(/^(mailto:|https:\/\/)\S+$/, 'PUSH_CONTACTO va como mailto:correo o https://…')
+      .default('mailto:hola@yako.futbol'),
+
     WHATSAPP_ENABLED: booleanoDesdeTexto,
     WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
     WHATSAPP_ACCESS_TOKEN: z.string().optional(),
@@ -244,6 +263,10 @@ export const envSchema = z
       path: ['WHATSAPP_ENABLED'],
     },
   )
+  .refine((env) => Boolean(env.PUSH_VAPID_PUBLICA) === Boolean(env.PUSH_VAPID_PRIVADA), {
+    message: 'PUSH_VAPID_PUBLICA y PUSH_VAPID_PRIVADA van juntas',
+    path: ['PUSH_VAPID_PRIVADA'],
+  })
   // Si se configura alguna variable de R2, exigir el conjunto completo al arrancar.
   .refine(
     (env) => {

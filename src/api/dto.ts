@@ -25,6 +25,7 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateBy,
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
@@ -33,11 +34,18 @@ import { LIMITES_FORMATO } from '../equipos/equipos.service';
 import { VALOR_MAXIMO_YAKO_FAMILIA } from '../facturacion/tarifas';
 import type { TipoComunicado } from './comunicados-tipos';
 import { PARENTESCOS_FAMILIAR, type ParentescoFamiliar } from './familiares-invitados.service';
+import { esEndpointPush } from '../push/dispositivo';
 import { MAX_DIAS_INVITADO, MIN_DIAS_INVITADO } from './invitados.service';
 
 export type TipoReaccion = (typeof tipoReaccionEnum.enumValues)[number];
 
 /** Recorta espacios antes de validar: "   " queda vacío y no pasa `Length(1, …)`. */
+const EsEndpointPush = () =>
+  ValidateBy({
+    name: 'esEndpointPush',
+    validator: { validate: esEndpointPush, defaultMessage: () => 'Ese navegador no es válido' },
+  });
+
 const Recortar = () =>
   Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value));
 
@@ -621,9 +629,10 @@ export class AjusteAvisoStaffDto {
 }
 
 export class AjustesWhatsappDto {
-  /** Si quiere avisos por WhatsApp. */
+  /** Si quiere avisos por WhatsApp. Sin esto, queda como estaba. */
+  @IsOptional()
   @IsBoolean()
-  activo!: boolean;
+  activo?: boolean;
 
   @IsBoolean()
   partido!: boolean;
@@ -647,11 +656,70 @@ export class AjustesAvisosDto {
   @IsBoolean()
   dia!: boolean;
 
+  /** En Telegram y en los navegadores. Sin ellos quedan como estaban. */
+  @IsOptional()
+  @IsBoolean()
+  cobros?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  comunicados?: boolean;
+
   /** Sin esto, lo de WhatsApp queda como estaba. */
   @IsOptional()
   @ValidateNested()
   @Type(() => AjustesWhatsappDto)
   whatsapp?: AjustesWhatsappDto;
+}
+
+/** Por dónde quiere sus avisos. El que no venga queda como estaba. */
+export class CanalesDto {
+  @IsOptional()
+  @IsBoolean()
+  yako?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  telegram?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  whatsapp?: boolean;
+}
+
+/** La suscripción que da el navegador (`PushSubscription`). */
+class SuscripcionPushDto {
+  @EsEndpointPush()
+  endpoint!: string;
+
+  @Matches(/^[A-Za-z0-9_-]{87}=?$/)
+  p256dh!: string;
+
+  @Matches(/^[A-Za-z0-9_-]{22}(==)?$/)
+  auth!: string;
+
+  /** Su `User-Agent`: solo se guarda "Chrome en Android". */
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  dispositivo?: string;
+}
+
+export class DispositivoPushDto extends SuscripcionPushDto {
+  @IsBoolean()
+  instalada!: boolean;
+}
+
+export class DispositivoAlDiaDto extends SuscripcionPushDto {
+  /** Sin esto queda como estaba: el service worker no sabe si Yako está instalado. */
+  @IsOptional()
+  @IsBoolean()
+  instalada?: boolean;
+
+  /** La dirección que tenía antes, si el navegador la cambió. */
+  @IsOptional()
+  @EsEndpointPush()
+  anterior?: string;
 }
 
 export class ReaccionDto {

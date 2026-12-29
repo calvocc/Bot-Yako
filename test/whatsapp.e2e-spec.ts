@@ -1705,6 +1705,79 @@ describe('WhatsApp para las familias (e2e)', () => {
 
       const igual = await api('put', ruta, token, { partido: true, dia: false }).expect(200);
       expect(igual.body).toMatchObject({ dia: false, whatsapp });
+
+      // Cada uno mira lo suyo: apagado en Yako y Telegram, sigue por WhatsApp. Y sin
+      // `activo` no se pisa lo que dijo en el chat.
+      const tipos = { partido: true, cobros: true, comunicados: true };
+      const solo = await api('put', ruta, token, {
+        partido: true,
+        dia: true,
+        cobros: false,
+        whatsapp: tipos,
+      }).expect(200);
+      expect(solo.body).toMatchObject({ cobros: false, whatsapp: { activo: true, cobros: true } });
+      telegram.limpiar();
+      enviados = [];
+      await cobrar([liam]);
+      expect(await mandar()).toBe(1);
+      expect(enviados).toHaveLength(1);
+      expect(telegram.enviados).toEqual([]);
+    });
+
+    it('escoger WhatsApp y Telegram manda a los dos, y apagar los dos a ninguno', async () => {
+      const q = await conectada([liam]);
+      const chat = await conectarTelegram(q.usuarioId);
+      const { token } = await app.get(SesionesService).crear(q.usuarioId, 'familia');
+      const escoger = async (canales: object) =>
+        (await api('put', '/notificaciones', token, canales).expect(200)).body as object;
+      const aTelegram = () => telegram.enviados.filter((e) => e.destino.chatId === chat);
+
+      // Sin escoger, lo de siempre: por WhatsApp y no por Telegram.
+      expect((await api('get', '/notificaciones', token).expect(200)).body).toMatchObject({
+        telegram: false,
+        whatsapp: { conectado: true, activo: true },
+      });
+      expect(await escoger({ telegram: true })).toMatchObject({ telegram: true });
+      await cobrar([liam]);
+      expect(await mandar()).toBe(1);
+      expect(enviados).toHaveLength(1);
+      expect(aTelegram()).toHaveLength(1);
+
+      const partido = await app.get(PartidosService).crear({
+        equipoId,
+        rival: 'Zorros',
+        fecha: hoyLocal(),
+        formato: { cantidadTiempos: 2, minutosPorTiempo: 25 },
+        creadoPor: adminId,
+      });
+      const familias = app.get(AvisosService);
+      const cerrar = async (propio: number) => {
+        enviados = [];
+        telegram.limpiar();
+        await app.get(PartidosService).cerrar(partido.id, adminId, { propio, rival: 0 });
+        await familias.terminarEnvios();
+        await familias.enviarPendientes(mediodia);
+        await mandar();
+      };
+      await cerrar(2);
+      expect(enviados).toHaveLength(1);
+      expect(aTelegram()).toHaveLength(1);
+      // La corrección edita el de Telegram y sale otro por WhatsApp.
+      await app.get(PartidosService).reabrir(partido.id);
+      await cerrar(1);
+      expect(enviados).toHaveLength(1);
+      expect(aTelegram()).toMatchObject([{ fueEdicion: true }]);
+
+      expect(await escoger({ telegram: false, whatsapp: false })).toMatchObject({
+        telegram: false,
+        whatsapp: { activo: false },
+      });
+      enviados = [];
+      telegram.limpiar();
+      await cobrar([liam]);
+      await mandar();
+      expect(enviados).toEqual([]);
+      expect(aTelegram()).toEqual([]);
     });
 
     it('ajustes: guardar otra cosa no contesta el permiso por él', async () => {

@@ -32,6 +32,7 @@ import {
 import { NotificadorService } from '../facturacion/notificador.service';
 import { condicionJugadorVisible } from '../jugadores/visibilidad';
 import { hoyLocal } from '../partidos/fechas';
+import type { PedidoPush, PushArmado } from '../push/push.service';
 import {
   cuerpoGeneral,
   type DatosComunicado,
@@ -157,18 +158,16 @@ export class ComunicadosService {
       ...tutores.map((t) => t.personaId),
     ]);
     const sinAcudiente = Math.max(0, ninos - conAcudiente.size);
-    const conTelegram = new Set(
-      tutores.flatMap((t) => (t.telegram.length > 0 ? [t.usuarioId] : [])),
-    );
+    const sinWhatsapp = await this.notificador.reciben(tutores, 'comunicado');
     if (!this.whatsapp.activo) {
       const ninosConCanal = new Set(
-        tutores.filter((t) => t.telegram.length > 0).map((t) => t.personaId),
+        tutores.filter((t) => sinWhatsapp.has(t.usuarioId)).map((t) => t.personaId),
       );
       let sinConectar = 0;
       for (const id of conAcudiente) {
         if (!ninosConCanal.has(id)) sinConectar++;
       }
-      return { personas: conTelegram.size, ninos, sinAcudiente, sinConectar, whatsapp: null };
+      return { personas: sinWhatsapp.size, ninos, sinAcudiente, sinConectar, whatsapp: null };
     }
     const usuarioIds = [...new Set(tutores.map((t) => t.usuarioId))];
     const [reciben, previsto, saldo] = await Promise.all([
@@ -179,7 +178,7 @@ export class ComunicadosService {
     const recibenSet = new Set(reciben);
     const ninosConCanal = new Set(
       tutores
-        .filter((t) => t.telegram.length > 0 || recibenSet.has(t.usuarioId))
+        .filter((t) => sinWhatsapp.has(t.usuarioId) || recibenSet.has(t.usuarioId))
         .map((t) => t.personaId),
     );
     let sinConectar = 0;
@@ -188,7 +187,7 @@ export class ComunicadosService {
     }
 
     return {
-      personas: new Set([...conTelegram, ...reciben]).size,
+      personas: new Set([...sinWhatsapp, ...reciben]).size,
       ninos,
       sinAcudiente,
       sinConectar,
@@ -314,6 +313,24 @@ export class ComunicadosService {
         },
       ];
     });
+  }
+
+  /** El título, que sale de una lista; lo demás se lee en Yako. */
+  async armarPush(usuarioId: string, pedidos: readonly PedidoPush[]): Promise<PushArmado[]> {
+    const ids = pedidos.map((p) => p.referencia);
+    const filas = await this.paraHijos(await this.hijosEnEquipos(usuarioId), ids.length, ids);
+
+    return filas.map(({ comunicado: c }) => ({
+      referencias: [c.id],
+      mensajes: [
+        {
+          titulo: c.titulo,
+          texto: `${c.academiaNombre ?? 'Tu academia'} te envió un comunicado.`,
+          ruta: '/familia/mensajes',
+          etiqueta: `comunicado:${c.id}`,
+        },
+      ],
+    }));
   }
 
   /**

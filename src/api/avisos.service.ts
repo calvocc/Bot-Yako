@@ -22,6 +22,7 @@ import {
   AvisosWhatsappService,
 } from '../channels/whatsapp/avisos-whatsapp.service';
 import { dato, PLANTILLAS, textoDePlantilla } from '../channels/whatsapp/plantillas';
+import { pushDelDia, pushDePartido } from '../comunidad/avisos-push';
 import {
   BOTON_SUBIR_FOTOS,
   cuandoEscribir,
@@ -66,7 +67,10 @@ import { AmbitoService, type DatosAmbito } from '../estadisticas/ambito';
 import { nombreLogro } from '../insignias/logros';
 import { nombreNivel } from '../insignias/niveles';
 import { hoyLocal, sumarDias } from '../partidos/fechas';
+import { CanalesService } from '../push/canales.service';
+import { type PedidoPush, type PushArmado, PushService } from '../push/push.service';
 import { AutorizacionesService } from '../retencion/autorizaciones.service';
+import { AccesosJugadorService } from './accesos-jugador.service';
 import { FamiliaService, type NinoConFichas } from './familia.service';
 import { MuroService, type ReaccionRecibida } from './muro.service';
 import type { PartidoPanel } from './partidos-panel';
@@ -174,6 +178,9 @@ export class AvisosService implements OnModuleDestroy {
     private readonly autorizaciones: AutorizacionesService,
     private readonly whatsapp: AvisosWhatsappService,
     private readonly ambitos: AmbitoService,
+    private readonly push: PushService,
+    private readonly canales: CanalesService,
+    private readonly accesosJugador: AccesosJugadorService,
   ) {}
 
   async onModuleDestroy(): Promise<void> {
@@ -239,7 +246,7 @@ export class AvisosService implements OnModuleDestroy {
   }
 
   async ajustes(usuarioId: string) {
-    const [[prefs], [identidad], whatsapp] = await Promise.all([
+    const [[prefs], [identidad], whatsapp, canales] = await Promise.all([
       this.db.db
         .select()
         .from(avisosPreferencias)
@@ -256,12 +263,15 @@ export class AvisosService implements OnModuleDestroy {
         )
         .limit(1),
       this.whatsapp.ajustes(usuarioId),
+      this.canales.de(usuarioId),
     ]);
 
     return {
       telegram: { conectado: identidad !== undefined },
       partido: prefs?.telegramPartido ?? true,
       dia: prefs?.telegramDia ?? true,
+      cobros: canales.cobros,
+      comunicados: canales.comunicados,
       whatsapp,
     };
   }
@@ -271,12 +281,16 @@ export class AvisosService implements OnModuleDestroy {
     {
       partido,
       dia,
+      cobros,
+      comunicados,
       whatsapp,
     }: {
       partido: boolean;
       dia: boolean;
+      cobros?: boolean;
+      comunicados?: boolean;
       whatsapp?: {
-        activo: boolean;
+        activo?: boolean;
         partido: boolean;
         cobros: boolean;
         comunicados: boolean;
@@ -290,6 +304,10 @@ export class AvisosService implements OnModuleDestroy {
       .values({ usuarioId, ...valores })
       .onConflictDoUpdate({ target: avisosPreferencias.usuarioId, set: valores });
 
+    await this.canales.guardar(usuarioId, {
+      ...(cobros === undefined ? {} : { cobros }),
+      ...(comunicados === undefined ? {} : { comunicados }),
+    });
     if (whatsapp) await this.whatsapp.guardarAjustes(usuarioId, whatsapp);
 
     return this.ajustes(usuarioId);
@@ -327,15 +345,16 @@ export class AvisosService implements OnModuleDestroy {
           end`,
       })
       .where(and(eq(avisos.partidoId, partidoId), eq(avisos.tipo, 'partido')))
-      .returning({ id: avisos.id });
+      .returning({ id: avisos.id, usuarioId: avisos.usuarioId, personaId: avisos.personaId });
 
+    let porAvisar = corregidos;
     if (corregidos.length === 0) {
       const hoy = hoyLocal(ahora);
       // Un partido de antes de que hubiera avisos se corrige sin avisar.
       if (!esNoticia(partido, hoy)) return;
       const quienes = await this.destinatarios({ equipoId: partido.equipoId });
       if (quienes.length === 0) return;
-      await this.db.db
+      porAvisar = await this.db.db
         .insert(avisos)
         .values(
           quienes.map((quien) => ({
@@ -348,8 +367,10 @@ export class AvisosService implements OnModuleDestroy {
             enviarDesde: 'usuarioId' in quien ? cuandoEscribir(ahora) : null,
           })),
         )
-        .onConflictDoNothing();
+        .onConflictDoNothing()
+        .returning({ id: avisos.id, usuarioId: avisos.usuarioId, personaId: avisos.personaId });
     }
+    await this.sonar(porAvisar, { ahora });
 
     this.enSegundoPlano(this.enviarPendientes(ahora, partidoId));
   }
@@ -365,7 +386,7 @@ export class AvisosService implements OnModuleDestroy {
     ahora: Date = new Date(),
   ): Promise<void> {
     const nuevo = { fecha: hoyLocal(ahora), creadoEn: ahora, enviarDesde: cuandoEscribir(ahora) };
-    await tx
+    const guardado = await tx
       .insert(avisos)
       .values({ tipo: 'registrar', ...quien, ...nuevo })
       .onConflictDoUpdate({
@@ -386,7 +407,9 @@ export class AvisosService implements OnModuleDestroy {
           mensajeId: null,
           textoHash: null,
         },
-      });
+      })
+      .returning({ id: avisos.id, usuarioId: avisos.usuarioId, personaId: avisos.personaId });
+    await this.sonar(guardado, { ahora, otraVez: true, tx });
   }
 
   /** Envía ya lo que esté listo, sin hacer esperar a quien lo pidió. */
@@ -427,7 +450,12 @@ export class AvisosService implements OnModuleDestroy {
                 })),
               )
               .onConflictDoNothing()
-              .returning({ id: avisos.id });
+              .returning({
+                id: avisos.id,
+                usuarioId: avisos.usuarioId,
+                personaId: avisos.personaId,
+              });
+            await this.sonar(insertados, { ahora });
             creados += insertados.length;
           } catch (error) {
             fallidos += 1;
@@ -594,21 +622,30 @@ export class AvisosService implements OnModuleDestroy {
     }
     const lista = [...mensajes.values()];
     const usuarioIds = lista.map((m) => m.usuarioId);
-    const [permitidos, porWhatsapp] = await Promise.all([
+    const [permitidos, porWhatsapp, canales] = await Promise.all([
       this.quienesReciben(usuarioIds),
       this.whatsapp.quienesReciben(usuarioIds, 'partido'),
+      this.canales.deVarios(usuarioIds),
     ]);
+    const enviarMensaje = async ({ usuarioId, filas }: { usuarioId: string; filas: Fila[] }) => {
+      const enTelegram = () =>
+        this.enviarUno(registro, usuarioId, filas, permitidos.get(usuarioId), ahora);
+      const [primera] = filas;
+      if (primera.tipo !== 'partido' || !porWhatsapp.has(usuarioId)) return enTelegram();
+      // Escogió los dos: también se corrige en los dos.
+      if (canales(usuarioId).telegram) {
+        const salio = await this.pasarAWhatsapp(usuarioId, primera, ahora, {
+          sigueEnTelegram: true,
+        });
+        return (await enTelegram()) || salio;
+      }
+      // El que ya está en Telegram se corrige allá.
+      return primera.mensajeId ? enTelegram() : this.pasarAWhatsapp(usuarioId, primera, ahora);
+    };
 
     let enviados = 0;
     for (const grupo of enGrupos(lista, EN_PARALELO)) {
-      const salieron = await Promise.all(
-        grupo.map((m) =>
-          // El que ya está en Telegram se corrige allá.
-          m.filas[0].tipo === 'partido' && !m.filas[0].mensajeId && porWhatsapp.has(m.usuarioId)
-            ? this.pasarAWhatsapp(m.usuarioId, m.filas[0], ahora)
-            : this.enviarUno(registro, m.usuarioId, m.filas, permitidos.get(m.usuarioId), ahora),
-        ),
-      );
+      const salieron = await Promise.all(grupo.map(enviarMensaje));
       enviados += salieron.filter(Boolean).length;
     }
 
@@ -618,7 +655,12 @@ export class AvisosService implements OnModuleDestroy {
   // ------------------------------------------------------------- WhatsApp
 
   /** Lo deja en la cola de WhatsApp, que lo arma al salir (`armarWhatsapp`). */
-  private async pasarAWhatsapp(usuarioId: string, fila: Fila, ahora: Date): Promise<boolean> {
+  private async pasarAWhatsapp(
+    usuarioId: string,
+    fila: Fila,
+    ahora: Date,
+    { sigueEnTelegram = false } = {},
+  ): Promise<boolean> {
     const cerrar = (cambios: Partial<Fila> = {}) =>
       this.db.db
         .update(avisos)
@@ -644,7 +686,11 @@ export class AvisosService implements OnModuleDestroy {
           ahora,
         );
       }
-      await cerrar({ textoHash, intentos: 0 });
+      // Si también va por Telegram, allá se cierra: un fallo se reintenta sin repetir este.
+      await cerrar({
+        textoHash,
+        ...(sigueEnTelegram ? { enviarDesde: fila.enviarDesde } : { intentos: 0 }),
+      });
 
       return true;
     } catch (error) {
@@ -790,8 +836,9 @@ export class AvisosService implements OnModuleDestroy {
     try {
       // Se lo pidieron a esa persona: llega aunque haya apagado los demás.
       const quiere =
-        primera.tipo === 'registrar' ||
-        (primera.tipo === 'partido' ? destino?.partido : destino?.dia);
+        destino?.telegram &&
+        (primera.tipo === 'registrar' ||
+          (primera.tipo === 'partido' ? destino.partido : destino.dia));
       const caduco = ahora.getTime() - primera.creadoEn.getTime() > CADUCA_MS;
       // Corregir un mensaje que ya tiene no depende de sus ajustes.
       if (!destino || (!editar && (!quiere || caduco))) {
@@ -868,8 +915,12 @@ export class AvisosService implements OnModuleDestroy {
         ),
       )
       .limit(1);
-    if (!aviso || !(await this.quienesReciben([usuarioId])).get(usuarioId)?.partido) return false;
-    if ((await this.whatsapp.quienesReciben([usuarioId], 'partido')).has(usuarioId)) return false;
+    const [destino, porWhatsapp] = await Promise.all([
+      this.quienesReciben([usuarioId]).then((m) => m.get(usuarioId)),
+      this.whatsapp.quienesReciben([usuarioId], 'partido'),
+    ]);
+    if (!aviso || !destino?.telegram || !destino.partido) return false;
+    if (porWhatsapp.has(usuarioId) && !(await this.canales.de(usuarioId)).telegram) return false;
     const muro = await this.muroPara(usuarioId, aviso.equipoId, await this.hijosDe({ usuarioId }));
 
     return muro?.invita === 'subir';
@@ -938,20 +989,101 @@ export class AvisosService implements OnModuleDestroy {
     personaId?: string,
   ): string | null {
     const origen = this.origenPanel();
-    if (!origen) return null;
-    const [{ destino }] = armados;
-    if (tipo === 'registrar') {
-      return destino.partidoId
-        ? `${origen}/familia/partidos/${destino.partidoId}/vivo`
-        : `${origen}/familia`;
-    }
-    const muro = `${origen}/familia/muro/${personaId ?? destino.personaId}/${destino.equipoId}`;
 
-    return tipo === 'partido' ? `${muro}/partidos/${destino.partidoId}` : muro;
+    return origen && `${origen}${rutaDe(armados[0], tipo, 'familia', personaId)}`;
+  }
+
+  // ------------------------------------------------------ En el navegador
+
+  private async sonar(
+    filas: readonly { id: string; usuarioId: string | null; personaId: string | null }[],
+    opciones: { ahora: Date; otraVez?: boolean; tx?: EjecutorDb },
+  ): Promise<void> {
+    await this.push.encolar(
+      'aviso',
+      filas.map(({ id, usuarioId, personaId }) => ({
+        referencia: id,
+        quien: usuarioId ? { usuarioId } : { personaId: personaId ?? '' },
+      })),
+      opciones,
+    );
+  }
+
+  /** Lo que dicen esos avisos en la pantalla bloqueada. Lo del día va junto. */
+  async armarPush(quien: Destinatario, pedidos: readonly PedidoPush[]): Promise<PushArmado[]> {
+    const esAdulto = 'usuarioId' in quien;
+    if (!esAdulto && !(await this.accesosJugador.tieneVigente(quien.personaId))) return [];
+    const ids = pedidos.map((p) => p.referencia);
+    const [filas, [prefs]] = await Promise.all([
+      this.db.db
+        .select()
+        .from(avisos)
+        .where(and(this.deQuien(quien), inArray(avisos.id, ids)))
+        .orderBy(avisos.creadoEn),
+      esAdulto
+        ? this.db.db
+            .select()
+            .from(avisosPreferencias)
+            .where(eq(avisosPreferencias.usuarioId, quien.usuarioId))
+        : Promise.resolve([]),
+    ]);
+    const quiere = ({ tipo }: Fila) =>
+      tipo === 'registrar' ||
+      ((tipo === 'partido' ? prefs?.telegramPartido : prefs?.telegramDia) ?? true);
+    const cara = esAdulto ? 'familia' : 'jugador';
+    const armados = await this.armar(quien, filas.filter(quiere), await this.hijosDe(quien));
+    const corregidos = new Set(pedidos.filter((p) => p.yaSalio).map((p) => p.referencia));
+    const sueltos = armados.flatMap((a): PushArmado[] => {
+      const { fila, contenido } = a;
+      const comun = { ruta: rutaDe(a, fila.tipo, cara), etiqueta: `aviso:${fila.id}` };
+      if (contenido.tipo === 'registrar') {
+        const { titulo, texto } = textoEnYako(contenido, 'familia');
+        return [{ referencias: [fila.id], mensajes: [{ titulo, texto, ...comun }] }];
+      }
+      if (contenido.tipo !== 'partido') return [];
+
+      return [
+        {
+          referencias: [fila.id],
+          mensajes: pushDePartido(contenido, cara, corregidos.has(fila.id)).map((m, i) => ({
+            ...m,
+            ...comun,
+            etiqueta: i === 0 ? comun.etiqueta : `${comun.etiqueta}:${i}`,
+          })),
+          // Lo mismo que mira Telegram: que cambie quién marcó también es noticia.
+          huella: mensajeDePartido(contenido, { anoche: false, corregido: false }),
+        },
+      ];
+    });
+    const porDia = new Map<string, Armado[]>();
+    for (const a of armados.filter(({ fila }) => ['fotos', 'reacciones'].includes(fila.tipo))) {
+      porDia.set(a.fila.fecha, [...(porDia.get(a.fila.fecha) ?? []), a]);
+    }
+
+    return [
+      ...sueltos,
+      ...[...porDia].flatMap(([fecha, lista]): PushArmado[] => {
+        const texto = pushDelDia(
+          lista.map((a) => a.contenido),
+          cara,
+        );
+        return texto
+          ? [
+              {
+                referencias: lista.map((a) => a.fila.id),
+                mensajes: [
+                  { ...texto, ruta: rutaDe(lista[0], 'fotos', cara), etiqueta: `dia:${fecha}` },
+                ],
+              },
+            ]
+          : [];
+      }),
+    ];
   }
 
   /** El chat privado y los gustos de cada quien; no están los que no pueden recibir. */
   private async quienesReciben(usuarioIds: readonly string[]) {
+    const canales = await this.canales.deVarios(usuarioIds);
     const filas = await this.db.db
       .select({
         usuarioId: identidadesUsuario.usuarioId,
@@ -979,7 +1111,12 @@ export class AvisosService implements OnModuleDestroy {
     return new Map(
       filas.map((f): [string, DestinoTelegram] => [
         f.usuarioId,
-        { chatId: f.chatId, partido: f.partido ?? true, dia: f.dia ?? true },
+        {
+          chatId: f.chatId,
+          telegram: canales(f.usuarioId).telegram !== false,
+          partido: f.partido ?? true,
+          dia: f.dia ?? true,
+        },
       ]),
     );
   }
@@ -1341,6 +1478,8 @@ export class AvisosService implements OnModuleDestroy {
 
 interface DestinoTelegram {
   chatId: string;
+  /** `false`: escogió no recibirlos ahí. */
+  telegram: boolean;
   partido: boolean;
   dia: boolean;
 }
@@ -1431,6 +1570,24 @@ const destinoDe = (h: HijoEnEquipo) => ({
   equipoId: h.equipoId,
   jugadorId: h.jugadorId,
 });
+
+/** La pantalla de Yako que abre, en la vista de quien lo recibe. */
+function rutaDe(
+  { destino }: Pick<Armado, 'destino'>,
+  tipo: Fila['tipo'],
+  cara: 'familia' | 'jugador',
+  personaId = destino.personaId,
+): string {
+  if (tipo === 'registrar') {
+    return destino.partidoId ? `/familia/partidos/${destino.partidoId}/vivo` : '/familia';
+  }
+  const muro =
+    cara === 'familia'
+      ? `/familia/muro/${personaId}/${destino.equipoId}`
+      : `/jugador/muro/${destino.equipoId}`;
+
+  return tipo === 'partido' ? `${muro}/partidos/${destino.partidoId}` : muro;
+}
 
 /** Un aviso sin guardar: primero se mira si tiene algo que decir. */
 function nueva(datos: Partial<Fila> & Pick<Fila, 'tipo' | 'fecha' | 'creadoEn'>): FilaNueva {

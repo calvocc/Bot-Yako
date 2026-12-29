@@ -5,6 +5,14 @@ import { ChatsService } from '../auth/chats.service';
 import { ConectarChatFlujo } from '../auth/conectar-chat.flujo';
 import { AutorizarIngresoFlujo } from '../auth/autorizar-ingreso.flujo';
 import { PasskeysService } from '../auth/passkeys.service';
+import { PUSH_COBROS, pushDeTorneo } from '../comunidad/avisos-push';
+import { PushModule } from '../push/push.module';
+import { CanalesService, quiereAviso } from '../push/canales.service';
+import { PushService, type QuienPush, type TipoPush } from '../push/push.service';
+import {
+  NotificacionesController,
+  NotificacionesJugadorController,
+} from './notificaciones.controller';
 import { AvisosWhatsappModule } from '../channels/whatsapp/avisos-whatsapp.module';
 import { AvisosWhatsappService } from '../channels/whatsapp/avisos-whatsapp.service';
 import { CobrosModule } from '../cobros.module';
@@ -118,6 +126,7 @@ import { YoController } from './yo.controller';
 @Module({
   imports: [
     AvisosWhatsappModule,
+    PushModule,
     ConversacionModule,
     IdentidadModule,
     OrganizacionModule,
@@ -154,6 +163,8 @@ import { YoController } from './yo.controller';
     AvisosFamiliaController,
     AvisosJugadorController,
     AvisosStaffController,
+    NotificacionesController,
+    NotificacionesJugadorController,
     FamiliaresFamiliaController,
     FamiliaresAcademiaController,
     FamiliarAuthController,
@@ -247,6 +258,8 @@ export class ApiModule implements OnModuleInit {
     private readonly anuncios: AnunciosService,
     private readonly whatsapp: AvisosWhatsappService,
     private readonly sitio: SitioService,
+    private readonly push: PushService,
+    private readonly canales: CanalesService,
   ) {}
 
   onModuleInit(): void {
@@ -300,6 +313,59 @@ export class ApiModule implements OnModuleInit {
     this.tareas.registrarCadaHora('avisos_por_whatsapp', (ahora) =>
       this.whatsapp.enviarPendientes(ahora),
     );
+
+    this.push.registrar(['aviso'], (quien, pedidos) => this.avisos.armarPush(quien, pedidos));
+    this.push.registrar(['aviso_staff'], async (quien, pedidos) =>
+      'usuarioId' in quien ? this.avisosStaff.armarPush(quien.usuarioId, pedidos) : [],
+    );
+    // Los que esperaron a la mañana: pudo apagarlos entre tanto.
+    const loQuiere = async (quien: QuienPush, tipo: TipoPush) =>
+      'usuarioId' in quien && quiereAviso(await this.canales.de(quien.usuarioId), tipo);
+    this.push.registrar(['comunicado'], async (quien, pedidos, tipo) =>
+      'usuarioId' in quien && (await loQuiere(quien, tipo))
+        ? this.comunicados.armarPush(quien.usuarioId, pedidos)
+        : [],
+    );
+    for (const tipo of ['cobro_nuevo', 'cobro_recordatorio', 'pago'] as const) {
+      this.push.registrar([tipo], async (quien, pedidos) => {
+        if (!('usuarioId' in quien) || !(await loQuiere(quien, tipo))) return [];
+        const referencias = pedidos.map((p) => p.referencia);
+        const vigentes = await this.whatsapp.vigentes(quien.usuarioId, tipo, referencias);
+
+        return vigentes.length === 0
+          ? []
+          : [
+              {
+                referencias: vigentes.flatMap((v) => v.referencias),
+                mensajes: [{ ...PUSH_COBROS[tipo], ruta: '/familia/pagos', etiqueta: tipo }],
+                // Cada cobro suena, aunque diga lo mismo que el anterior.
+                huella: vigentes.flatMap((v) => v.referencias).join(),
+              },
+            ];
+      });
+    }
+    this.push.registrar(['torneo'], (_, pedidos) =>
+      Promise.resolve(
+        pedidos.flatMap(({ referencia, texto }) =>
+          texto
+            ? [
+                {
+                  referencias: [referencia],
+                  mensajes: [
+                    {
+                      ...pushDeTorneo(texto),
+                      ruta: '/familia',
+                      etiqueta: `torneo:${referencia.slice(0, 16)}`,
+                    },
+                  ],
+                },
+              ]
+            : [],
+        ),
+      ),
+    );
+    this.tareas.registrar('avisos_navegador_vencidos', () => this.push.borrarVencidos());
+    this.tareas.registrarCadaHora('avisos_navegador', (ahora) => this.push.enviarPendientes(ahora));
 
     this.registro.registrar(this.invitadoFlujo.construir());
     this.registro.registrar(this.autorizarIngresoFlujo.construir());

@@ -279,6 +279,24 @@ export class AccesosJugadorService {
     return { accesoId, personaId, venceEn };
   }
 
+  /** Si el niño todavía puede entrar desde algún aparato: el permiso pudo quitarse sin cerrar. */
+  async tieneVigente(personaId: string, ahora: Date = new Date()): Promise<boolean> {
+    const [fila] = await this.db.db
+      .select({ id: accesosJugador.id })
+      .from(accesosJugador)
+      .innerJoin(personas, eq(personas.id, accesosJugador.personaId))
+      .where(
+        and(
+          eq(accesosJugador.personaId, personaId),
+          gt(accesosJugador.sesionVenceEn, ahora),
+          this.sigueVigente(),
+        ),
+      )
+      .limit(1);
+
+    return fila !== undefined;
+  }
+
   async salir(accesoId: string, ahora: Date = new Date()): Promise<void> {
     await this.db.db
       .update(accesosJugador)
