@@ -913,9 +913,27 @@ En producción desde el 29 de diciembre de 2026, en tres partes. Es la misma pá
 
 Salió del resumen de funciones por canal del 29 de diciembre. El orden es el de prioridad.
 
-### 1. Equipos, jugadores y acudientes (en diseño)
+### 1. Crear la academia desde la página principal (en diseño)
 
-Hoy los equipos y los jugadores solo se crean por Telegram, así que una academia que use solo la app no puede armar su plantilla. Diseño en el lienzo, filas «Equipos: crear, editar y archivar» y «Jugadores y acudientes desde la app».
+Hoy una academia solo nace por Telegram. La página principal apenas recibe una solicitud y alguien de Yako la atiende. Diseño en el lienzo, fila «Lo primero: crear la academia y a quien la dirige».
+
+Decidido:
+
+- La academia se crea desde la página principal, junto con la cuenta de quien la dirige.
+
+Propuesto en el diseño, por aprobar:
+
+- **Datos:** nombre de la academia, nombre de la persona y aceptación de los términos.
+- **Confirmar en el chat:** por WhatsApp o Telegram, con el mismo código que ya usan las invitaciones. La academia, la cuenta y el cargo de dirección se crean juntos al confirmar, nunca antes: un formulario a medias no deja nada.
+- **Al entrar:** tres pasos que se marcan solos (equipo, jugadores, personal) y la fecha en que termina la prueba. Usa los días de `YAKO_DIAS_PRUEBA`.
+- **Quien ya usa Yako** la crea desde su perfil, con la misma cuenta.
+- **Una prueba por persona.** Si ya dirige una academia, entra a esa; para otra, pide ayuda.
+- **La solicitud de hoy se conserva** como «Prefiero que me ayuden».
+- **Contra abusos:** un límite por hora, un campo trampa y la confirmación desde un chat real.
+
+### 2. Equipos, jugadores y acudientes (en diseño)
+
+Es lo que sigue después de crear la academia. Hoy los equipos y los jugadores solo se crean por Telegram, así que una academia que use solo la app no puede armar su plantilla. Diseño en el lienzo, filas «Equipos: crear, editar y archivar» y «Jugadores y acudientes desde la app».
 
 Decidido:
 
@@ -933,11 +951,11 @@ Propuesto en el diseño, por aprobar:
 
 Partes: diseño aprobado, luego API (`Bot-Yako`) y después panel (`yako-panel`), un PR cada una.
 
-### 2. Preguntarle a la IA desde la app
+### 3. Preguntarle a la IA desde la app
 
 Las familias preguntan por su hijo en Telegram y WhatsApp, y el personal por un equipo en Telegram. Falta llevar las dos cosas a la app, con los mismos límites y la misma privacidad.
 
-### 3. Avisos por WhatsApp y pago en línea
+### 4. Avisos por WhatsApp y pago en línea
 
 - Los avisos por WhatsApp están construidos y apagados. Se encienden cuando un abogado revise la política.
 - Pagar en línea (Wompi) no existe todavía. Hoy la academia registra cada pago.
