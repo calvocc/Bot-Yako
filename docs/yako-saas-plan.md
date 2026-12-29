@@ -12,7 +12,7 @@ Decisiones que siguen vigentes:
 - Panel en Next.js que consume la API de Yako (NestJS), nunca Supabase directo. Vive en su propio repositorio: calvocc/yako-panel (sección 3g).
 - Postgres portable: nada de Supabase Auth, Storage ni PostgREST en código nuevo. Hoy el código no usa nada de Supabase.
 
-## Estado al 23 de diciembre de 2026: qué está listo y qué falta
+## Estado al 29 de diciembre de 2026: qué está listo y qué falta
 
 ### Listo (fusionado en `main`)
 
@@ -67,9 +67,16 @@ Decisiones que siguen vigentes:
 | Reloj de las tareas dentro del bot                              | calvocc/Bot-Yako#136                                                                 | La tarea de cada hora y la diaria de las 7 a. m. corren solas, con reintentos, sin un cron externo (`docs/despliegue.md`)                                                                                                                                                                                                                                                                                                                                                                               | —                |
 | Avisos del personal                                             | calvocc/Bot-Yako#137; calvocc/yako-panel#46                                          | Campana, «Por resolver», lista por día y ajustes de Telegram, según los permisos y los equipos de cada persona (sección 3n)                                                                                                                                                                                                                                                                                                                                                                             | 0059             |
 | Comunidad: fotos al terminar el partido                         | calvocc/Bot-Yako#139; calvocc/yako-panel#47                                          | El aviso de partido terminado invita a subir fotos y las listas de partidos muestran cuántas tiene cada uno (sección 3n)                                                                                                                                                                                                                                                                                                                                                                                | —                |
+| WhatsApp para las familias                                      | calvocc/Bot-Yako#141, #142, #143; calvocc/yako-panel#48, #49                         | Entrar a Yako, consultas y preguntas a la IA por WhatsApp. Los avisos están construidos y apagados (sección 3f)                                                                                                                                                                                                                                                                                                                                                                                         | 0060             |
+| Dominio yako.futbol y personal por WhatsApp                     | calvocc/Bot-Yako#144, #145; calvocc/yako-panel#50, #51                               | El panel, la API y los correos en el dominio propio; el personal también entra por WhatsApp                                                                                                                                                                                                                                                                                                                                                                                                             | —                |
+| Comunicados, anuncios y acudiente principal                     | calvocc/Bot-Yako#146, #147, #149, #150; calvocc/yako-panel#52, #53                   | Comunicados preestablecidos, publicidad con paquetes de mensajes y un acudiente principal por niño (sección 3f)                                                                                                                                                                                                                                                                                                                                                                                         | 0061, 0062, 0063 |
+| Rediseño del panel y enlaces de invitado                        | calvocc/Bot-Yako#151, #152; calvocc/yako-panel#55, #56, #57, #58                     | Menú de cinco grupos, logo nuevo y enlaces que dan acceso solo a las secciones y el tiempo que se escojan                                                                                                                                                                                                                                                                                                                                                                                               | 0064             |
+| Páginas públicas y solicitudes                                  | calvocc/Bot-Yako#153, #154; calvocc/yako-panel#59                                    | Página de inicio y página de torneos, solicitudes que llegan por correo, y el PDF y la imagen de la figura con el logo nuevo                                                                                                                                                                                                                                                                                                                                                                            | 0065             |
 | Partidos en vivo desde el panel                                 | calvocc/Bot-Yako#155; calvocc/yako-panel#60                                          | Crear el partido y registrarlo en vivo o después de jugado desde el panel, con acudientes escogidos por el entrenador e insignia «Familia colaboradora» (sección 3o)                                                                                                                                                                                                                                                                                                                                    |
+| Precios por tramos y reparto con las familias                   | calvocc/Bot-Yako#157; calvocc/yako-panel#61                                          | Precio por niño que baja por tramos, o cobro a las familias repartido entre Yako y la academia (sección 4)                                                                                                                                                                                                                                                                                                                                                                                              | 0067             |
+| La app de Yako: instalar, avisos y uso sin señal                | calvocc/Bot-Yako#158, #159, #160; calvocc/yako-panel#62, #63, #64                    | Yako se instala en el celular, avisa al momento, y permite pasar lista y registrar un partido completo sin internet (sección 3p)                                                                                                                                                                                                                                                                                                                                                                        | 0068, 0069, 0070 |
 
-Detallado por entrega en las secciones 3, 3b, 3c, 3d, 3e, 3f, 3g, 3h, 3i, 3j, 3k, 3l, 3m, 3n y 3o (y en `docs/plan-torneos-saas.md` para Fase 4 y `docs/yako-comunidad.md` para Comunidad); para #75, #76, #77, #79, #80 y #81, en la descripción de cada PR.
+Detallado por entrega en las secciones 3, 3b, 3c, 3d, 3e, 3f, 3g, 3h, 3i, 3j, 3k, 3l, 3m, 3n, 3o y 3p (y en `docs/plan-torneos-saas.md` para Fase 4 y `docs/yako-comunidad.md` para Comunidad); para #75, #76, #77, #79, #80 y #81, en la descripción de cada PR.
 
 ### Diseño del panel (aprobado)
 
@@ -89,15 +96,16 @@ El diseño está publicado en un artifact (lienzo de diseño): https://claude.ai
 
 ### Falta (por prioridad)
 
-1. **Canal WhatsApp (API de ingreso construida y apagada; falta el número en Meta):** el ingreso sin contraseña con Telegram (confirmación por botón y QR), passkeys WebAuthn (huella / Face ID), sesión larga, cambio de cara, el portal completo de familias, las encuestas de retención y el onboarding Ley 1581 ya están en `main`. El plan por partes está en «WhatsApp para las familias»: la parte 1 (webhook, reconocer al acudiente por su celular e ingreso) y las consultas con la IA (parte 2) ya están en la API; faltan los avisos (parte 3), el botón en el panel y registrar el número. **Mientras tanto, los padres entran y responden por Telegram como paso intermedio.**
-2. **Wompi (pagos en línea):** pago en línea de la factura de Yako (cuenta de Yako), mensualidades de familias (cuenta de cada academia) e inscripciones de torneos. Se activa cuando haya cuenta verificada.
-3. **Correo transaccional:** la subida directa de fotos de menores a Cloudflare R2 privado ya está (`Bot-Yako#115`, `yako-panel#33`).
-   - **Correo (ej. Resend):** envío automático de invitaciones a torneos y personal por email (hoy se comparten por enlace / WhatsApp).
-4. **Producción y la regla de la sección 0:** sacar un `pg_dump` completo (guardado fuera de Dokploy y Supabase, con prueba de restauración y verificación de huella) antes de aplicar las migraciones nuevas en producción (la última es `0066_colaboradores.sql`, ya aplicada).
-5. **Mejoras de IA en entrenamientos (sin dependencias externas):** la creación de partidos escribiéndolos en el bot ya está (`docs/yako-flujo-conversacion.md`, sección 3).
+1. **Probar lo nuevo en celulares reales:** instalar, los avisos y el uso sin señal en iPhone; pasar lista y un partido completo sin señal; y un partido real con un acudiente escogido (secciones 3o y 3p).
+2. **Encender los avisos y los anuncios por WhatsApp:** el número está conectado y las consultas funcionan. Siguen apagados hasta que un abogado revise la política de privacidad.
+3. **Wompi (pagos en línea):** pago en línea de la factura de Yako (cuenta de Yako), mensualidades de familias (cuenta de cada academia) e inscripciones de torneos. Se activa cuando haya cuenta verificada.
+4. **Correo transaccional:** la subida directa de fotos de menores a Cloudflare R2 privado ya está (`Bot-Yako#115`, `yako-panel#33`).
+   - **Correo (ej. Resend):** envío automático de invitaciones a torneos y personal por email (hoy se comparten por enlace / WhatsApp). Las solicitudes de la página pública ya llegan por correo con Resend.
+5. **Producción y la regla de la sección 0:** sacar un `pg_dump` completo (guardado fuera de Dokploy y Supabase, con prueba de restauración y verificación de huella) antes de aplicar las migraciones nuevas en producción (la última es `0070_partido_sin_senal.sql`, ya aplicada).
+6. **Mejoras de IA en entrenamientos (sin dependencias externas):** la creación de partidos escribiéndolos en el bot ya está (`docs/yako-flujo-conversacion.md`, sección 3).
    - **Sugerencia de ejercicios con IA** para sesiones de entrenamiento.
-6. **Revisión legal final y valores definitivos de negocio:** todo el producto Ley 1581 ya quedó implementado (`Bot-Yako#109` y `yako-panel#27`); solo falta la validación formal con abogado de los textos `v1` de `/privacidad` y `/terminos`, y fijar los valores definitivos de la sección 4 (`parametros_facturacion` y `.env` de organizadores aliados).
-7. **Comunidad, entrega 5: el perfil viaja con el niño.** Las entregas 1 a 4 están en producción (sección 3n). Antes del piloto faltan los puntos del final de esa sección.
+7. **Revisión legal final y valores definitivos de negocio:** todo el producto Ley 1581 ya quedó implementado (`Bot-Yako#109` y `yako-panel#27`); solo falta la validación formal con abogado de los textos de `/privacidad` (`v1`) y `/terminos` (`v2`, con la cláusula «Nombres de los jugadores»), y fijar los valores definitivos de la sección 4 (`parametros_facturacion` y `.env` de organizadores aliados).
+8. **Comunidad, entrega 5: el perfil viaja con el niño.** Las entregas 1 a 4 están en producción (sección 3n). Antes del piloto faltan los puntos del final de esa sección.
 
 ## 0. Regla obligatoria: los datos existentes no se pierden ni se modifican
 
@@ -428,8 +436,8 @@ Migración `0033_panel_api_base`, solo aditiva: tablas nuevas `sedes`, `categori
 
 Decidido el 23 de diciembre de 2026. Un solo número de Yako para todas las academias; cada mensaje dice de cuál viene. Los partidos en vivo (también en el panel, sección 3o) y los avisos del personal siguen en Telegram. Tres partes, un PR por parte:
 
-1. **Recibir, responder y entrar** (API construida, apagada con `WHATSAPP_ENABLED=false` hasta tener número). Sin migración.
-2. **Consultas y preguntas a la IA** (API construida, apagada con la parte 1): botones de próximo partido, último resultado, mis pagos y abrir Yako, y preguntas libres sobre su hijo con el tope de 5 al día por persona. Sin migración.
+1. **Recibir, responder y entrar** (en producción con el número de Yako; `WHATSAPP_ENABLED`). Sin migración.
+2. **Consultas y preguntas a la IA** (en producción): botones de próximo partido, último resultado, mis pagos y abrir Yako, y preguntas libres sobre su hijo con el tope de 5 al día por persona. Sin migración.
 3. **Avisos** (API construida, apagada con `WHATSAPP_AVISOS_ENABLED=false`): partido terminado, cobros y pagos, y comunicados. Fotos y reacciones siguen solo en el panel. Migración `0060_whatsapp_avisos`, solo aditiva: dos tablas nuevas con RLS y un tipo de aviso más para el personal.
 
 **Costo.** Cuando un papá escribe se abren 24 horas para contestarle sin plantilla, y cada mensaje suyo las reinicia. Esas respuestas salen de 1.000 gratis al mes por número. Una plantilla se cobra siempre, incluso dentro de las 24 horas. Por eso un aviso sale como mensaje normal si la ventana está abierta y como plantilla solo si está cerrada.
@@ -845,13 +853,13 @@ En producción desde el 29 de diciembre de 2026 (`Bot-Yako#155`, `yako-panel#60`
 - El acudiente puede hacer **todo, también cerrar** el partido. No puede crear, escoger a otros ni reabrir.
 - **Sin puntos, solo insignia:** el nivel depende solo de lo que hace el niño.
 - Lo que cierra un acudiente lo reabre el entrenador; los demás partidos cerrados, solo el director.
-- Quien registra ve dorsal y nombre corto, o iniciales si esa familia no autorizó `nombre_en_equipo`.
+- Quien registra ve dorsal y **nombre completo** desde que la academia acepta los términos `v2` (sección 3p). Antes de eso, nombre corto, o iniciales si esa familia no autorizó `nombre_en_equipo`.
 
 ### Cómo funciona
 
 - **Crear:** con formulario o escribiéndolo en una frase que la IA convierte en datos. Los de campeonato siguen saliendo del calendario.
-- **En vivo:** la misma pantalla para entrenador y acudiente, con las reglas del bot: titulares, reloj, cambios, deshacer, corregir y la pregunta cuando dos personas anotan lo mismo. También después de jugado, sin reloj.
-- **Mala señal:** los eventos se guardan en el celular y salen al volver la conexión, con el minuto en que se tocaron (hasta 30 minutos atrás). No se puede cerrar con eventos pendientes en ese celular.
+- **En vivo:** la misma pantalla para entrenador y acudiente, con las reglas del bot: titulares, reloj, cambios, deshacer y corregir. Lo que anotan dos personas se une solo (sección 3p). También después de jugado, sin reloj.
+- **Mala señal:** desde la sección 3p, todo el partido se puede registrar y cerrar sin internet.
 - **Protecciones:** no se anota nada a quien está en la banca con el reloj andando; un tiempo que nadie terminó en 3 horas se cierra con lo que duraba; y no se cierra con un marcador que cambió mientras se confirmaba.
 - **Avisos:** al escogido, por la campana y Telegram, con «No puedo», que le avisa al entrenador. Por WhatsApp no sale solo: el entrenador manda el enlace desde el suyo.
 - **Insignia «Familia colaboradora»:** 1, 5 y 10 partidos cerrados en la temporada con al menos un evento registrado por la familia. Dos acudientes en el mismo partido cuentan una vez. No cuenta partidos de antes.
@@ -866,9 +874,44 @@ En producción desde el 29 de diciembre de 2026 (`Bot-Yako#155`, `yako-panel#60`
 
 - Registrar un partido real desde un celular en la cancha, con un acudiente escogido.
 
+## 3p. La app de Yako: instalar, avisos y uso sin señal
+
+En producción desde el 29 de diciembre de 2026, en tres partes. Es la misma página de siempre: no pasa por las tiendas de aplicaciones.
+
+### Parte 1: instalar y avisos (`Bot-Yako#158`, `yako-panel#62`)
+
+- **Instalar:** en Android, con el botón «Instalar Yako»; en iPhone, desde Safari con «Agregar a inicio». Dentro de WhatsApp y otras aplicaciones se pide abrirlo en el navegador.
+- **Avisos al celular o al computador (push):** no tienen costo por mensaje. En Android y computador llegan sin instalar; en iPhone hay que instalarla (iOS 16.4 o más). Los textos son cortos, sin montos ni datos delicados de los niños.
+- **Cada persona escoge por dónde:** Yako, WhatsApp y Telegram en cualquier combinación, o ninguno. La campana guarda todo siempre. El silencio de 9 p. m. a 8 a. m. y la agrupación de hermanos siguen igual.
+- Las claves van en `PUSH_VAPID_PUBLICA` y `PUSH_VAPID_PRIVADA`. Cambiarlas obliga a todos a volver a activar los avisos.
+
+### Parte 2: pasar lista (`Bot-Yako#159`, `yako-panel#63`)
+
+- Se pasa lista y se agregan entrenamientos desde el panel, con o sin señal. El bot sigue funcionando.
+- Si dos personas pasan la misma lista, vale la última marca de cada niño.
+
+### Parte 3: partido sin señal (`Bot-Yako#160`, `yako-panel#64`)
+
+- **Un partido completo sin internet:** titulares, tiempos, eventos y cierre. Hay que abrirlo antes una vez con señal, hasta ver «Listo para usar sin señal». Sale solo al volver la conexión, con el minuto en que se tocó cada cosa.
+- **Repetidos, por reglas y sin IA:** lo mismo anotado por dos personas con menos de un minuto de diferencia se une solo y se puede separar. Un gol con más diferencia que pudo ser el mismo no cuenta hasta que alguien responda «¿Fue el mismo gol?».
+- **Partido ya cerrado:** lo que otra persona tenía sin enviar todavía entra hasta dos días después del cierre, si se tocó antes de cerrar o en los 15 minutos siguientes. Después, el resultado solo cambia reabriendo el partido.
+- **Nombres completos:** los ve quien registra desde que la academia acepta los términos `v2`, donde confirma que tiene la autorización de cada jugador o de su acudiente. No reemplaza esa autorización. El muro, las fotos y los torneos públicos conservan la suya.
+- **En el celular:** los nombres guardados se borran al cerrar sesión, y Yako avisa antes si queda algo por enviar. En iPhone solo se envía al abrir Yako.
+
+### Dónde está
+
+- Migraciones, solo aditivas y con RLS en las tablas nuevas: `0068_avisos_push`, `0069_lista_entrenamiento` y `0070_partido_sin_senal`.
+- API: `src/api/sincronizar-vivo.service.ts` y `src/eventos/repetidos.ts`.
+- Panel: `public/sw.js`, `components/app/`, `components/lista/`, `components/vivo/` y `lib/vivo.ts`.
+
+### Falta
+
+- Probar en iPhone real los avisos, pasar lista y el partido sin señal. En Android ya se probaron los avisos.
+- Que un abogado revise la cláusula «Nombres de los jugadores».
+
 ## 4. Valores por definir (van en `parametros_facturacion`, no en el código)
 
-- Precio por niño: entre $3.000 y $5.000.
+- Precio por niño: ya definido (`Bot-Yako#157`). Base de $2.500 (`YAKO_PRECIO_POR_NINO`): los primeros 100 niños al 100 %, del 101 al 250 al 80 % y desde el 251 al 60 %. O cobro a las familias, 60 % para Yako y 40 % para la academia (`YAKO_PORCENTAJE_REPARTO`). Un precio especial manda sobre los tramos.
 - Días de gracia: 30 a 60.
 - Día de paso a solo lectura: 10 o 15.
 - Ventana de referidos y regla de torneo gratis.
