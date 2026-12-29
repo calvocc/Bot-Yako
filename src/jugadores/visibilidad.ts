@@ -35,6 +35,16 @@ export function condicionJugadorVisible(hoy: string = hoyLocal()): SQL {
   return and(eq(jugadores.activo, true), condicionPersonaActiva(hoy)) as SQL;
 }
 
+/**
+ * ¿Ese usuario es acudiente de esa persona? Por el contacto que anotó la
+ * academia o por el vínculo del bot. Las dos son columnas de quien consulta.
+ */
+export const esAcudiente = (usuario: SQL, persona: SQL): SQL =>
+  sql`(exists (select 1 from acudientes_contacto ac_v
+      where ac_v.persona_id = ${persona} and ac_v.usuario_id = ${usuario})
+    or exists (select 1 from usuarios_jugadores uj_v join jugadores j_v on j_v.id = uj_v.jugador_id
+      where j_v.persona_id = ${persona} and uj_v.usuario_id = ${usuario}))`;
+
 /** Misma regla que `condicionPersonaActiva`, para una fila ya leída. */
 export function personaActivaEn(
   estado: string | null | undefined,

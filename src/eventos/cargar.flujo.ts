@@ -1930,7 +1930,7 @@ export class CargarFlujo {
             });
 
             adicionales.push({
-              texto: `⭐ MVP del partido: ${describirMvp(mvp)}`,
+              texto: `⭐ Figura del partido: ${describirMvp(mvp)}`,
               foto: {
                 nombre: nombreArchivoCartaMvp(mvp.nombre),
                 contenido: png,

@@ -1,4 +1,4 @@
-import { calcularMinuto, describirMinuto, type TiempoJugado } from './minuto';
+import { calcularMinuto, contextoEn, describirMinuto, type TiempoJugado } from './minuto';
 
 const t = (numero: number, inicio: string, fin?: string): TiempoJugado => ({
   numero,
@@ -93,5 +93,31 @@ describe('describirMinuto', () => {
     );
 
     expect(describirMinuto(minuto)).toBe('50+2');
+  });
+});
+
+describe('contextoEn', () => {
+  const tiempos = [
+    t(1, '2026-09-06T15:00:00Z', '2026-09-06T15:26:00Z'),
+    t(2, '2026-09-06T15:40:00Z'),
+  ];
+  const en = (hora: string) => {
+    const c = contextoEn(tiempos, formato, new Date(`2026-09-06T${hora}Z`));
+
+    return c && [c.tiempo, c.minuto.minuto];
+  };
+
+  it('pone cada evento en el tiempo en que se tocó, aunque llegue después', () => {
+    expect(en('15:10:30')).toEqual([1, 10]);
+    expect(en('15:45:10')).toEqual([2, 31]);
+  });
+
+  it('en el descanso va al final del tiempo anterior', () => {
+    expect(en('15:33:00')).toEqual([1, 26]);
+  });
+
+  it('nunca antes de que empezara', () => {
+    expect(en('14:50:00')).toEqual([1, 0]);
+    expect(contextoEn([], formato, new Date())).toBeNull();
   });
 });

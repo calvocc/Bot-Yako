@@ -202,7 +202,7 @@ describe('armarFichaPartido', () => {
       minutos: 50,
     });
     expect(ficha.figura?.destacadas).toHaveLength(4);
-    expect(ficha.figura?.destacadas[0]).toEqual({ rotulo: 'GOLES', valor: '2' });
+    expect(ficha.figura?.destacadas[0]).toEqual({ rotulo: 'Goles', valor: '2' });
   });
 
   it('minuto a minuto: goles, asistencia, tarjeta y gol rival, sin regates ni recuperaciones', () => {

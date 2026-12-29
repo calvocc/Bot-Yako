@@ -1,5 +1,5 @@
 {
-  "id": "e39dee0f-b54f-484d-807a-ee40810e4ec7",
+  "id": "41bb1dd0-340a-404a-a879-304990dbc205",
   "prevId": "0a661425-d0a9-447a-991e-514eea3b904e",
   "version": "7",
   "dialect": "postgresql",
@@ -3633,7 +3633,7 @@
         },
         "facturas_total_check": {
           "name": "facturas_total_check",
-          "value": "\"facturas\".\"total\" >= 0"
+          "value": "\"facturas\".\"total\" = \"facturas\".\"cantidad_ninos\" * \"facturas\".\"precio_unitario\""
         },
         "facturas_valores_check": {
           "name": "facturas_valores_check",
@@ -3980,12 +3980,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "valor_yako_familia": {
-          "name": "valor_yako_familia",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
         },
         "ultimo_comprobante": {
           "name": "ultimo_comprobante",
@@ -15514,6 +15508,119 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.solicitudes_sitio": {
+      "name": "solicitudes_sitio",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "tipo": {
+          "name": "tipo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "organizacion": {
+          "name": "organizacion",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "nombre": {
+          "name": "nombre",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "whatsapp": {
+          "name": "whatsapp",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cantidad": {
+          "name": "cantidad",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "intentos": {
+          "name": "intentos",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "ultimo_intento_en": {
+          "name": "ultimo_intento_en",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "enviada_en": {
+          "name": "enviada_en",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "creada_en": {
+          "name": "creada_en",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_solicitudes_sitio_creada": {
+          "name": "idx_solicitudes_sitio_creada",
+          "columns": [
+            {
+              "expression": "creada_en",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_solicitudes_sitio_pendientes": {
+          "name": "idx_solicitudes_sitio_pendientes",
+          "columns": [
+            {
+              "expression": "creada_en",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"solicitudes_sitio\".\"enviada_en\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "solicitudes_sitio_tipo_check": {
+          "name": "solicitudes_sitio_tipo_check",
+          "value": "\"solicitudes_sitio\".\"tipo\" in ('academia', 'torneo')"
+        }
+      },
       "isRLSEnabled": false
     }
   },

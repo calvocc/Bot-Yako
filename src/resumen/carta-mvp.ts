@@ -4,8 +4,16 @@ import { join } from 'node:path';
 import { inflateSync } from 'node:zlib';
 import { Resvg } from '@resvg/resvg-js';
 import type { NotaJugador } from '../eventos/puntaje';
-import type { Posicion } from '../jugadores/posicion';
+import { ETIQUETA_POSICION, type Posicion } from '../jugadores/posicion';
 import { aTitleCase } from '../estadisticas/pdf';
+import {
+  LOGO_ACENTOS,
+  LOGO_ALTO,
+  LOGO_BLANCO,
+  LOGO_NOMBRE,
+  LOGO_ORO,
+  LOGO_PANELES,
+} from '../marca/logo';
 
 const CARPETA_FUENTES = join(__dirname, '..', '..', 'assets', 'fonts');
 
@@ -39,9 +47,8 @@ let rutasFuentesTtfCache: string[] | null = null;
 
 /**
  * Descomprime una fuente WOFF 1.0 a SFNT (TTF/OTF) en memoria para `resvg-js`.
- * Así la Carta MVP reutiliza exactamente las mismas fuentes empaquetadas en
- * `assets/fonts/` para los PDFs, sin duplicar binarios ni depender de fuentes
- * del sistema operativo (funciona igual en macOS y en `node:22-alpine`).
+ * Así la imagen usa las fuentes empaquetadas en `assets/fonts/`, sin depender
+ * de las del sistema operativo (funciona igual en macOS y en `node:22-alpine`).
  */
 export function woffATtf(woff: Buffer): Buffer {
   if (woff.length < 44 || woff.toString('ascii', 0, 4) !== 'wOFF') return woff;
@@ -106,8 +113,10 @@ function cargarRutasFuentesTtf(): string[] {
   mkdirSync(dir, { recursive: true });
 
   rutasFuentesTtfCache = [
-    ['BebasNeue-Regular.woff', 'BebasNeue-Regular.ttf'],
-    ['NotoSans-Regular.woff', 'NotoSans-Regular.ttf'],
+    ['Montserrat-SemiBold.woff', 'Montserrat-SemiBold.ttf'],
+    ['Montserrat-Bold.woff', 'Montserrat-Bold.ttf'],
+    ['Montserrat-ExtraBold.woff', 'Montserrat-ExtraBold.ttf'],
+    // Para las letras que Montserrat no trae.
     ['NotoSans-Bold.woff', 'NotoSans-Bold.ttf'],
   ].map(([origen, destino]) => {
     const rutaDestino = join(dir, destino);
@@ -181,25 +190,25 @@ export function jugadasDestacadas(
 export function estadisticasDestacadasMvp(mvp: NotaJugador): EstadisticaCartaMvp[] {
   const positivas: EstadisticaCartaMvp[] = jugadasDestacadas(mvp)
     .slice(0, 4)
-    .map((j) => ({ rotulo: j.nombre.toLocaleUpperCase('es'), valor: String(j.valor) }));
+    .map((j) => ({ rotulo: j.nombre, valor: String(j.valor) }));
 
   if (positivas.length < 4 && mvp.minutos > 0) {
-    positivas.push({ rotulo: 'MINUTOS', valor: `${mvp.minutos}'` });
+    positivas.push({ rotulo: 'Minutos', valor: `${mvp.minutos}'` });
   }
 
   const respaldo: EstadisticaCartaMvp[] =
     mvp.posicion === 'arquero'
       ? [
-          { rotulo: 'ATAJADAS', valor: String(mvp.atajadas) },
-          { rotulo: 'SALIDAS', valor: String(mvp.salidasCentro) },
-          { rotulo: 'RECUPERACIONES', valor: String(mvp.recuperaciones) },
-          { rotulo: 'PASES', valor: String(mvp.pases) },
+          { rotulo: 'Atajadas', valor: String(mvp.atajadas) },
+          { rotulo: 'Salidas', valor: String(mvp.salidasCentro) },
+          { rotulo: 'Recuperaciones', valor: String(mvp.recuperaciones) },
+          { rotulo: 'Pases', valor: String(mvp.pases) },
         ]
       : [
-          { rotulo: 'GOLES', valor: String(mvp.goles) },
-          { rotulo: 'ASISTENCIAS', valor: String(mvp.asistencias) },
-          { rotulo: 'RECUPERACIONES', valor: String(mvp.recuperaciones) },
-          { rotulo: 'BLOQUEOS', valor: String(mvp.bloqueos) },
+          { rotulo: 'Goles', valor: String(mvp.goles) },
+          { rotulo: 'Asistencias', valor: String(mvp.asistencias) },
+          { rotulo: 'Recuperaciones', valor: String(mvp.recuperaciones) },
+          { rotulo: 'Bloqueos', valor: String(mvp.bloqueos) },
         ];
 
   for (const item of respaldo) {
@@ -231,145 +240,176 @@ function recortarTexto(texto: string, maximo: number): string {
   return texto.length <= maximo ? texto : `${texto.slice(0, maximo - 1)}…`;
 }
 
-/** Construye el SVG 1080×1350 estilo Ultimate Team con la paleta oscuro/verde neón de Yako. */
-export function armarSvgCartaMvp(datos: DatosCartaMvp): string {
-  const { mvp, equipoNombre, rival, marcadorPropio, marcadorRival } = datos;
-  const nombre = aTitleCase(mvp.nombre);
-  const nota = mvp.nota.toFixed(1);
-  const siglaPosicion = mvp.posicion ? SIGLA_POSICION[mvp.posicion] : 'JUG';
-  const dorsalTexto = mvp.dorsal !== null ? `#${mvp.dorsal}` : '★';
-  const dorsalFondo = mvp.dorsal !== null ? String(mvp.dorsal) : '';
-  const fechaTexto = formatearFecha(datos.fecha);
-  const subtitulo = [
-    datos.competenciaNombre ? aTitleCase(datos.competenciaNombre) : null,
-    fechaTexto,
-  ]
-    .filter(Boolean)
-    .join('  ·  ');
-  const stats = estadisticasDestacadasMvp(mvp);
-  const nombreTamano = nombre.length > 18 ? 64 : nombre.length > 13 ? 76 : 90;
+/** Parte el texto por palabras en uno o dos renglones de hasta `maximo` letras. */
+function enDosRenglones(texto: string, maximo: number): string[] {
+  const renglones: string[] = [];
 
-  // Rayas diagonales sutiles de fondo estilo cancha de noche.
-  const rayas: string[] = [];
+  for (const palabra of texto.split(/\s+/).filter(Boolean)) {
+    const ultimo = renglones.at(-1);
 
-  for (let x = -400; x < 1600; x += 28) {
-    rayas.push(
-      `<line x1="${x}" y1="1350" x2="${x + 680}" y2="0" stroke="#182720" stroke-width="4" opacity="0.55" />`,
-    );
+    if (ultimo !== undefined && ultimo.length + 1 + palabra.length <= maximo) {
+      renglones[renglones.length - 1] = `${ultimo} ${palabra}`;
+    } else {
+      renglones.push(palabra);
+    }
   }
 
-  // Tarjetas de las 4 estadísticas más altas en grilla 2×2.
-  const bloquesStats = stats
+  if (renglones.length <= 2) return renglones.map((r) => recortarTexto(r, maximo));
+
+  return [recortarTexto(renglones[0], maximo), recortarTexto(`${renglones[1]}…`, maximo)];
+}
+
+/** Estos archivos de Montserrat se llaman por dentro «Montserrat Thin», en todos los pesos. */
+const LETRA = 'Montserrat Thin, Noto Sans';
+
+interface EstiloSvg {
+  tamano: number;
+  peso?: 600 | 700 | 800;
+  color?: string;
+  centrado?: boolean;
+}
+
+function textoSvg(x: number, y: number, texto: string, estilo: EstiloSvg): string {
+  const { tamano, peso = 700, color = '#f4f2fa', centrado = false } = estilo;
+
+  return `<text x="${x}" y="${y}" text-anchor="${centrado ? 'middle' : 'start'}" font-family="${LETRA}" font-size="${tamano}" font-weight="${peso}" fill="${color}">${escaparXml(texto)}</text>`;
+}
+
+/** Construye el SVG de 1080×1350 con el logo y los colores del panel. */
+export function armarSvgCartaMvp(datos: DatosCartaMvp): string {
+  const { mvp, marcadorPropio, marcadorRival } = datos;
+  const APAGADO = '#c9c6e4';
+  const OSCURO = '#121540';
+  const nombre = recortarTexto(aTitleCase(mvp.nombre), 40);
+  const posicion = mvp.posicion ? ETIQUETA_POSICION[mvp.posicion] : '';
+  const dorsal = mvp.dorsal !== null ? `#${mvp.dorsal}` : '';
+  const subtitulo = [
+    datos.competenciaNombre
+      ? recortarTexto(aTitleCase(datos.competenciaNombre), 28).replace(' …', '…')
+      : null,
+    formatearFecha(datos.fecha),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const marcador = `${marcadorPropio} – ${marcadorRival}`;
+  const contorno = 'M 140 60 L 940 60 L 1004 124 L 1004 1148 L 540 1286 L 76 1148 L 76 124 Z';
+
+  const rayas = Array.from({ length: 58 }, (_, i) => -660 + i * 30)
+    .map((x) => `M ${x} 1350 L ${x + 680} 0`)
+    .join(' ');
+
+  const insignia =
+    dorsal || posicion
+      ? [
+          `<circle cx="814" cy="368" r="126" fill="#17163a" stroke="${LOGO_ORO}" stroke-width="6" />`,
+          dorsal
+            ? textoSvg(814, posicion ? 378 : 402, dorsal, {
+                tamano: dorsal.length > 3 ? 76 : 96,
+                peso: 800,
+                centrado: true,
+              })
+            : '',
+          posicion
+            ? textoSvg(814, dorsal ? 422 : 380, posicion, {
+                tamano: posicion.length > 9 ? 25 : dorsal ? 32 : 42,
+                color: LOGO_ORO,
+                centrado: true,
+              })
+            : '',
+        ].join('\n  ')
+      : '';
+
+  const equipo = (texto: string, x: number, color: string) => {
+    const renglones = enDosRenglones(texto, 15);
+    const tamano = renglones.some((r) => r.length > 13) ? 28 : 32;
+
+    return renglones
+      .map((r, i) =>
+        textoSvg(x, renglones.length === 1 ? 738 : 717 + i * 38, r, {
+          tamano,
+          color,
+          centrado: true,
+        }),
+      )
+      .join('\n  ');
+  };
+
+  const bloquesStats = estadisticasDestacadasMvp(mvp)
     .map((stat, i) => {
-      const col = i % 2;
-      const fila = Math.floor(i / 2);
-      const x = 136 + col * 416;
-      const y = 804 + fila * 164;
+      const x = 136 + (i % 2) * 416;
+      const y = 812 + Math.floor(i / 2) * 162;
 
-      return `
-        <g>
-          <rect x="${x}" y="${y}" width="392" height="142" rx="18" fill="#131f1a" stroke="#283d32" stroke-width="2" />
-          <rect x="${x}" y="${y + 22}" width="6" height="98" rx="3" fill="#c6f24e" />
-          <text x="${x + 36}" y="${y + 88}" font-family="Bebas Neue" font-size="80" fill="#c6f24e" letter-spacing="2">${escaparXml(stat.valor)}</text>
-          <text x="${x + 36}" y="${y + 122}" font-family="Noto Sans" font-weight="700" font-size="21" fill="#9fb3a8" letter-spacing="2.8">${escaparXml(stat.rotulo)}</text>
-        </g>`;
+      return [
+        `<rect x="${x}" y="${y}" width="392" height="144" rx="16" fill="#232150" stroke="#4a477c" stroke-width="2" />`,
+        textoSvg(x + 30, y + 80, stat.valor, { tamano: 72, peso: 800, color: LOGO_ORO }),
+        textoSvg(x + 30, y + 122, stat.rotulo, { tamano: 32, peso: 600 }),
+      ].join('\n  ');
     })
-    .join('\n');
-
-  const equipoCorto = recortarTexto(equipoNombre.toLocaleUpperCase('es'), 18);
-  const rivalCorto = recortarTexto(rival.toLocaleUpperCase('es'), 18);
-  const largoMaxEquipo = Math.max(equipoCorto.length, rivalCorto.length);
-  const tamanoEquipo = largoMaxEquipo > 15 ? 20 : largoMaxEquipo > 11 ? 23 : 26;
+    .join('\n  ');
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${ANCHO_CARTA_MVP}" height="${ALTO_CARTA_MVP}" viewBox="0 0 ${ANCHO_CARTA_MVP} ${ALTO_CARTA_MVP}">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#0b120f" />
-      <stop offset="55%" stop-color="#101b16" />
-      <stop offset="100%" stop-color="#09100d" />
+    <linearGradient id="fondo" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2b2860" />
+      <stop offset="0.5" stop-color="#1b1a40" />
+      <stop offset="1" stop-color="#131230" />
     </linearGradient>
-    <linearGradient id="cardGrad" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#16261f" />
-      <stop offset="45%" stop-color="#0f1914" />
-      <stop offset="100%" stop-color="#0c1410" />
+    <linearGradient id="borde" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f6cf6e" />
+      <stop offset="0.5" stop-color="#d79a1e" />
+      <stop offset="1" stop-color="#f6cf6e" />
     </linearGradient>
-    <linearGradient id="neonBorder" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#c6f24e" />
-      <stop offset="50%" stop-color="#87c934" />
-      <stop offset="100%" stop-color="#c6f24e" />
-    </linearGradient>
-    <radialGradient id="glow" cx="50%" cy="28%" r="48%">
-      <stop offset="0%" stop-color="#c6f24e" stop-opacity="0.22" />
-      <stop offset="100%" stop-color="#c6f24e" stop-opacity="0" />
+    <radialGradient id="luz" cx="0.28" cy="0.25" r="0.55">
+      <stop offset="0" stop-color="${LOGO_ORO}" stop-opacity="0.2" />
+      <stop offset="1" stop-color="${LOGO_ORO}" stop-opacity="0" />
     </radialGradient>
-    <clipPath id="shieldClip">
-      <path d="M 140 60 L 940 60 L 1004 124 L 1004 1148 L 540 1286 L 76 1148 L 76 124 Z" />
-    </clipPath>
   </defs>
 
-  <!-- Fondo general -->
-  <rect width="${ANCHO_CARTA_MVP}" height="${ALTO_CARTA_MVP}" fill="url(#bg)" />
-  ${rayas.join('\n  ')}
+  <rect width="${ANCHO_CARTA_MVP}" height="${ALTO_CARTA_MVP}" fill="#0e0d22" />
+  <path d="${rayas}" stroke="#1d1b40" stroke-width="4" />
+  <path d="${contorno}" fill="url(#fondo)" />
+  <path d="${contorno}" fill="url(#luz)" stroke="url(#borde)" stroke-width="7" />
 
-  <!-- Escudo exterior estilo Ultimate Team -->
-  <path d="M 140 60 L 940 60 L 1004 124 L 1004 1148 L 540 1286 L 76 1148 L 76 124 Z"
-        fill="url(#cardGrad)" stroke="url(#neonBorder)" stroke-width="6" />
-
-  <!-- Resplandor neón y marco interno -->
-  <g clip-path="url(#shieldClip)">
-    <rect x="76" y="60" width="928" height="1226" fill="url(#glow)" />
-    <path d="M 154 84 L 926 84 L 980 138 L 980 1132 L 540 1260 L 100 1132 L 100 138 Z"
-          fill="none" stroke="#2c4438" stroke-width="2" />
-
-    <!-- Dorsal gigante en marca de agua -->
-    ${
-      dorsalFondo
-        ? `<text x="920" y="540" text-anchor="end" font-family="Bebas Neue" font-size="420" fill="#c6f24e" opacity="0.09">${escaparXml(dorsalFondo)}</text>`
-        : ''
-    }
+  <!-- Título y logo -->
+  <rect x="136" y="106" width="396" height="62" rx="8" fill="${LOGO_ORO}" />
+  ${textoSvg(334, 148, 'Figura del partido', { tamano: 34, peso: 800, color: OSCURO, centrado: true })}
+  <g transform="translate(740 107) scale(${60 / LOGO_ALTO})">
+    <g transform="translate(100 100)">
+      <path fill="${LOGO_ORO}" d="${LOGO_PANELES}" />
+      <path fill="${LOGO_BLANCO}" d="${LOGO_ACENTOS}" />
+    </g>
+    <path fill="${LOGO_BLANCO}" d="${LOGO_NOMBRE}" />
   </g>
+  ${textoSvg(136, 226, subtitulo, { tamano: 32, peso: 600, color: APAGADO })}
 
-  <!-- Barra superior: YAKO + etiqueta MVP -->
-  <rect x="136" y="114" width="268" height="46" rx="8" fill="#c6f24e" />
-  <text x="270" y="147" text-anchor="middle" font-family="Bebas Neue" font-size="30" fill="#0d1411" letter-spacing="4">MVP DEL PARTIDO</text>
-  <text x="944" y="148" text-anchor="end" font-family="Bebas Neue" font-size="36" fill="#c6f24e" letter-spacing="5">YAKO</text>
+  <!-- Nota, dorsal y posición -->
+  ${textoSvg(128, 424, formatearNota(mvp.nota), { tamano: 200, peso: 800, color: LOGO_ORO })}
+  ${textoSvg(136, 502, 'Nota del partido', { tamano: 34, peso: 600, color: APAGADO })}
+  ${insignia}
 
-  <!-- Subtítulo torneo y fecha -->
-  <text x="136" y="198" font-family="Noto Sans" font-weight="700" font-size="22" fill="#9fb3a8" letter-spacing="2.5">${escaparXml(subtitulo.toLocaleUpperCase('es'))}</text>
+  <!-- Nombre -->
+  <rect x="136" y="536" width="808" height="2" fill="#4a477c" />
+  <rect x="136" y="533" width="180" height="8" rx="4" fill="${LOGO_ORO}" />
+  ${textoSvg(540, 628, nombre, { tamano: Math.min(78, Math.floor(808 / (nombre.length * 0.66))), peso: 800, centrado: true })}
 
-  <!-- Bloque izquierdo: NOTA gigante + posición -->
-  <text x="136" y="420" font-family="Bebas Neue" font-size="236" fill="#c6f24e" letter-spacing="2">${escaparXml(nota)}</text>
-  <rect x="136" y="440" width="112" height="46" rx="10" fill="#1a2c24" stroke="#c6f24e" stroke-width="2" />
-  <text x="192" y="473" text-anchor="middle" font-family="Bebas Neue" font-size="32" fill="#f4f7f2" letter-spacing="3">${escaparXml(siglaPosicion)}</text>
-  <text x="268" y="473" font-family="Noto Sans" font-weight="700" font-size="22" fill="#9fb3a8" letter-spacing="3">NOTA MVP</text>
+  <!-- Marcador -->
+  <rect x="136" y="668" width="808" height="116" rx="18" fill="#131230" stroke="#4a477c" stroke-width="2" />
+  <rect x="444" y="686" width="192" height="80" rx="14" fill="${LOGO_ORO}" />
+  ${textoSvg(540, 745, marcador, { tamano: marcador.length < 6 ? 58 : 46, peso: 800, color: OSCURO, centrado: true })}
+  ${equipo(datos.equipoNombre, 290, '#f4f2fa')}
+  ${equipo(datos.rival, 790, APAGADO)}
 
-  <!-- Insignia derecha: Dorsal -->
-  <circle cx="812" cy="344" r="118" fill="#13211b" stroke="#c6f24e" stroke-width="5" />
-  <circle cx="812" cy="344" r="102" fill="none" stroke="#2c4438" stroke-width="2" />
-  <text x="812" y="384" text-anchor="middle" font-family="Bebas Neue" font-size="116" fill="#f4f7f2">${escaparXml(dorsalTexto)}</text>
-  <text x="812" y="420" text-anchor="middle" font-family="Noto Sans" font-weight="700" font-size="18" fill="#c6f24e" letter-spacing="3">DORSAL</text>
-
-  <!-- Divisor neón -->
-  <line x1="136" y1="522" x2="944" y2="522" stroke="#2c4438" stroke-width="2" />
-  <rect x="136" y="519" width="180" height="6" rx="3" fill="#c6f24e" />
-
-  <!-- Nombre del jugador -->
-  <text x="540" y="624" text-anchor="middle" font-family="Bebas Neue" font-size="${nombreTamano}" fill="#f4f7f2" letter-spacing="4">${escaparXml(nombre.toLocaleUpperCase('es'))}</text>
-
-  <!-- Cápsula de marcador y rival -->
-  <rect x="136" y="660" width="808" height="104" rx="20" fill="#111d18" stroke="#2b4236" stroke-width="2.5" />
-  <text x="424" y="721" text-anchor="end" font-family="Noto Sans" font-weight="700" font-size="${tamanoEquipo}" fill="#f4f7f2">${escaparXml(equipoCorto)}</text>
-  <rect x="448" y="680" width="184" height="64" rx="14" fill="#c6f24e" />
-  <text x="540" y="731" text-anchor="middle" font-family="Bebas Neue" font-size="52" fill="#0d1411" letter-spacing="3">${marcadorPropio} - ${marcadorRival}</text>
-  <text x="656" y="721" text-anchor="start" font-family="Noto Sans" font-weight="700" font-size="${tamanoEquipo}" fill="#9fb3a8">${escaparXml(rivalCorto)}</text>
-
-  <!-- 4 estadísticas más altas del partido -->
+  <!-- Lo más destacado -->
   ${bloquesStats}
 
-  <!-- Pie del escudo -->
-  <text x="540" y="1212" text-anchor="middle" font-family="Noto Sans" font-weight="700" font-size="20" fill="#70877c" letter-spacing="6">GENERADO CON YAKO</text>
+  ${textoSvg(540, 1208, 'yako.futbol', { tamano: 32, color: APAGADO, centrado: true })}
 </svg>`;
+}
+
+/** "9,4"; la nota máxima va sin decimales. */
+function formatearNota(nota: number): string {
+  return nota >= 10 ? '10' : nota.toFixed(1).replace('.', ',');
 }
 
 /** Renderiza la Carta MVP en PNG (1080×1350 px). */

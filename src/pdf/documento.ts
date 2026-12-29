@@ -28,7 +28,7 @@ export interface CifraPdf {
 }
 
 export interface PortadaPdf {
-  /** El chip lima: "SUB-11", "SUB-11 · LIGA DEL ATLÁNTICO". */
+  /** El chip dorado: "SUB-11", "SUB-11 · LIGA DEL ATLÁNTICO". */
   etiqueta?: string;
   /** El título gigante: "RENDIMIENTO", "JACOB". */
   titulo: string;
@@ -42,7 +42,7 @@ export interface PortadaPdf {
   dorsal?: string;
   /** Un partido: en vez del título va el marcador. */
   marcador?: MarcadorPdf;
-  /** La palabra junto a "YAKO" arriba de la portada; por defecto "ESTADÍSTICAS". */
+  /** La palabra junto al logo, arriba de la portada; por defecto "ESTADÍSTICAS". */
   marca?: string;
 }
 
@@ -61,7 +61,7 @@ export interface ColumnaPdf {
   alinear?: 'left' | 'center' | 'right';
   /** El valor numérico de la celda se dibuja como barra sobre este máximo. */
   barra?: number;
-  /** Un cambio ("+0.9", "−0.4"): lima si sube, amarillo si baja. */
+  /** Un cambio ("+0.9", "−0.4"): dorado si sube, amarillo si baja. */
   cambio?: boolean;
 }
 
@@ -140,9 +140,9 @@ export type BloquePdf =
    */
   | { tipo: 'pagina'; rotulo: string; etiqueta?: string; titulo: string; pieIa?: boolean }
   | { tipo: 'parrafo'; titulo?: string; texto: string }
-  /** Hasta tres tarjetas: la cifra grande en lima, qué es y por qué importa. */
+  /** Hasta tres tarjetas: la cifra grande en dorado, qué es y por qué importa. */
   | { tipo: 'fortalezas'; titulo?: string; items: FortalezaPdf[] }
-  /** Dos columnas: algo para seguir creciendo y la meta, en un recuadro lima. */
+  /** Dos columnas: algo para seguir creciendo y la meta, en un recuadro dorado. */
   | {
       tipo: 'crecer';
       mejorar: { titulo: string; texto: string };

@@ -448,7 +448,7 @@ describe('CargarFlujo — atajos rápidos y Carta MVP', () => {
 
     expect(cierre.tipo === 'finalizar' && cierre.respuesta?.adicionales).toEqual([
       { texto: '🏆 Resumen del partido' },
-      expect.objectContaining({ texto: expect.stringMatching(/^⭐ MVP/) as string }),
+      expect.objectContaining({ texto: expect.stringMatching(/^⭐ Figura del partido/) as string }),
       invitacion,
     ]);
   });

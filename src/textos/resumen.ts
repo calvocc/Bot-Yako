@@ -1,7 +1,7 @@
 /** Textos del resumen compartible del partido. */
 export const textos = {
   sinEventos: () => 'Sin eventos cargados.',
-  mvp: (descripcion: string) => `MVP del partido: ${descripcion}`,
+  mvp: (descripcion: string) => `Figura del partido: ${descripcion}`,
   notas: {
     encabezado: () => '📊 Notas:',
     /** "#10 Jacob: 7.5" -- mismo formato de nombre que `describirJugador`. */

@@ -314,7 +314,7 @@ export const motivoDenunciaFotoEnum = pgEnum('motivo_denuncia_foto', [
 ]);
 
 /** Avisos de Comunidad: el partido que terminó, y las fotos y reacciones del día. */
-export const tipoAvisoEnum = pgEnum('tipo_aviso', ['partido', 'fotos', 'reacciones']);
+export const tipoAvisoEnum = pgEnum('tipo_aviso', ['partido', 'fotos', 'reacciones', 'registrar']);
 
 /** Avisos del personal de una academia (campana del panel y Telegram). */
 export const tipoAvisoStaffEnum = pgEnum('tipo_aviso_staff', [
@@ -336,6 +336,7 @@ export const tipoAvisoStaffEnum = pgEnum('tipo_aviso_staff', [
   'pago',
   'whatsapp_mensajes',
   'anuncios_paquete',
+  'colaborador_no_puede',
 ]);
 
 /** Lo que Yako avisa por WhatsApp; cada uno tiene su plantilla. */

@@ -549,6 +549,11 @@ export class AvisosStaffService implements OnModuleDestroy {
         where i.canjeada_en > ${reciente} and per.academia_id is not null
           ${de(sql`per.academia_id`)}
         group by per.id, per.academia_id, ac.id, ac.usuario_id`,
+      sql`select 'colaborador_no_puede', e.academia_id, array[c.equipo_id],
+          c.id || ':' || extract(epoch from c.no_puede_en)::bigint, c.no_puede_en,
+          c.usuario_id, c.escogido_por, false, ${nada}
+        from partido_colaboradores c join equipos e on e.id = c.equipo_id
+        where c.no_puede_en > ${reciente} and c.retirado_en is null ${de(sql`e.academia_id`)}`,
       sql`select 'personal', ap.academia_id, null::uuid[], ap.id::text, max(i.canjeada_en),
           ap.usuario_id, ${nada}, false, ${nada}
         from academia_personal_invitaciones i join academia_personal ap on ap.id = i.personal_id
@@ -658,6 +663,44 @@ export class AvisosStaffService implements OnModuleDestroy {
     });
   }
 
+  /** Deja de salir si lo volvieron a escoger, lo quitaron o el partido ya se jugó. */
+  private async armarNoPuede(filas: readonly Fila[]): Promise<Armado[]> {
+    if (filas.length === 0) return [];
+    const ids = filas.map((f) => f.referencia.split(':')[0]);
+    const leidos = await this.db.db.execute<{
+      id: string;
+      quien: string;
+      equipo: string;
+      partido_id: string | null;
+      rival: string | null;
+      fecha: string | null;
+    }>(sql`
+      select c.id, e.nombre as equipo, p.id as partido_id, p.rival, p.fecha::text as fecha,
+        coalesce((select ac.nombre from acudientes_contacto ac
+            join jugadores j on j.persona_id = ac.persona_id and j.equipo_id = c.equipo_id
+            where ac.usuario_id = c.usuario_id order by ac.creado_en limit 1),
+          u.nombre, 'El acudiente') as quien
+      from partido_colaboradores c
+      join equipos e on e.id = c.equipo_id
+      join usuarios u on u.id = c.usuario_id
+      left join partidos p on p.id = c.partido_id
+      where c.id in ${ids} and c.no_puede_en is not null and c.retirado_en is null
+        and p.estado is distinct from 'cerrado'`);
+    const porId = new Map(leidos.map((l) => [l.id, l]));
+
+    return filas.flatMap((fila) => {
+      const c = porId.get(fila.referencia.split(':')[0]);
+      if (!c) return [];
+      const partido = c.rival && c.fecha ? { rival: c.rival, fecha: c.fecha } : null;
+
+      return [
+        armado(fila, textosStaff.noPuede(c.quien, c.equipo, partido), {
+          destino: { equipoId: fila.equipoId, partidoId: c.partido_id },
+        }),
+      ];
+    });
+  }
+
   /** Con el saldo de hoy; no están los del mes pasado ni el que ya no es cierto. */
   private async armarMensajes(academiaId: string, filas: readonly Fila[]): Promise<Armado[]> {
     if (filas.length === 0) return [];
@@ -723,17 +766,24 @@ export class AvisosStaffService implements OnModuleDestroy {
       };
     };
     const repartir = (lista: readonly Novedad[]) =>
-      lista.flatMap((n) =>
-        (personalDe.get(n.academiaId) ?? [])
+      lista.flatMap((n) => {
+        const alcanza = (personalDe.get(n.academiaId) ?? []).filter(({ acceso }) =>
+          leLlega(acceso, n.tipo, n.equipoIds),
+        );
+        // Quien lo escogió ya no lleva el equipo: lo sabe quien lo lleva ahora.
+        const sinDueno =
+          n.tipo === 'colaborador_no_puede' &&
+          !alcanza.some(({ usuarioId }) => usuarioId === n.soloPara);
+
+        return alcanza
           .filter(
-            ({ usuarioId, acceso }) =>
+            ({ usuarioId }) =>
               usuarioId !== n.actorId &&
               usuarioId !== n.menosPara &&
-              (n.soloPara === undefined || n.soloPara === usuarioId) &&
-              leLlega(acceso, n.tipo, n.equipoIds),
+              (n.soloPara === undefined || sinDueno || n.soloPara === usuarioId),
           )
-          .map((p) => filaDe(n, p)),
-      );
+          .map((p) => filaDe(n, p));
+      });
 
     let guardados = 0;
     for (const grupo of enGrupos(repartir(novedades.filter((n) => !n.renovar)), 500)) {
@@ -993,6 +1043,8 @@ export class AvisosStaffService implements OnModuleDestroy {
         return `${academia}/comunicados`;
       case 'dia':
         return `${academia}/avisos`;
+      case 'colaborador_no_puede':
+        return partidoId ? `${equipo}/partidos/${partidoId}/quien` : `${equipo}/partidos/quien`;
       default:
         if (!equipoId) return academia;
         return partidoId ? `${equipo}/partidos/${partidoId}` : `${equipo}?tab=partidos`;
@@ -1094,6 +1146,7 @@ export class AvisosStaffService implements OnModuleDestroy {
       this.armarPagos(usuarioId, de('pago')),
       this.armarMensajes(acceso.academiaId, de('whatsapp_mensajes')),
       this.armarPaquetes(de('anuncios_paquete')),
+      this.armarNoPuede(de('colaborador_no_puede')),
       Promise.resolve(
         de('cartera').flatMap((f) =>
           f.datos

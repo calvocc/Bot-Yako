@@ -248,7 +248,8 @@ describe('Facturación de Yako (e2e)', () => {
     // En solo lectura: crear no, consultar sí, y /facturacion siempre.
     adaptador.limpiar();
     await procesador.procesar(textoDePrueba('/nuevoequipo', admin));
-    expect(adaptador.ultimo.respuesta.texto).toBe(textos.bloqueado());
+    // El aviso al personal sale en segundo plano y puede llegar de último.
+    expect(adaptador.enviados.map((e) => e.respuesta.texto)).toContain(textos.bloqueado());
 
     await procesador.procesar(textoDePrueba('/equipos', admin));
     expect(adaptador.ultimo.respuesta.texto).toContain('Sub-11');

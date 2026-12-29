@@ -229,8 +229,17 @@ pnpm build && pnpm admin:pago <facturaId> <monto> <referencia>
 La referencia (número de comprobante) no se puede repetir. Al registrar el pago la cuenta sale de
 solo lectura en el acto y los admins reciben el aviso. Los valores de cobro (precio por niño, días
 de gracia, día de vencimiento y de solo lectura, instrucciones de pago) están en la tabla
-`parametros_facturacion` y se cambian sin desplegar. Las academias que existían al aplicar la
+`parametros_facturacion` y se cambian sin desplegar. `YAKO_PRECIO_POR_NINO` y `YAKO_DIAS_PRUEBA`, si
+están en el entorno, mandan sobre los de la tabla: con ellos se factura y son los que muestra la
+página de inicio. Una factura ya emitida no cambia. Las academias que existían al aplicar la
 migración 0026 quedaron `exentas`: nunca se facturan ni se bloquean.
+
+## Solicitudes de las páginas públicas
+
+Los formularios de `yako.futbol` y `yako.futbol/torneos` guardan cada solicitud en
+`solicitudes_sitio` y la mandan a `SOLICITUDES_CORREO` (por defecto `hola@yako.futbol`) con Resend.
+Para que salga el correo: verificar `yako.futbol` en Resend y poner `RESEND_API_KEY`. Mientras falte
+la clave no se pierde ninguna: quedan guardadas y salen en la primera vuelta de cada hora.
 
 ## WhatsApp (familias)
 

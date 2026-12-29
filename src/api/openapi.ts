@@ -8,7 +8,7 @@ import {
   MAX_TEXTO_IMAGEN,
   MAX_TITULO_ANUNCIO,
 } from '../channels/whatsapp/anuncio-plantilla';
-import { tipoComunicadoEnum } from '../db/schema';
+import { tipoComunicadoEnum, tipoEventoEnum } from '../db/schema';
 import { AJUSTES_STAFF } from '../comunidad/avisos-staff';
 import { TOPE_MAXIMO, VALORES_YAKO } from '../insignias/valores';
 import { SECCIONES_INVITADO } from './invitado-secciones';
@@ -84,6 +84,32 @@ const jsonBody = (schema: Record<string, unknown>) => ({
   required: true,
   content: { 'application/json': { schema } },
 });
+
+const idJson = { type: 'string', format: 'uuid' };
+const listaIds = { type: 'array', items: idJson };
+
+/** Una ruta de `/partidos/{partidoId}/vivo`: todas devuelven el partido como quedó. */
+const enVivo = (
+  summary: string,
+  { cuerpo, evento = false }: { cuerpo?: Record<string, unknown>; evento?: boolean } = {},
+) => ({
+  summary,
+  tags: ['Partidos en vivo'],
+  security: SEGURIDAD_SESION,
+  parameters: [paramUuid('partidoId'), ...(evento ? [paramUuid('eventoId')] : [])],
+  ...(cuerpo ? { requestBody: jsonBody(cuerpo) } : {}),
+  responses: {
+    '200': { description: 'El partido como quedó' },
+    '404': { description: 'No existe o no le toca registrarlo' },
+    '409': { description: 'Ya se cerró, o todavía no se puede' },
+  },
+});
+
+const CUERPO_TIEMPO = {
+  type: 'object',
+  required: ['numero'],
+  properties: { numero: { type: 'integer', minimum: 1, maximum: 6 } },
+};
 
 const ANTES_DE = {
   name: 'antesDe',
@@ -537,6 +563,188 @@ export function documentoOpenApi(): DocumentoOpenApi {
           ],
           responses: { '200': { description: 'Lista de partidos del equipo' } },
         },
+        post: {
+          summary: 'Crea un partido. Sin competencia es un amistoso',
+          tags: ['Partidos en vivo'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('equipoId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['rival', 'fecha', 'tiempos', 'minutos'],
+            properties: {
+              rival: { type: 'string', maxLength: 60 },
+              fecha: { type: 'string', format: 'date' },
+              competenciaId: idJson,
+              competenciaNueva: { type: 'string', maxLength: 60 },
+              tiempos: { type: 'integer', minimum: 1, maximum: 6 },
+              minutos: { type: 'integer', minimum: 1, maximum: 60 },
+            },
+          }),
+          responses: { '201': { description: 'El id del partido' } },
+        },
+      },
+      '/equipos/{equipoId}/nuevo-partido': {
+        get: {
+          summary: 'Formato habitual y competencias, para el formulario de crear partido',
+          tags: ['Partidos en vivo'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('equipoId')],
+          responses: { '200': { description: 'Lo que trae puesto el formulario' } },
+        },
+      },
+      '/equipos/{equipoId}/nuevo-partido/leer': {
+        post: {
+          summary: 'Lee una frase con IA y devuelve los datos del partido, sin guardar nada',
+          tags: ['Partidos en vivo'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('equipoId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['texto'],
+            properties: { texto: { type: 'string', maxLength: 300 } },
+          }),
+          responses: {
+            '200': { description: 'Lo que se entendió; lo demás viene en null' },
+            '409': { description: 'Ya se usaron las consultas de hoy' },
+          },
+        },
+      },
+      '/equipos/{equipoId}/colaboradores': {
+        get: {
+          summary: 'Quién registra: los acudientes del equipo que usan Yako y los ya escogidos',
+          tags: ['Partidos en vivo'],
+          security: SEGURIDAD_SESION,
+          parameters: [
+            paramUuid('equipoId'),
+            { name: 'partidoId', in: 'query', required: false, schema: idJson },
+          ],
+          responses: { '200': { description: 'Escogidos y candidatos' } },
+        },
+        post: {
+          summary: 'Escoge a un acudiente para un partido o, sin partidoId, para la temporada',
+          tags: ['Partidos en vivo'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('equipoId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['usuarioId'],
+            properties: { usuarioId: idJson, partidoId: idJson },
+          }),
+          responses: { '204': { description: 'Escogido y avisado' } },
+        },
+      },
+      '/equipos/{equipoId}/colaboradores/{colaboradorId}': {
+        delete: {
+          summary: 'Deja de poder registrar; lo que ya registró se queda',
+          tags: ['Partidos en vivo'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('equipoId'), paramUuid('colaboradorId')],
+          responses: { '204': { description: 'Quitado' } },
+        },
+      },
+      '/familia/registrar': {
+        get: {
+          summary: 'Los partidos que le encargaron registrar y los equipos de toda la temporada',
+          tags: ['Partidos en vivo'],
+          security: SEGURIDAD_SESION,
+          responses: { '200': { description: 'Partidos y temporadas' } },
+        },
+      },
+      '/familia/registrar/partidos/{partidoId}/no-puedo': {
+        post: {
+          summary: 'Avisa al entrenador que no puede registrar ese partido',
+          tags: ['Partidos en vivo'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('partidoId')],
+          responses: { '204': { description: 'Avisado' } },
+        },
+      },
+      '/familia/registrar/equipos/{equipoId}/no-puedo': {
+        post: {
+          summary: 'Avisa al entrenador que no puede registrar los de la temporada',
+          tags: ['Partidos en vivo'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('equipoId')],
+          responses: { '204': { description: 'Avisado' } },
+        },
+      },
+      '/partidos/{partidoId}/vivo': {
+        get: enVivo('El partido para registrarlo: el entrenador o el acudiente escogido'),
+      },
+      '/partidos/{partidoId}/vivo/titulares': {
+        put: enVivo('Los que empiezan', {
+          cuerpo: {
+            type: 'object',
+            required: ['jugadorIds'],
+            properties: { jugadorIds: listaIds },
+          },
+        }),
+      },
+      '/partidos/{partidoId}/vivo/iniciar': { post: enVivo('Empieza el primer tiempo') },
+      '/partidos/{partidoId}/vivo/despues': {
+        post: enVivo('Pasa a registrarse sin reloj, cuando ya se jugó'),
+      },
+      '/partidos/{partidoId}/vivo/tiempos': {
+        post: enVivo('Empieza ese tiempo', { cuerpo: CUERPO_TIEMPO }),
+      },
+      '/partidos/{partidoId}/vivo/tiempos/fin': {
+        post: enVivo('Termina ese tiempo', { cuerpo: CUERPO_TIEMPO }),
+      },
+      '/partidos/{partidoId}/vivo/participantes': {
+        patch: enVivo('Corrige quiénes jugaron', {
+          cuerpo: {
+            type: 'object',
+            required: ['agregar', 'quitar'],
+            properties: { agregar: listaIds, quitar: listaIds },
+          },
+        }),
+      },
+      '/partidos/{partidoId}/vivo/eventos': {
+        post: enVivo('Registra un evento, o pregunta si es el mismo que otro acaba de anotar', {
+          cuerpo: {
+            type: 'object',
+            required: ['id', 'tipo', 'equipoOrigen'],
+            properties: {
+              id: { ...idJson, description: 'Lo pone el celular: reenviarlo no lo repite' },
+              tipo: { type: 'string', enum: [...tipoEventoEnum.enumValues] },
+              equipoOrigen: { type: 'string', enum: ['propio', 'rival'] },
+              jugadorId: idJson,
+              jugadorEntraId: idJson,
+              haceSegundos: {
+                type: 'integer',
+                minimum: 0,
+                description: 'Hace cuánto se tocó, si el celular estaba sin señal',
+              },
+              forzar: { type: 'boolean', description: 'Ya dijo que es otro' },
+            },
+          },
+        }),
+      },
+      '/partidos/{partidoId}/vivo/eventos/{eventoId}': {
+        patch: enVivo('Cambia de quién fue', {
+          evento: true,
+          cuerpo: {
+            type: 'object',
+            required: ['jugadorId'],
+            properties: { jugadorId: idJson },
+          },
+        }),
+        delete: enVivo('Quita un evento (también «Deshacer»)', { evento: true }),
+      },
+      '/partidos/{partidoId}/vivo/cerrar': {
+        post: enVivo('Cierra con el marcador confirmado', {
+          cuerpo: {
+            type: 'object',
+            required: ['propio', 'rival'],
+            properties: {
+              propio: { type: 'integer', minimum: 0, maximum: 99 },
+              rival: { type: 'integer', minimum: 0, maximum: 99 },
+            },
+          },
+        }),
+      },
+      '/partidos/{partidoId}/vivo/reabrir': {
+        post: enVivo('Reabre para corregir: el entrenador si lo cerró un acudiente; si no, admin'),
       },
       '/equipos/{equipoId}/partidos/{partidoId}': {
         get: {
@@ -3324,6 +3532,37 @@ export function documentoOpenApi(): DocumentoOpenApi {
           responses: {
             '200': { description: 'Vista pública del torneo' },
             '404': { description: 'Torneo no encontrado o página pública apagada' },
+          },
+        },
+      },
+      '/sitio/plan': {
+        get: {
+          summary: 'Valores vigentes de Yako para sus páginas públicas (sin sesión)',
+          tags: ['Sitio'],
+          responses: {
+            '200': { description: 'Precio por niño, días de prueba y día de pago' },
+          },
+        },
+      },
+      '/sitio/solicitudes': {
+        post: {
+          summary: 'Solicitud desde las páginas públicas: probar Yako u organizar un torneo',
+          tags: ['Sitio'],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['tipo', 'organizacion', 'nombre', 'whatsapp'],
+            properties: {
+              tipo: { type: 'string', enum: ['academia', 'torneo'] },
+              organizacion: { type: 'string', minLength: 2, maxLength: 80 },
+              nombre: { type: 'string', minLength: 2, maxLength: 80 },
+              whatsapp: { type: 'string' },
+              cantidad: { type: 'integer', minimum: 1, maximum: 9999 },
+            },
+          }),
+          responses: {
+            '202': { description: 'Recibida' },
+            '400': { description: 'Falta un dato o el número no es válido' },
+            '429': { description: 'Demasiadas solicitudes en la última hora' },
           },
         },
       },
