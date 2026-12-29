@@ -52,6 +52,21 @@ export type ResultadoFinTiempo =
 /** Ningún tiempo dura tanto: si sigue corriendo, se les olvidó terminarlo. */
 const HORAS_OLVIDADO = 3;
 
+/** Lo que alguien tenía sin enviar todavía entra a un partido cerrado. */
+const DIAS_PARA_COMPLETAR = 2;
+
+/**
+ * Lo que llega de un celular dice a qué hora se tocó, y eso no se puede comprobar:
+ * pasados unos días del cierre, el resultado solo cambia reabriendo el partido.
+ */
+export function exigirCierreReciente(partido: Partido, ahora: Date = new Date()): void {
+  if (partido.estado !== 'cerrado') return;
+  const pasaron = ahora.getTime() - (partido.cerradoEn?.getTime() ?? 0);
+  if (pasaron > DIAS_PARA_COMPLETAR * 24 * 3600_000) {
+    throw new ConflictException('El partido se cerró hace más de dos días');
+  }
+}
+
 export const seOlvidoTerminar = (
   { tiempoEstado, tiempoIniciadoEn }: Pick<Partido, 'tiempoEstado' | 'tiempoIniciadoEn'>,
   ahora: Date = new Date(),
@@ -401,6 +416,7 @@ export class TiemposService {
         .where(eq(partidoTiempos.partidoId, partidoId))
         .orderBy(asc(partidoTiempos.numero));
       const cambio = await fn(tx, partido, tiempos);
+      if (cambio) exigirCierreReciente(partido);
 
       return { cambio, cambioCerrado: cambio && partido.estado === 'cerrado' };
     });

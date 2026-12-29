@@ -677,6 +677,7 @@ export class PartidoVivoService {
       eventoId,
       sesion.usuarioId,
       esElMismo,
+      sesion.cara === 'familia',
     );
     if (cambioCerrado) await this.partidos.recontarCerrado(partidoId);
     this.cola.limpiarRecientesDePartido(partidoId);

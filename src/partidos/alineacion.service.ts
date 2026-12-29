@@ -384,6 +384,7 @@ export class AlineacionService {
         entra: eventos.jugadorEntraId,
         minuto: eventos.minutoCalculado,
         creadoEn: eventos.creadoEn,
+        de: eventos.reportadoPor,
       })
       .from(eventos)
       .where(

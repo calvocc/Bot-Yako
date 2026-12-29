@@ -43,6 +43,8 @@ export interface CambioConHora {
   sale: string;
   entra: string;
   creadoEn: Date;
+  /** Quién lo anotó. */
+  de: string;
 }
 
 /** Dos celulares pueden anotar el mismo cambio con unos minutos de diferencia. */

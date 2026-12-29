@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { type INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { eq, inArray } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import request from 'supertest';
 import type { App } from 'supertest/types';
 import { AcademiasService } from '../src/academias/academias.service';
@@ -16,7 +16,9 @@ import {
   academias,
   acudientesContacto,
   avisos,
+  eventosRepetidos,
   jugadores,
+  partidos,
   partidoTiempos,
   usuarios,
   usuariosEquipos,
@@ -332,7 +334,12 @@ describe('Partido sin señal (e2e)', () => {
   it('el mismo cambio en dos celulares queda una sola vez', async () => {
     const id = await crear();
     const cambio = (m: number) => ev(m, { tipo: 'cambio', jugadorId: nico, jugadorEntraId: banca });
-    await mandar(profe, id, [...inicio(), cambio(15)]);
+    const { resultados: suyos } = await mandar(profe, id, [...inicio(), cambio(15), cambio(17)]);
+    // La misma persona desde dos celulares no se repite consigo misma.
+    expect(suyos.at(-1)).toMatchObject({
+      resultado: 'rechazado',
+      error: 'Ese cambio ya lo habías anotado',
+    });
     const { resultados, estado } = await mandar(diana, id, [cambio(18)]);
     expect(resultados[0].resultado).toBe('unido');
     expect(
@@ -345,6 +352,45 @@ describe('Partido sin señal (e2e)', () => {
     await pedir(diana, 'put', `/partidos/${id}/vivo/repetidos/${estado.unidos[0].id}`, {
       esElMismo: false,
     }).expect(409);
+  });
+
+  it('al borrar el que contaba se va también lo que se le había unido', async () => {
+    const id = await crear();
+    const gol = ev(10);
+    const repetido = ev(10.5);
+    await mandar(profe, id, [...inicio(), gol]);
+    expect((await mandar(diana, id, [repetido])).estado.unidos).toHaveLength(1);
+    const { estado } = await mandar(profe, id, [
+      { paso: 'borrar', haceMs: hace(13), eventoId: idDe(gol) },
+    ]);
+    expect(estado).toMatchObject({ eventos: [], unidos: [], marcador: { propio: 0, rival: 0 } });
+    const quedan = await db.db
+      .select()
+      .from(eventosRepetidos)
+      .where(eq(eventosRepetidos.eventoId, idDe(repetido)));
+    expect(quedan).toEqual([]);
+  });
+
+  it('días después del cierre, quien colabora ya no cambia el resultado', async () => {
+    const id = await crear();
+    await mandar(profe, id, [...inicio(), ev(12), ...segundo(), ...cierre(1, 0)]);
+    const duda = ev(14);
+    await mandar(diana, id, [duda]);
+    await db.db
+      .update(partidos)
+      .set({ cerradoEn: sql`now() - interval '49 hours'` })
+      .where(eq(partidos.id, id));
+    const viejo = (p: PasoVivo): PasoVivo => ({ ...p, haceMs: p.haceMs + 72 * 60 * MIN });
+    const { resultados, estado } = await mandar(diana, id, [
+      viejo(ev(50, { jugadorId: mateo })),
+      viejo(ev(51, { equipoOrigen: 'rival', jugadorId: undefined })),
+    ]);
+    expect(resultados.map((r) => r.resultado)).toEqual(['rechazado', 'rechazado']);
+    expect(estado.marcador).toEqual({ propio: 1, rival: 0 });
+    const ruta = `/partidos/${id}/vivo/repetidos/${idDe(duda)}`;
+    await pedir(diana, 'put', ruta, { esElMismo: false }).expect(409);
+    // El entrenador todavía puede responder la duda.
+    expect((await decidir(profe, id, idDe(duda), false)).marcador).toEqual({ propio: 2, rival: 0 });
   });
 
   it('quien registra ve los nombres completos desde que la academia acepta los términos', async () => {

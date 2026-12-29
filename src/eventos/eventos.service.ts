@@ -8,7 +8,7 @@ import { eventos, eventosRepetidos, jugadores, partidos, usuarios } from '../db/
 import type { Posicion } from '../jugadores/posicion';
 import { calcularMinuto, contextoEn, type TiempoJugado } from '../partidos/minuto';
 import { mapearPartido, type Partido } from '../partidos/partido.mapper';
-import { TiemposService } from '../partidos/tiempos.service';
+import { exigirCierreReciente, TiemposService } from '../partidos/tiempos.service';
 import { puedeSerDuplicado, VENTANA_DEDUP_MS, type EventoComparable } from './dedup';
 import { esGol, mueveElMarcador, type EquipoOrigen, type TipoEvento } from './evento.tipos';
 import { type Anotado, buscarRepetido, confirmadoTras } from './repetidos';
@@ -543,6 +543,7 @@ export class EventosService {
       ) {
         throw new ConflictException('El partido ya se cerró');
       }
+      exigirCierreReciente(partido);
       if (!partido.modoCarga) throw new ConflictException('El partido no ha empezado');
       const sinReloj = partido.modoCarga === 'post_partido';
       const tiempos = sinReloj ? [] : await this.tiempos.tiemposDe(partido.id, tx);
@@ -621,6 +622,8 @@ export class EventosService {
     eventoId: string,
     usuarioId: string,
     esElMismo: boolean,
+    /** Quien solo colabora no cambia un resultado de hace días. */
+    soloReciente: boolean,
   ): Promise<{ cambioCerrado: boolean }> {
     const resultado = await this.db.db.transaction(async (tx) => {
       const partido = await this.leerPartido(tx, partidoId);
@@ -634,6 +637,7 @@ export class EventosService {
         .innerJoin(eventos, eq(eventos.id, eventosRepetidos.eventoId))
         .where(and(eq(eventosRepetidos.eventoId, eventoId), eq(eventos.partidoId, partidoId)));
       if (!partido || !fila) throw new NotFoundException('Ese evento ya no está');
+      if (soloReciente) exigirCierreReciente(partido);
       // Separar un cambio dejaría a alguien entrando dos veces.
       if (fila.tipo === 'cambio') throw new ConflictException('Un cambio no se puede separar');
       const estado = esElMismo ? ('unido' as const) : ('distinto' as const);
@@ -707,8 +711,9 @@ export class EventosService {
   }
 
   /**
-   * Antes de borrar uno: deja de ser repetido de otro, y los que esperaban a
-   * saber si eran el mismo ya no tienen con qué confundirse y cuentan.
+   * Antes de borrar uno: deja de ser repetido de otro. Los que esperaban a saber
+   * si eran el mismo ya no tienen con qué confundirse y cuentan; los que ya se
+   * habían unido a este se van con él, porque decían lo mismo que se borró.
    */
   private async soltarRepetidos(
     tx: EjecutorDb,
@@ -721,10 +726,11 @@ export class EventosService {
       .where(and(eq(eventos.id, eventoId), eq(eventos.partidoId, partidoId)));
     if (!suyo) return;
     await tx.delete(eventosRepetidos).where(eq(eventosRepetidos.eventoId, eventoId));
-    const sueltos = await tx
+    const suyos = await tx
       .delete(eventosRepetidos)
-      .where(and(eq(eventosRepetidos.repetidoDe, eventoId), eq(eventosRepetidos.estado, 'duda')))
-      .returning({ id: eventosRepetidos.eventoId });
+      .where(eq(eventosRepetidos.repetidoDe, eventoId))
+      .returning({ id: eventosRepetidos.eventoId, estado: eventosRepetidos.estado });
+    const sueltos = suyos.filter((r) => r.estado === 'duda');
     if (sueltos.length === 0) return;
     await tx
       .update(eventos)
@@ -795,6 +801,15 @@ export class EventosService {
   async borrarEventosPostPartido(partidoId: string, usuarioId: string): Promise<number> {
     return this.db.db.transaction(async (tx) => {
       await this.leerPartido(tx, partidoId);
+      // Se empieza de cero: tampoco queda nada unido ni por resolver.
+      await tx
+        .delete(eventosRepetidos)
+        .where(
+          inArray(
+            eventosRepetidos.eventoId,
+            tx.select({ id: eventos.id }).from(eventos).where(eq(eventos.partidoId, partidoId)),
+          ),
+        );
 
       const borradas = await tx
         .update(eventos)

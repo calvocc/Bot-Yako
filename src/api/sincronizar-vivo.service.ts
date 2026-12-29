@@ -223,9 +223,18 @@ export class SincronizarVivoService {
     if (jugadorEntraId) {
       const { titulares, cambios } = await this.alineacion.conCambios(partido.id, tx);
       if (titulares.length === 0) return null;
-      const nuevo: CambioConHora = { id: '', sale: jugadorId, entra: jugadorEntraId, creadoEn: en };
+      const nuevo: CambioConHora = {
+        id: '',
+        sale: jugadorId,
+        entra: jugadorEntraId,
+        creadoEn: en,
+        de: usuarioId,
+      };
       const choque = chocaElCambio(titulares, cambios, nuevo);
       if (!choque) return null;
+      if (cambios.some((c) => c.id === choque.mismo && c.de === usuarioId)) {
+        throw new ConflictException('Ese cambio ya lo habías anotado');
+      }
       if (choque.mismo) return choque.mismo;
       throw new ConflictException('Ese cambio ya no se puede: revisa quién está en la cancha');
     }
