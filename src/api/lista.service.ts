@@ -14,11 +14,7 @@ import {
   jugadores,
   usuarios,
 } from '../db/schema';
-import {
-  EntrenamientosService,
-  primeraFecha,
-  reglaDe,
-} from '../entrenamientos/entrenamientos.service';
+import { EntrenamientosService, reglaDe } from '../entrenamientos/entrenamientos.service';
 import { JugadoresService } from '../jugadores/jugadores.service';
 import { hoyLocal, sumarDias } from '../partidos/fechas';
 import { AccesoService } from './acceso.service';
@@ -128,7 +124,6 @@ export class ListaService {
       throw new BadRequestException('Escoge una fecha de este último año o del próximo');
     }
 
-    let primera = datos.desde;
     if (datos.dias?.length) {
       if (datos.desde < hoy) throw new BadRequestException('Escoge desde hoy en adelante');
       const reglas = await this.entrenamientos.reglas(equipoId);
@@ -136,25 +131,16 @@ export class ListaService {
         (dia) => !reglas.some((r) => r.dia === dia && r.desde <= datos.desde),
       );
       if (nuevos.length === 0) throw new ConflictException('Ya entrenan esos días');
-      const { recurrenteId } = await this.entrenamientos.crearRecurrente(
+      // Los de cada semana se crean al pasar lista; el primero ya, si trae objetivo.
+      await this.entrenamientos.crearRecurrente(
         equipoId,
         nuevos,
         sesion.usuarioId,
         datos.desde,
+        objetivo,
       );
-      primera =
-        primeraFecha(
-          nuevos.map((dia) => ({ dia, desde: datos.desde, recurrenteId })),
-          datos.desde,
-        ) ?? datos.desde;
-    }
-
-    // Los de cada semana se crean al pasar lista; el primero ya, si trae objetivo.
-    if (!datos.dias?.length || objetivo) {
-      const { id } = await this.entrenamientos.crearPuntual(equipoId, primera, sesion.usuarioId);
-      if (objetivo) {
-        await this.db.db.update(entrenamientos).set({ objetivo }).where(eq(entrenamientos.id, id));
-      }
+    } else {
+      await this.entrenamientos.crearPuntual(equipoId, datos.desde, sesion.usuarioId, objetivo);
     }
 
     return this.estado(sesion.usuarioId, equipoId);

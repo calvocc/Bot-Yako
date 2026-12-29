@@ -305,6 +305,39 @@ describe('Pasar lista de entrenamiento (e2e)', () => {
     await pedir(profe, 'post', '/entrenamientos', { desde: hoy, dias: [7] }).expect(400);
   });
 
+  it('la primera de cada semana queda con su regla y su objetivo, sin pisar el que ya había', async () => {
+    const lunes = sumarDias(hoy, 3);
+    const martes = sumarDias(hoy, 4);
+    const agregar = (cuerpo: object) => pedir(profe, 'post', '/entrenamientos', cuerpo).expect(200);
+    await agregar({ desde: martes, objetivo: 'Pases' });
+    await agregar({ desde: hoy, dias: [diaSemanaDe(lunes)], objetivo: 'Remates' });
+    await agregar({ desde: martes, dias: [diaSemanaDe(martes)], objetivo: 'Centros' });
+    await agregar({ desde: martes, objetivo: 'Otro' });
+
+    const filas = await db.db
+      .select()
+      .from(entrenamientos)
+      .where(eq(entrenamientos.equipoId, equipoId))
+      .orderBy(entrenamientos.fecha);
+    expect(filas).toMatchObject([
+      { fecha: lunes, objetivo: 'Remates', recurrenteId: expect.any(String) as string },
+      { fecha: martes, objetivo: 'Pases', recurrenteId: null },
+    ]);
+  });
+
+  it('acepta equipos de más de 100 niños y avisa si el entrenamiento ya no existe', async () => {
+    await entrenos.crearPuntual(equipoId, hoy, profe.id);
+    const marcas = (cuantos: number) => [
+      { jugadorId: ninos[0], presente: true, haceSegundos: 1 },
+      ...Array.from({ length: cuantos - 1 }, () => ({ jugadorId: randomUUID(), presente: false })),
+    ];
+    await pedir(profe, 'put', `/lista/${hoy}`, { marcas: marcas(500) }).expect(200);
+    await pedir(profe, 'put', `/lista/${hoy}`, { marcas: marcas(501) }).expect(400);
+    await expect(entrenos.guardarPresentes(randomUUID(), profe.id, [])).rejects.toThrow(
+      'ya no existe',
+    );
+  });
+
   it('una lista de un día de la semana que nadie abrió se puede completar después', async () => {
     const ayer = sumarDias(hoy, -1);
     await entrenos.crearRecurrente(equipoId, [diaSemanaDe(ayer)], profe.id, sumarDias(hoy, -10));
@@ -357,5 +390,19 @@ describe('Pasar lista de entrenamiento (e2e)', () => {
       .where(inArray(entrenamientoMarcas.jugadorId, [ninos[0], ninos[1]]));
     expect(marcas.map((m) => m.jugadorId)).toEqual([ninos[0], ninos[0]]);
     expect(marcas.find((m) => m.entrenamientoId === id)?.presente).toBe(true);
+  });
+
+  it('al unir fichas queda la hora más nueva: una lista vieja que llega tarde no la cambia', async () => {
+    await entrenos.crearPuntual(equipoId, hoy, profe.id);
+    await pasar(profe, [
+      [0, false],
+      [1, true, 60],
+    ]);
+    const fichas = await db.db.select().from(jugadores).where(inArray(jugadores.id, ninos));
+    const persona = (i: number) => fichas.find((f) => f.id === ninos[i])!.personaId!;
+    await app.get(NinosService).fusionar(academiaId, persona(0), persona(1), profe.id);
+
+    expect(llegaron(await pasar(laura, [[0, false, 3600]]))).toEqual([0]);
+    expect(llegaron(await pasar(laura, [[0, false, 5]]))).toEqual([]);
   });
 });

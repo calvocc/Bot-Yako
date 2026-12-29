@@ -251,7 +251,7 @@ export class MarcaListaDto {
 export class GuardarListaDto {
   @IsArray()
   @ArrayNotEmpty()
-  @ArrayMaxSize(100)
+  @ArrayMaxSize(500)
   @ArrayUnique((m: MarcaListaDto) => m.jugadorId)
   @ValidateNested({ each: true })
   @Type(() => MarcaListaDto)

@@ -1,5 +1,5 @@
 import { condicionJugadorVisible } from '../jugadores/visibilidad';
-import { Injectable, Optional } from '@nestjs/common';
+import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { and, desc, eq, gte, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { EventosDominio } from '../core/eventos-dominio/eventos-dominio.service';
 import { DbService, type EjecutorDb } from '../db/db.service';
@@ -133,8 +133,15 @@ export class EntrenamientosService {
    * vez no deben terminar en un error de restricción única, sino compartir
    * la misma sesión -- mismo criterio que `resolverOCrear` en jugadores.
    */
-  async crearPuntual(equipoId: string, fecha: string, creadoPor: string): Promise<Entrenamiento> {
-    return this.materializar(equipoId, fecha, creadoPor, null);
+  async crearPuntual(
+    equipoId: string,
+    fecha: string,
+    creadoPor: string,
+    objetivo: string | null = null,
+  ): Promise<Entrenamiento> {
+    return this.db.db.transaction((tx) =>
+      this.materializar(equipoId, fecha, creadoPor, null, tx, objetivo),
+    );
   }
 
   /**
@@ -142,13 +149,15 @@ export class EntrenamientosService {
    * fecha ancla ya cae en uno de esos días, materializa de una vez esa
    * primera sesión -- para que `/asistencia` tenga algo que mostrar
    * inmediatamente después de crear la recurrencia, sin esperar a la semana
-   * que viene.
+   * que viene. Con `objetivo`, la primera sesión se crea ya aunque caiga
+   * después, para poder guardárselo.
    */
   async crearRecurrente(
     equipoId: string,
     diasSemana: readonly number[],
     creadoPor: string,
     fechaAncla: string = hoyLocal(),
+    objetivo: string | null = null,
   ): Promise<{ recurrenteId: string; entrenamiento: Entrenamiento | null }> {
     return this.db.db.transaction(async (tx) => {
       const [regla] = await tx
@@ -160,9 +169,14 @@ export class EntrenamientosService {
         .insert(entrenamientoRecurrenteDias)
         .values(diasSemana.map((diaSemana) => ({ recurrenteId: regla.id, diaSemana })));
 
-      const entrenamiento = diasSemana.includes(diaSemanaDe(fechaAncla))
-        ? await this.materializar(equipoId, fechaAncla, creadoPor, regla.id, tx)
-        : null;
+      const primera = primeraFecha(
+        diasSemana.map((dia) => ({ dia, desde: fechaAncla, recurrenteId: regla.id })),
+        fechaAncla,
+      );
+      const entrenamiento =
+        primera && (primera === fechaAncla || objetivo)
+          ? await this.materializar(equipoId, primera, creadoPor, regla.id, tx, objetivo)
+          : null;
 
       return { recurrenteId: regla.id, entrenamiento };
     });
@@ -280,12 +294,13 @@ export class EntrenamientosService {
     const marcadoEn = new Date();
 
     await this.db.db.transaction(async (tx) => {
-      const [{ equipoId }] = await tx
+      const [sesion] = await tx
         .select({ equipoId: entrenamientos.equipoId })
         .from(entrenamientos)
         .where(eq(entrenamientos.id, entrenamientoId))
         .for('update');
-      const plantilla = await this.jugadores.listar(equipoId, false, tx);
+      if (!sesion) throw new NotFoundException('Ese entrenamiento ya no existe');
+      const plantilla = await this.jugadores.listar(sesion.equipoId, false, tx);
       const presentes = new Set(jugadorIds);
       const todos = [...new Set([...plantilla.map((j) => j.id), ...jugadorIds])];
 
@@ -613,7 +628,8 @@ export class EntrenamientosService {
   /**
    * Inserta la sesión si no existía (`onConflictDoNothing` sobre
    * `entrenamientos_equipo_fecha_key`) y devuelve la fila resultante, sea la
-   * recién creada o la que ya hubiera para ese equipo y fecha.
+   * recién creada o la que ya hubiera para ese equipo y fecha. El `objetivo`
+   * no reemplaza al que ya tuviera.
    */
   private async materializar(
     equipoId: string,
@@ -621,13 +637,26 @@ export class EntrenamientosService {
     creadoPor: string,
     recurrenteId: string | null,
     tx?: EjecutorDb,
+    objetivo: string | null = null,
   ): Promise<Entrenamiento> {
     const ejecutor = tx ?? this.db.db;
 
     await ejecutor
       .insert(entrenamientos)
-      .values({ equipoId, fecha, recurrenteId, creadoPor })
+      .values({ equipoId, fecha, recurrenteId, creadoPor, objetivo })
       .onConflictDoNothing();
+    if (objetivo) {
+      await ejecutor
+        .update(entrenamientos)
+        .set({ objetivo })
+        .where(
+          and(
+            eq(entrenamientos.equipoId, equipoId),
+            eq(entrenamientos.fecha, fecha),
+            isNull(entrenamientos.objetivo),
+          ),
+        );
+    }
 
     const [fila] = await ejecutor
       .select()
