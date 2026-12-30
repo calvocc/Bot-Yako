@@ -27,9 +27,9 @@ Búsqueda del 30 de diciembre de 2026 en tiendas y sitios. No se instalaron las 
 
 ## Decisiones
 
-- **Estrategia Freemium ($0 siempre gratis) + primer partido completo abierto** para maximizar viralidad sin fricción. Planes pagos por defecto: **Jugador $9.900** y **Equipo $19.900** al mes; por año, $79.900 y $159.900.
+- **Estrategia Freemium ($0 siempre gratis) + primer partido completo abierto** para maximizar viralidad sin fricción. Planes pagos por defecto: **Jugador $79.900/año** ($9.900/mes) y **Equipo $159.900/año** ($19.900/mes). En todas las pantallas viene seleccionada por defecto la **Temporada completa (anual)**, con opción manual de cambiar a mensual.
 - Todos los precios y reglas de referidos **se cambian desde el `.env`**, como hoy los de las academias.
-- **Referidos:** **1 mes gratis por cada 5 familias invitadas que paguen.** En el perfil se ve cuántos se registraron y el avance hacia el próximo mes gratis, sin mostrar quién no compró.
+- **Referidos:** **+1 mes gratis por cada 5 familias invitadas que paguen.** Si ya tiene plan anual (o mensual) activo, ese mes **se acumula extendiendo automáticamente su próxima fecha de renovación** (y si está en Gratis, activa 1 mes de plan Jugador). En el perfil se ve cuántos se registraron y el avance hacia el próximo mes gratis, sin mostrar quién no compró.
 - **Cobro por etapas:** Fase 1 con **Nequi / transferencia + comprobante y aprobación en 1 clic desde `/admin/familias`** (cero comisión y arranque inmediato, empujando el plan anual); Fase 2 conecta **Wompi** sobre la misma tabla de suscripciones y pagos al escalar volumen.
 - **La racha es deportiva, no de uso de la app.** Descansar también cuenta, y se puede marcar toda la semana en un solo día.
 - **Cuando la academia se une, pagan los dos:** la academia por sus niños, y la familia sigue con su plan, con descuento, por las funciones premium.
@@ -106,9 +106,9 @@ Búsqueda del 30 de diciembre de 2026 en tiendas y sitios. No se instalaron las 
 
 - **Gratis para siempre ($0)** + **primer partido completo abierto**, sin tarjeta. Desde el segundo partido aplican los candados del plan Gratis.
 - Al vencer un plan pago, **vuelve a Gratis** y todo lo suyo se sigue viendo y descargando. Nunca se borra ni se esconde la historia del niño.
-- **Cobro Fase 1 (Nequi / transferencia):** la familia ve el valor exacto, transfiere por Nequi, sube el comprobante y Yako lo aprueba en 1 clic desde `/admin/familias` (recordatorio automático 3 días antes de vencer). Sin comisión de pasarela. En **Fase 2** se conecta **Wompi** sobre la misma tabla de suscripciones y pagos.
-- **Referidos:** **1 mes gratis por cada 5 familias invitadas que paguen** (valor configurable desde `.env`).
-- En el perfil: «8 se registraron · 3 de 5 familias pagando para tu próximo mes gratis», sin mostrar quién no compró.
+- **Cobro Fase 1 (Nequi / transferencia):** la pantalla muestra seleccionada por defecto la **Temporada completa (anual)** (con opción manual de pasar a mensual) para reducir la carga operativa de comprobantes. La familia ve el valor exacto, transfiere por Nequi, sube el comprobante y Yako lo aprueba en 1 clic desde `/admin/familias` (recordatorio automático 3 días antes de vencer). Sin comisión de pasarela. En **Fase 2** se conecta **Wompi** sobre la misma tabla de suscripciones y pagos.
+- **Referidos:** **+1 mes gratis por cada 5 familias invitadas que paguen** (configurable desde `.env`). En planes anuales, los meses ganados **se acumulan alargando la fecha de vencimiento de la temporada** (para el siguiente pago del próximo año), sin complicar el monto a transferir por Nequi. Si quien invitó está en Gratis, recibe 1 mes de plan Jugador.
+- En el perfil: «8 se registraron · 3 de 5 familias pagando para tu próximo mes gratis (+1 mes ya abonado a tu renovación)», sin mostrar quién no compró.
 
 **8. La academia se une: pagan los dos**
 
