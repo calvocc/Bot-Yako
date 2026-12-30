@@ -115,7 +115,10 @@ Búsqueda del 30 de diciembre de 2026 en tiendas y sitios. No se instalaron las 
 
 **7a. El muro y la figura del partido**
 
-- **El muro es parte del plan Jugador, no solo del plan Equipo.** Muestra todo lo del muro: marcadores, lo que hizo cada niño, niveles, insignias y reacciones, más el muro de su hijo.
+- **El muro del equipo es para todos, también en Gratis.** Con Gratis se ve completo y se puede reaccionar, pero no se suben fotos y no se abre el muro de su hijo.
+- **Ver y alimentar el muro de su hijo es de los planes pagos** (Jugador o Equipo).
+- Esto aplica solo en los equipos de familias: en una academia el muro sigue como hoy.
+- El muro del equipo muestra todo lo del muro: marcadores, lo que hizo cada niño, niveles, insignias y reacciones.
 - **Si solo anota una familia, el muro igual sirve:** ve cuánto quedó cada partido, los logros del equipo y el muro de su hijo.
 - El plan Equipo se diferencia en que **anota** todas las jugadas de todos y ve las cifras completas, la nota y el detalle de cada niño.
 - Siguen las reglas del muro (`docs/yako-comunidad.md`): solo lo ve el equipo, y un niño aparece con nombre y dorsal, sin foto, solo si su familia lo autorizó. Lo de los demás sale como «Gol del equipo».
@@ -141,8 +144,9 @@ La diferencia es quién lleva los datos: sin academia los anota la familia; con 
 | Anotar partidos                                | El primero completo; después, el registro básico | Completos, si el entrenador escoge a esa familia | Todo lo de su hijo, siempre            |
 | Juntar lo que anotan otras familias            | Ve cuántas jugadas hay, sin el detalle           | No aplica: el partido lo lleva la academia       | Todo lo de su hijo                     |
 | Asistencia, pagos, comunicados e IA            | No                                               | Sí, como hoy                                     | Solo si su academia usa Yako           |
-| Muro del equipo y muro de su hijo | Por definir | Sí, como hoy | Sí, el muro completo |
-| Figura del partido con su ficha | Por definir | Sí, como hoy | Sí |
+| Muro del equipo | Lo ve completo y reacciona; no sube fotos | Sí, como hoy | Sí, ve, reacciona y sube fotos |
+| Muro de su hijo | Con candado 🔒 | Sí, como hoy | Sí, lo ve y lo alimenta |
+| Figura del partido con su ficha | La ve en el muro del equipo | Sí, como hoy | Sí, con la ficha para compartir |
 | Nivel e insignias de partidos                  | Con candado 🔒                                    | Sí                                               | Sí                                     |
 | Reto de la semana                              | Sí                                               | Sí                                               | Sí                                     |
 | Racha                                          | Básica                                           | Básica                                           | Completa: comodines, pausa e insignias |
