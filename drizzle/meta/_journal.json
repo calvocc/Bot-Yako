@@ -554,6 +554,13 @@
       "when": 1798660596015,
       "tag": "0078_admin_parametros_planes",
       "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1798661591980,
+      "tag": "0079_familias_traspaso_academia",
+      "breakpoints": true
     }
   ]
 }
