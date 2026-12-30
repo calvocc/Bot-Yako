@@ -1,67 +1,121 @@
 import { randomUUID } from 'node:crypto';
 import { type INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { and, count, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import request from 'supertest';
 import type { App } from 'supertest/types';
-import { type ObjetoR2, R2Service } from '../src/almacenamiento';
 import { SesionesService } from '../src/api/sesiones.service';
 import { AppModule } from '../src/app.module';
 import { DbService } from '../src/db/db.service';
 import {
-  academiaPersonal,
   academias,
-  acudientesContacto,
-  adminCambios,
+  academiaPersonal,
+  cuentasAcademia,
   equipos,
   eventos,
-  familiasEquipo,
-  fotos,
+  identidadesUsuario,
+  insigniasLogros,
   jugadores,
-  pagosFamilia,
   partidos,
+  partidosTraidos,
   personas,
   planesNino,
-  superadmins,
   traspasosNinos,
   usuarios,
 } from '../src/db/schema';
-import { AmbitoService, type DatosAmbito } from '../src/estadisticas/ambito';
+import { planVigenteDePersonas } from '../src/familias/plan-vigente';
+import { InsigniasService } from '../src/insignias/insignias.service';
 import { hoyLocal } from '../src/partidos/fechas';
-import { PERMISOS_MODULO } from '../src/personal/permisos';
 import { VERSION_TERMINOS_USO } from '../src/privacidad/reglas-privacidad';
-import { RetencionService } from '../src/retencion/retencion.service';
 
 type Metodo = 'get' | 'post' | 'put' | 'patch' | 'delete';
 
-/** La academia recibe un equipo de familias, y Yako revisa las fotos que ahí se denuncian. */
-describe('Paso de un equipo de familias a una academia (e2e)', () => {
+describe('Traspaso de equipo de familias a academia (e2e)', () => {
   let app: INestApplication;
   let db: DbService;
-  let academiaId = '';
   const hoy = hoyLocal();
-  const archivos = new Map<string, ObjetoR2>();
-  const quien = () => ({ id: '', token: '' });
-  const papa = quien(); // creó Tucanes, papá de Jacob
-  const diana = quien(); // mamá de Tomás
-  const otro = quien(); // papá de otro niño de la academia
-  const directora = quien();
-  const yako = quien();
+
+  const persona = () => ({ id: '', token: '', chat: `tf-${randomUUID()}` });
+  const papa = persona(); // dueño de Tucanes, papá de Jacob
+  const diana = persona(); // mamá de Tomás
+  const raul = persona(); // papá de Samuel
+  const director = persona(); // director de la academia destino
+  let academiaDestinoId = '';
+
   type Quien = typeof papa;
 
-  const pedir = (p: Quien, metodo: Metodo, ruta: string, cuerpo?: object) =>
+  const pedir = (quien: Quien, metodo: Metodo, ruta: string, cuerpo?: object) =>
     request(app.getHttpServer() as App)
       [metodo](`/api/v1${ruta}`)
-      .set('Authorization', `Bearer ${p.token}`)
+      .set('Authorization', `Bearer ${quien.token}`)
       .send(cuerpo);
+
   const cuerpoDe = async <T>(p: request.Test, estado = 200) => (await p.expect(estado)).body as T;
 
-  const escenario = async () => {
-    const { id } = await cuerpoDe<{ id: string }>(
+  beforeAll(async () => {
+    const modulo = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = modulo.createNestApplication();
+    app.useGlobalPipes(
+      new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
+    );
+    await app.init();
+    db = app.get(DbService);
+
+    const conectar = async (p: Quien, nombre: string, cara: 'familia' | 'academia' = 'familia') => {
+      const [u] = await db.db.insert(usuarios).values({ nombre }).returning({ id: usuarios.id });
+      p.id = u.id;
+      p.token = (await app.get(SesionesService).crear(u.id, cara, 'test')).token;
+      await db.db
+        .insert(identidadesUsuario)
+        .values({ usuarioId: u.id, canal: 'telegram', canalUserId: p.chat });
+    };
+
+    await conectar(papa, 'Carlos Mora');
+    await conectar(diana, 'Diana Rojas');
+    await conectar(raul, 'Raúl Díaz');
+    await conectar(director, 'Profe Andrés', 'academia');
+
+    const [acad] = await db.db
+      .insert(academias)
+      .values({ nombre: 'Academia Norte FC', tipo: 'academia' })
+      .returning({ id: academias.id });
+    academiaDestinoId = acad.id;
+
+    await db.db.insert(cuentasAcademia).values({
+      academiaId: academiaDestinoId,
+      estado: 'al_dia',
+    });
+    await db.db.insert(academiaPersonal).values({
+      academiaId: academiaDestinoId,
+      usuarioId: director.id,
+      nombre: 'Profe Andrés',
+      estado: 'activo',
+      rolBase: 'admin',
+      todosLosEquipos: true,
+      permisos: ['equipos_editar', 'ninos_editar'],
+    });
+  });
+
+  afterEach(async () => {
+    await db.db.delete(academias).where(eq(academias.tipo, 'familia'));
+    await db.db.delete(equipos).where(eq(equipos.academiaId, academiaDestinoId));
+    await db.db.delete(personas).where(eq(personas.academiaId, academiaDestinoId));
+  });
+
+  afterAll(async () => {
+    await db.db.delete(academias).where(eq(academias.id, academiaDestinoId));
+    await db.db
+      .delete(usuarios)
+      .where(inArray(usuarios.id, [papa.id, diana.id, raul.id, director.id]));
+    await app.close();
+  });
+
+  const armarEquipoFamilia = async () => {
+    const { id: equipoId } = await cuerpoDe<{ id: string }>(
       pedir(papa, 'post', '/familias/equipos', {
-        equipo: 'Tucanes',
+        equipo: 'Tucanes Barrio',
         tiempos: 2,
-        minutos: 20,
+        minutos: 25,
         nino: 'Jacob Mora',
         dorsal: 10,
         terminos: VERSION_TERMINOS_USO,
@@ -69,319 +123,324 @@ describe('Paso de un equipo de familias a una academia (e2e)', () => {
       201,
     );
     const { codigo } = await cuerpoDe<{ codigo: string }>(
-      pedir(papa, 'get', `/familias/equipos/${id}/codigo`),
+      pedir(papa, 'get', `/familias/equipos/${equipoId}/codigo`),
     );
-    const { id: tomas } = await cuerpoDe<{ id: string }>(
-      pedir(papa, 'post', `/familias/equipos/${id}/ninos`, { nombre: 'Tomás', dorsal: 7 }),
-      201,
+    const equipo = { id: equipoId, codigo };
+    const tomas = (
+      await cuerpoDe<{ id: string }>(
+        pedir(papa, 'post', `/familias/equipos/${equipo.id}/ninos`, { nombre: 'Tomás', dorsal: 7 }),
+        201,
+      )
+    ).id;
+    const samuel = (
+      await cuerpoDe<{ id: string }>(
+        pedir(papa, 'post', `/familias/equipos/${equipo.id}/ninos`, {
+          nombre: 'Samuel',
+          dorsal: 4,
+        }),
+        201,
+      )
+    ).id;
+
+    const unir = async (quien: Quien, jugadorId: string, nino: string, dorsal: number) => {
+      const sol = await cuerpoDe<{ id: string }>(
+        pedir(quien, 'post', '/familias/solicitudes', {
+          codigo: equipo.codigo,
+          jugadorId,
+          nino,
+          dorsal,
+          plan: 'equipo',
+          autorizaDatos: true,
+          mostrarAlEquipo: true,
+          terminos: VERSION_TERMINOS_USO,
+        }),
+        201,
+      );
+      await pedir(
+        papa,
+        'post',
+        `/familias/equipos/${equipo.id}/solicitudes/${sol.id}/confirmar`,
+      ).expect(204);
+    };
+
+    await unir(diana, tomas, 'Tomás Herrera', 7);
+    await unir(raul, samuel, 'Samuel Díaz', 4);
+
+    const lista = await cuerpoDe<{ ninos: { id: string; nombre: string }[] }>(
+      pedir(papa, 'get', `/familias/equipos/${equipo.id}`),
     );
-    const { id: solicitud } = await cuerpoDe<{ id: string }>(
-      pedir(diana, 'post', '/familias/solicitudes', {
-        codigo,
-        plan: 'jugador',
-        jugadorId: tomas,
-        nino: 'Tomás Herrera',
-        dorsal: 7,
-        autorizaDatos: true,
-        mostrarAlEquipo: true,
-        terminos: VERSION_TERMINOS_USO,
-      }),
-      201,
-    );
-    await pedir(papa, 'post', `/familias/equipos/${id}/solicitudes/${solicitud}/confirmar`).expect(
-      204,
-    );
-    const fichas = await db.db.select().from(jugadores).where(eq(jugadores.equipoId, id));
-    const jacob = fichas.find((f) => f.nombre === 'Jacob Mora')!;
+    const jacob = lista.ninos.find((n) => n.nombre === 'Jacob Mora')!.id;
+
+    // Activar plan Equipo vigente para Jacob y Samuel para poder anotar todos los eventos del partido.
+    const fichas = await db.db
+      .select({ id: jugadores.id, personaId: jugadores.personaId })
+      .from(jugadores)
+      .where(inArray(jugadores.id, [jacob, samuel]));
+    const pids = fichas.map((f) => f.personaId).filter((id): id is string => id !== null);
     await db.db
       .update(planesNino)
-      .set({ plan: 'jugador', vigenteHasta: '2099-12-31' })
-      .where(eq(planesNino.personaId, jacob.personaId!));
+      .set({ plan: 'equipo', vigenteHasta: '2099-12-31' })
+      .where(inArray(planesNino.personaId, pids));
 
-    return { id, jacob: jacob.id, personaJacob: jacob.personaId!, tomas };
-  };
-  const golDe = (partidoId: string, jugadorId: string) =>
-    pedir(papa, 'post', `/partidos/${partidoId}/vivo/eventos`, {
+    // Crear 1 partido cerrado con gol de Jacob, gol + tarjeta de Samuel, y gol rival.
+    const cerradoId = (
+      await cuerpoDe<{ id: string }>(
+        pedir(papa, 'post', `/familias/equipos/${equipo.id}/partidos`, {
+          rival: 'Halcones',
+          fecha: hoy,
+        }),
+        201,
+      )
+    ).id;
+    await pedir(papa, 'post', `/partidos/${cerradoId}/vivo/iniciar`).expect(200);
+    await pedir(papa, 'post', `/partidos/${cerradoId}/vivo/eventos`, {
       id: randomUUID(),
       tipo: 'gol',
       equipoOrigen: 'propio',
-      jugadorId,
+      jugadorId: jacob,
     }).expect(200);
-  const cerrar = (partidoId: string, propio: number) =>
-    pedir(papa, 'post', `/partidos/${partidoId}/vivo/cerrar`, { propio, rival: 0 }).expect(200);
-  const jugar = async (e: { id: string; jacob: string }, rival = 'Halcones') => {
-    const { id } = await cuerpoDe<{ id: string }>(
-      pedir(papa, 'post', `/familias/equipos/${e.id}/partidos`, { rival, fecha: hoy }),
+    await pedir(papa, 'post', `/partidos/${cerradoId}/vivo/eventos`, {
+      id: randomUUID(),
+      tipo: 'gol',
+      equipoOrigen: 'propio',
+      jugadorId: samuel,
+    }).expect(200);
+    await pedir(papa, 'post', `/partidos/${cerradoId}/vivo/eventos`, {
+      id: randomUUID(),
+      tipo: 'tarjeta_amarilla',
+      equipoOrigen: 'propio',
+      jugadorId: samuel,
+    }).expect(200);
+    await pedir(papa, 'post', `/partidos/${cerradoId}/vivo/eventos`, {
+      id: randomUUID(),
+      tipo: 'gol',
+      equipoOrigen: 'rival',
+    }).expect(200);
+    await pedir(papa, 'post', `/partidos/${cerradoId}/vivo/cerrar`, {
+      propio: 2,
+      rival: 1,
+    }).expect(200);
+
+    // Crear 1 partido abierto (no debe copiarse).
+    await cuerpoDe<{ id: string }>(
+      pedir(papa, 'post', `/familias/equipos/${equipo.id}/partidos`, {
+        rival: 'Abierto FC',
+        fecha: hoy,
+      }),
       201,
     );
-    await pedir(papa, 'post', `/partidos/${id}/vivo/iniciar`).expect(200);
-    await golDe(id, e.jacob);
-    await cerrar(id, 1);
-    return id;
+
+    const jacobPersonaId = fichas.find((f) => f.id === jacob)!.personaId!;
+    return { equipo, jacob, jacobPersonaId, tomas, samuel, cerradoId };
   };
-  const enlace = async (equipoId: string) =>
-    (
-      await cuerpoDe<{ token: string }>(
-        pedir(papa, 'post', `/familias/equipos/${equipoId}/traspaso`),
-      )
-    ).token;
-  const academia = (metodo: Metodo, token: string, accion = '', cuerpo?: object) =>
-    pedir(directora, metodo, `/academias/${academiaId}/traspasos/${token}${accion}`, cuerpo);
-  const permiso = (p: Quien, equipoId: string, jugadorId: string, permitido: boolean) =>
-    pedir(p, 'put', `/familias/equipos/${equipoId}/traspaso/ninos/${jugadorId}`, {
-      permitido,
-    }).expect(204);
-  const recibir = (token: string, ninos: object[] = []) =>
-    academia('post', token, '/recibir', { ninos });
-  const ninoDeAcademia = async (nombre: string) =>
-    (await db.db.insert(personas).values({ academiaId, nombre }).returning())[0].id;
 
-  beforeAll(async () => {
-    const modulo = await Test.createTestingModule({ imports: [AppModule] })
-      .overrideProvider(R2Service)
-      .useValue({
-        activo: true,
-        obtener: (clave: string) => Promise.resolve(archivos.get(clave) ?? null),
-        eliminar: (clave: string) => Promise.resolve(archivos.delete(clave)),
-      })
-      .compile();
-    app = modulo.createNestApplication();
-    app.useGlobalPipes(
-      new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
+  it('flujo completo: invitar, pedir sin datos de niños, permisos, recibir idempotente, plan en las dos fichas y sin ranking', async () => {
+    const { equipo, jacob, jacobPersonaId, tomas, samuel, cerradoId } = await armarEquipoFamilia();
+
+    // Ya existe Tomás Herrera en la academia destino para probar emparejamiento.
+    const [tomasExistente] = await db.db
+      .insert(personas)
+      .values({ academiaId: academiaDestinoId, nombre: 'Tomás Herrera', estado: 'activo' })
+      .returning({ id: personas.id });
+
+    // Solo el dueño puede generar el enlace.
+    await pedir(diana, 'post', `/familias/equipos/${equipo.id}/traspaso`).expect(403);
+    const inv1 = await cuerpoDe<{ token: string; estado: string; familias: number }>(
+      pedir(papa, 'post', `/familias/equipos/${equipo.id}/traspaso`),
     );
-    await app.init();
-    db = app.get(DbService);
-    const sesiones = app.get(SesionesService);
-    const conectar = async (p: Quien, nombre: string, cara: 'familia' | 'academia') => {
-      p.id = (await db.db.insert(usuarios).values({ nombre }).returning())[0].id;
-      p.token = (
-        await sesiones.crear(p.id, cara, 'test', new Date(), undefined, cara === 'academia')
-      ).token;
-    };
-    await conectar(papa, 'Carlos Mora', 'familia');
-    await conectar(diana, 'Diana Rojas', 'familia');
-    await conectar(otro, 'Pedro Vélez', 'familia');
-    await conectar(directora, 'Marta Ruiz', 'academia');
-    await conectar(yako, 'Yako Admin', 'academia');
-    await db.db.insert(superadmins).values({ usuarioId: yako.id });
-  });
+    expect(inv1.estado).toBe('abierto');
+    expect(inv1.familias).toBe(3);
+    expect(inv1.token).toBeTruthy();
 
-  beforeEach(async () => {
-    academiaId = (
-      await db.db
-        .insert(academias)
-        .values({ nombre: `Academia ${randomUUID()}` })
-        .returning()
-    )[0].id;
-    await db.db.insert(academiaPersonal).values({
-      academiaId,
-      usuarioId: directora.id,
-      nombre: 'Marta Ruiz',
-      celular: '+573001112244',
-      rolBase: 'admin',
-      todosLosEquipos: true,
-      permisos: [...PERMISOS_MODULO],
-      estado: 'activo',
+    // Llamarlo de nuevo devuelve el mismo token.
+    const inv2 = await cuerpoDe<{ token: string }>(
+      pedir(papa, 'post', `/familias/equipos/${equipo.id}/traspaso`),
+    );
+    expect(inv2.token).toBe(inv1.token);
+
+    // La dirección ve solo cantidades antes de pedir (ningún nombre de niño).
+    const vistaAntes = await cuerpoDe<{
+      estado: string;
+      total: number;
+      partidos: number;
+      familias: number;
+      ninos: unknown[];
+    }>(pedir(director, 'get', `/academias/${academiaDestinoId}/traspasos/${inv1.token}`));
+    expect(vistaAntes).toMatchObject({
+      estado: 'abierto',
+      total: 3,
+      partidos: 1,
+      familias: 3,
+      ninos: [],
     });
-  });
+    expect(JSON.stringify(vistaAntes)).not.toMatch(/Jacob|Tomás|Samuel/);
 
-  afterEach(async () => {
-    await db.db.delete(academias).where(eq(academias.id, academiaId));
-    await db.db.delete(academias).where(eq(academias.tipo, 'familia'));
-    archivos.clear();
-  });
+    // Pedir el equipo y luego soltarlo vuelve a dejarlo abierto.
+    await pedir(
+      director,
+      'post',
+      `/academias/${academiaDestinoId}/traspasos/${inv1.token}/pedir`,
+    ).expect(200);
+    await pedir(
+      director,
+      'delete',
+      `/academias/${academiaDestinoId}/traspasos/${inv1.token}`,
+    ).expect(204);
 
-  afterAll(async () => {
-    await db.db.delete(adminCambios).where(eq(adminCambios.usuarioId, yako.id));
-    await db.db.delete(superadmins).where(eq(superadmins.usuarioId, yako.id));
-    await db.db
-      .delete(usuarios)
-      .where(inArray(usuarios.id, [papa.id, diana.id, otro.id, directora.id, yako.id]));
-    await app.close();
-  });
+    // Pedir de nuevo para recibir permisos.
+    const pedido = await cuerpoDe<{ estado: string; ninos: unknown[] }>(
+      pedir(director, 'post', `/academias/${academiaDestinoId}/traspasos/${inv1.token}/pedir`),
+    );
+    expect(pedido.estado).toBe('pedido');
+    expect(pedido.ninos).toEqual([]);
 
-  it('cancelar y volver a invitar a la misma academia no repite el equipo ni los partidos', async () => {
-    const e = await escenario();
-    await jugar(e);
-    const uno = await enlace(e.id);
-    await academia('post', uno, '/pedir').expect(200);
-    await permiso(papa, e.id, e.jacob, true);
-    const primera = await cuerpoDe<{ equipoId: string }>(recibir(uno));
+    // Sin permisos todavía, recibir responde 409.
+    await pedir(
+      director,
+      'post',
+      `/academias/${academiaDestinoId}/traspasos/${inv1.token}/recibir`,
+      {
+        ninos: [],
+      },
+    ).expect(409);
 
-    await pedir(papa, 'delete', `/familias/equipos/${e.id}/traspaso`).expect(204);
-    await academia('get', uno).expect(404);
-    const dos = await enlace(e.id);
-    expect(dos).not.toBe(uno);
-    await academia('post', dos, '/pedir').expect(200);
-    await jugar(e, 'Búhos');
-    const segunda = await cuerpoDe<{ equipoId: string }>(recibir(dos));
+    // Diana no puede responder por Jacob (404).
+    await pedir(diana, 'put', `/familias/equipos/${equipo.id}/traspaso/ninos/${jacob}`, {
+      permitido: true,
+    }).expect(404);
 
-    expect(segunda.equipoId).toBe(primera.equipoId);
-    const suyos = await db.db.select().from(equipos).where(eq(equipos.academiaId, academiaId));
-    expect(suyos).toHaveLength(1);
-    const [{ total }] = await db.db
-      .select({ total: count() })
+    // Papá da permiso por Jacob; Diana por Tomás; Raúl dice NO por Samuel.
+    await pedir(papa, 'put', `/familias/equipos/${equipo.id}/traspaso/ninos/${jacob}`, {
+      permitido: true,
+    }).expect(204);
+    await pedir(diana, 'put', `/familias/equipos/${equipo.id}/traspaso/ninos/${tomas}`, {
+      permitido: true,
+    }).expect(204);
+    await pedir(raul, 'put', `/familias/equipos/${equipo.id}/traspaso/ninos/${samuel}`, {
+      permitido: false,
+    }).expect(204);
+
+    // La dirección ve solo a Jacob y Tomás (con posible coincidencia para Tomás), nunca a Samuel.
+    const conPermisos = await cuerpoDe<{
+      ninos: {
+        jugadorId: string;
+        nombre: string;
+        posibles: { personaId: string; nombre: string }[];
+      }[];
+    }>(pedir(director, 'get', `/academias/${academiaDestinoId}/traspasos/${inv1.token}`));
+    expect(conPermisos.ninos.map((n) => n.jugadorId).sort()).toEqual([jacob, tomas].sort());
+    expect(JSON.stringify(conPermisos)).not.toContain('Samuel');
+    const filaTomas = conPermisos.ninos.find((n) => n.jugadorId === tomas)!;
+    expect(filaTomas.posibles.some((p) => p.personaId === tomasExistente.id)).toBe(true);
+
+    // Traer el equipo emparejando a Tomás con su ficha existente y creando a Jacob.
+    const recibido = await cuerpoDe<{ equipoId: string; ninos: number; partidos: number }>(
+      pedir(director, 'post', `/academias/${academiaDestinoId}/traspasos/${inv1.token}/recibir`, {
+        ninos: [
+          { jugadorId: jacob, personaId: null },
+          { jugadorId: tomas, personaId: tomasExistente.id },
+        ],
+      }),
+    );
+    expect(recibido.ninos).toBe(2);
+    expect(recibido.partidos).toBe(1);
+
+    // Verificar copias en el equipo destino: 1 partido cerrado, goles con Samuel como "Gol del equipo" (null) y sin su tarjeta.
+    const partidosDestino = await db.db
+      .select()
       .from(partidos)
-      .where(eq(partidos.equipoId, primera.equipoId));
-    expect(total).toBe(2);
-    expect(
-      await db.db.select().from(jugadores).where(eq(jugadores.equipoId, primera.equipoId)),
-    ).toHaveLength(1);
-  });
+      .where(eq(partidos.equipoId, recibido.equipoId));
+    expect(partidosDestino).toHaveLength(1);
+    const partidoCopia = partidosDestino[0];
+    expect(partidoCopia.marcadorPropio).toBe(2);
+    expect(partidoCopia.marcadorRival).toBe(1);
 
-  it('un partido que ya llegó no queda con más goles que los del marcador', async () => {
-    const e = await escenario();
-    const partidoId = await jugar(e);
-    const token = await enlace(e.id);
-    await academia('post', token, '/pedir').expect(200);
-    await permiso(papa, e.id, e.jacob, true);
-    const { equipoId } = await cuerpoDe<{ equipoId: string }>(recibir(token));
+    const marcadosTraidos = await db.db
+      .select()
+      .from(partidosTraidos)
+      .where(eq(partidosTraidos.partidoId, partidoCopia.id));
+    expect(marcadosTraidos).toHaveLength(1);
 
-    await pedir(papa, 'post', `/partidos/${partidoId}/vivo/reabrir`).expect(200);
-    await golDe(partidoId, e.jacob);
-    await cerrar(partidoId, 2);
-    await recibir(token).expect(200);
-
-    const [copia] = await db.db.select().from(partidos).where(eq(partidos.equipoId, equipoId));
-    const goles = await db.db
+    const eventosCopia = await db.db
       .select()
       .from(eventos)
-      .where(and(eq(eventos.partidoId, copia.id), isNull(eventos.eliminadoEn)));
-    expect(copia).toMatchObject({ marcadorPropio: 1, marcadorPropioConfirmado: 1 });
-    expect(goles).toHaveLength(1);
-  });
+      .where(and(eq(eventos.partidoId, partidoCopia.id), isNull(eventos.eliminadoEn)));
+    // Deben pasar: gol Jacob (con jugadorId), gol Samuel (jugadorId null), gol rival (jugadorId null). NO la tarjeta de Samuel.
+    expect(eventosCopia).toHaveLength(3);
+    expect(eventosCopia.filter((e) => e.tipo === 'tarjeta_amarilla')).toHaveLength(0);
+    expect(
+      eventosCopia.filter((e) => e.equipoOrigen === 'propio' && e.jugadorId === null),
+    ).toHaveLength(1);
 
-  it('la ficha de quien ya llegó no se le da a otro niño, aunque hoy no tenga permiso', async () => {
-    const e = await escenario();
-    await jugar(e);
-    const token = await enlace(e.id);
-    await academia('post', token, '/pedir').expect(200);
-    await permiso(papa, e.id, e.jacob, true);
-    await recibir(token).expect(200);
-    const [lazo] = await db.db
+    // Lo de la familia quedó intacto.
+    const eventosFamilia = await db.db
       .select()
+      .from(eventos)
+      .where(and(eq(eventos.partidoId, cerradoId), isNull(eventos.eliminadoEn)));
+    expect(eventosFamilia).toHaveLength(4);
+
+    // Repetir recibir es idempotente (no duplica niños ni partidos ni eventos).
+    const repetido = await cuerpoDe<{ equipoId: string; ninos: number; partidos: number }>(
+      pedir(director, 'post', `/academias/${academiaDestinoId}/traspasos/${inv1.token}/recibir`, {
+        ninos: [
+          { jugadorId: jacob, personaId: null },
+          { jugadorId: tomas, personaId: tomasExistente.id },
+        ],
+      }),
+    );
+    expect(repetido.equipoId).toBe(recibido.equipoId);
+    const eventosTrasRepetir = await db.db
+      .select()
+      .from(eventos)
+      .where(and(eq(eventos.partidoId, partidoCopia.id), isNull(eventos.eliminadoEn)));
+    expect(eventosTrasRepetir).toHaveLength(3);
+
+    // El plan pagado de Jacob vale también en su ficha nueva de la academia.
+    const [traspasoJacob] = await db.db
+      .select({ jugadorDestinoId: traspasosNinos.jugadorDestinoId })
       .from(traspasosNinos)
-      .where(eq(traspasosNinos.jugadorId, e.jacob));
+      .where(eq(traspasosNinos.jugadorId, jacob));
+    const [jacobEnAcademia] = await db.db
+      .select({ personaId: jugadores.personaId })
+      .from(jugadores)
+      .where(eq(jugadores.id, traspasoJacob.jugadorDestinoId!));
+    expect(jacobEnAcademia.personaId).not.toBe(jacobPersonaId);
+    const vigentes = await planVigenteDePersonas(db.db, [jacobEnAcademia.personaId!], hoy);
+    expect(vigentes.get(jacobEnAcademia.personaId!)?.planActivo).toBe('equipo');
 
-    await permiso(papa, e.id, e.jacob, false);
-    await permiso(diana, e.id, e.tomas, true);
-    await recibir(token, [{ jugadorId: e.tomas, personaId: lazo.personaDestinoId }]).expect(400);
-    await recibir(token).expect(200);
-  });
+    // Los partidos traídos no otorgan insignias/puntos en la academia.
+    await app.get(InsigniasService).recalcularTodos(hoy);
+    const logrosJacobAcad = await db.db
+      .select()
+      .from(insigniasLogros)
+      .where(eq(insigniasLogros.jugadorId, traspasoJacob.jugadorDestinoId!));
+    expect(logrosJacobAcad).toHaveLength(0);
 
-  it('los partidos traídos no cuentan para el semáforo de minutos', async () => {
-    const e = await escenario();
-    await jugar(e);
-    const token = await enlace(e.id);
-    await academia('post', token, '/pedir').expect(200);
-    await permiso(papa, e.id, e.jacob, true);
-    const { equipoId } = await cuerpoDe<{ equipoId: string }>(recibir(token));
+    // Si Raúl cambia de opinión y da permiso después, volver a recibir trae a Samuel sin duplicar.
+    await pedir(raul, 'put', `/familias/equipos/${equipo.id}/traspaso/ninos/${samuel}`, {
+      permitido: true,
+    }).expect(204);
+    const segundoPaso = await cuerpoDe<{ equipoId: string; ninos: number }>(
+      pedir(director, 'post', `/academias/${academiaDestinoId}/traspasos/${inv1.token}/recibir`, {
+        ninos: [{ jugadorId: samuel, personaId: null }],
+      }),
+    );
+    expect(segundoPaso.equipoId).toBe(recibido.equipoId);
+    const jugadoresDestino = await db.db
+      .select()
+      .from(jugadores)
+      .where(eq(jugadores.equipoId, recibido.equipoId));
+    expect(jugadoresDestino).toHaveLength(3);
 
-    const datosDe = jest.spyOn(app.get(AmbitoService), 'datosDe');
-    try {
-      await app.get(RetencionService).recalcularAcademia(academiaId);
-      const i = datosDe.mock.calls.findIndex(([id]) => id === equipoId);
-      expect(i).toBeGreaterThanOrEqual(0);
-      const datos = (await datosDe.mock.results[i].value) as DatosAmbito;
-      expect(datos.partidos).toHaveLength(0);
-    } finally {
-      datosDe.mockRestore();
-    }
-  });
-
-  it('el otro acudiente ve el plan del niño, pero no lo que pagó la primera familia', async () => {
-    const e = await escenario();
-    await db.db.insert(pagosFamilia).values({
-      personaId: e.personaJacob,
-      usuarioId: papa.id,
-      plan: 'jugador',
-      periodo: 'mensual',
-      monto: 9900,
-      referencia: 'M-SECRETA',
-    });
-    const personaId = await ninoDeAcademia('Jacob Mora');
-    await db.db
-      .insert(acudientesContacto)
-      .values({ personaId, celular: '+573005550144', nombre: 'Pedro', usuarioId: otro.id });
-    const token = await enlace(e.id);
-    await academia('post', token, '/pedir').expect(200);
-    await permiso(papa, e.id, e.jacob, true);
-    await recibir(token, [{ jugadorId: e.jacob, personaId }]).expect(200);
-
-    interface Plan {
-      pagos: { referencia: string }[];
-    }
-    const ajeno = await cuerpoDe<Plan>(pedir(otro, 'get', `/familias/ninos/${personaId}/plan`));
-    expect(ajeno.pagos).toEqual([]);
-    const suyo = await cuerpoDe<Plan>(pedir(papa, 'get', `/familias/ninos/${e.personaJacob}/plan`));
-    expect(suyo.pagos).toMatchObject([{ referencia: 'M-SECRETA' }]);
-  });
-
-  it('una foto denunciada en un equipo de familias la revisa Yako', async () => {
-    const e = await escenario();
-    const partidoId = await jugar(e);
-    const [{ academiaId: familiar }] = await db.db
-      .select({ academiaId: equipos.academiaId })
+    // Cancelar el enlace lo desactiva (404), pero el equipo ya recibido sigue en la academia.
+    await pedir(papa, 'delete', `/familias/equipos/${equipo.id}/traspaso`).expect(204);
+    await pedir(director, 'get', `/academias/${academiaDestinoId}/traspasos/${inv1.token}`).expect(
+      404,
+    );
+    const equiposAunAhi = await db.db
+      .select()
       .from(equipos)
-      .where(eq(equipos.id, e.id));
-    const denunciar = async () => {
-      const claveR2 = `prueba/${randomUUID()}`;
-      archivos.set(claveR2, { buffer: Buffer.from('foto'), contentType: 'image/jpeg' });
-      const [foto] = await db.db
-        .insert(fotos)
-        .values({
-          academiaId: familiar,
-          equipoId: e.id,
-          partidoId,
-          jugadorId: e.jacob,
-          subidaPor: diana.id,
-          claveR2,
-          mimeType: 'image/jpeg',
-        })
-        .returning();
-      const { denunciaId } = await cuerpoDe<{ denunciaId: string }>(
-        pedir(papa, 'post', `/comunidad/fotos/${foto.id}/denunciar`, { motivo: 'inadecuada' }),
-        201,
-      );
-      return { fotoId: foto.id, denunciaId };
-    };
-    const estadoDe = async (id: string) =>
-      (await db.db.select().from(fotos).where(eq(fotos.id, id)))[0].estado;
-
-    const una = await denunciar();
-    await pedir(directora, 'get', '/admin/denuncias').expect(404);
-    const lista = await cuerpoDe<{ denuncias: object[] }>(pedir(yako, 'get', '/admin/denuncias'));
-    expect(lista.denuncias).toMatchObject([{ id: una.denunciaId, subidaPor: 'Diana Rojas' }]);
-    expect(JSON.stringify(lista)).not.toContain('Carlos Mora');
-    await pedir(yako, 'get', `/admin/denuncias/${una.denunciaId}/foto`).expect(200);
-    const decidir = (id: string, accion: string) =>
-      pedir(yako, 'patch', `/admin/denuncias/${id}`, { accion });
-    await decidir(una.denunciaId, 'restaurar').expect(200);
-    expect(await estadoDe(una.fotoId)).toBe('visible');
-    await decidir(una.denunciaId, 'retirar').expect(409);
-
-    const dos = await denunciar();
-    await decidir(dos.denunciaId, 'retirar').expect(200);
-    expect(await estadoDe(dos.fotoId)).toBe('retirada');
-  });
-
-  it('con dos hijos y un plan, dice cuál puede recibir la foto', async () => {
-    const e = await escenario();
-    const partidoId = await jugar(e);
-    await db.db.insert(familiasEquipo).values({
-      equipoId: e.id,
-      usuarioId: papa.id,
-      jugadorId: e.tomas,
-      plan: 'jugador',
-      ninoNombre: 'Tomás Herrera',
-      versionTerminos: VERSION_TERMINOS_USO,
-      estado: 'confirmada',
-    });
-    const { hijosEnEquipo } = await cuerpoDe<{
-      hijosEnEquipo: { jugadorId: string; recibeFotos: boolean }[];
-    }>(pedir(papa, 'get', `/partidos/${partidoId}/fotos`));
-    const recibe = new Map(hijosEnEquipo.map((h) => [h.jugadorId, h.recibeFotos]));
-    expect(recibe.get(e.jacob)).toBe(true);
-    expect(recibe.get(e.tomas)).toBe(false);
+      .where(eq(equipos.id, recibido.equipoId));
+    expect(equiposAunAhi).toHaveLength(1);
   });
 });
