@@ -547,6 +547,13 @@
       "when": 1798658065439,
       "tag": "0077_familias_planes_nequi",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1798660694015,
+      "tag": "0078_familias_traspaso_academia",
+      "breakpoints": true
     }
   ]
 }
