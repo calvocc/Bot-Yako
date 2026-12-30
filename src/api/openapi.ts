@@ -6109,6 +6109,63 @@ export function documentoOpenApi(): DocumentoOpenApi {
           responses: { '201': { description: 'Plan pasado a Gratis' } },
         },
       },
+      '/admin/planes': {
+        get: {
+          summary: 'Lee la configuración editable de planes de familias y academias',
+          tags: ['Admin'],
+          security: SEGURIDAD_SESION,
+          responses: { '200': { description: 'Parámetros vigentes de planes' } },
+        },
+      },
+      '/admin/planes/familias': {
+        put: {
+          summary: 'Actualiza precios, reglas y Nequi de los planes de familias',
+          tags: ['Admin'],
+          security: SEGURIDAD_SESION,
+          requestBody: jsonBody({
+            type: 'object',
+            required: [
+              'partidosCompletosGratis',
+              'jugadorMes',
+              'jugadorAnio',
+              'equipoMes',
+              'equipoAnio',
+              'referidosParaMesGratis',
+              'nequiTitular',
+            ],
+            properties: {
+              partidosCompletosGratis: { type: 'integer', minimum: 0, maximum: 1 },
+              jugadorMes: { type: 'integer', minimum: 0 },
+              jugadorAnio: { type: 'integer', minimum: 0 },
+              equipoMes: { type: 'integer', minimum: 0 },
+              equipoAnio: { type: 'integer', minimum: 0 },
+              referidosParaMesGratis: { type: 'integer', minimum: 1, maximum: 50 },
+              nequiNumero: { type: 'string', nullable: true },
+              nequiTitular: { type: 'string', minLength: 1 },
+            },
+          }),
+          responses: { '200': { description: 'Parámetros actualizados' } },
+        },
+      },
+      '/admin/planes/academias': {
+        put: {
+          summary: 'Actualiza la tarifa base, días de prueba e instrucciones de pago de academias',
+          tags: ['Admin'],
+          security: SEGURIDAD_SESION,
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['precioPorNino', 'diasGracia', 'diaVencimiento', 'diaSoloLectura'],
+            properties: {
+              precioPorNino: { type: 'integer', minimum: 0 },
+              diasGracia: { type: 'integer', minimum: 1, maximum: 365 },
+              diaVencimiento: { type: 'integer', minimum: 1, maximum: 28 },
+              diaSoloLectura: { type: 'integer', minimum: 1, maximum: 28 },
+              instruccionesPago: { type: 'string', nullable: true },
+            },
+          }),
+          responses: { '200': { description: 'Parámetros actualizados' } },
+        },
+      },
       '/openapi.json': {
         get: {
           summary: 'Documento OpenAPI 3.1 de la API del panel',

@@ -13,6 +13,7 @@ import { altasFamilia, intentosIngreso } from '../db/schema';
 import { IdentidadService } from '../identidad/identidad.service';
 import { exigirTerminosVigentes, FamiliasService } from './familias.service';
 import type { AltaConCodigoDto, AltaEquipoFamiliaDto, QuienPide } from './familias.dto';
+import { leerParametrosPlanesFamilia } from './parametros-planes';
 
 const HORA = 3_600_000;
 export const MAXIMO_ALTAS_POR_CELULAR = 5;
@@ -25,7 +26,7 @@ export type PreguntaFamilia =
       tipo: 'equipo' | 'codigo';
       nombre: string;
       equipo: string;
-      diasGratis: number;
+      partidosCompletosGratis: number;
       dispositivo: string | null;
       esNuevo: boolean;
     }
@@ -157,13 +158,14 @@ export class AltaFamiliaService {
     if (cuenta === 'usa_telegram') return this.cerrarSinCrear(intento.id, chat);
     if (cuenta === 'falta_celular') return { estado: cuenta };
 
+    const params = await leerParametrosPlanesFamilia(this.db.db, this.config);
     return {
       estado: 'pregunta',
       intentoId: intento.id,
       tipo: alta.tipo,
       nombre: alta.nombre ?? '',
       equipo: alta.equipo ?? '',
-      diasGratis: this.config.get('YAKO_FAMILIA_DIAS_GRATIS'),
+      partidosCompletosGratis: params.partidosCompletosGratis,
       dispositivo: intento.dispositivo,
       esNuevo: !cuenta.usuarioId,
     };
