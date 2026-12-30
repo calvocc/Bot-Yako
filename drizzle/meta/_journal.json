@@ -519,6 +519,13 @@
       "when": 1798642496381,
       "tag": "0073_superadmin_acceso",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1798645375789,
+      "tag": "0074_admin_retos_insignias",
+      "breakpoints": true
     }
   ]
 }
