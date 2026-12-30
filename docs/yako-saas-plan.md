@@ -12,7 +12,7 @@ Decisiones que siguen vigentes:
 - Panel en Next.js que consume la API de Yako (NestJS), nunca Supabase directo. Vive en su propio repositorio: calvocc/yako-panel (sección 3g).
 - Postgres portable: nada de Supabase Auth, Storage ni PostgREST en código nuevo. Hoy el código no usa nada de Supabase.
 
-## Estado al 29 de diciembre de 2026: qué está listo y qué falta
+## Estado al 30 de diciembre de 2026: qué está listo y qué falta
 
 ### Listo (fusionado en `main`)
 
@@ -76,8 +76,10 @@ Decisiones que siguen vigentes:
 | Precios por tramos y reparto con las familias                       | calvocc/Bot-Yako#157; calvocc/yako-panel#61                                          | Precio por niño que baja por tramos, o cobro a las familias repartido entre Yako y la academia (sección 4)                                                                                                                                                                                                                                                                                                                                                                                              | 0067             |
 | La app de Yako: instalar, avisos y uso sin señal                    | calvocc/Bot-Yako#158, #159, #160; calvocc/yako-panel#62, #63, #64, #65               | Yako se instala en el celular, avisa al momento, y permite pasar lista y registrar un partido completo sin internet (sección 3p)                                                                                                                                                                                                                                                                                                                                                                        | 0068, 0069, 0070 |
 | Crear la academia, sus equipos, jugadores y acudientes desde la app | calvocc/Bot-Yako#162, #163, #164; calvocc/yako-panel#66                              | Una academia nace desde la página principal o el perfil y arma su plantilla sin usar Telegram (sección 3q)                                                                                                                                                                                                                                                                                                                                                                                              | 0071, 0072       |
+| Administración de Yako, entregas A y B                              | calvocc/Bot-Yako#167, #169; calvocc/yako-panel#67, #69                               | Área solo para quien maneja Yako: entrada con huella, registro de cambios, academias, y el catálogo de retos e insignias (sección 3s)                                                                                                                                                                                                                                                                                                                                                                   | `0073`, `0074`   |
+| Yako para familias, entrega 1: equipo de familias                   | calvocc/Bot-Yako#168; calvocc/yako-panel#68                                          | Una familia crea su equipo sin academia, invita con un código, confirma a cada familia y juntan lo que anotó cada una (sección 3r)                                                                                                                                                                                                                                                                                                                                                                      | `0075`           |
 
-Detallado por entrega en las secciones 3, 3b, 3c, 3d, 3e, 3f, 3g, 3h, 3i, 3j, 3k, 3l, 3m, 3n, 3o, 3p, 3q y 3r (y en `docs/plan-torneos-saas.md` para Fase 4 y `docs/yako-comunidad.md` para Comunidad); para #75, #76, #77, #79, #80 y #81, en la descripción de cada PR.
+Detallado por entrega en las secciones 3, 3b, 3c, 3d, 3e, 3f, 3g, 3h, 3i, 3j, 3k, 3l, 3m, 3n, 3o, 3p, 3q, 3r y 3s (y en `docs/plan-torneos-saas.md` para Fase 4 y `docs/yako-comunidad.md` para Comunidad); para #75, #76, #77, #79, #80 y #81, en la descripción de cada PR.
 
 ### Diseño del panel (aprobado)
 
@@ -97,16 +99,17 @@ El diseño está publicado en un artifact (lienzo de diseño): https://claude.ai
 
 ### Falta (por prioridad)
 
-1. **Probar lo nuevo en celulares reales:** instalar, los avisos y el uso sin señal en iPhone; pasar lista y un partido completo sin señal; un partido real con un acudiente escogido; y crear una academia con WhatsApp y otra con Telegram (secciones 3o, 3p y 3q).
+1. **Probar lo nuevo en celulares reales:** instalar, los avisos y el uso sin señal en iPhone; pasar lista y un partido completo sin señal; un partido real con un acudiente escogido; crear una academia con WhatsApp y otra con Telegram; y crear un equipo de familias y entrar con el código desde otro celular (secciones 3o, 3p, 3q y 3r).
 2. **Encender los avisos y los anuncios por WhatsApp:** el número está conectado y las consultas funcionan. Siguen apagados hasta que un abogado revise la política de privacidad.
 3. **Wompi (pagos en línea):** pago en línea de la factura de Yako (cuenta de Yako), mensualidades de familias (cuenta de cada academia) e inscripciones de torneos. Se activa cuando haya cuenta verificada.
 4. **Correo transaccional:** la subida directa de fotos de menores a Cloudflare R2 privado ya está (`Bot-Yako#115`, `yako-panel#33`).
    - **Correo (ej. Resend):** envío automático de invitaciones a torneos y personal por email (hoy se comparten por enlace / WhatsApp). Las solicitudes de la página pública ya llegan por correo con Resend.
-5. **Producción y la regla de la sección 0:** sacar un `pg_dump` completo (guardado fuera de Dokploy y Supabase, con prueba de restauración y verificación de huella) antes de aplicar las migraciones nuevas en producción (la última es `0072`, ya aplicada).
+5. **Producción y la regla de la sección 0:** sacar un `pg_dump` completo (guardado fuera de Dokploy y Supabase, con prueba de restauración y verificación de huella) antes de aplicar las migraciones nuevas en producción (la última es `0075`).
 6. **Mejoras de IA en entrenamientos (sin dependencias externas):** la creación de partidos escribiéndolos en el bot ya está (`docs/yako-flujo-conversacion.md`, sección 3).
    - **Sugerencia de ejercicios con IA** para sesiones de entrenamiento.
 7. **Revisión legal final y valores definitivos de negocio:** todo el producto Ley 1581 ya quedó implementado (`Bot-Yako#109` y `yako-panel#27`); solo falta la validación formal con abogado de los textos de `/privacidad` (`v1`) y `/terminos` (`v2`, con la cláusula «Nombres de los jugadores»), y fijar los valores definitivos de la sección 4 (`parametros_facturacion` y `.env` de organizadores aliados).
 8. **Comunidad, entrega 5: el perfil viaja con el niño.** Las entregas 1 a 4 están en producción (sección 3n). Antes del piloto faltan los puntos del final de esa sección.
+9. **Yako para familias, entrega 2: racha y retos.** Los retos ya se crean en la administración; falta que los niños los vean y los marquen (sección 3r).
 
 ## 0. Regla obligatoria: los datos existentes no se pierden ni se modifican
 
@@ -986,7 +989,7 @@ Las familias preguntan por su hijo en Telegram y WhatsApp, y el personal por un 
 - Los avisos por WhatsApp están construidos y apagados. Se encienden cuando un abogado revise la política.
 - Pagar en línea (Wompi) no existe todavía. Hoy la academia registra cada pago.
 
-## 3r. Yako para familias (diseño aprobado, sin construir)
+## 3r. Yako para familias (entrega 1 construida, en piloto cerrado)
 
 Vender también al padre que quiere llevar el avance de su hijo, sin que su academia use Yako. El detalle está en [`yako-familias.md`](yako-familias.md).
 
@@ -996,13 +999,22 @@ Vender también al padre que quiere llevar el avance de su hijo, sin que su acad
 - **Precios y días gratis en el `.env`,** aparte de los de academias.
 - **Antes de abrirlo al público:** revisión legal de los datos de niños de otras familias, y Wompi.
 
-Entregas: 0 diseño, 1 equipo de familias y match, 2 racha y retos, 3 planes y cobro, 4 paso a la academia. Entre la 2 y la 3 hay un piloto con unas 25 familias.
+**Construido en la entrega 1:**
 
-## 3s. Administración de Yako (diseño aprobado, sin construir)
+- Crear el equipo en `yako.futbol/crear-equipo`, confirmando por WhatsApp o Telegram. Ninguna página pública lleva todavía allá.
+- Código para invitar, que se cambia o se apaga, con límite de intentos. El dueño confirma a cada familia y ve si su celular está comprobado.
+- Partidos en vivo o después de jugados. Cada familia anota según su plan, y la pantalla de match suma lo que falte.
+- Juntar dos equipos creados por separado, sin borrar nada.
+- Los 30 días gratis se cuentan, pero todavía no bloquean nada: no hay cobro.
+- Estos equipos no entran en facturación, cobros, torneos, tareas diarias de academias ni en la administración.
+
+Entregas: 0 diseño (lista), 1 equipo de familias y match (lista), 2 racha y retos, 3 planes y cobro, 4 paso a la academia. Entre la 2 y la 3 hay un piloto con unas 25 familias.
+
+## 3s. Administración de Yako (entregas A y B construidas)
 
 Área del panel solo para quien maneja Yako: retos por semana y posición, insignias (también sorpresa), academias registradas y familias que pagan. Sin nombres ni cifras de niños. El detalle está en [`yako-administracion.md`](yako-administracion.md).
 
-Entregas: A acceso y academias, B retos e insignias, C familias que pagan. B va antes de la entrega 2 de familias, y C después de la 3.
+Entregas: A acceso y academias (lista), B retos e insignias (lista), C familias que pagan. C va después de la entrega 3 de familias.
 
 ## 4. Valores por definir (van en `parametros_facturacion`, no en el código)
 

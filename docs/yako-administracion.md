@@ -2,7 +2,7 @@
 
 Un área del panel solo para quien maneja Yako, con cinco secciones: Inicio, Retos, Insignias, Academias y Familias. No es parte del producto que usan las academias ni las familias.
 
-Es un plan aparte de [`yako-familias.md`](yako-familias.md). Se relacionan en dos puntos: los retos que se crean aquí los juegan los niños allá, y aquí se ven las familias que pagan. Diseño aprobado el 30 de diciembre de 2026. Sin código.
+Es un plan aparte de [`yako-familias.md`](yako-familias.md). Se relacionan en dos puntos: los retos que se crean aquí los juegan los niños allá, y aquí se ven las familias que pagan. Diseño aprobado el 30 de diciembre de 2026. Las entregas A y B están construidas; falta la C.
 
 ## Retos
 

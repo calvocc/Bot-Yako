@@ -1,6 +1,6 @@
 # Yako para familias: venta directa a padres y jugadores
 
-> Aprobado el 30 de diciembre de 2026. Diseño aprobado el mismo día. La API de la entrega 1 está construida (migración `0075`); sigue su panel.
+> Aprobado el 30 de diciembre de 2026. Diseño aprobado el mismo día. La entrega 1 está construida, API y panel (migración `0075`), en piloto cerrado. Sigue la entrega 2: racha y retos.
 > Relacionado con: [`yako-saas-producto.md`](yako-saas-producto.md), [`yako-saas-plan.md`](yako-saas-plan.md) (sección 3r) y [`yako-comunidad.md`](yako-comunidad.md).
 
 ## Contexto
