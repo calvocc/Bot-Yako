@@ -986,19 +986,19 @@ Las familias preguntan por su hijo en Telegram y WhatsApp, y el personal por un 
 - Los avisos por WhatsApp están construidos y apagados. Se encienden cuando un abogado revise la política.
 - Pagar en línea (Wompi) no existe todavía. Hoy la academia registra cada pago.
 
-## 3r. Yako para familias (aprobado, en diseño)
+## 3r. Yako para familias (diseño aprobado, sin construir)
 
 Vender también al padre que quiere llevar el avance de su hijo, sin que su academia use Yako. El detalle está en [`yako-familias.md`](yako-familias.md).
 
 - **Dos planes:** Jugador y Equipo, con 30 días gratis. Un código compartido por WhatsApp junta lo que anotan varias familias en el mismo partido.
 - **Racha deportiva,** en la que descansar también cuenta, con retos e insignias.
-- **Si la academia se une, pagan los dos:** la academia por sus niños y la familia un Yako Plus opcional con lo de por fuera. Las familias de una academia conservan gratis todo lo que ven hoy.
+- **Si la academia se une, pagan los dos:** la academia por sus niños y la familia un Yako Plus opcional con lo de por fuera. Las familias de una academia conservan gratis todo lo que ven hoy. Plus sube de nivel más rápido, pero no da ventaja en el ranking.
 - **Precios y días gratis en el `.env`,** aparte de los de academias.
 - **Antes de abrirlo al público:** revisión legal de los datos de niños de otras familias, y Wompi.
 
 Entregas: 0 diseño, 1 equipo de familias y match, 2 racha y retos, 3 planes y cobro, 4 paso a la academia. Entre la 2 y la 3 hay un piloto con unas 25 familias.
 
-## 3s. Administración de Yako (en diseño)
+## 3s. Administración de Yako (diseño aprobado, sin construir)
 
 Área del panel solo para quien maneja Yako: retos por semana y posición, insignias (también sorpresa), academias registradas y familias que pagan. Sin nombres ni cifras de niños. El detalle está en [`yako-administracion.md`](yako-administracion.md).
 

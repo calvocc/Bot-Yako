@@ -1,6 +1,6 @@
 # Yako para familias: venta directa a padres y jugadores
 
-> Aprobado el 30 de diciembre de 2026. **Nada de esto está construido.** Sigue la entrega 0: el diseño en el lienzo.
+> Aprobado el 30 de diciembre de 2026. Diseño aprobado el mismo día. **Nada de esto está construido.** Sigue la entrega 1.
 > Relacionado con: [`yako-saas-producto.md`](yako-saas-producto.md), [`yako-saas-plan.md`](yako-saas-plan.md) (sección 3r) y [`yako-comunidad.md`](yako-comunidad.md).
 
 ## Contexto
@@ -71,7 +71,7 @@ Búsqueda del 30 de diciembre de 2026 en tiendas y sitios. No se instalaron las 
 
 - Retos cortos cada semana (técnica, pase, hábitos) e insignias de racha de 7, 30, 100 y 365 días. Los retos salen **según la posición del niño** y los administra Yako ([`yako-administracion.md`](yako-administracion.md)).
 - Los cinco niveles, de Promesa a Leyenda, usan la fórmula actual con los entrenamientos marcados por la familia, más los puntos de retos e insignias.
-- En una academia, la racha de casa da insignias pero **no suma puntos ni cambia el ranking**: allá el entrenador es quien toma lista. Una insignia de racha creada en la administración tampoco da puntos allá.
+- En una academia, la racha de casa da insignias pero **no suma puntos ni cambia el ranking**: allá el entrenador es quien toma lista. Los retos sí suman, con las reglas de «Tres límites», punto 2.
 
 **7. Gratis, planes y referidos** (los descuentos por referido, por validar)
 
@@ -84,14 +84,14 @@ Búsqueda del 30 de diciembre de 2026 en tiendas y sitios. No se instalaron las 
 
 La regla para que nadie sienta que paga dos veces: **la academia paga por lo que pasa en la academia; la familia, por lo que el niño hace por fuera y por llevar su historia.**
 
-| Incluido por la academia (la familia no paga) | **Yako Plus** (lo paga la familia)                                                         |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| Partidos, cifras y ficha de su hijo           | **Racha deportiva** y armar la semana                                                      |
-| Asistencia a los entrenos de la academia      | **Entrenos por fuera**: en casa, en el parque, con otro profe                              |
-| Nivel, insignias de la academia y muro        | **Retos** semanales y sus insignias                                                        |
-| Registrar partidos si el entrenador lo escoge | **Sus apuntes** del partido de su hijo, solo para la familia; el entrenador puede sumarlos |
-| Avisos, pagos y comunicados                   | **Historia completa**: academia, equipo de barrio y años anteriores en un solo perfil      |
-| Consultas a la IA de hoy                      | **Resumen del mes con IA** y álbum de la temporada para descargar                          |
+| Incluido por la academia (la familia no paga)                 | **Yako Plus** (lo paga la familia)                                                         |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Partidos, cifras y ficha de su hijo                           | **Racha deportiva** y armar la semana                                                      |
+| Asistencia a los entrenos de la academia                      | **Entrenos por fuera**: en casa, en el parque, con otro profe                              |
+| Nivel, insignias de la academia, muro y **reto de la semana** | **Retos de su posición**, que suben el nivel más rápido                                    |
+| Registrar partidos si el entrenador lo escoge                 | **Sus apuntes** del partido de su hijo, solo para la familia; el entrenador puede sumarlos |
+| Avisos, pagos y comunicados                                   | **Historia completa**: academia, equipo de barrio y años anteriores en un solo perfil      |
+| Consultas a la IA de hoy                                      | **Resumen del mes con IA** y álbum de la temporada para descargar                          |
 
 - **Precio de Plus con academia: $4.900 al mes o $39.900 al año**, la mitad del plan Jugador. Baja solo el día que la academia se une, y lo ya pagado se abona.
 - **Se le ofrece a todas las familias de la academia**, no solo a las que ya pagaban, con los mismos 30 días gratis. Ahí está el ingreso nuevo.
@@ -102,7 +102,18 @@ La regla para que nadie sienta que paga dos veces: **la academia paga por lo que
 Tres límites que no se cruzan:
 
 1. **No quitar nada de lo que hoy ven gratis** las familias de una academia. A la academia se le vende «todo incluido»; si su familia encuentra cobros en lo básico, la que se queja es la academia. Por eso los entrenos **de la academia** siguen incluidos y los premium son los de por fuera.
-2. **Pagar nunca da puntos ni sube de nivel.** Un niño sin Plus compite igual.
+2. **Pagar nunca da ventaja en el ranking.** Dentro de una academia:
+
+   |                                      | Todos los niños                          | Con Plus                     |
+   | ------------------------------------ | ---------------------------------------- | ---------------------------- |
+   | Reto de la semana                    | Sí, da puntos                            | Sí, da puntos                |
+   | Retos de su posición                 | Los ve con candado                       | Sí, dan puntos para su nivel |
+   | Racha y sus insignias                | No                                       | Sí, sin puntos               |
+   | Tope de puntos por retos e insignias | 20 %                                     | 20 %                         |
+   | Cuenta en el ranking                 | Reto de la semana e insignias de partido | Lo mismo                     |
+
+   Con Plus se sube de nivel más rápido, pero el tope es igual para todos: sin Plus también se llega a Leyenda. El ranking se ordena sin los puntos de los retos de Plus.
+
 3. **La academia lo sabe antes de unirse** y puede pedir que no se ofrezca Plus dentro de sus avisos.
 
 **Cómo entra la academia**
@@ -189,7 +200,7 @@ La entrega 2 necesita antes las entregas A y B de la administración, que es un 
 - Match con dos personas, sin señal y con dos equipos creados por separado: ni goles repetidos ni perdidos.
 - Racha: descanso, comodín, lesión, marcar 7 días atrás y cambio de mes.
 - Paso a la academia: repetirlo no duplica y los datos de la familia quedan idénticos.
-- Familia de academia sin Plus: ve exactamente lo mismo que hoy, y su nivel es igual con o sin Plus.
+- Familia de academia sin Plus: ve exactamente lo mismo que hoy, y su puesto en el ranking es igual con o sin Plus.
 - Al unirse la academia baja el precio y se abona lo pagado; al salir, vuelve sin perder la racha ni la historia.
 - Cambiar cada valor en el `.env` se refleja en la API y en las pantallas, sin mover lo ya pagado ni los días gratis en curso.
 - Referidos y cobros: pago repetido, rechazado y cancelado en el ambiente de pruebas de Wompi.

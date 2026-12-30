@@ -2,7 +2,7 @@
 
 Un área del panel solo para quien maneja Yako, con cinco secciones: Inicio, Retos, Insignias, Academias y Familias. No es parte del producto que usan las academias ni las familias.
 
-Es un plan aparte de [`yako-familias.md`](yako-familias.md). Se relacionan en dos puntos: los retos que se crean aquí los juegan los niños allá, y aquí se ven las familias que pagan. Estado: diseño en el lienzo, por aprobar. Sin código.
+Es un plan aparte de [`yako-familias.md`](yako-familias.md). Se relacionan en dos puntos: los retos que se crean aquí los juegan los niños allá, y aquí se ven las familias que pagan. Diseño aprobado el 30 de diciembre de 2026. Sin código.
 
 ## Retos
 
@@ -25,8 +25,7 @@ Es un plan aparte de [`yako-familias.md`](yako-familias.md). Se relacionan en do
 - **Cada reto e insignia tiene sus puntos, y suman para subir de nivel.** Por defecto 10 un reto, 20 el reto de la semana y 30 una insignia (un entrenamiento vale 10). Se cambian al crearlos.
 - Los puntos quedan guardados con lo ganado: cambiar el valor después no le sube ni le baja a quien ya lo ganó.
 - **Tope:** los retos y las insignias pueden aportar hasta el 20 % de los puntos de la temporada. Así ayudan a llegar a Leyenda, pero no reemplazan entrenar y jugar. Es el mismo mecanismo del tope de las acciones (`topeAcciones`).
-- **En una academia** las insignias de partido suman para todos y cuentan en el ranking, porque salen de lo que anotó el entrenador o quien él designó. Si los retos, que marca la familia, también suman allá está **por decidir** (ver [`yako-familias.md`](yako-familias.md), «Tres límites», punto 2).
-- En las academias, las insignias de partidos nuevas aplican para todos los niños; los retos y la racha son de Plus.
+- **En una academia** las insignias de partido suman para todos y cuentan en el ranking, porque salen de lo que anotó el entrenador o quien él designó. El reto de la semana también: lo pueden hacer todos. Los retos por posición son de Plus: suben el nivel, pero no cuentan en el ranking. Las insignias de racha se ganan sin puntos (ver [`yako-familias.md`](yako-familias.md), «Tres límites», punto 2).
 
 ## Academias y familias
 
@@ -58,5 +57,6 @@ Cada entrega es API y después panel, un PR por parte. B va antes de la entrega 
 - Administración: quien dirige una academia no entra ni por el panel ni por la API; tampoco un administrador sin passkey. Ninguna respuesta trae nombres o cifras de niños.
 - Catálogo: al pasar las insignias a la base, cada niño queda con las mismas que tenía. Cambiar, archivar o programar no quita ninguna ni baja puntos o niveles, y el tope del 20 % se respeta.
 - La condición de una insignia sorpresa no sale en ninguna respuesta a la familia antes de ganarla.
+- En una academia, un niño sin Plus recibe el reto de la semana y no puede marcar los de su posición, tampoco por la API. Dos niños iguales, uno con Plus y otro sin, quedan con los mismos puntos de ranking.
 - Una semana sin programar, un niño sin posición y un cambio de posición a mitad de semana.
 - Todas las pruebas de los dos repositorios. Antes de fusionar migraciones, dump de producción y huella antes y después.
