@@ -27,6 +27,8 @@ import {
   sesiones,
   usuarios,
   usuariosJugadores,
+  partidos,
+  partidosTraidos,
 } from '../db/schema';
 import type { SenalGuardada } from '../db/schema/retencion';
 import { AmbitoService } from '../estadisticas/ambito';
@@ -594,11 +596,23 @@ export class RetencionService {
     for (const a of aperturasFam) registrarActividad(a.usuarioId, a.fecha);
 
     // Datos deportivos por equipo en lotes de a 4 para calcular minutos reales.
+    // Lo que anotaron las familias antes de llegar no dice nada de esta academia.
+    const traidos = new Set(
+      equipoIds.length === 0
+        ? []
+        : (
+            await this.db.db
+              .select({ id: partidosTraidos.partidoId })
+              .from(partidosTraidos)
+              .innerJoin(partidos, eq(partidos.id, partidosTraidos.partidoId))
+              .where(inArray(partidos.equipoId, equipoIds))
+          ).map((t) => t.id),
+    );
     const datosPorEquipo = new Map<string, Awaited<ReturnType<AmbitoService['datosDe']>>>();
     for (let i = 0; i < equipoIds.length; i += EQUIPOS_EN_PARALELO) {
       const lote = equipoIds.slice(i, i + EQUIPOS_EN_PARALELO);
       const resLote = await Promise.all(
-        lote.map((id) => this.ambitos.datosDe(id, temporada, { tipo: 'temporada' })),
+        lote.map((id) => this.ambitos.datosDe(id, temporada, { tipo: 'temporada' }, traidos)),
       );
       lote.forEach((id, idx) => datosPorEquipo.set(id, resLote[idx]));
     }

@@ -17,7 +17,7 @@ Lo de la familia no se toca nunca. Lo que la academia ya recibió es suyo: quita
 
 | Pieza | Archivo |
 | --- | --- |
-| Tablas (`0078`, solo agrega) | `src/db/schema/traspasos.ts` |
+| Tablas (`0079`, solo agrega) | `src/db/schema/traspasos.ts` |
 | Reglas puras | `src/familias/traspaso.ts` |
 | Servicio y rutas | `src/familias/traspaso.service.ts`, `src/familias/traspaso.controller.ts` |
 | Plan pagado en las dos fichas | `src/familias/plan-vigente.ts` |

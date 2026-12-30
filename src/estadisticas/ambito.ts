@@ -69,11 +69,18 @@ export class AmbitoService {
     return filtrarPorAmbito(cerrados, ambito);
   }
 
-  async datosDe(equipoId: string, temporada: number, ambito: Ambito): Promise<DatosAmbito> {
-    const [partidos, plantilla] = await Promise.all([
+  /** `sin`: partidos que no entran en la cuenta. */
+  async datosDe(
+    equipoId: string,
+    temporada: number,
+    ambito: Ambito,
+    sin: ReadonlySet<string> = new Set(),
+  ): Promise<DatosAmbito> {
+    const [todos, plantilla] = await Promise.all([
       this.partidosDe(equipoId, temporada, ambito),
       this.jugadores.listar(equipoId, true),
     ]);
+    const partidos = todos.filter((p) => !sin.has(p.id));
     const porPartido: RendimientoPartido[] = [];
 
     // De a pocos: una temporada larga no acapara el pool de conexiones.

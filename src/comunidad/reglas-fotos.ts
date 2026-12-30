@@ -168,15 +168,17 @@ export function textoAvisoRetiroAutor(entrada: {
   motivo: MotivoDenunciaFoto;
   notaAcademia: string | null;
   reincidencia: EstadoReincidencia;
+  /** En un equipo de familias la revisa Yako. */
+  porYako?: boolean;
 }): string {
   const motivoTxt = ETIQUETA_MOTIVO_DENUNCIA[entrada.motivo];
-  const lineas = [
-    '⚠️ La academia retiró una foto que subiste en Comunidad.',
-    `Motivo: ${motivoTxt}.`,
-  ];
+  const quien = entrada.porYako ? 'Yako' : 'La academia';
+  const lineas = [`⚠️ ${quien} retiró una foto que subiste en Comunidad.`, `Motivo: ${motivoTxt}.`];
 
   if (entrada.notaAcademia) {
-    lineas.push(`Observación de la academia: ${entrada.notaAcademia}`);
+    lineas.push(
+      `Observación de ${entrada.porYako ? 'Yako' : 'la academia'}: ${entrada.notaAcademia}`,
+    );
   }
 
   if (entrada.reincidencia.nivel === 1) {
@@ -190,7 +192,7 @@ export function textoAvisoRetiroAutor(entrada: {
     );
   } else if (entrada.reincidencia.nivel >= 3) {
     lineas.push(
-      'Por tercera infracción, has perdido el permiso para subir fotos en esta academia.',
+      `Por tercera infracción, has perdido el permiso para subir fotos en ${entrada.porYako ? 'este equipo' : 'esta academia'}.`,
     );
   }
 

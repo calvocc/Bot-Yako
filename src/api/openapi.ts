@@ -6249,6 +6249,51 @@ export function documentoOpenApi(): DocumentoOpenApi {
           responses: { '201': { description: 'Plan pasado a Gratis' } },
         },
       },
+      '/admin/denuncias': {
+        get: {
+          summary: 'Fotos denunciadas en equipos de familias. No dice quién denunció',
+          tags: ['Admin'],
+          security: SEGURIDAD_SESION,
+          parameters: [
+            {
+              name: 'estado',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', enum: ['pendiente', 'restaurada', 'retirada'] },
+            },
+          ],
+          responses: { '200': { description: 'Por defecto, las pendientes' } },
+        },
+      },
+      '/admin/denuncias/{denunciaId}/foto': {
+        get: {
+          summary: 'La foto denunciada en un equipo de familias',
+          tags: ['Admin'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('denunciaId')],
+          responses: { '200': { description: 'Imagen binaria' } },
+        },
+      },
+      '/admin/denuncias/{denunciaId}': {
+        patch: {
+          summary: 'Decide si la foto vuelve, se retira o es un caso grave (bloquea la cuenta)',
+          tags: ['Admin'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('denunciaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['accion'],
+            properties: {
+              accion: { type: 'string', enum: ['restaurar', 'retirar', 'escalar_caso_grave'] },
+              nota: { type: 'string', maxLength: 500 },
+            },
+          }),
+          responses: {
+            '200': { description: 'Resuelta' },
+            '409': { description: 'Ya fue resuelta' },
+          },
+        },
+      },
       '/admin/planes': {
         get: {
           summary: 'Lee la configuración editable de planes de familias y academias',

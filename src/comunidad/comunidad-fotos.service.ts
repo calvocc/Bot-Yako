@@ -28,12 +28,14 @@ import {
   sanitizarImagenSinMetadatos,
 } from '../almacenamiento';
 import type { AccesoAcademia } from '../api/acceso.service';
+import { esEquipoDeFamilias } from '../academias/tipo';
 import type { TipoReaccion } from '../api/dto';
 import type { SesionActiva } from '../api/sesiones.service';
 import { TypedConfigService } from '../config/config.service';
 import { EventosDominio } from '../core/eventos-dominio/eventos-dominio.service';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import {
+  academias,
   academiaPersonal,
   academiaPersonalEquipos,
   acudientesContacto,
@@ -196,7 +198,8 @@ export interface RespuestaFotosPartidoAdulto {
   fotos: FotoComunidadVista[];
   puedeSubir: boolean;
   motivoNoPuedeSubir: string | null;
-  hijosEnEquipo: HijoElegibleEnEquipo[];
+  /** `recibeFotos`: en un equipo de familias, solo el hijo que tiene plan. */
+  hijosEnEquipo: (HijoElegibleEnEquipo & { recibeFotos: boolean })[];
   ninosElegibles: NinoElegibleFoto[];
 }
 
@@ -887,7 +890,7 @@ export class ComunidadFotosService {
     const hijosJugadorIds = new Set(hijosEnEquipo.map((h) => h.jugadorId));
     const personasPropias = new Set(hijosEnEquipo.map((h) => h.personaId));
 
-    const [filas, ninosElegibles] = await Promise.all([
+    const [filas, ninosElegibles, conMuro] = await Promise.all([
       this.db.db
         .select({
           id: fotos.id,
@@ -907,6 +910,7 @@ export class ComunidadFotosService {
             personasPropias,
           })
         : Promise.resolve([]),
+      conMuroPropio(this.db.db, partido.equipoId, [...personasPropias], hoyLocal()),
     ]);
 
     const filasPermitidas = abierto
@@ -928,7 +932,10 @@ export class ComunidadFotosService {
       fotos: fotosVisibles,
       puedeSubir: rolSubida !== null,
       motivoNoPuedeSubir,
-      hijosEnEquipo,
+      hijosEnEquipo: hijosEnEquipo.map((h) => ({
+        ...h,
+        recibeFotos: conMuro.has(h.personaId),
+      })),
       ninosElegibles,
     };
   }
@@ -1580,6 +1587,16 @@ export class ComunidadFotosService {
         ),
         'reporte grave a Yako',
       );
+    } else if (this.notificador && (await esEquipoDeFamilias(this.db.db, foto.equipoId))) {
+      // Ahí no hay academia que la revise. Sin nombres ni el detalle: eso se ve al entrar.
+      this.notificarSeguro(
+        this.notificador.avisarEquipoYako(
+          `📷 Denunciaron una foto en un equipo de familias (denuncia ${resultado.denunciaId})\n` +
+            `Motivo: ${ETIQUETA_MOTIVO_DENUNCIA[entrada.motivo]}\n` +
+            `Queda oculta hasta que Yako decida si vuelve o se retira.`,
+        ),
+        'denuncia de equipo de familias a Yako',
+      );
     }
 
     return resultado;
@@ -2164,6 +2181,10 @@ export class ComunidadFotosService {
     }
     await acceso.exigirPermiso(sesion.usuarioId, academiaId, 'ninos_editar');
 
+    return this.binarioDeDenuncia(academiaId, denunciaId);
+  }
+
+  private async binarioDeDenuncia(academiaId: string, denunciaId: string): Promise<ObjetoR2> {
     const [fila] = await this.db.db
       .select({ claveR2: fotos.claveR2, evidenciaPurgadaEn: fotos.evidenciaPurgadaEn })
       .from(denunciasFoto)
@@ -2181,6 +2202,72 @@ export class ComunidadFotosService {
     return objeto;
   }
 
+  // --- Equipos de familias: no tienen academia, así que revisa Yako ------
+
+  /** Las denuncias de los equipos de familias. Nunca dice quién denunció. */
+  async listarDenunciasDeFamilias(estado: EstadoDenunciaFoto = 'pendiente') {
+    const filas = await this.db.db
+      .select({
+        id: denunciasFoto.id,
+        equipo: equipos.nombre,
+        rival: partidos.rival,
+        fechaPartido: partidos.fecha,
+        subidaPor: usuarios.nombre,
+        motivo: denunciasFoto.motivo,
+        detalle: denunciasFoto.detalle,
+        esCasoGrave: denunciasFoto.esCasoGrave,
+        estado: denunciasFoto.estado,
+        resolucionNota: denunciasFoto.resolucionNota,
+        fotoEstado: fotos.estado,
+        creadoEn: denunciasFoto.creadoEn,
+      })
+      .from(denunciasFoto)
+      .innerJoin(
+        academias,
+        and(eq(academias.id, denunciasFoto.academiaId), eq(academias.tipo, 'familia')),
+      )
+      .innerJoin(fotos, eq(fotos.id, denunciasFoto.fotoId))
+      .innerJoin(partidos, eq(partidos.id, fotos.partidoId))
+      .innerJoin(equipos, eq(equipos.id, fotos.equipoId))
+      .innerJoin(usuarios, eq(usuarios.id, fotos.subidaPor))
+      .where(eq(denunciasFoto.estado, estado))
+      .orderBy(desc(denunciasFoto.esCasoGrave), desc(denunciasFoto.creadoEn))
+      .limit(100);
+
+    return {
+      denuncias: filas.map((f) => ({
+        ...f,
+        motivoEtiqueta: ETIQUETA_MOTIVO_DENUNCIA[f.motivo],
+        creadoEn: f.creadoEn.toISOString(),
+      })),
+    };
+  }
+
+  async binarioDenunciaDeFamilias(denunciaId: string): Promise<ObjetoR2> {
+    return this.binarioDeDenuncia(await this.academiaDeDenunciaFamiliar(denunciaId), denunciaId);
+  }
+
+  async resolverDenunciaDeFamilias(
+    sesion: SesionActiva,
+    denunciaId: string,
+    entrada: { accion: AccionResolucionDenuncia; nota?: string | null },
+  ) {
+    const academiaId = await this.academiaDeDenunciaFamiliar(denunciaId);
+
+    return this.resolverDenuncia(sesion, academiaId, denunciaId, entrada, true);
+  }
+
+  private async academiaDeDenunciaFamiliar(denunciaId: string): Promise<string> {
+    const [fila] = await this.db.db
+      .select({ academiaId: denunciasFoto.academiaId })
+      .from(denunciasFoto)
+      .innerJoin(academias, eq(academias.id, denunciasFoto.academiaId))
+      .where(and(eq(denunciasFoto.id, denunciaId), eq(academias.tipo, 'familia')));
+    if (!fila) throw new NotFoundException('Denuncia no encontrada');
+
+    return fila.academiaId;
+  }
+
   /**
    * Resuelve una denuncia de foto: `restaurar`, `retirar` o `escalar_caso_grave`.
    * - Bloquea primero `fotos` (`FOR UPDATE`) y luego `denuncias_foto` (`FOR UPDATE`),
@@ -2194,6 +2281,23 @@ export class ComunidadFotosService {
     denunciaId: string,
     entrada: { accion: AccionResolucionDenuncia; nota?: string | null },
     acceso: AccesoVerificadorComunidad,
+  ) {
+    this.exigirNoInvitadoTemporal(sesion);
+    if (sesion.cara !== 'academia') {
+      throw new ForbiddenException('Entra con la cara de academia para resolver denuncias');
+    }
+    await acceso.exigirPermiso(sesion.usuarioId, academiaId, 'ninos_editar');
+
+    return this.resolverDenuncia(sesion, academiaId, denunciaId, entrada, false);
+  }
+
+  /** `porYako`: quien revisa es Yako, que sí puede devolver una foto de un caso grave. */
+  private async resolverDenuncia(
+    sesion: SesionActiva,
+    academiaId: string,
+    denunciaId: string,
+    entrada: { accion: AccionResolucionDenuncia; nota?: string | null },
+    porYako: boolean,
   ): Promise<{
     denunciaId: string;
     estado: EstadoDenunciaFoto;
@@ -2208,12 +2312,6 @@ export class ComunidadFotosService {
       suspendidoHasta: string | null;
     };
   }> {
-    this.exigirNoInvitadoTemporal(sesion);
-    if (sesion.cara !== 'academia') {
-      throw new ForbiddenException('Entra con la cara de academia para resolver denuncias');
-    }
-    await acceso.exigirPermiso(sesion.usuarioId, academiaId, 'ninos_editar');
-
     const ahora = new Date();
     const notaLimpia = entrada.nota?.trim().slice(0, 500) || null;
     const diasEvidencia = this.diasEvidencia();
@@ -2268,7 +2366,7 @@ export class ComunidadFotosService {
         throw new ConflictException('Esta denuncia ya fue resuelta');
       }
 
-      if (actual.es_caso_grave && entrada.accion === 'restaurar') {
+      if (!porYako && actual.es_caso_grave && entrada.accion === 'restaurar') {
         throw new ForbiddenException(
           'Un caso grave no puede restaurarse desde la academia; requiere revisión de Yako',
         );
@@ -2436,11 +2534,11 @@ export class ComunidadFotosService {
       if (resultado.bloqueadoPorCasoGrave) {
         this.notificarSeguro(
           this.notificador.avisarEquipoYako(
-            `🚨 CASO GRAVE CONFIRMADO POR ACADEMIA (denuncia ${resultado.denunciaId})\n` +
+            `🚨 CASO GRAVE CONFIRMADO POR ${porYako ? 'YAKO' : 'ACADEMIA'} (denuncia ${resultado.denunciaId})\n` +
               `Academia: ${academiaId} · Foto ID: ${resultado.fotoId}\n` +
               `Usuario bloqueado: ${resultado.subidaPor} (bloqueo ${resultado.bloqueoId ?? 'activo'})\n` +
               `Evidencia retenida hasta: ${resultado.evidenciaHasta?.slice(0, 10) ?? 'N/D'}\n` +
-              `${notaLimpia ? `Nota de la academia: ${notaLimpia}` : ''}`,
+              `${notaLimpia ? `Nota: ${notaLimpia}` : ''}`,
           ),
           'caso grave confirmado a Yako',
         );
@@ -2451,7 +2549,7 @@ export class ComunidadFotosService {
               `⚠️ REPORTE GRAVE RETIRADO SIN BLOQUEO DE CUENTA (denuncia ${resultado.denunciaId})\n` +
                 `Academia: ${academiaId} · Foto ID: ${resultado.fotoId}\n` +
                 `Evidencia retenida hasta: ${resultado.evidenciaHasta?.slice(0, 10) ?? 'N/D'}\n` +
-                `${notaLimpia ? `Nota de la academia: ${notaLimpia}` : ''}`,
+                `${notaLimpia ? `Nota: ${notaLimpia}` : ''}`,
             ),
             'retiro de reporte grave a Yako',
           );
@@ -2463,6 +2561,7 @@ export class ComunidadFotosService {
               motivo: resultado.motivo,
               notaAcademia: notaLimpia,
               reincidencia: resultado.reincidencia,
+              porYako,
             }),
           ),
           'aviso de retiro al autor',

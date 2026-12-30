@@ -2,6 +2,9 @@ import { createHash } from 'node:crypto';
 
 const GOLES = new Set(['gol', 'gol_penal', 'gol_tiro_libre', 'autogol']);
 
+/** Las jugadas que mueven el marcador. */
+export const esGol = (tipo: string): boolean => GOLES.has(tipo);
+
 /**
  * El id de la copia sale del original y del equipo que la recibe: traerlo otra vez
  * encuentra la misma fila, y no se repite aunque dos personas lo toquen a la vez.
@@ -34,7 +37,7 @@ export function jugadaQuePasa(
 
   if (e.tipo === 'cambio')
     return jugadorId && jugadorEntraId ? { jugadorId, jugadorEntraId } : null;
-  if (e.equipoOrigen === 'rival' || GOLES.has(e.tipo) || jugadorId) {
+  if (e.equipoOrigen === 'rival' || esGol(e.tipo) || jugadorId) {
     return { jugadorId, jugadorEntraId };
   }
 
