@@ -22,6 +22,7 @@ import {
   configuracionInsignias,
   entrenamientos,
   equipos,
+  insigniasCatalogo,
   insigniasLogros,
   insigniasNiveles,
   jugadores,
@@ -590,23 +591,47 @@ export class InsigniasService {
               jugadorId: f.jugadorId,
               temporada,
               nivel: i + 1,
+              soloPersonal: i + 1 > f.calculo.avanceRanking.nivel,
             })),
           ),
         )
         .onConflictDoNothing()
         .returning({ jugadorId: insigniasNiveles.jugadorId, nivel: insigniasNiveles.nivel });
 
-      // Las insignias de partido siguen a los datos (si se corrige un partido, se ajustan),
-      // pero las insignias de racha (`racha_*`) se preservan intactas.
+      // Si un nivel guardado antes solo por retos de posición (Plus) ahora se alcanza
+      // también sin ellos, se marca como válido para ranking (`soloPersonal = false`).
       for (const f of conCalculo) {
-        const vigentes = f.calculo.logros.map((l) => l.logro);
+        if (f.calculo.avanceRanking.nivel > 0) {
+          await tx
+            .update(insigniasNiveles)
+            .set({ soloPersonal: false })
+            .where(
+              and(
+                eq(insigniasNiveles.jugadorId, f.jugadorId),
+                eq(insigniasNiveles.temporada, temporada),
+                lte(insigniasNiveles.nivel, f.calculo.avanceRanking.nivel),
+                eq(insigniasNiveles.soloPersonal, true),
+              ),
+            );
+        }
+      }
+
+      // Las insignias de partido y asistencia (incluida `racha_10`) siguen a los datos,
+      // pero las insignias de racha deportiva del catálogo (`metrica = 'dias_racha'`) se preservan.
+      const clavesRachaCatalogo = await tx
+        .select({ clave: insigniasCatalogo.clave })
+        .from(insigniasCatalogo)
+        .where(eq(insigniasCatalogo.metrica, 'dias_racha'));
+      const protegidas = clavesRachaCatalogo.map((c) => c.clave);
+
+      for (const f of conCalculo) {
+        const vigentes = [...new Set([...f.calculo.logros.map((l) => l.logro), ...protegidas])];
         await tx
           .delete(insigniasLogros)
           .where(
             and(
               eq(insigniasLogros.jugadorId, f.jugadorId),
               eq(insigniasLogros.temporada, temporada),
-              sql`${insigniasLogros.logro} not like 'racha_%'`,
               vigentes.length > 0 ? sql`${insigniasLogros.logro} not in ${vigentes}` : undefined,
             ),
           );
@@ -700,6 +725,11 @@ export class InsigniasService {
     ]);
 
     const ganado = new Map(guardados.map((g) => [g.jugadorId, g.nivel ?? 1]));
+    const ganadoRanking = new Map(
+      guardados
+        .filter((g): g is typeof g & { nivelRanking: number } => g.nivelRanking !== null)
+        .map((g) => [g.jugadorId, g.nivelRanking]),
+    );
     const [copas, registrados] = await Promise.all([
       this.copasGanadas(equipoId, temporada),
       this.partidosDeLaFamilia(equipoId, temporada),
@@ -797,7 +827,7 @@ export class InsigniasService {
             puntosParaRanking.total,
             posibles,
             config.umbrales,
-            ganado.get(jugador.id),
+            ganadoRanking.get(jugador.id),
           ),
           logros: calcularLogros({
             entrenamientos: suyos,
@@ -863,6 +893,9 @@ export class InsigniasService {
       .select({
         jugadorId: jugadores.id,
         nivel: max(insigniasNiveles.nivel),
+        nivelRanking: sql<
+          number | null
+        >`max(${insigniasNiveles.nivel}) filter (where not ${insigniasNiveles.soloPersonal})`,
         propio: sql<boolean>`bool_or(${ficha.id} = ${jugadores.id})`,
       })
       .from(jugadores)

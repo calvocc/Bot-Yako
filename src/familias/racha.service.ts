@@ -5,7 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { and, asc, desc, eq, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
 import type { SesionActiva } from '../api/sesiones.service';
 import { DbService } from '../db/db.service';
 import {
@@ -13,6 +13,7 @@ import {
   acudientesContacto,
   equipos,
   familiasEquipo,
+  insigniasCatalogo,
   insigniasLogros,
   insigniasNiveles,
   jugadores,
@@ -25,6 +26,7 @@ import {
   retosSemana,
   usuariosJugadores,
 } from '../db/schema';
+import type { PausaRacha, VigenciaDiasEntreno } from '../db/schema/racha';
 import { temporadaActual } from '../estadisticas/estadisticas.service';
 import {
   lunesDeSemana,
@@ -32,17 +34,19 @@ import {
   type PosicionReto,
   type RangoEdadNino,
 } from '../insignias/catalogo';
-import { hoyLocal } from '../partidos/fechas';
+import { hoyLocal, sumarDias } from '../partidos/fechas';
 import {
   calcularRacha,
   dentroDeVentanaRetroactiva,
   diaSemanaDe,
+  diasEntrenoEnFecha,
   HITOS_INSIGNIA_RACHA,
   MAX_COMODINES_MES,
   normalizarDiasEntreno,
   rangoEdadEfectivo,
   requiereAvisoSuperficieBlanda,
   seleccionarRetoSeguro,
+  type HitoInsigniaRacha,
   type MarcaRacha,
   type OrigenRacha,
   type RetoConSeguridad,
@@ -220,6 +224,24 @@ export class RachaService {
     return fila?.nivel ?? 1;
   }
 
+  /** Lee del catálogo las insignias activas con métrica `dias_racha` (editables desde `/admin`). */
+  private async hitosInsigniasRacha(): Promise<readonly HitoInsigniaRacha[]> {
+    const filas = await this.db.db
+      .select({
+        clave: insigniasCatalogo.clave,
+        nombre: insigniasCatalogo.nombre,
+        cantidad: insigniasCatalogo.cantidad,
+      })
+      .from(insigniasCatalogo)
+      .where(
+        and(eq(insigniasCatalogo.metrica, 'dias_racha'), isNull(insigniasCatalogo.archivadaEn)),
+      )
+      .orderBy(asc(insigniasCatalogo.cantidad), asc(insigniasCatalogo.nombre));
+
+    if (filas.length === 0) return HITOS_INSIGNIA_RACHA;
+    return filas.map((f) => ({ clave: f.clave, dias: f.cantidad, nombre: f.nombre }));
+  }
+
   /** Registra en `insignias_logros` (con 0 puntos) las insignias de racha alcanzadas. */
   private async sincronizarInsigniasRacha(
     jugadorId: string | null,
@@ -301,6 +323,32 @@ export class RachaService {
       biblioteca,
       ultimoUso,
     });
+
+    // Si la semana no estaba programada (o tenía casillas vacías), guardamos lo escogido
+    // para que no cambie a mitad de semana y para que `ultimoUso` rote la próxima semana.
+    if (semanaResuelta.autocompletada) {
+      await this.db.db
+        .insert(retosSemana)
+        .values({
+          semana,
+          retoSemanaId: semanaResuelta.retoSemanaId,
+          retoArqueroId: semanaResuelta.retoArqueroId,
+          retoDefensaId: semanaResuelta.retoDefensaId,
+          retoMedioId: semanaResuelta.retoMedioId,
+          retoDelanteroId: semanaResuelta.retoDelanteroId,
+          insigniaSorpresaClave: semanaResuelta.insigniaSorpresaClave,
+        })
+        .onConflictDoUpdate({
+          target: retosSemana.semana,
+          set: {
+            retoSemanaId: sql`coalesce(${retosSemana.retoSemanaId}, excluded.reto_semana_id)`,
+            retoArqueroId: sql`coalesce(${retosSemana.retoArqueroId}, excluded.reto_arquero_id)`,
+            retoDefensaId: sql`coalesce(${retosSemana.retoDefensaId}, excluded.reto_defensa_id)`,
+            retoMedioId: sql`coalesce(${retosSemana.retoMedioId}, excluded.reto_medio_id)`,
+            retoDelanteroId: sql`coalesce(${retosSemana.retoDelanteroId}, excluded.reto_delantero_id)`,
+          },
+        });
+    }
 
     const cumplidosPorReto = new Map(cumplidosSemana.map((c) => [c.retoId, c]));
     const elegidosIds = new Set<string>();
@@ -411,7 +459,7 @@ export class RachaService {
     const ctx = await this.exigirContextoNino(sesion, personaId);
     const semana = lunesDeSemana(hoy);
 
-    const [[config], diasDb, nivel] = await Promise.all([
+    const [[config], diasDb, nivel, hitos] = await Promise.all([
       this.db.db.select().from(rachaConfig).where(eq(rachaConfig.personaId, personaId)).limit(1),
       this.db.db
         .select({
@@ -423,10 +471,13 @@ export class RachaService {
         .where(eq(rachaDias.personaId, personaId))
         .orderBy(asc(rachaDias.fecha)),
       this.nivelActualDe(ctx.jugadorId),
+      this.hitosInsigniasRacha(),
     ]);
 
     const diasEntreno = config?.diasEntreno ?? DIAS_ENTRENO_DEFECTO;
+    const historialDias = config?.historialDias ?? [];
     const pausadaDesde = config?.pausadaDesde ?? null;
+    const pausas = config?.pausas ?? [];
     const rangoEdad = rangoEdadEfectivo({
       fechaNacimiento: ctx.fechaNacimiento,
       rangoEdad: (config?.rangoEdad as RangoEdadNino | null) ?? null,
@@ -436,19 +487,22 @@ export class RachaService {
     const [estadoRacha, misiones] = [
       calcularRacha({
         diasEntreno,
+        historialDias,
         pausadaDesde,
+        pausas,
         registros: diasDb.map((d) => ({
           fecha: d.fecha,
           marca: d.marca as MarcaRacha,
           origen: d.origen as OrigenRacha,
         })),
+        hitosInsignia: hitos,
         hoy,
       }),
       await this.resolverMisionesSemana(ctx, semana, rangoEdad, nivel),
     ];
 
     const ganadasSet = new Set<string>(estadoRacha.insigniasAlcanzadas);
-    const insigniasRacha = HITOS_INSIGNIA_RACHA.map((h) => ({
+    const insigniasRacha = hitos.map((h) => ({
       clave: h.clave,
       nombre: h.nombre,
       dias: h.dias,
@@ -478,7 +532,10 @@ export class RachaService {
     };
   }
 
-  /** Configura los días de entreno (mínimo 1 de descanso), rango de edad y pausa por lesión. */
+  /**
+   * Configura los días de entreno (con vigencia histórica para no romper el pasado),
+   * rango de edad (permitido también sin Plus por seguridad de retos) y pausas con inicio/fin.
+   */
   async configurar(
     sesion: SesionActiva,
     personaId: string,
@@ -486,7 +543,8 @@ export class RachaService {
     hoy: string = hoyLocal(),
   ) {
     const ctx = await this.exigirContextoNino(sesion, personaId);
-    if (!ctx.tienePlus) {
+    const tocaRacha = dto.diasEntreno !== undefined || dto.pausada !== undefined;
+    if (tocaRacha && !ctx.tienePlus) {
       throw new ForbiddenException('La racha deportiva está disponible con Yako Plus');
     }
 
@@ -496,7 +554,10 @@ export class RachaService {
       .where(eq(rachaConfig.personaId, personaId))
       .limit(1);
 
-    let diasEntreno = actual?.diasEntreno ?? DIAS_ENTRENO_DEFECTO;
+    const diasAnteriores = actual?.diasEntreno ?? DIAS_ENTRENO_DEFECTO;
+    let diasEntreno = diasAnteriores;
+    let historialDias: VigenciaDiasEntreno[] = [...(actual?.historialDias ?? [])];
+
     if (dto.diasEntreno !== undefined) {
       try {
         diasEntreno = normalizarDiasEntreno(dto.diasEntreno);
@@ -505,19 +566,70 @@ export class RachaService {
           err instanceof Error ? err.message : 'Deja al menos un día de descanso por semana',
         );
       }
+
+      const cambio = diasEntreno.join(',') !== diasAnteriores.join(',');
+      if (cambio) {
+        if (historialDias.length === 0) {
+          historialDias.push({ desde: '1970-01-01', diasEntreno: diasAnteriores });
+        }
+        historialDias = historialDias.filter((h) => h.desde !== hoy);
+        historialDias.push({ desde: hoy, diasEntreno });
+        historialDias.sort((a, b) => a.desde.localeCompare(b.desde));
+      }
     }
 
     const rangoEdad = dto.rangoEdad !== undefined ? dto.rangoEdad : (actual?.rangoEdad ?? null);
 
     let pausadaDesde = actual?.pausadaDesde ?? null;
     let pausadaMotivo = actual?.pausadaMotivo ?? null;
+    let pausas: PausaRacha[] = [...(actual?.pausas ?? [])];
+
     if (dto.pausada === true) {
-      pausadaDesde = actual?.pausadaDesde ?? hoy;
-      pausadaMotivo =
+      let inicioPausa = actual?.pausadaDesde ?? hoy;
+      if (dto.pausadaDesde !== undefined && dto.pausadaDesde !== null) {
+        if (
+          !FECHA_ISO.test(dto.pausadaDesde) ||
+          !dentroDeVentanaRetroactiva(dto.pausadaDesde, hoy)
+        ) {
+          throw new BadRequestException(
+            'La fecha de inicio de la pausa debe estar dentro de los últimos 7 días',
+          );
+        }
+        inicioPausa = dto.pausadaDesde;
+      }
+      const motivo =
         dto.pausadaMotivo !== undefined
           ? dto.pausadaMotivo?.trim() || null
           : (actual?.pausadaMotivo ?? 'Lesión o enfermedad');
+
+      pausadaDesde = inicioPausa;
+      pausadaMotivo = motivo;
+
+      const indiceActiva = pausas.findIndex((p) => p.hasta === null);
+      if (indiceActiva >= 0) {
+        pausas[indiceActiva] = { desde: inicioPausa, hasta: null, motivo };
+      } else {
+        pausas.push({ desde: inicioPausa, hasta: null, motivo });
+      }
     } else if (dto.pausada === false) {
+      const ayer = sumarDias(hoy, -1);
+      const teniaActivaEnLista = pausas.some((p) => p.hasta === null);
+      pausas = pausas
+        .map((p) => {
+          if (p.hasta !== null) return p;
+          if (p.desde > ayer) return null; // se pausó y reanudó el mismo día
+          return { ...p, hasta: ayer };
+        })
+        .filter((p): p is PausaRacha => p !== null);
+
+      if (!teniaActivaEnLista && actual?.pausadaDesde && actual.pausadaDesde <= ayer) {
+        pausas.push({
+          desde: actual.pausadaDesde,
+          hasta: ayer,
+          motivo: actual.pausadaMotivo ?? null,
+        });
+      }
+
       pausadaDesde = null;
       pausadaMotivo = null;
     }
@@ -527,9 +639,11 @@ export class RachaService {
       .values({
         personaId,
         diasEntreno,
+        historialDias,
         rangoEdad,
         pausadaDesde,
         pausadaMotivo,
+        pausas,
         actualizadoPor: sesion.usuarioId,
         actualizadoEn: new Date(),
       })
@@ -537,9 +651,11 @@ export class RachaService {
         target: rachaConfig.personaId,
         set: {
           diasEntreno,
+          historialDias,
           rangoEdad,
           pausadaDesde,
           pausadaMotivo,
+          pausas,
           actualizadoPor: sesion.usuarioId,
           actualizadoEn: new Date(),
         },
@@ -578,7 +694,10 @@ export class RachaService {
     if (dto.marca === 'comodin') {
       const [[config], existentes] = await Promise.all([
         this.db.db
-          .select({ diasEntreno: rachaConfig.diasEntreno })
+          .select({
+            diasEntreno: rachaConfig.diasEntreno,
+            historialDias: rachaConfig.historialDias,
+          })
           .from(rachaConfig)
           .where(eq(rachaConfig.personaId, personaId))
           .limit(1),
@@ -588,8 +707,12 @@ export class RachaService {
           .where(and(eq(rachaDias.personaId, personaId), eq(rachaDias.marca, 'comodin'))),
       ]);
 
-      const diasEntreno = config?.diasEntreno ?? DIAS_ENTRENO_DEFECTO;
-      if (!diasEntreno.includes(diaSemanaDe(fecha))) {
+      const diasVigentes = diasEntrenoEnFecha(
+        fecha,
+        config?.diasEntreno ?? DIAS_ENTRENO_DEFECTO,
+        config?.historialDias ?? [],
+      );
+      if (!diasVigentes.includes(diaSemanaDe(fecha))) {
         throw new BadRequestException(
           'En un día de descanso no necesitas comodín: marca «Descansé»',
         );

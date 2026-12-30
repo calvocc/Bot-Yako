@@ -5,6 +5,7 @@ import {
   date,
   index,
   integer,
+  jsonb,
   pgTable,
   smallint,
   text,
@@ -24,6 +25,17 @@ import { personas } from './organizacion';
  *   aplicar las reglas de seguridad de los retos (nunca pliometría a <12).
  * - `pausadaDesde`: cuando hay lesión o enfermedad, la racha queda en pausa sin romperse.
  */
+export interface PausaRacha {
+  desde: string;
+  hasta: string | null;
+  motivo: string | null;
+}
+
+export interface VigenciaDiasEntreno {
+  desde: string;
+  diasEntreno: number[];
+}
+
 export const rachaConfig = pgTable(
   'racha_config',
   {
@@ -34,10 +46,20 @@ export const rachaConfig = pgTable(
       .array()
       .notNull()
       .default(sql`'{1,3,5}'::smallint[]`),
-    /** `6_8`, `9_11`, `12_14` o `15_mas` (null = sin confirmar, se trata como <12 por seguridad). */
+    /** Historial de días de entreno con fecha de vigencia para no romper el pasado al cambiar la semana. */
+    historialDias: jsonb('historial_dias')
+      .$type<VigenciaDiasEntreno[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    /** `6_8`, `9_11`, `12_14` o `15_mas` (null = sin confirmar, solo recibe impacto bajo). */
     rangoEdad: text('rango_edad'),
     pausadaDesde: date('pausada_desde'),
     pausadaMotivo: text('pausada_motivo'),
+    /** Historial de pausas con inicio y fin para que reanudar nunca borre la racha previa. */
+    pausas: jsonb('pausas')
+      .$type<PausaRacha[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
     actualizadoPor: uuid('actualizado_por').references(() => usuarios.id, {
       onDelete: 'set null',
     }),

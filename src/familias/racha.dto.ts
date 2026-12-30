@@ -39,6 +39,12 @@ export class ConfigurarRachaDto {
   @IsOptional()
   @ValidateIf((_, v: unknown) => v !== null && v !== undefined)
   @IsString()
+  @MaxLength(10)
+  pausadaDesde?: string | null;
+
+  @IsOptional()
+  @ValidateIf((_, v: unknown) => v !== null && v !== undefined)
+  @IsString()
   @MaxLength(80, { message: 'El motivo es muy largo' })
   pausadaMotivo?: string | null;
 }

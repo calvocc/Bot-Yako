@@ -1,3 +1,4 @@
+import type { PausaRacha, VigenciaDiasEntreno } from '../db/schema/racha';
 import type { NivelDificultadReto, PosicionReto, RangoEdadNino } from '../insignias/catalogo';
 import { sumarDias } from '../partidos/fechas';
 
@@ -15,14 +16,18 @@ export type OrigenRacha = (typeof ORIGENES_RACHA)[number];
 export const MAX_COMODINES_MES = 2;
 export const VENTANA_RETROACTIVA_DIAS = 7;
 
-export const HITOS_INSIGNIA_RACHA = [
+export interface HitoInsigniaRacha {
+  clave: string;
+  dias: number;
+  nombre: string;
+}
+
+export const HITOS_INSIGNIA_RACHA: readonly HitoInsigniaRacha[] = [
   { clave: 'racha_7', dias: 7, nombre: 'Una semana' },
   { clave: 'racha_30', dias: 30, nombre: 'Un mes' },
   { clave: 'racha_100', dias: 100, nombre: '100 días' },
   { clave: 'racha_365', dias: 365, nombre: 'Un año' },
 ] as const;
-
-export type ClaveInsigniaRacha = (typeof HITOS_INSIGNIA_RACHA)[number]['clave'];
 
 export interface RegistroRachaDia {
   fecha: string;
@@ -39,6 +44,8 @@ export interface DiaRachaVentana {
   origen: OrigenRacha | null;
   enPausa: boolean;
   editable: boolean;
+  /** Comodines disponibles en el mes calendario de ESTA fecha (resuelve cruces de mes). */
+  comodinesRestantesMes: number;
 }
 
 export interface ResultadoRacha {
@@ -48,7 +55,7 @@ export interface ResultadoRacha {
   comodinesRestantes: number;
   pausada: boolean;
   ultimos7Dias: DiaRachaVentana[];
-  insigniasAlcanzadas: ClaveInsigniaRacha[];
+  insigniasAlcanzadas: string[];
 }
 
 export interface RetoConSeguridad {
@@ -131,8 +138,7 @@ export function rangoEdadEfectivo(entrada: {
 
 /**
  * Prioridad 1 (Seguridad — edad y pliometría):
- * - Sin edad confirmada (`null`): se trata conservadoramente como <12 (nunca `alto` ni retos 12+).
- * - 6–8 años: SOLO `nivelImpacto === 'bajo'` (cero pliometría ni agilidad intensa).
+ * - Sin edad confirmada (`null`) o 6–8 años: SOLO `nivelImpacto === 'bajo'` (cero pliometría ni impacto medio).
  * - 9–11 años: `bajo` o `medio`, NUNCA `alto` (regla de oro: edad siempre manda sobre nivel).
  * - 12+ años: permite `bajo`, `medio` o `alto` (con aviso de superficie blanda si aplica).
  */
@@ -143,12 +149,12 @@ export function esRetoSeguroParaNino(
   const edad = reto.edad;
   const impacto = reto.nivelImpacto;
 
-  if (rangoEdad === '6_8') {
+  if (rangoEdad === '6_8' || rangoEdad === null) {
     if (impacto !== 'bajo') return false;
     return edad === 'todas' || edad === '6_8' || edad === '6_11';
   }
 
-  if (rangoEdad === '9_11' || rangoEdad === null) {
+  if (rangoEdad === '9_11') {
     if (impacto === 'alto') return false;
     return edad === 'todas' || edad === '9_11' || edad === '6_11';
   }
@@ -237,37 +243,76 @@ export function seleccionarRetoSeguro(entrada: {
   })[0];
 }
 
+/** Devuelve los días de entreno vigentes para `fecha` según `historialDias`. */
+export function diasEntrenoEnFecha(
+  fecha: string,
+  diasPorDefecto: readonly number[],
+  historialDias: readonly VigenciaDiasEntreno[],
+): readonly number[] {
+  if (historialDias.length === 0) return diasPorDefecto;
+  let vigente: readonly number[] = historialDias[0].diasEntreno;
+  for (const h of historialDias) {
+    if (h.desde <= fecha) {
+      vigente = h.diasEntreno;
+    } else {
+      break;
+    }
+  }
+  return vigente;
+}
+
+/** Verdadero si `fecha` cae dentro de alguna pausa (activa o histórica). */
+function estaEnPausa(
+  fecha: string,
+  pausadaDesde: string | null,
+  pausas: readonly PausaRacha[],
+): boolean {
+  if (pausadaDesde && fecha >= pausadaDesde) return true;
+  return pausas.some((p) => fecha >= p.desde && (p.hasta === null || fecha <= p.hasta));
+}
+
 /**
- * Calcula la racha deportiva actual, la mejor racha, los comodines del mes
- * calendario de `hoy`, los últimos 7 días editables y las insignias alcanzadas.
+ * Calcula la racha deportiva actual, la mejor racha, los comodines por mes
+ * calendario, los últimos 7 días editables y las insignias alcanzadas.
  *
  * Reglas:
+ * - Cada día se juzga con los `diasEntreno` vigentes en esa fecha (`historialDias`).
+ * - Cualquier pausa activa o histórica (`pausas`) se salta sin romper ni sumar.
  * - En un día de descanso, marcar `descanse` suma +1; dejarlo sin marcar no rompe la racha.
  * - `entrene`, `jugue`, `reto` y `comodin` siempre suman +1.
  * - Un día de entreno anterior a `hoy` sin marca (o con `descanse`) rompe la racha.
  * - `hoy` sin marca todavía está en curso y no rompe la racha acumulada hasta ayer.
- * - Con pausa activa (`pausadaDesde`), los días desde esa fecha no rompen ni suman.
  */
 export function calcularRacha(entrada: {
   diasEntreno: readonly number[];
+  historialDias?: readonly VigenciaDiasEntreno[];
   pausadaDesde: string | null;
+  pausas?: readonly PausaRacha[];
   registros: readonly RegistroRachaDia[];
+  hitosInsignia?: readonly HitoInsigniaRacha[];
   hoy: string;
 }): ResultadoRacha {
   const { pausadaDesde, registros, hoy } = entrada;
-  const entrenoSet = new Set(entrada.diasEntreno);
+  const pausas = entrada.pausas ?? [];
+  const historialOrdenado = [...(entrada.historialDias ?? [])].sort((a, b) =>
+    a.desde.localeCompare(b.desde),
+  );
+  const hitos = entrada.hitosInsignia ?? HITOS_INSIGNIA_RACHA;
+
   const porFecha = new Map<string, RegistroRachaDia>();
+  const comodinesPorMes = new Map<string, number>();
+
   for (const r of registros) {
-    porFecha.set(r.fecha.slice(0, 10), r);
+    const f = r.fecha.slice(0, 10);
+    porFecha.set(f, r);
+    if (r.marca === 'comodin') {
+      const mes = f.slice(0, 7);
+      comodinesPorMes.set(mes, (comodinesPorMes.get(mes) ?? 0) + 1);
+    }
   }
 
   const mesActual = hoy.slice(0, 7);
-  let comodinesUsadosMes = 0;
-  for (const r of porFecha.values()) {
-    if (r.marca === 'comodin' && r.fecha.slice(0, 7) === mesActual) {
-      comodinesUsadosMes += 1;
-    }
-  }
+  const comodinesUsadosMes = comodinesPorMes.get(mesActual) ?? 0;
 
   const fechasOrdenadas = [...porFecha.keys()].filter((f) => f <= hoy).sort();
   let rachaActual = 0;
@@ -280,11 +325,12 @@ export function calcularRacha(entrada: {
 
     for (let i = 0; i <= totalDias; i += 1) {
       const fecha = sumarDias(inicio, i);
-      if (pausadaDesde && fecha >= pausadaDesde) {
+      if (estaEnPausa(fecha, pausadaDesde, pausas)) {
         continue;
       }
 
-      const esDiaEntreno = entrenoSet.has(diaSemanaDe(fecha));
+      const diasVigentes = diasEntrenoEnFecha(fecha, entrada.diasEntreno, historialOrdenado);
+      const esDiaEntreno = diasVigentes.includes(diaSemanaDe(fecha));
       const reg = porFecha.get(fecha);
 
       if (reg) {
@@ -311,22 +357,23 @@ export function calcularRacha(entrada: {
   const ultimos7Dias: DiaRachaVentana[] = Array.from({ length: 7 }, (_, idx) => {
     const fecha = sumarDias(hoy, idx - 6);
     const diaSemana = diaSemanaDe(fecha);
+    const diasVigentes = diasEntrenoEnFecha(fecha, entrada.diasEntreno, historialOrdenado);
     const reg = porFecha.get(fecha) ?? null;
+    const usadosEseMes = comodinesPorMes.get(fecha.slice(0, 7)) ?? 0;
     return {
       fecha,
       diaSemana,
-      esDiaEntreno: entrenoSet.has(diaSemana),
+      esDiaEntreno: diasVigentes.includes(diaSemana),
       marca: reg?.marca ?? null,
       origen: reg?.origen ?? null,
-      enPausa: Boolean(pausadaDesde && fecha >= pausadaDesde),
+      enPausa: estaEnPausa(fecha, pausadaDesde, pausas),
       editable: true,
+      comodinesRestantesMes: Math.max(0, MAX_COMODINES_MES - usadosEseMes),
     };
   });
 
   const maxHito = Math.max(rachaActual, mejorRacha);
-  const insigniasAlcanzadas = HITOS_INSIGNIA_RACHA.filter((h) => maxHito >= h.dias).map(
-    (h) => h.clave,
-  );
+  const insigniasAlcanzadas = hitos.filter((h) => maxHito >= h.dias).map((h) => h.clave);
 
   return {
     rachaActual,

@@ -4,6 +4,7 @@ import { CacheRapidaService } from '../core/cache/cache-rapida.service';
 import { clavePlantillaActiva } from '../core/cache/claves-cache';
 import { EventosDominio } from '../core/eventos-dominio/eventos-dominio.service';
 import { DbService, type EjecutorDb } from '../db/db.service';
+import { copiarDatosRachaPersona } from '../familias/racha-datos';
 import {
   cuentasCobro,
   denunciasFoto,
@@ -278,6 +279,8 @@ export class NinosService {
           fusionadaEn: principalId,
         })
         .where(eq(personas.id, duplicadoId));
+
+      await copiarDatosRachaPersona(tx, duplicadoId, principalId);
 
       // 4. Mover historial de cambios a la persona principal sin transferir el
       //    primer `activar` (alta inicial) de la ficha duplicada, para que

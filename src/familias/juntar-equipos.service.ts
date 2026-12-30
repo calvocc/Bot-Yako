@@ -28,6 +28,7 @@ import {
 import { EventosService } from '../eventos/eventos.service';
 import { type Anotado, buscarRepetido } from '../eventos/repetidos';
 import { JugadoresService } from '../jugadores/jugadores.service';
+import { copiarDatosRachaPersona } from './racha-datos';
 import { normalizarNombre } from '../ninos/duplicados';
 import { hoyLocal } from '../partidos/fechas';
 import { PartidosService } from '../partidos/partidos.service';
@@ -307,6 +308,7 @@ export class JuntarEquiposService {
           .values({ ...plan, personaId })
           .onConflictDoNothing();
       }
+      await copiarDatosRachaPersona(tx, s.personaId, personaId);
     }
   }
 

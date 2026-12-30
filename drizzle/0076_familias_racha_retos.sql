@@ -1,9 +1,11 @@
 CREATE TABLE "racha_config" (
 	"persona_id" uuid PRIMARY KEY NOT NULL,
 	"dias_entreno" smallint[] DEFAULT '{1,3,5}'::smallint[] NOT NULL,
+	"historial_dias" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"rango_edad" text,
 	"pausada_desde" date,
 	"pausada_motivo" text,
+	"pausas" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"actualizado_por" uuid,
 	"actualizado_en" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "racha_config_dias_descanso_check" CHECK (cardinality("racha_config"."dias_entreno") <= 6),
@@ -42,6 +44,7 @@ CREATE TABLE "retos_cumplidos" (
 --> statement-breakpoint
 ALTER TABLE "retos_cumplidos" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 ALTER TABLE "retos_catalogo" DROP CONSTRAINT "retos_catalogo_edad_check";--> statement-breakpoint
+ALTER TABLE "insignias_niveles" ADD COLUMN "solo_personal" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE "retos_catalogo" ADD COLUMN "nivel_impacto" text DEFAULT 'bajo' NOT NULL;--> statement-breakpoint
 ALTER TABLE "retos_catalogo" ADD COLUMN "tipo_superficie" text DEFAULT 'cualquiera' NOT NULL;--> statement-breakpoint
 ALTER TABLE "retos_catalogo" ADD COLUMN "nivel_dificultad" text DEFAULT 'basico' NOT NULL;--> statement-breakpoint
@@ -68,7 +71,6 @@ VALUES
   ('racha_100', '100 días', 'corona', 'racha', '{}'::text[], 'dias_racha', 100, 'temporada', 0, false, true),
   ('racha_365', 'Un año', 'corona', 'racha', '{}'::text[], 'dias_racha', 365, 'temporada', 0, false, true)
 ON CONFLICT ("clave") DO NOTHING;
-
 --> statement-breakpoint
 INSERT INTO "retos_catalogo" ("id", "nombre", "como_se_hace", "material", "posiciones", "edad", "nivel_impacto", "tipo_superficie", "nivel_dificultad", "meta", "unidad", "puntos", "es_destacado")
 VALUES

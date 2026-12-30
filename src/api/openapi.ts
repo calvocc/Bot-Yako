@@ -5947,6 +5947,7 @@ export function documentoOpenApi(): DocumentoOpenApi {
                 enum: ['6_8', '9_11', '12_14', '15_mas', null],
               },
               pausada: { type: 'boolean' },
+              pausadaDesde: { type: ['string', 'null'], format: 'date' },
               pausadaMotivo: { type: ['string', 'null'], maxLength: 80 },
             },
           }),
