@@ -1,7 +1,7 @@
 import type { Server } from 'node:http';
 import { type INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { eq, inArray, sql } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import request from 'supertest';
 import { SesionesService } from '../src/api/sesiones.service';
 import { AppModule } from '../src/app.module';
@@ -43,19 +43,27 @@ describe('Administración interna de Yako (/api/v1/admin) (e2e)', () => {
   });
 
   afterAll(async () => {
-    if (creados.academias.length > 0) {
-      await db.db.execute(
-        sql`delete from pagos_yako where factura_id in (select id from facturas where academia_id = any(${creados.academias}::uuid[]))`,
-      );
-      await db.db.delete(facturas).where(inArray(facturas.academiaId, creados.academias));
-      await db.db.delete(academias).where(inArray(academias.id, creados.academias));
+    try {
+      if (creados.academias.length > 0) {
+        const facturasCreadas = await db.db
+          .select({ id: facturas.id })
+          .from(facturas)
+          .where(inArray(facturas.academiaId, creados.academias));
+        const facturaIds = facturasCreadas.map((f) => f.id);
+        if (facturaIds.length > 0) {
+          await db.db.delete(pagosYako).where(inArray(pagosYako.facturaId, facturaIds));
+        }
+        await db.db.delete(facturas).where(inArray(facturas.academiaId, creados.academias));
+        await db.db.delete(academias).where(inArray(academias.id, creados.academias));
+      }
+      if (creados.usuarios.length > 0) {
+        await db.db.delete(adminCambios).where(inArray(adminCambios.usuarioId, creados.usuarios));
+        await db.db.delete(superadmins).where(inArray(superadmins.usuarioId, creados.usuarios));
+        await db.db.delete(usuarios).where(inArray(usuarios.id, creados.usuarios));
+      }
+    } finally {
+      await app.close();
     }
-    if (creados.usuarios.length > 0) {
-      await db.db.delete(adminCambios).where(inArray(adminCambios.usuarioId, creados.usuarios));
-      await db.db.delete(superadmins).where(inArray(superadmins.usuarioId, creados.usuarios));
-      await db.db.delete(usuarios).where(inArray(usuarios.id, creados.usuarios));
-    }
-    await app.close();
   });
 
   it('bloquea a un usuario normal (404), bloquea sin passkey (403), permite con passkey y nunca expone datos de niños', async () => {
