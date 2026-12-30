@@ -2010,7 +2010,8 @@ export function documentoOpenApi(): DocumentoOpenApi {
       },
       '/familia/hijos/{personaId}/equipos/{equipoId}/muro/partidos/{partidoId}/figura': {
         get: {
-          summary: 'La ficha de su hijo cuando fue la figura del partido, para compartir',
+          summary:
+            'La ficha de su hijo, figura del partido en un equipo de familias, para compartir',
           tags: ['Familia'],
           security: SEGURIDAD_SESION,
           parameters: [paramUuid('personaId'), paramUuid('equipoId'), paramUuid('partidoId')],

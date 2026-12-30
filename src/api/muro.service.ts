@@ -285,8 +285,9 @@ export class MuroService {
     };
   }
 
-  /** El mejor de un partido cerrado, si se puede decir su nombre a quien mira. */
+  /** El mejor de un partido cerrado de un equipo de familias, si se puede decir su nombre a quien mira. */
   private async figuraDe(ctx: Contexto, partidoId: string) {
+    if (!(await esEquipoDeFamilias(this.db.db, ctx.equipo.id))) return null;
     const partido = await this.partidos.obtener(partidoId);
     if (partido?.equipoId !== ctx.equipo.id || partido.estado !== 'cerrado') return null;
     const { notas } = await this.resumen.cierreDelPartido(partido, ctx.equipo.nombre);
@@ -299,13 +300,12 @@ export class MuroService {
       partido,
       mvp,
       jugador: vistaJugador(ficha),
-      unica: await this.soloAnotaronAUno(ctx, partidoId),
+      unica: await this.soloAnotaronAUno(partidoId),
     };
   }
 
-  /** En un equipo de familias puede que solo una haya anotado: no hubo con quién comparar. */
-  private async soloAnotaronAUno(ctx: Contexto, partidoId: string): Promise<boolean> {
-    if (!(await esEquipoDeFamilias(this.db.db, ctx.equipo.id))) return false;
+  /** Puede que solo haya jugadas de un niño: no hubo con quién comparar. */
+  private async soloAnotaronAUno(partidoId: string): Promise<boolean> {
     const conJugadas = await this.db.db.execute<{ jugador_id: string }>(
       sql`select distinct e.jugador_id from eventos e where e.partido_id = ${partidoId} and ${EVENTO_VISIBLE}`,
     );
