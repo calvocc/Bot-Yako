@@ -5,7 +5,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { describirMunicipio } from '../academias/municipios';
 import { TypedConfigService } from '../config/config.service';
 import { CacheRapidaService } from '../core/cache/cache-rapida.service';
@@ -17,6 +17,7 @@ import {
   adminCambios,
   comunicados,
   cuentasAcademia,
+  cuentasCobro,
   entrenamientos,
   equipos,
   facturas,
@@ -213,6 +214,7 @@ export class AdminService {
       filasAcademias,
       conteosNinos,
       facturasPendientes,
+      cobrosReparto,
       ultimosPartidos,
       ultimosEntrenos,
       ultimosComunicados,
@@ -250,6 +252,22 @@ export class AdminService {
         .orderBy(asc(facturas.venceEn)),
       this.db.db
         .select({
+          academiaId: cuentasCobro.academiaId,
+          personaId: cuentasCobro.personaId,
+          valorYako: cuentasCobro.valorYako,
+        })
+        .from(cuentasCobro)
+        .where(
+          and(
+            eq(cuentasCobro.concepto, 'mensualidad'),
+            eq(cuentasCobro.anio, periodo.anio),
+            eq(cuentasCobro.mes, periodo.mes),
+            ne(cuentasCobro.estado, 'anulada'),
+            gt(cuentasCobro.valorYako, 0),
+          ),
+        ),
+      this.db.db
+        .select({
           academiaId: equipos.academiaId,
           ultima: sql<Date | null>`max(${partidos.creadoEn})`,
         })
@@ -285,6 +303,16 @@ export class AdminService {
       }
     }
 
+    const repartoPorAcademia = new Map<string, Map<string, number>>();
+    for (const c of cobrosReparto) {
+      let porPersona = repartoPorAcademia.get(c.academiaId);
+      if (!porPersona) {
+        porPersona = new Map<string, number>();
+        repartoPorAcademia.set(c.academiaId, porPersona);
+      }
+      porPersona.set(c.personaId, c.valorYako);
+    }
+
     const actividadPorAcademia = new Map<string, Date>();
     const registrarActividad = (academiaId: string, fecha: Date | string | null) => {
       if (!fecha) return;
@@ -312,11 +340,14 @@ export class AdminService {
       }
 
       const cobrable = periodoFacturable(periodo, { estado, graciaHasta: a.graciaHasta ?? null });
+      const cobrosFamilia = [...(repartoPorAcademia.get(a.id)?.values() ?? [])];
       const estimadoMes = cobrable
         ? calcularFacturaAcademia({
             cantidadNinos: ninosActivos,
             precioBase: parametros.precioPorNino,
             precioEspecial: a.precioPorNino ?? null,
+            cobrosFamiliaPeriodo: cobrosFamilia,
+            porcentajeYako: parametros.porcentajeReparto,
           }).total
         : 0;
       totalEstimadoMes += estimadoMes;
@@ -853,6 +884,10 @@ export class AdminService {
 
     if (!objetivo) {
       throw new NotFoundException('No encontré ninguna cuenta de Yako con ese dato');
+    }
+
+    if (await this.esSuperadmin(objetivo.id)) {
+      throw new ConflictException('Esta persona ya administra Yako');
     }
 
     await this.db.db

@@ -1,4 +1,4 @@
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   IsBoolean,
   IsInt,
@@ -9,6 +9,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 
 export class RegistrarPagoAdminDto {
@@ -40,8 +41,10 @@ export class DarMasDiasAdminDto {
 }
 
 export class CambiarPrecioAdminDto {
-  @IsOptional()
-  @Type(() => Number)
+  @Transform(({ value }: { value: unknown }) =>
+    value === null || value === undefined || value === '' ? null : Number(value),
+  )
+  @ValidateIf((_, value: unknown) => value !== null && value !== undefined)
   @IsInt({ message: 'El precio debe ser un número entero en pesos' })
   @Min(0, { message: 'El precio no puede ser negativo' })
   @Max(500_000, { message: 'El precio supera el tope permitido' })
