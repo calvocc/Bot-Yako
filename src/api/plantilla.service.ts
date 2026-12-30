@@ -7,7 +7,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, isNull, ne, not, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, ne, type SQL, sql } from 'drizzle-orm';
 import { CacheRapidaService } from '../core/cache/cache-rapida.service';
 import { clavePlantillaActiva } from '../core/cache/claves-cache';
 import { DbService, type EjecutorDb } from '../db/db.service';
@@ -46,6 +46,11 @@ export interface PosibleMismo {
   retirado: boolean;
   enEsteEquipo: boolean;
   equipos: { id: string; nombre: string; dorsal: number | null }[];
+  /**
+   * `false`: es de un equipo que esta persona no tiene a cargo. Solo sabe que
+   * existe; lo agrega quien tiene todos los equipos.
+   */
+  vinculable: boolean;
 }
 
 export interface JugadorGuardado {
@@ -67,6 +72,17 @@ export interface RenglonRevisado extends RenglonLista {
   repetidoEnLista: boolean;
   listo: boolean;
 }
+
+/**
+ * Si la ficha tiene algo de su historia en el equipo. Al fusionar dos fichas
+ * del mismo equipo, una queda vacía: siempre se sigue con la otra.
+ */
+export const conHistoria = (id: SQL) => sql`(
+  exists (select 1 from eventos x where x.jugador_id = ${id} or x.jugador_entra_id = ${id})
+  or exists (select 1 from partido_titulares x where x.jugador_id = ${id})
+  or exists (select 1 from entrenamiento_presentes x where x.jugador_id = ${id})
+  or exists (select 1 from entrenamiento_marcas x where x.jugador_id = ${id})
+  or exists (select 1 from fotos x where x.jugador_id = ${id}))`;
 
 interface Destino {
   usuarioId: string;
@@ -161,12 +177,17 @@ export class PlantillaService {
     const guardado = await this.enEquipo(equipoId, async (tx) => {
       const iguales = entrada.esOtro
         ? []
-        : await this.iguales(tx, academiaId, equipoId, [{ nombre: entrada.nombre, fecha }]);
+        : await this.iguales(tx, acceso, equipoId, [{ nombre: entrada.nombre, fecha }]);
       const elegido = entrada.personaId
         ? iguales.find((p) => p.personaId === entrada.personaId)
         : undefined;
 
       if (entrada.personaId && !elegido) throw new NotFoundException('Ese niño ya no coincide');
+      if (elegido && !elegido.vinculable) {
+        throw new ForbiddenException(
+          'Ese niño es de otro equipo: lo agrega quien tiene todos los equipos a cargo',
+        );
+      }
       if (!elegido && iguales.length > 0) {
         throw new ConflictException({
           message: `Ya hay un ${entrada.nombre} en tu academia. ¿Es el mismo?`,
@@ -255,7 +276,8 @@ export class PlantillaService {
   /**
    * Pone en el equipo a un niño que ya es de la academia. Si ya había jugado
    * ahí vuelve a su ficha, con sus partidos. Un dorsal pedido tiene que estar
-   * libre; el que traía se usa solo si nadie lo tiene.
+   * libre; el que traía se usa solo si nadie lo tiene. Si ya está (un retirado
+   * que se reactiva conserva su lugar), solo cambia lo que se pide.
    */
   async poner(
     tx: Ejecutor,
@@ -274,7 +296,11 @@ export class PlantillaService {
       .select()
       .from(jugadores)
       .where(eq(jugadores.personaId, personaId))
-      .orderBy(desc(jugadores.activo), desc(jugadores.creadoEn));
+      .orderBy(
+        desc(jugadores.activo),
+        desc(conHistoria(sql`jugadores.id`)),
+        desc(jugadores.creadoEn),
+      );
     const deAqui = fichas.find((f) => f.equipoId === equipoId);
 
     // Ya lo pusieron en otro lado: recuperar el equipo archivado no lo devuelve.
@@ -283,17 +309,17 @@ export class PlantillaService {
       .set({ fueraPorArchivo: false })
       .where(and(eq(jugadores.personaId, personaId), eq(jugadores.fueraPorArchivo, true)));
 
-    if (deAqui?.activo) {
-      return { jugadorId: deAqui.id, personaId, nombre: deAqui.nombre, dorsal: deAqui.dorsal };
-    }
-
     const libre = async (dorsal: number | null | undefined) =>
-      dorsal !== null && dorsal !== undefined && !(await this.duenoDe(tx, equipoId, dorsal));
+      dorsal !== null &&
+      dorsal !== undefined &&
+      !(await this.duenoDe(tx, equipoId, dorsal, deAqui?.id));
     let dorsal = datos.dorsal ?? null;
 
     if (dorsal !== null) {
-      const dueno = await this.duenoDe(tx, equipoId, dorsal);
+      const dueno = await this.duenoDe(tx, equipoId, dorsal, deAqui?.id);
       if (dueno) throw dorsalOcupado(dorsal, dueno);
+    } else if (deAqui?.activo) {
+      ({ dorsal } = deAqui);
     } else {
       for (const candidato of [deAqui?.dorsal, datos.dorsalPreferido]) {
         if (await libre(candidato)) {
@@ -304,15 +330,18 @@ export class PlantillaService {
     }
 
     const modelo = deAqui ?? fichas[0];
-    const fecha = persona.fechaNacimiento ?? datos.fechaNacimiento ?? null;
-    if (!persona.fechaNacimiento && fecha) {
-      await tx.update(personas).set({ fechaNacimiento: fecha }).where(eq(personas.id, personaId));
+    const fechaNueva = persona.fechaNacimiento ? null : (datos.fechaNacimiento ?? null);
+    if (fechaNueva) {
+      await tx
+        .update(personas)
+        .set({ fechaNacimiento: fechaNueva })
+        .where(eq(personas.id, personaId));
     }
     const valores = {
       nombre: persona.nombre,
       dorsal,
       posicion: datos.posicion ?? modelo?.posicion ?? null,
-      fechaNacimiento: modelo?.fechaNacimiento ?? fecha,
+      fechaNacimiento: fechaNueva ?? modelo?.fechaNacimiento ?? persona.fechaNacimiento,
       pesoKg: modelo?.pesoKg ?? null,
       estaturaCm: modelo?.estaturaCm ?? null,
       activo: true,
@@ -365,7 +394,7 @@ export class PlantillaService {
         .where(and(eq(jugadores.equipoId, equipoId), eq(jugadores.activo, true))),
       this.iguales(
         this.db.db,
-        acceso.academiaId,
+        acceso,
         equipoId,
         renglones.map((r) => ({ nombre: r.nombre, fecha: r.fechaNacimiento })),
       ),
@@ -394,6 +423,7 @@ export class PlantillaService {
             !dorsalOcupadoPor &&
             !repetidoEnLista &&
             !r.acudienteIncompleto &&
+            !r.fechaNoValida &&
             posiblesMismos.length === 0,
         };
       }),
@@ -493,25 +523,38 @@ export class PlantillaService {
   /** «Ya no están en el equipo»: los que sacaron y los retirados de la academia. */
   async salieron(usuarioId: string, equipoId: string) {
     await this.destino(usuarioId, equipoId);
-    const filas = await this.db.db
+    const deLaPersona = sql`partition by ${jugadores.personaId}`;
+    const fichas = this.db.db
       .select({
-        jugadorId: jugadores.id,
-        personaId: personas.id,
+        jugadorId: sql<string>`${jugadores.id}`.as('jugador_id'),
+        personaId: sql<string>`${personas.id}`.as('persona_id'),
         nombre: jugadores.nombre,
         dorsal: jugadores.dorsal,
         estado: personas.estado,
         hasta: personas.inactivacionProgramadaPara,
+        fuera: sql<boolean>`(not ${jugadores.activo} or not (${condicionEstaPersonaActiva()}))`.as(
+          'fuera',
+        ),
+        // La misma que escoge `poner`: si tiene una activa, manda esa.
+        orden: sql<number>`row_number() over (${deLaPersona} order by ${jugadores.activo} desc,
+          ${conHistoria(sql`jugadores.id`)} desc, ${jugadores.creadoEn} desc)`.as('orden'),
       })
       .from(jugadores)
       .innerJoin(personas, eq(personas.id, jugadores.personaId))
-      .where(
-        and(
-          eq(jugadores.equipoId, equipoId),
-          ne(personas.estado, 'archivado'),
-          or(eq(jugadores.activo, false), not(condicionEstaPersonaActiva())),
-        ),
-      )
-      .orderBy(asc(jugadores.nombre));
+      .where(and(eq(jugadores.equipoId, equipoId), ne(personas.estado, 'archivado')))
+      .as('fichas');
+    const filas = await this.db.db
+      .select({
+        jugadorId: fichas.jugadorId,
+        personaId: fichas.personaId,
+        nombre: fichas.nombre,
+        dorsal: fichas.dorsal,
+        estado: fichas.estado,
+        hasta: fichas.hasta,
+      })
+      .from(fichas)
+      .where(and(eq(fichas.orden, 1), fichas.fuera))
+      .orderBy(asc(fichas.nombre));
 
     return {
       jugadores: filas.map(({ estado, hasta, ...j }) => ({
@@ -535,7 +578,7 @@ export class PlantillaService {
     return {
       personaId,
       nombre: persona.nombre,
-      fechaNacimiento: persona.fechaNacimiento ?? suyos.find((e) => e.nace)?.nace ?? null,
+      fechaNacimiento: this.nacimiento(persona, suyos),
       posicion: suyos.find((e) => e.posicion)?.posicion ?? null,
       equipos: suyos.map((e) => ({
         id: e.id,
@@ -569,7 +612,8 @@ export class PlantillaService {
     );
     // La que ya tenía se acepta como está, aunque hoy no pasara la revisión.
     const fecha =
-      cambios.fechaNacimiento === undefined || cambios.fechaNacimiento === persona.fechaNacimiento
+      cambios.fechaNacimiento === undefined ||
+      cambios.fechaNacimiento === this.nacimiento(persona, suyos)
         ? undefined
         : this.fechaValida(cambios.fechaNacimiento);
     const dorsales = cambios.dorsales ?? [];
@@ -611,6 +655,14 @@ export class PlantillaService {
     for (const e of suyos) await this.cache.invalidar(clavePlantillaActiva(e.id));
 
     return this.edicion(usuarioId, academiaId, personaId);
+  }
+
+  /** En las fichas viejas la fecha puede estar solo en la del equipo. */
+  private nacimiento(
+    persona: { fechaNacimiento: string | null },
+    suyos: readonly { nace: string | null }[],
+  ): string | null {
+    return persona.fechaNacimiento ?? suyos.find((e) => e.nace)?.nace ?? null;
   }
 
   /** Quien edita alguno de sus equipos, o todos. */
@@ -749,7 +801,7 @@ export class PlantillaService {
   /** Niños de la academia que podrían ser alguno de esos, estén o no en un equipo. */
   private async iguales(
     tx: Ejecutor,
-    academiaId: string,
+    acceso: AccesoAcademia,
     equipoId: string,
     buscados: readonly { nombre: string; fecha: string | null }[],
   ): Promise<PosibleMismo[]> {
@@ -762,7 +814,7 @@ export class PlantillaService {
         hasta: personas.inactivacionProgramadaPara,
       })
       .from(personas)
-      .where(and(eq(personas.academiaId, academiaId), ne(personas.estado, 'archivado')));
+      .where(and(eq(personas.academiaId, acceso.academiaId), ne(personas.estado, 'archivado')));
     const coinciden = ninos.filter((n) =>
       buscados.some((b) =>
         clasificarCoincidencia(n, { nombre: b.nombre, fechaNacimiento: b.fecha }),
@@ -773,14 +825,40 @@ export class PlantillaService {
       coinciden.map((n) => n.personaId),
     );
 
+    // Los que ya pasaron por este equipo también son suyos: puede devolverlos.
+    const deAqui = new Set(
+      coinciden.length === 0 || acceso.todosLosEquipos
+        ? []
+        : (
+            await tx
+              .select({ personaId: jugadores.personaId })
+              .from(jugadores)
+              .where(
+                and(
+                  eq(jugadores.equipoId, equipoId),
+                  inArray(
+                    jugadores.personaId,
+                    coinciden.map((n) => n.personaId),
+                  ),
+                ),
+              )
+          ).map((f) => f.personaId),
+    );
+
     return coinciden.map(({ estado, hasta, ...n }) => {
       const suyos = donde.get(n.personaId) ?? [];
+      const vinculable =
+        acceso.todosLosEquipos ||
+        deAqui.has(n.personaId) ||
+        suyos.some((e) => acceso.equipoIds.includes(e.id));
 
       return {
         ...n,
-        retirado: !personaActivaEn(estado, hasta),
+        fechaNacimiento: vinculable ? n.fechaNacimiento : null,
+        retirado: vinculable && !personaActivaEn(estado, hasta),
         enEsteEquipo: suyos.some((e) => e.id === equipoId),
-        equipos: suyos,
+        equipos: vinculable ? suyos : [],
+        vinculable,
       };
     });
   }

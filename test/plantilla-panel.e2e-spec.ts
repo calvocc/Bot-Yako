@@ -16,6 +16,8 @@ import { textoDePrueba } from '../src/channels/testing/fake.adapter';
 import { IdentidadModule } from '../src/identidad/identidad.module';
 import { IdentidadService } from '../src/identidad/identidad.service';
 import { MembresiasService } from '../src/identidad/membresias.service';
+import { JugadoresService } from '../src/jugadores/jugadores.service';
+import { NinosService } from '../src/ninos/ninos.service';
 import { OrganizacionModule } from '../src/organizacion.module';
 
 interface Guardado {
@@ -190,6 +192,9 @@ describe('equipos y jugadores desde el panel (e2e)', () => {
         .send({ ninos: 'sin_equipo' })
         .expect(403);
       await api('post', `/academias/${academiaId}/equipos`, 'otro').send(datos).expect(404);
+      for (const falta of [{}, { nombre: 'Pumas' }, { nombre: 'Pumas', tiempos: 2 }]) {
+        await api('post', `/academias/${academiaId}/equipos`).send(falta).expect(400);
+      }
     });
 
     it('edita lo que viene y no repite nombres', async () => {
@@ -207,6 +212,42 @@ describe('equipos y jugadores desde el panel (e2e)', () => {
       // De otra academia no se puede nada.
       const [ajeno] = await equipos.deAcademia(ajenaId);
       await api('patch', deEquipo(ajeno.id, '/configuracion')).send({ minutos: 5 }).expect(404);
+    });
+  });
+
+  describe('entrenadores', () => {
+    const guardar = (equipo: string, entrenadorIds: string[]) =>
+      api('patch', deEquipo(equipo, '/configuracion')).send({ entrenadorIds }).expect(200);
+
+    it('quien dirige puede entrenar un equipo sin dejar de ser su admin', async () => {
+      const id = await crearEquipo('Panteras');
+      const { body } = (await api('get', `/academias/${academiaId}/opciones-equipo`).expect(
+        200,
+      )) as { body: { entrenadores: { id: string; nombre: string }[] } };
+      const director = body.entrenadores.find((e) => e.nombre === 'admin')!;
+      const res = (await guardar(id, [director.id])) as { body: { entrenadorIds: string[] } };
+      expect(res.body.entrenadorIds).toHaveLength(1);
+      expect(await membresias.rolEn(ids.admin, id)).toBe('admin');
+    });
+
+    it('quien entró con un código sale del bot, y un suspendido conserva su equipo', async () => {
+      const id = await crearEquipo('Búhos');
+      // Tiene ficha, pero a este equipo entró por el bot.
+      await membresias.asignarRol(ids.entrena, id, 'editor');
+      await guardar(id, [coordinaFicha]);
+      expect(await membresias.rolEn(ids.entrena, id)).toBeNull();
+
+      await guardar(id, [coordinaFicha, entrenaFicha]);
+      await db.db.execute(
+        sql`update academia_personal set estado = 'suspendido' where id = ${entrenaFicha}`,
+      );
+      await guardar(id, [coordinaFicha]);
+      await db.db.execute(
+        sql`update academia_personal set estado = 'activo' where id = ${entrenaFicha}`,
+      );
+      const vuelta = await api('get', deEquipo(id, '/configuracion')).expect(200);
+      expect((vuelta.body as { entrenadorIds: string[] }).entrenadorIds).toContain(entrenaFicha);
+      await guardar(id, []);
     });
   });
 
@@ -276,6 +317,23 @@ describe('equipos y jugadores desde el panel (e2e)', () => {
         .send({ nombre: 'Leo Paz' })
         .expect(404);
       await api('post', ruta, 'otro').send({ nombre: 'Leo Paz' }).expect(404);
+
+      // De un niño de otro equipo solo sabe que existe, y no se lo lleva.
+      const ajeno = await agregar(delfines, {
+        nombre: 'Noah Cruz',
+        dorsal: 77,
+        fechaNacimiento: '2016-01-05',
+      });
+      const pregunta = await api('post', ruta, 'entrena').send({ nombre: 'Noah Cruz' });
+      expect(pregunta.body).toMatchObject({
+        codigo: 'posible_mismo',
+        candidatos: [{ fechaNacimiento: null, equipos: [], vinculable: false }],
+      });
+      const lista = await api('post', `${ruta}/revisar`, 'entrena').send({ texto: 'Noah Cruz' });
+      expect(JSON.stringify(lista.body)).not.toMatch(/2016-01-05|Delfines/);
+      await api('post', ruta, 'entrena')
+        .send({ nombre: 'Noah Cruz', personaId: ajeno.personaId })
+        .expect(403);
       await api('post', ruta).send({ nombre: '12' }).expect(400);
       await api('post', ruta)
         .send({ nombre: 'Leo Paz', fechaNacimiento: '2016-02-31' })
@@ -393,9 +451,22 @@ describe('equipos y jugadores desde el panel (e2e)', () => {
       const pregunta = await api('post', ruta).send({ nombre: 'Iker Mora' }).expect(409);
       expect(pregunta.body).toMatchObject({ candidatos: [{ retirado: true }] });
 
-      const si = { nombre: 'Iker Mora', personaId: g.personaId };
+      const si = {
+        nombre: 'Iker Mora',
+        personaId: g.personaId,
+        dorsal: 33,
+        posicion: 'arquero',
+        fechaNacimiento: '2016-06-01',
+      };
       await api('post', ruta, 'entrena').send(si).expect(403);
-      await api('post', ruta).send(si).expect(201);
+      await api('post', ruta)
+        .send({ ...si, dorsal: 10 })
+        .expect(409);
+      const vuelto = await api('post', ruta).send(si).expect(201);
+      expect(vuelto.body).toMatchObject({ jugadorId: g.jugadorId, dorsal: 33 });
+      const ficha = await uno(sql`select posicion, fecha_nacimiento::text as nace
+        from jugadores where id = ${g.jugadorId}`);
+      expect(ficha).toEqual({ posicion: 'arquero', nace: '2016-06-01' });
       const persona = await uno<{ estado: string; abiertos: number }>(sql`
         select estado, (select count(*)::int from personas_periodos_activos
           where persona_id = ${g.personaId} and hasta is null) as abiertos
@@ -440,6 +511,66 @@ describe('equipos y jugadores desde el panel (e2e)', () => {
         .send({ dorsales: [{ equipoId: delfines, dorsal: 3 }] })
         .expect(404);
       await api('patch', ruta, 'otro').send({ nombre: 'X' }).expect(404);
+    });
+  });
+
+  describe('fichas viejas y fusionadas', () => {
+    it('la fecha que solo está en la ficha del equipo se puede reenviar y borrar', async () => {
+      const g = await agregar(condores, { nombre: 'Luca Reyes' });
+      await db.db.execute(
+        sql`update jugadores set fecha_nacimiento = '1990-04-12' where id = ${g.jugadorId}`,
+      );
+      const ruta = `/academias/${academiaId}/ninos/${g.personaId}`;
+      const igual = await api('patch', ruta)
+        .send({ nombre: 'Luca Reyes', fechaNacimiento: '1990-04-12' })
+        .expect(200);
+      expect(igual.body).toMatchObject({ fechaNacimiento: '1990-04-12' });
+      const borrada = await api('patch', ruta).send({ fechaNacimiento: null }).expect(200);
+      expect(borrada.body).toMatchObject({ fechaNacimiento: null });
+    });
+
+    it('tras una fusión sale una sola vez, y vuelve la ficha con su historia', async () => {
+      const a = await agregar(condores, { nombre: 'Teo Marín' });
+      const b = await agregar(condores, { nombre: 'Teo Marin', esOtro: true });
+      await db.db.execute(sql`
+        with e as (insert into entrenamientos (equipo_id, fecha, creado_por)
+          values (${condores}, '2026-02-03', ${ids.admin}) returning id)
+        insert into entrenamiento_presentes (entrenamiento_id, jugador_id, creado_por)
+        select id, ${a.jugadorId}, ${ids.admin} from e`);
+      await app.get(NinosService).fusionar(academiaId, a.personaId, b.personaId, ids.admin);
+      const salieron = async () =>
+        (
+          (await api('get', `/equipos/${condores}/jugadores/salieron`).expect(200)).body as {
+            jugadores: { jugadorId: string; nombre: string }[];
+          }
+        ).jugadores.filter((j) => j.nombre.startsWith('Teo'));
+      expect(await salieron()).toEqual([]);
+
+      await api('delete', `/equipos/${condores}/jugadores/${a.jugadorId}`).expect(204);
+      expect((await salieron()).map((j) => j.jugadorId)).toEqual([a.jugadorId]);
+      const vuelta = await api('post', `/equipos/${condores}/jugadores/${a.jugadorId}/devolver`);
+      expect(vuelta.body).toMatchObject({ jugadorId: a.jugadorId });
+    });
+
+    it('recuperar no duplica a los fusionados ni se lleva a quien volvió por el bot', async () => {
+      const id = await crearEquipo('Lobos');
+      const a = await agregar(id, { nombre: 'Axel Bravo', dorsal: 5 });
+      const b = await agregar(id, { nombre: 'Axel Bravos', dorsal: 6 });
+      const c = await agregar(delfines, { nombre: 'Ian Solano' });
+      await api('post', `/equipos/${id}/jugadores/traer`)
+        .send({ personaIds: [c.personaId] })
+        .expect(200);
+      await api('delete', `/equipos/${delfines}/jugadores/${c.jugadorId}`).expect(204);
+      await api('post', deEquipo(id, '/archivar')).send({ ninos: 'sin_equipo' }).expect(200);
+
+      await app.get(NinosService).fusionar(academiaId, a.personaId, b.personaId, ids.admin);
+      // Como lo hace /plantilla en el bot.
+      await app.get(JugadoresService).reactivar(delfines, c.jugadorId);
+      const vuelve = await api('post', deEquipo(id, '/recuperar')).expect(200);
+      expect(vuelve.body).toMatchObject({ vuelven: 1 });
+      expect((await plantilla(id)).filter((j) => j.activo)).toEqual([
+        { nombre: 'Axel Bravo', dorsal: 5, activo: true },
+      ]);
     });
   });
 

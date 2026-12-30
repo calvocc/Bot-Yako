@@ -328,7 +328,17 @@ export class JugadoresService {
       .update(jugadores)
       .set({ activo: true, fueraPorArchivo: false })
       .where(and(eq(jugadores.id, jugadorId), eq(jugadores.equipoId, equipoId)))
-      .returning({ id: jugadores.id });
+      .returning({ id: jugadores.id, personaId: jugadores.personaId });
+
+    // Ya volvió a un equipo: recuperar el archivado no se lo lleva.
+    if (filas[0]?.personaId) {
+      await this.db.db
+        .update(jugadores)
+        .set({ fueraPorArchivo: false })
+        .where(
+          and(eq(jugadores.personaId, filas[0].personaId), eq(jugadores.fueraPorArchivo, true)),
+        );
+    }
 
     if (filas.length > 0) await this.cache?.invalidar(clavePlantillaActiva(equipoId));
 

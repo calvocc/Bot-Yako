@@ -958,7 +958,7 @@ Reglas aprobadas:
 Cómo quedó la API:
 
 - **Equipos** (`src/api/equipos-panel.service.ts`): crear, editar, ver qué impide archivar, archivar, listar archivados y recuperar. Un equipo archivado se consulta, pero no se le escribe. Conserva su nombre: para reusarlo hay que recuperarlo.
-- **Jugadores** (`src/api/plantilla.service.ts`): agregar con su acudiente e invitación, revisar una lista pegada, guardar varios (el que falla no detiene a los demás), traer de otro equipo, sacar, devolver y editar.
+- **Jugadores** (`src/api/plantilla.service.ts`): agregar con su acudiente e invitación, revisar una lista pegada, guardar varios (el que falla no detiene a los demás), traer de otro equipo, sacar, devolver y editar. Quien no tiene todos los equipos a cargo solo sabe que un niño de otro equipo ya existe (`vinculable: false`, sin fecha ni equipos): lo agrega la dirección.
 - **Entrenadores del equipo:** solo se escoge a quien ya puede editar equipos. Dar ese permiso sigue siendo de quien maneja el personal.
 - **Volver a agregar a un retirado** lo reactiva y se cobra de nuevo, así que lo hace solo quien edita niños.
 - **Mensualidad propia:** si el equipo archivado tenía un valor propio, sus niños pasan a pagar el general, o el del equipo al que pasen. La pantalla debe decirlo antes de archivar.

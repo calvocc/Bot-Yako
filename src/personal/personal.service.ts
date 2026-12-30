@@ -6,7 +6,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, ne } from 'drizzle-orm';
 import { TypedConfigService } from '../config/config.service';
 import { EventosDominio } from '../core/eventos-dominio/eventos-dominio.service';
 import { limpiarNombre } from '../core/limpiar-nombre';
@@ -874,6 +874,8 @@ export class PersonalService {
           and(
             eq(academiaPersonalEquipos.equipoId, equipoId),
             eq(academiaPersonal.academiaId, academiaId),
+            // Los suspendidos no salen para escoger: conservan el suyo para cuando vuelvan.
+            ne(academiaPersonal.estado, 'suspendido'),
           ),
         );
 
@@ -914,6 +916,8 @@ export class PersonalService {
           and(
             eq(academiaPersonal.usuarioId, usuariosEquipos.usuarioId),
             eq(academiaPersonal.academiaId, academiaId),
+            eq(academiaPersonal.estado, 'activo'),
+            eq(academiaPersonal.todosLosEquipos, true),
           ),
         )
         .where(
@@ -1358,13 +1362,13 @@ export class PersonalService {
         .from(equipos)
         .where(eq(equipos.academiaId, academiaId));
       const rolExplicitoPorEquipo = new Map(asignaciones.map((a) => [a.equipoId, a.rolEquipo]));
-      const rolDefecto = rolParaEquipoAsignado(rolBase, permisos, null);
       await this.membresias.sincronizarEquiposEnAcademia(
         usuarioId,
         academiaId,
         todos.map((e) => ({
           equipoId: e.id,
-          rol: rolExplicitoPorEquipo.get(e.id) ?? rolDefecto,
+          // Quien dirige también puede entrenar uno: no deja de ser admin ahí.
+          rol: rolParaEquipoAsignado(rolBase, permisos, rolExplicitoPorEquipo.get(e.id)),
         })),
         tx,
       );

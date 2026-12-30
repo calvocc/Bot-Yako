@@ -45,7 +45,7 @@ import { condicionEstaPersonaActiva } from '../jugadores/visibilidad';
 import { PersonalService } from '../personal/personal.service';
 import { type AccesoAcademia, AccesoService, equipoArchivado } from './acceso.service';
 import { PanelService } from './panel.service';
-import { PlantillaService } from './plantilla.service';
+import { conHistoria, PlantillaService } from './plantilla.service';
 
 export interface DatosEquipo {
   nombre: string;
@@ -329,17 +329,26 @@ export class EquiposPanelService {
       if (!equipo.archivadoEn) return 0;
 
       await tx.update(equipos).set({ archivadoEn: null }).where(eq(equipos.id, equipoId));
-      // Una fusión de duplicados pudo dejar dos con el mismo dorsal: lo conserva uno.
+      // Una fusión de duplicados pudo dejar dos fichas del mismo niño, o dos
+      // niños con el mismo dorsal: vuelve una ficha, y el dorsal lo conserva uno.
       const filas = await tx.execute<{ id: string }>(sql`
-        with marcados as (
-          select j.id, row_number() over (partition by j.dorsal order by j.creado_en, j.id) as orden
+        with una as (
+          select distinct on (j.persona_id) j.id, j.dorsal, j.creado_en
           from jugadores j join personas p on p.id = j.persona_id
           where j.equipo_id = ${equipoId} and j.fuera_por_archivo and p.estado <> 'archivado'
+          order by j.persona_id, ${conHistoria(sql`j.id`)} desc, j.creado_en, j.id
+        ), marcados as (
+          select id, row_number() over (partition by dorsal order by creado_en, id) as orden
+          from una
         )
         update jugadores j set activo = true, fuera_por_archivo = false,
           dorsal = case when m.orden = 1 then j.dorsal end
         from marcados m where m.id = j.id
         returning j.id`);
+      await tx
+        .update(jugadores)
+        .set({ fueraPorArchivo: false })
+        .where(and(eq(jugadores.equipoId, equipoId), eq(jugadores.fueraPorArchivo, true)));
 
       return filas.length;
     });

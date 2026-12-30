@@ -755,7 +755,7 @@ export class NinosService {
     //    datos vacíos en la principal sin sobreescribir los que ya tenía.
     await tx
       .update(jugadores)
-      .set({ activo: false, personaId: principalId })
+      .set({ activo: false, fueraPorArchivo: false, personaId: principalId })
       .where(eq(jugadores.id, dup.id));
 
     const dorsalEstaLibre = async (dorsal: number): Promise<boolean> => {

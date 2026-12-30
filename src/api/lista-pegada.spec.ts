@@ -8,6 +8,7 @@ describe('leerRenglon', () => {
       nombre: 'Jacob Rojas',
       dorsal: 10,
       fechaNacimiento: null,
+      fechaNoValida: null,
       acudiente: { nombre: 'Diana Rojas', celular: '+573005550142' },
       acudienteIncompleto: null,
     });
@@ -31,6 +32,7 @@ describe('leerRenglon', () => {
       nombre: 'Jacob Rojas',
       dorsal: 10,
       fechaNacimiento: '2016-04-12',
+      fechaNoValida: null,
       acudiente: { nombre: 'Diana Rojas', celular: '+573005550142' },
       acudienteIncompleto: null,
     });
@@ -55,6 +57,33 @@ describe('leerRenglon', () => {
     });
   });
 
+  it.each([
+    'Jacob Rojas, 2016-04-12, Diana Rojas, 3005550142',
+    'Jacob Rojas, 12/04/16, Diana Rojas, 3005550142',
+    'Jacob Rojas 12/04/2016, 1023456789, Diana Rojas, 3005550142',
+  ])('«%s»: ni la fecha ni el documento son el celular', (linea) => {
+    expect(leerRenglon(linea, HOY)).toMatchObject({
+      nombre: 'Jacob Rojas',
+      fechaNacimiento: '2016-04-12',
+      acudiente: { nombre: 'Diana Rojas', celular: '+573005550142' },
+    });
+  });
+
+  it.each(['31/02/2016', '12/04/1950', '2030-01-01'])(
+    'la fecha %s no sirve: se avisa y no queda en el nombre',
+    (fecha) => {
+      for (const linea of [`Jacob, ${fecha}, 10`, `Jacob ${fecha}, 10`]) {
+        expect(leerRenglon(linea, HOY)).toMatchObject({
+          nombre: 'Jacob',
+          dorsal: 10,
+          fechaNacimiento: null,
+          fechaNoValida: fecha,
+          acudienteIncompleto: null,
+        });
+      }
+    },
+  );
+
   it('un renglón sin nombre no es un jugador', () => {
     expect(leerRenglon('', HOY)).toBeNull();
     expect(leerRenglon('10', HOY)).toBeNull();
@@ -70,5 +99,14 @@ describe('leerLista', () => {
     );
 
     expect(lista.map((r) => r.nombre)).toEqual(['Emilio Castro', 'Mateo Ruiz']);
+  });
+
+  it('la columna de numeración no es el dorsal', () => {
+    const dorsales = (texto: string) => leerLista(texto, HOY).map((r) => r.dorsal);
+
+    expect(dorsales('N°\tNombre\tDorsal\n1\tJacob Rojas\t10\n2\tMateo Ruiz\t7')).toEqual([10, 7]);
+    expect(dorsales('1\tJacob\n2\tMateo\n3\tLeo')).toEqual([null, null, null]);
+    // Sin seguir la cuenta, sí son dorsales.
+    expect(dorsales('10\tJacob\n7\tMateo\n3\tLeo')).toEqual([10, 7, 3]);
   });
 });

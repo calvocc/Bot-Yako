@@ -35,25 +35,12 @@ const Limpiar = () =>
 /** Se puede omitir, pero no mandar en `null`: `IsOptional` deja pasar los dos. */
 const SiViene = () => ValidateIf((_, valor) => valor !== undefined);
 
-export class EditarEquipoDto {
-  @SiViene()
-  @Limpiar()
-  @IsString()
-  @Length(1, 60)
-  nombre?: string;
-
-  @SiViene()
-  @IsInt()
-  @Min(LIMITES_FORMATO.tiemposMin)
-  @Max(LIMITES_FORMATO.tiemposMax)
-  tiempos?: number;
-
-  @SiViene()
-  @IsInt()
-  @Min(LIMITES_FORMATO.minutosMin)
-  @Max(LIMITES_FORMATO.minutosMax)
-  minutos?: number;
-
+/**
+ * Lo que se puede dejar vacío al crear y al editar. Aparte, porque
+ * class-validator hereda los `ValidateIf`: redeclarar el campo no lo vuelve
+ * obligatorio.
+ */
+class LugarYEntrenadoresDto {
   @IsOptional()
   @IsUUID()
   categoriaId?: string | null;
@@ -71,21 +58,41 @@ export class EditarEquipoDto {
   entrenadorIds?: string[];
 }
 
-export class CrearEquipoDto extends EditarEquipoDto {
+export class EditarEquipoDto extends LugarYEntrenadoresDto {
+  @SiViene()
   @Limpiar()
   @IsString()
   @Length(1, 60)
-  declare nombre: string;
+  nombre?: string;
+
+  @SiViene()
+  @IsInt()
+  @Min(LIMITES_FORMATO.tiemposMin)
+  @Max(LIMITES_FORMATO.tiemposMax)
+  tiempos?: number;
+
+  @SiViene()
+  @IsInt()
+  @Min(LIMITES_FORMATO.minutosMin)
+  @Max(LIMITES_FORMATO.minutosMax)
+  minutos?: number;
+}
+
+export class CrearEquipoDto extends LugarYEntrenadoresDto {
+  @Limpiar()
+  @IsString()
+  @Length(1, 60)
+  nombre!: string;
 
   @IsInt()
   @Min(LIMITES_FORMATO.tiemposMin)
   @Max(LIMITES_FORMATO.tiemposMax)
-  declare tiempos: number;
+  tiempos!: number;
 
   @IsInt()
   @Min(LIMITES_FORMATO.minutosMin)
   @Max(LIMITES_FORMATO.minutosMax)
-  declare minutos: number;
+  minutos!: number;
 }
 
 export class ArchivarEquipoDto {
