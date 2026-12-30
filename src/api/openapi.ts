@@ -6010,6 +6010,105 @@ export function documentoOpenApi(): DocumentoOpenApi {
           },
         },
       },
+      '/familias/planes-publicos': {
+        get: {
+          summary: 'Tarifas públicas y reglas Freemium de los planes de familias (leídas de .env)',
+          tags: ['Familias'],
+          responses: {
+            '200': { description: 'Precios anuales/mensuales, Nequi y regla de referidos' },
+          },
+        },
+      },
+      '/familias/ninos/{personaId}/plan': {
+        get: {
+          summary: 'Plan efectivo del niño, historial de pagos Nequi y progreso de referidos',
+          tags: ['Familias'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('personaId')],
+          responses: {
+            '200': { description: 'Estado efectivo del plan, pagos y referidos' },
+            '404': { description: 'Niño no encontrado' },
+          },
+        },
+      },
+      '/familias/ninos/{personaId}/pagos': {
+        post: {
+          summary: 'Reporta un pago por Nequi para activar plan Jugador o Equipo (anual o mensual)',
+          tags: ['Familias'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('personaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['plan', 'periodo', 'referencia'],
+            properties: {
+              plan: { type: 'string', enum: ['jugador', 'equipo'] },
+              periodo: { type: 'string', enum: ['anual', 'mensual'] },
+              referencia: { type: 'string', minLength: 3, maxLength: 120 },
+            },
+          }),
+          responses: { '201': { description: 'Pago registrado en revisión' } },
+        },
+      },
+      '/admin/familias': {
+        get: {
+          summary:
+            'Panel de administración de familias que pagan, comprobantes Nequi pendientes y referidos (sin datos de menores)',
+          tags: ['Admin'],
+          security: SEGURIDAD_SESION,
+          responses: { '200': { description: 'Resumen, pagos pendientes y suscripciones' } },
+        },
+      },
+      '/admin/familias/pagos/{pagoId}/aprobar': {
+        post: {
+          summary:
+            'Aprueba un pago Nequi en 1 clic, extiende vigencia y acredita referidos si aplica',
+          tags: ['Admin'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('pagoId')],
+          responses: { '201': { description: 'Pago aprobado y plan actualizado' } },
+        },
+      },
+      '/admin/familias/pagos/{pagoId}/rechazar': {
+        post: {
+          summary: 'Rechaza un comprobante Nequi indicando el motivo',
+          tags: ['Admin'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('pagoId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['motivo'],
+            properties: { motivo: { type: 'string', minLength: 3, maxLength: 200 } },
+          }),
+          responses: { '201': { description: 'Pago rechazado' } },
+        },
+      },
+      '/admin/familias/planes/{personaId}/regalar-dias': {
+        post: {
+          summary: 'Regala días a una suscripción familiar extendiendo su fecha de vigencia',
+          tags: ['Admin'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('personaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['dias'],
+            properties: {
+              dias: { type: 'integer', minimum: 1, maximum: 365 },
+              plan: { type: 'string', enum: ['jugador', 'equipo'] },
+              motivo: { type: 'string', maxLength: 120 },
+            },
+          }),
+          responses: { '201': { description: 'Días acreditados' } },
+        },
+      },
+      '/admin/familias/planes/{personaId}/cancelar': {
+        post: {
+          summary: 'Baja una suscripción familiar a Gratis ($0) sin borrar datos',
+          tags: ['Admin'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('personaId')],
+          responses: { '201': { description: 'Plan pasado a Gratis' } },
+        },
+      },
       '/openapi.json': {
         get: {
           summary: 'Documento OpenAPI 3.1 de la API del panel',

@@ -1,4 +1,15 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Put, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Put,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import {
   CrearInsigniaAdminDto,
   CrearRetoAdminDto,
@@ -7,6 +18,11 @@ import {
   ProgramarSemanaAdminDto,
   SimularInsigniaAdminDto,
 } from './admin-catalogo.dto';
+import {
+  RechazarPagoFamiliaAdminDto,
+  RegalarDiasFamiliaAdminDto,
+} from '../familias/planes-familia.dto';
+import { PlanesFamiliaService } from '../familias/planes-familia.service';
 import { AdminCatalogoService } from './admin-catalogo.service';
 import {
   AgregarSuperadminDto,
@@ -31,6 +47,7 @@ export class AdminController {
   constructor(
     private readonly admin: AdminService,
     private readonly catalogo: AdminCatalogoService,
+    private readonly planesFamilia: PlanesFamiliaService,
   ) {}
 
   @Get('inicio')
@@ -152,5 +169,44 @@ export class AdminController {
     @Sesion() sesion: SesionActiva,
   ) {
     return this.catalogo.editarInsignia(clave, dto, sesion.usuarioId);
+  }
+
+  // ---- Entrega C: Familias que pagan (Nequi, referidos y días gratis) ----
+
+  @Get('familias')
+  familias(@Query('q') q?: string, @Query('pagina') pagina?: string) {
+    const num = pagina ? Number(pagina) : undefined;
+    return this.planesFamilia.panelAdminFamilias({
+      q,
+      pagina: num && Number.isFinite(num) ? num : undefined,
+    });
+  }
+
+  @Post('familias/pagos/:pagoId/aprobar')
+  aprobarPagoFamilia(@Param('pagoId') pagoId: string, @Sesion() sesion: SesionActiva) {
+    return this.planesFamilia.aprobarPagoAdmin(pagoId, sesion.usuarioId);
+  }
+
+  @Post('familias/pagos/:pagoId/rechazar')
+  rechazarPagoFamilia(
+    @Param('pagoId') pagoId: string,
+    @Body() dto: RechazarPagoFamiliaAdminDto,
+    @Sesion() sesion: SesionActiva,
+  ) {
+    return this.planesFamilia.rechazarPagoAdmin(pagoId, dto, sesion.usuarioId);
+  }
+
+  @Post('familias/planes/:personaId/regalar-dias')
+  regalarDiasFamilia(
+    @Param('personaId') personaId: string,
+    @Body() dto: RegalarDiasFamiliaAdminDto,
+    @Sesion() sesion: SesionActiva,
+  ) {
+    return this.planesFamilia.regalarDiasAdmin(personaId, dto, sesion.usuarioId);
+  }
+
+  @Post('familias/planes/:personaId/cancelar')
+  cancelarPlanFamilia(@Param('personaId') personaId: string, @Sesion() sesion: SesionActiva) {
+    return this.planesFamilia.cancelarPlanAdmin(personaId, sesion.usuarioId);
   }
 }

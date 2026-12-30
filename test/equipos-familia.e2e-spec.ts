@@ -157,6 +157,31 @@ describe('Equipos de familias (e2e)', () => {
       pedir(papa, 'get', `/familias/equipos/${equipo.id}`),
     );
     const jacob = lista.ninos.find((n) => n.nombre === 'Jacob Mora')!.id;
+    // Simula planes pagados vigentes en el escenario base: Equipo para Jacob/Samuel y Jugador para Tomás.
+    const fichas = await db.db
+      .select({ id: jugadores.id, personaId: jugadores.personaId })
+      .from(jugadores)
+      .where(inArray(jugadores.id, [jacob, tomas, samuel]));
+    const pidsEquipo = fichas
+      .filter((f) => f.id === jacob || f.id === samuel)
+      .map((f) => f.personaId)
+      .filter((id): id is string => id !== null);
+    const pidsJugador = fichas
+      .filter((f) => f.id === tomas)
+      .map((f) => f.personaId)
+      .filter((id): id is string => id !== null);
+    if (pidsEquipo.length > 0) {
+      await db.db
+        .update(planesNino)
+        .set({ plan: 'equipo', vigenteHasta: '2099-12-31' })
+        .where(inArray(planesNino.personaId, pidsEquipo));
+    }
+    if (pidsJugador.length > 0) {
+      await db.db
+        .update(planesNino)
+        .set({ plan: 'jugador', vigenteHasta: '2099-12-31' })
+        .where(inArray(planesNino.personaId, pidsJugador));
+    }
     return { ...equipo, jacob, tomas, samuel };
   };
 
@@ -592,7 +617,7 @@ describe('Equipos de familias (e2e)', () => {
       const ve = await vivo(diana, 'get', id);
       expect(ve.marcador).toEqual({ propio: 2, rival: 0 });
       expect(ve.jugadores.map((j) => j.id)).toEqual([e.tomas]);
-      expect(ve.familia).toEqual({ plan: 'jugador', dueno: false });
+      expect(ve.familia).toMatchObject({ plan: 'jugador', dueno: false });
       const json = JSON.stringify(ve);
       for (const oculto of [e.jacob, e.samuel, 'Jacob', 'Samuel', 'tarjeta_amarilla']) {
         expect(json).not.toContain(oculto);
@@ -606,12 +631,11 @@ describe('Equipos de familias (e2e)', () => {
       }).expect(403);
       expect(JSON.stringify(await match(diana, id))).not.toMatch(/Jacob|Samuel/);
 
-      // Cambia a Equipo y ve a todos.
+      // Sin pago aprobado, cambiarPlan no entrega Equipo gratis.
       await pedir(diana, 'put', `/familias/equipos/${e.id}/plan`, {
         jugadorId: e.tomas,
         plan: 'equipo',
-      }).expect(204);
-      expect((await vivo(diana, 'get', id)).jugadores).toHaveLength(3);
+      }).expect(403);
       await pedir(diana, 'put', `/familias/equipos/${e.id}/plan`, {
         jugadorId: e.jacob,
         plan: 'equipo',
@@ -878,6 +902,20 @@ describe('Equipos de familias (e2e)', () => {
         plan: 'equipo',
         traeEquipoId: otro.id,
       });
+      const fichasLucia = await db.db
+        .select({ personaId: jugadores.personaId })
+        .from(familiasEquipo)
+        .innerJoin(jugadores, eq(jugadores.id, familiasEquipo.jugadorId))
+        .where(eq(familiasEquipo.usuarioId, lucia.id));
+      const pidsLucia = fichasLucia
+        .map((f) => f.personaId)
+        .filter((id): id is string => id !== null);
+      if (pidsLucia.length > 0) {
+        await db.db
+          .update(planesNino)
+          .set({ plan: 'equipo', vigenteHasta: '2099-12-31' })
+          .where(inArray(planesNino.personaId, pidsLucia));
+      }
       return { e, otro, mateo, suJacob, nuestro, suyo, solo, solicitudId };
     };
     const foto = async (equipoId: string) => ({
@@ -1162,5 +1200,50 @@ describe('Equipos de familias (e2e)', () => {
         .from(eventos)
         .where(and(eq(eventos.partidoId, id), isNull(eventos.eliminadoEn))),
     ).toHaveLength(1);
+  });
+
+  it('sin plan pagado (Gratis): 1er partido completo abierto y desde el 2do anota gol de otro niño pero bloquea eventos pagos', async () => {
+    const equipo = await crearEquipo(lucia, 'Linces Gratis', 'Mateo', 7);
+    const samuel = await agregar(lucia, equipo.id, 'Samuel', 9);
+
+    // 1er partido: completo abierto, puede escoger a Samuel y anotar incluso eventos pagos.
+    const p1 = await crearPartido(lucia, equipo.id, 'Tigres');
+    const vista1 = await vivo(lucia, 'get', p1);
+    expect(vista1.familia?.primerPartidoAbierto).toBe(true);
+    expect(vista1.jugadores.some((j) => j.id === samuel)).toBe(true);
+    await vivo(lucia, 'post', p1, '/iniciar');
+    await pedir(lucia, 'post', `/partidos/${p1}/vivo/eventos`, {
+      id: randomUUID(),
+      tipo: 'gol',
+      equipoOrigen: 'propio',
+      jugadorId: samuel,
+    }).expect(200);
+    await pedir(lucia, 'post', `/partidos/${p1}/vivo/eventos`, {
+      id: randomUUID(),
+      tipo: 'asistencia',
+      equipoOrigen: 'propio',
+      jugadorId: samuel,
+    }).expect(200);
+    await vivo(lucia, 'post', p1, '/cerrar', { propio: 1, rival: 0 });
+
+    // 2do partido: ya en Gratis; puede anotar gol escogiendo a otro niño, pero asistencia da 403.
+    const p2 = await crearPartido(lucia, equipo.id, 'Leones');
+    const vista2 = await vivo(lucia, 'get', p2);
+    expect(vista2.familia?.nivelEfectivo).toBe('gratis');
+    expect(vista2.familia?.primerPartidoAbierto).toBe(false);
+    expect(vista2.jugadores.some((j) => j.id === samuel)).toBe(true);
+    await vivo(lucia, 'post', p2, '/iniciar');
+    await pedir(lucia, 'post', `/partidos/${p2}/vivo/eventos`, {
+      id: randomUUID(),
+      tipo: 'gol',
+      equipoOrigen: 'propio',
+      jugadorId: samuel,
+    }).expect(200);
+    await pedir(lucia, 'post', `/partidos/${p2}/vivo/eventos`, {
+      id: randomUUID(),
+      tipo: 'asistencia',
+      equipoOrigen: 'propio',
+      jugadorId: samuel,
+    }).expect(403);
   });
 });

@@ -39,6 +39,11 @@ import { FamiliasController } from '../familias/familias.controller';
 import { FamiliasService } from '../familias/familias.service';
 import { IntentosCodigoService } from '../familias/intentos-codigo.service';
 import { JuntarEquiposService } from '../familias/juntar-equipos.service';
+import {
+  PlanesFamiliaController,
+  PlanesPublicosFamiliaController,
+} from '../familias/planes-familia.controller';
+import { PlanesFamiliaService } from '../familias/planes-familia.service';
 import { RachaController } from '../familias/racha.controller';
 import { RachaService } from '../familias/racha.service';
 import { AgenteAcademiaService } from '../ia/agente-academia.service';
@@ -176,6 +181,8 @@ import { YoController } from './yo.controller';
     FacturacionApiController,
     FamiliaController,
     FamiliasController,
+    PlanesPublicosFamiliaController,
+    PlanesFamiliaController,
     RachaController,
     FotosController,
     InsigniasController,
@@ -259,6 +266,7 @@ import { YoController } from './yo.controller';
     AccesoFamiliasService,
     AvisosFamiliasService,
     FamiliasService,
+    PlanesFamiliaService,
     RachaService,
     IntentosCodigoService,
     JuntarEquiposService,
@@ -290,6 +298,7 @@ export class ApiModule implements OnModuleInit {
     private readonly altaFamiliaFlujo: AltaFamiliaFlujo,
     private readonly altasFamilia: AltaFamiliaService,
     private readonly avisosFamilias: AvisosFamiliasService,
+    private readonly planesFamilia: PlanesFamiliaService,
     private readonly fundacion: FundarAcademiaService,
     private readonly notificador: NotificadorService,
     private readonly invitacionAcudienteFlujo: InvitacionAcudienteFlujo,
@@ -340,6 +349,9 @@ export class ApiModule implements OnModuleInit {
     this.tareas.registrar('altas_sin_confirmar', () => this.altas.borrarSinConfirmar());
     this.tareas.registrar('altas_familia_sin_confirmar', () =>
       this.altasFamilia.borrarSinConfirmar(),
+    );
+    this.tareas.registrar('recordatorio_planes_familia', (hoy) =>
+      this.planesFamilia.notificarPlanesPorVencer(hoy),
     );
     this.tareas.registrarCadaHora('avisos_equipos_familia', (ahora) =>
       this.avisosFamilias.enviarPendientes(ahora),

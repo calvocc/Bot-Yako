@@ -40,6 +40,8 @@ import {
   type PermisoFamilia,
   type PlanFamilia,
 } from '../familias/acceso-familias.service';
+import { esEventoPermitidoEnGratis, type NivelPlanNino } from '../familias/planes';
+import { PlanesFamiliaService } from '../familias/planes-familia.service';
 import { iniciales, nombreCortoEnEquipo } from '../insignias/nombres';
 import { type Jugador, JugadoresService } from '../jugadores/jugadores.service';
 import { AlineacionService } from '../partidos/alineacion.service';
@@ -115,7 +117,15 @@ export interface EstadoPartidoPanel {
   cierre: { nombre: string; soyYo: boolean; en: string } | null;
   puede: { reabrir: boolean; escoger: boolean };
   /** Solo en un equipo de familias. Con `jugador`, todo lo de arriba ya viene recortado. */
-  familia: { plan: PlanFamilia; dueno: boolean } | null;
+  familia: {
+    plan: PlanFamilia;
+    dueno: boolean;
+    nivelEfectivo: NivelPlanNino;
+    primerPartidoAbierto: boolean;
+    jugadorIdPlan: string | null;
+    nivelPorJugador: Record<string, NivelPlanNino>;
+    primerPartidoPorJugador: Record<string, boolean>;
+  } | null;
   /** Goles que pudieron ser el mismo. No cuentan hasta que alguien responda. */
   dudas: DudaVivo[];
   /** Lo que anotaron dos personas y contó una sola vez. */
@@ -168,6 +178,9 @@ export interface MatchVivo {
   coinciden: EventoVivo[];
   soloTu: EventoVivo[];
   faltan: { evento: EventoVivo; de: string[] }[];
+  /** True en plan Gratis (partido 2+): solo se muestran conteos sin detalle ni botón sumar. */
+  bloqueado?: boolean;
+  conteos?: { coinciden: number; soloTu: number; faltan: number };
 }
 
 /**
@@ -197,6 +210,7 @@ export class PartidoVivoService {
     private readonly privacidad: PrivacidadService,
     private readonly sincronizador: SincronizarVivoService,
     private readonly familias: AccesoFamiliasService,
+    private readonly planesFamilia: PlanesFamiliaService,
   ) {}
 
   // --- Quién entra ------------------------------------------------------
@@ -509,11 +523,20 @@ export class PartidoVivoService {
   ): Promise<EstadoPartidoPanel> {
     const { partido, familia } = await this.exigirAbierto(sesion, partidoId);
     await this.exigirDelEquipo(partido.equipoId, jugadorIds);
-    exigirSuyos(familia, jugadorIds);
+    const primerPartido = familia
+      ? (
+          await this.planesFamilia.estadoFamiliaEnPartido(
+            sesion.usuarioId,
+            partido.equipoId,
+            partido.id,
+          )
+        ).primerPartidoAbierto
+      : false;
+    if (!primerPartido) exigirSuyos(familia, jugadorIds);
     const como = await this.alineacion.guardarTitularesAntesDeEmpezar(
       partidoId,
       sesion.usuarioId,
-      await this.conLosDeOtros(familia, partidoId, jugadorIds),
+      await this.conLosDeOtros(primerPartido ? null : familia, partidoId, jugadorIds),
     );
     if (como === 'partido_cerrado') throw yaCerrado();
     if (como === 'ya_empezo') {
@@ -555,6 +578,9 @@ export class PartidoVivoService {
     );
     if (tipo === 'cerrado') throw yaCerrado();
     if (tipo === 'sin_titulares') throw new ConflictException('Primero escoge los titulares');
+    if (familia) {
+      await this.planesFamilia.fijarPrimerPartidoEquipo(partido.equipoId, partido.id);
+    }
 
     return this.estado(sesion, partidoId);
   }
@@ -568,6 +594,9 @@ export class PartidoVivoService {
         ...(familia?.hijos ?? []),
       ]);
       if (tipo === 'cerrado') throw yaCerrado();
+    }
+    if (familia) {
+      await this.planesFamilia.fijarPrimerPartidoEquipo(partido.equipoId, partido.id);
     }
     // Con plan Jugador no hay «¿Quiénes jugaron?»: registra porque su hijo jugó, aunque
     // no haya hecho nada que anotar y otra familia haya empezado.
@@ -620,7 +649,16 @@ export class PartidoVivoService {
     const { partido, familia } = await this.exigirAbierto(sesion, partidoId);
     if (!partido.modoCarga) throw new ConflictException('El partido no ha empezado');
     await this.exigirDelEquipo(partido.equipoId, cambios.agregar);
-    exigirSuyos(familia, [...cambios.agregar, ...cambios.quitar]);
+    const primerPartido = familia
+      ? (
+          await this.planesFamilia.estadoFamiliaEnPartido(
+            sesion.usuarioId,
+            partido.equipoId,
+            partido.id,
+          )
+        ).primerPartidoAbierto
+      : false;
+    if (!primerPartido) exigirSuyos(familia, [...cambios.agregar, ...cambios.quitar]);
     const como = await this.alineacion.ajustarParticipantes(partidoId, sesion.usuarioId, {
       agregar: [...new Set(cambios.agregar)],
       quitar: cambios.quitar,
@@ -659,8 +697,25 @@ export class PartidoVivoService {
     }
     if (partido.estado === 'cerrado') throw yaCerrado();
     if (!partido.modoCarga) throw new ConflictException('El partido no ha empezado');
+    let permitirOtros = false;
+    if (familia) {
+      const check = await this.planesFamilia.verificarEventoEnPartido({
+        usuarioId: sesion.usuarioId,
+        equipoId: partido.equipoId,
+        partidoId,
+        jugadorId: dato.jugadorId,
+      });
+      if (!esEventoPermitidoEnGratis(dato.tipo) && !check.permitido) {
+        throw new ForbiddenException(
+          'Este evento es parte del plan Jugador o Equipo. Actívalo por Nequi desde el plan de tu hijo.',
+        );
+      }
+      permitirOtros =
+        check.primerPartidoAbierto ||
+        (check.nivelEfectivo === 'gratis' && esEventoPermitidoEnGratis(dato.tipo));
+    }
     const enVivo = partido.modoCarga === 'en_vivo';
-    const quienes = await this.jugadoresDelEvento(partido, dato, enVivo, familia);
+    const quienes = await this.jugadoresDelEvento(partido, dato, enVivo, familia, permitirOtros);
 
     const ocurridoEn = enVivo ? await this.momento(partidoId, dato.haceSegundos, ahora) : undefined;
 
@@ -723,6 +778,13 @@ export class PartidoVivoService {
     await this.cola.drenar(partidoId);
     const primero = new Date(ahora.getTime() - (pasos[0]?.haceMs ?? 0));
     const { partido, familia } = await this.exigirRegistrador(sesion, partidoId, true, primero);
+    const estadoPlanSinc = familia
+      ? await this.planesFamilia.estadoFamiliaEnPartido(
+          sesion.usuarioId,
+          partido.equipoId,
+          partido.id,
+        )
+      : null;
     const resultados = await this.sincronizador.aplicar(
       partidoId,
       sesion.usuarioId,
@@ -731,15 +793,46 @@ export class PartidoVivoService {
         delEquipo: async (ids) => {
           const suyos = new Set((await this.jugadores.listar(partido.equipoId)).map((j) => j.id));
 
-          return ids.filter((id) => suyos.has(id) && puedeAnotar(familia, id));
+          return ids.filter(
+            (id) =>
+              suyos.has(id) &&
+              (Boolean(estadoPlanSinc?.primerPartidoAbierto) || puedeAnotar(familia, id)),
+          );
         },
         exigirQueSeaElDia: (p) => this.exigirQueSeaElDia(p),
-        jugadores: (p, evento, enVivo) => this.jugadoresDelEvento(p, evento, enVivo, familia),
+        jugadores: async (p, evento, enVivo) => {
+          let permitirOtros = false;
+          if (familia) {
+            const check = await this.planesFamilia.verificarEventoEnPartido({
+              usuarioId: sesion.usuarioId,
+              equipoId: p.equipoId,
+              partidoId: p.id,
+              jugadorId: evento.jugadorId,
+            });
+            if (!esEventoPermitidoEnGratis(evento.tipo) && !check.permitido) {
+              throw new ForbiddenException(
+                'Este evento es parte del plan Jugador o Equipo. Actívalo por Nequi desde el plan de tu hijo.',
+              );
+            }
+            permitirOtros =
+              check.primerPartidoAbierto ||
+              (check.nivelEfectivo === 'gratis' && esEventoPermitidoEnGratis(evento.tipo));
+          }
+          return this.jugadoresDelEvento(p, evento, enVivo, familia, permitirOtros);
+        },
         ...(familia
           ? {
               familia: {
-                titulares: (ids: readonly string[]) => this.conLosDeOtros(familia, partidoId, ids),
-                alIniciar: () => this.titularesPorDefecto(familia, partidoId),
+                titulares: (ids: readonly string[]) =>
+                  this.conLosDeOtros(
+                    estadoPlanSinc?.primerPartidoAbierto ? null : familia,
+                    partidoId,
+                    ids,
+                  ),
+                alIniciar: async () => {
+                  await this.planesFamilia.fijarPrimerPartidoEquipo(partido.equipoId, partido.id);
+                  return this.titularesPorDefecto(familia, partidoId);
+                },
                 exigirQueSeaSuyo: (id: string) =>
                   this.exigirQueLoAnotara(sesion, familia, partidoId, id),
               },
@@ -790,6 +883,7 @@ export class PartidoVivoService {
     { tipo, equipoOrigen, jugadorId, jugadorEntraId }: NuevoEventoVivo,
     enVivo: boolean,
     familia: PermisoFamilia | null,
+    permitirOtros = false,
   ): Promise<{ jugadorId: string | null; jugadorEntraId: string | null }> {
     if (equipoOrigen === 'rival') {
       if (!EVENTOS.find((e) => e.tipo === tipo)?.admiteRival) {
@@ -805,7 +899,7 @@ export class PartidoVivoService {
     }
     if (tipo !== 'cambio') {
       await this.exigirDelEquipo(partido.equipoId, [jugadorId]);
-      exigirSuyos(familia, [jugadorId]);
+      if (!permitirOtros) exigirSuyos(familia, [jugadorId]);
 
       return { jugadorId, jugadorEntraId: null };
     }
@@ -883,7 +977,24 @@ export class PartidoVivoService {
   ): Promise<EstadoPartidoPanel> {
     const { partido, familia } = await this.exigirAbierto(sesion, partidoId);
     await this.exigirDelEquipo(partido.equipoId, [jugadorId]);
-    exigirSuyos(familia, [jugadorId]);
+    let permitirOtros = false;
+    if (familia) {
+      const [ev] = await this.db.db
+        .select({ tipo: eventos.tipo })
+        .from(eventos)
+        .where(eq(eventos.id, eventoId))
+        .limit(1);
+      const estadoPlan = await this.planesFamilia.estadoFamiliaEnPartido(
+        sesion.usuarioId,
+        partido.equipoId,
+        partido.id,
+      );
+      permitirOtros =
+        estadoPlan.primerPartidoAbierto ||
+        (estadoPlan.nivelEfectivo === 'gratis' &&
+          Boolean(ev && esEventoPermitidoEnGratis(ev.tipo)));
+    }
+    if (!permitirOtros) exigirSuyos(familia, [jugadorId]);
     await this.exigirQueLoAnotara(sesion, familia, partidoId, eventoId);
     const { tipo } = await this.eventos.reasignarJugador(
       partidoId,
@@ -926,7 +1037,7 @@ export class PartidoVivoService {
   ): Promise<EstadoPartidoPanel> {
     const { vistoPropio, vistoRival, ...marcador } = datos;
     await this.cola.drenar(partidoId);
-    const { partido } = await this.exigirRegistrador(sesion, partidoId, true);
+    const { partido, familia } = await this.exigirRegistrador(sesion, partidoId, true);
     if (partido.estado !== 'cerrado') {
       if (!partido.modoCarga) throw new ConflictException('El partido no ha empezado');
       await this.partidos.cerrar(partidoId, sesion.usuarioId, (hoy) => {
@@ -940,6 +1051,9 @@ export class PartidoVivoService {
 
         return marcador;
       });
+    }
+    if (familia) {
+      await this.planesFamilia.fijarPrimerPartidoEquipo(partido.equipoId, partido.id);
     }
 
     return this.estado(sesion, partidoId);
@@ -1056,16 +1170,41 @@ export class PartidoVivoService {
   /** «Coinciden 6 · Solo tú 2 · Solo Diana 3». Con plan Jugador, solo su hijo y los goles. */
   async match(sesion: SesionActiva, partidoId: string): Promise<MatchVivo> {
     await this.cola.drenar(partidoId);
-    const lista = await this.quienesVieron(sesion, await this.exigirRegistrador(sesion, partidoId));
+    const suyo = await this.exigirRegistrador(sesion, partidoId);
+    const lista = await this.quienesVieron(sesion, suyo);
     const yo = sesion.usuarioId;
     const mios = lista.filter((l) => l.quienes.has(yo));
+    const coinciden = mios.filter((l) => l.quienes.size > 1).map((l) => l.evento);
+    const soloTu = mios.filter((l) => l.quienes.size === 1).map((l) => l.evento);
+    const faltan = lista
+      .filter((l) => !l.quienes.has(yo))
+      .map((l) => ({ evento: l.evento, de: [...l.quienes.values()] }));
+
+    if (suyo.familia) {
+      const estadoPlan = await this.planesFamilia.estadoFamiliaEnPartido(
+        sesion.usuarioId,
+        suyo.partido.equipoId,
+        partidoId,
+      );
+      if (estadoPlan.nivelEfectivo === 'gratis') {
+        return {
+          bloqueado: true,
+          conteos: {
+            coinciden: coinciden.length,
+            soloTu: soloTu.length,
+            faltan: faltan.length,
+          },
+          coinciden: [],
+          soloTu: [],
+          faltan: [],
+        };
+      }
+    }
 
     return {
-      coinciden: mios.filter((l) => l.quienes.size > 1).map((l) => l.evento),
-      soloTu: mios.filter((l) => l.quienes.size === 1).map((l) => l.evento),
-      faltan: lista
-        .filter((l) => !l.quienes.has(yo))
-        .map((l) => ({ evento: l.evento, de: [...l.quienes.values()] })),
+      coinciden,
+      soloTu,
+      faltan,
     };
   }
 
@@ -1076,6 +1215,18 @@ export class PartidoVivoService {
     eventoIds: readonly string[],
   ): Promise<MatchVivo> {
     const suyo = await this.exigirRegistrador(sesion, partidoId, true);
+    if (suyo.familia) {
+      const estadoPlan = await this.planesFamilia.estadoFamiliaEnPartido(
+        sesion.usuarioId,
+        suyo.partido.equipoId,
+        partidoId,
+      );
+      if (estadoPlan.nivelEfectivo === 'gratis') {
+        throw new ForbiddenException(
+          'El match completo está disponible en el plan Jugador o Equipo.',
+        );
+      }
+    }
     const faltan = new Set(
       (await this.quienesVieron(sesion, suyo))
         .filter((l) => !l.quienes.has(sesion.usuarioId))
@@ -1160,6 +1311,7 @@ export class PartidoVivoService {
       cerro,
       reabre,
       todosRepetidos,
+      estadoPlan,
     ] = await Promise.all([
       this.equipos.obtener(partido.equipoId),
       this.jugadores.listar(partido.equipoId),
@@ -1170,7 +1322,13 @@ export class PartidoVivoService {
       this.partidos.nombreDe(partido.cerradoPor),
       this.puedeReabrir(sesion, suyo),
       this.eventos.repetidosDe(partido.id),
+      familia
+        ? this.planesFamilia.estadoFamiliaEnPartido(sesion.usuarioId, partido.equipoId, partido.id)
+        : Promise.resolve(null),
     ]);
+    const puedeEscogerOtros = Boolean(
+      estadoPlan && (estadoPlan.primerPartidoAbierto || estadoPlan.nivelEfectivo === 'gratis'),
+    );
     const cargados = todos.flatMap((e) => ver(e) ?? []);
     const repetidos = todosRepetidos.flatMap((r) => {
       const evento = ver(r.evento);
@@ -1217,7 +1375,7 @@ export class PartidoVivoService {
         rival: partido.marcadorRivalConfirmado ?? partido.marcadorRival,
       },
       jugadores: plantilla
-        .filter((j) => puedeAnotar(familia, j.id))
+        .filter((j) => puedeEscogerOtros || puedeAnotar(familia, j.id))
         .map((j) => ({
           id: j.id,
           nombre: nombrar(j.id, j.nombre),
@@ -1235,7 +1393,14 @@ export class PartidoVivoService {
           }
         : null,
       puede: { reabrir: reabre, escoger: !familia && sesion.cara === 'academia' },
-      familia: familia ? { plan: familia.plan, dueno: familia.dueno } : null,
+      familia:
+        familia && estadoPlan
+          ? {
+              plan: familia.plan,
+              dueno: familia.dueno,
+              ...estadoPlan,
+            }
+          : null,
       ...this.repetidosVisibles(partido, vistos, repetidos, (e) =>
         eventoVivo(e, sesion.usuarioId, nombrar),
       ),
