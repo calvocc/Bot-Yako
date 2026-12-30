@@ -77,7 +77,7 @@ Decisiones que siguen vigentes:
 | La app de Yako: instalar, avisos y uso sin señal                    | calvocc/Bot-Yako#158, #159, #160; calvocc/yako-panel#62, #63, #64, #65               | Yako se instala en el celular, avisa al momento, y permite pasar lista y registrar un partido completo sin internet (sección 3p)                                                                                                                                                                                                                                                                                                                                                                        | 0068, 0069, 0070 |
 | Crear la academia, sus equipos, jugadores y acudientes desde la app | calvocc/Bot-Yako#162, #163, #164; calvocc/yako-panel#66                              | Una academia nace desde la página principal o el perfil y arma su plantilla sin usar Telegram (sección 3q)                                                                                                                                                                                                                                                                                                                                                                                              | 0071, 0072       |
 
-Detallado por entrega en las secciones 3, 3b, 3c, 3d, 3e, 3f, 3g, 3h, 3i, 3j, 3k, 3l, 3m, 3n, 3o, 3p y 3q (y en `docs/plan-torneos-saas.md` para Fase 4 y `docs/yako-comunidad.md` para Comunidad); para #75, #76, #77, #79, #80 y #81, en la descripción de cada PR.
+Detallado por entrega en las secciones 3, 3b, 3c, 3d, 3e, 3f, 3g, 3h, 3i, 3j, 3k, 3l, 3m, 3n, 3o, 3p, 3q y 3r (y en `docs/plan-torneos-saas.md` para Fase 4 y `docs/yako-comunidad.md` para Comunidad); para #75, #76, #77, #79, #80 y #81, en la descripción de cada PR.
 
 ### Diseño del panel (aprobado)
 
@@ -985,6 +985,18 @@ Las familias preguntan por su hijo en Telegram y WhatsApp, y el personal por un 
 
 - Los avisos por WhatsApp están construidos y apagados. Se encienden cuando un abogado revise la política.
 - Pagar en línea (Wompi) no existe todavía. Hoy la academia registra cada pago.
+
+## 3r. Yako para familias (aprobado, en diseño)
+
+Vender también al padre que quiere llevar el avance de su hijo, sin que su academia use Yako. El detalle está en [`yako-familias.md`](yako-familias.md).
+
+- **Dos planes:** Jugador y Equipo, con 30 días gratis. Un código compartido por WhatsApp junta lo que anotan varias familias en el mismo partido.
+- **Racha deportiva,** en la que descansar también cuenta, con retos e insignias.
+- **Si la academia se une, pagan los dos:** la academia por sus niños y la familia un Yako Plus opcional con lo de por fuera. Las familias de una academia conservan gratis todo lo que ven hoy.
+- **Precios y días gratis en el `.env`,** aparte de los de academias.
+- **Antes de abrirlo al público:** revisión legal de los datos de niños de otras familias, y Wompi.
+
+Entregas: 0 diseño, 1 equipo de familias y match, 2 racha y retos, 3 planes y cobro, 4 paso a la academia. Entre la 2 y la 3 hay un piloto con unas 25 familias.
 
 ## 4. Valores por definir (van en `parametros_facturacion`, no en el código)
 
