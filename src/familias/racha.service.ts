@@ -130,6 +130,7 @@ export class RachaService {
         .where(
           and(
             eq(jugadores.personaId, personaId),
+            eq(jugadores.activo, true),
             eq(familiasEquipo.usuarioId, sesion.usuarioId),
             eq(familiasEquipo.estado, 'confirmada'),
           ),

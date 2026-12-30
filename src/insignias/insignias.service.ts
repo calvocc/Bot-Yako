@@ -444,7 +444,7 @@ export class InsigniasService {
             puesto: i + 1,
             nombre: visible ? nombreCortoEnEquipo(fila.nombre) : iniciales(fila.nombre),
             esHijo,
-            ...vistaNivel(fila.calculo.avance),
+            ...vistaNivel(fila.calculo.avanceRanking),
           },
         ];
       }),

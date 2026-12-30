@@ -421,7 +421,11 @@ export class AdminCatalogoService {
       .set({
         ...(dto.nombre !== undefined ? { nombre: dto.nombre.trim() } : {}),
         ...(dto.comoSeHace !== undefined ? { comoSeHace: dto.comoSeHace.trim() } : {}),
-        ...(dto.posiciones !== undefined ? { posiciones: dto.posiciones } : {}),
+        ...(dto.esDestacado === true
+          ? { posiciones: [] }
+          : dto.posiciones !== undefined
+            ? { posiciones: dto.posiciones }
+            : {}),
         ...(dto.edad !== undefined ? { edad: dto.edad } : {}),
         ...(dto.nivelImpacto !== undefined ? { nivelImpacto: dto.nivelImpacto } : {}),
         ...(dto.tipoSuperficie !== undefined ? { tipoSuperficie: dto.tipoSuperficie } : {}),
