@@ -25,11 +25,11 @@ Lo de la familia no se toca nunca. Lo que la academia ya recibió es suyo: quita
 ## Avance
 
 - [x] Tablas y migración
-- [ ] Reglas puras con pruebas
-- [ ] Enlace, pedir, permisos y cancelar
-- [ ] Traer el equipo: niños, acudientes y partidos
-- [ ] El plan pagado vale en las dos fichas
-- [ ] Los partidos traídos no dan puntos, ranking ni pagos al personal
+- [x] Reglas puras con pruebas
+- [x] Enlace, pedir, permisos y cancelar
+- [x] Traer el equipo: niños, acudientes y partidos
+- [x] El plan pagado vale en las dos fichas
+- [x] Los partidos traídos no dan puntos, ranking ni pagos al personal
 - [ ] Contrato (`openapi.ts`) y prueba completa (`test/traspaso-familia.e2e-spec.ts`)
 - [ ] Panel: FaInvitar, FaPermiso y FaRecibir (diseño ya aprobado; cambiar los textos de precio, que son de antes)
 

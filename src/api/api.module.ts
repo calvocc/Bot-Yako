@@ -39,6 +39,8 @@ import { FamiliasController } from '../familias/familias.controller';
 import { FamiliasService } from '../familias/familias.service';
 import { IntentosCodigoService } from '../familias/intentos-codigo.service';
 import { JuntarEquiposService } from '../familias/juntar-equipos.service';
+import { TraspasoController } from '../familias/traspaso.controller';
+import { TraspasoService } from '../familias/traspaso.service';
 import {
   PlanesFamiliaController,
   PlanesPublicosFamiliaController,
@@ -181,6 +183,7 @@ import { YoController } from './yo.controller';
     FacturacionApiController,
     FamiliaController,
     FamiliasController,
+    TraspasoController,
     PlanesPublicosFamiliaController,
     PlanesFamiliaController,
     RachaController,
@@ -270,6 +273,7 @@ import { YoController } from './yo.controller';
     RachaService,
     IntentosCodigoService,
     JuntarEquiposService,
+    TraspasoService,
     AltaFamiliaService,
     AltaFamiliaFlujo,
   ],
