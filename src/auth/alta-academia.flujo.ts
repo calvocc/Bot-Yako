@@ -69,6 +69,9 @@ export class AltaAcademiaFlujo {
   private async preguntar(ctx: ContextoFlujo): Promise<RespuestaBot> {
     const pregunta = await this.altas.preguntar(leerTexto(ctx.datos, 'codigoAlta'), ctx.mensaje);
 
+    // Solo pasa en WhatsApp, que tiene su propia conversación.
+    if (pregunta?.estado === 'falta_celular') return { texto: textos.vencida() };
+
     return respuestaPreguntaAlta(pregunta, { si: SI, no: NO }, this.correo);
   }
 

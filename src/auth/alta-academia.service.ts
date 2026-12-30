@@ -5,7 +5,7 @@ import {
   HttpStatus,
   Injectable,
 } from '@nestjs/common';
-import { and, count, eq, gt, isNull, lt } from 'drizzle-orm';
+import { and, count, eq, gt, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import { AcademiasService } from '../academias/academias.service';
 import { type AcademiaBreve, FundarAcademiaService } from '../academias/fundar-academia.service';
 import { describirMunicipio } from '../academias/municipios';
@@ -14,7 +14,7 @@ import type { SesionActiva } from '../api/sesiones.service';
 import type { MensajeEntrante, ReferenciaCanal } from '../channels/channel.types';
 import { TypedConfigService } from '../config/config.service';
 import { DbService } from '../db/db.service';
-import { altasAcademia, intentosIngreso, usuarios } from '../db/schema';
+import { academiaPersonal, altasAcademia, intentosIngreso, usuarios } from '../db/schema';
 import { IdentidadService } from '../identidad/identidad.service';
 import { VERSION_TERMINOS_USO } from '../privacidad/reglas-privacidad';
 import type { AltaAcademiaDto, CrearAcademiaDto } from './alta-academia.dto';
@@ -22,12 +22,17 @@ import { AuthService, type IntentoCreado } from './auth.service';
 import { enlaceAltaTelegram, enlaceAltaWhatsApp, normalizarCodigoIngreso } from './codigo-ingreso';
 
 const HORA = 3_600_000;
-/** Freno para un robot: el panel llama desde un solo servidor, así que no se mira la IP. */
-export const MAXIMO_ALTAS_POR_HORA = 60;
+/**
+ * Por celular y no en total: con un tope general, un robot dejaría sin crear su
+ * academia a todos los demás. Lo que no se confirma en un chat no crea nada.
+ */
+export const MAXIMO_POR_CELULAR_Y_HORA = 5;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Quién confirma. En WhatsApp puede traer su celular. */
 type Chat = ReferenciaCanal & Pick<MensajeEntrante, 'chatId'> & { celular?: string | null };
+
+type MotivoSinCrear = 'prueba_usada' | 'usa_telegram';
 
 export type PreguntaAlta =
   | {
@@ -38,13 +43,17 @@ export type PreguntaAlta =
       ciudad: string;
       diasPrueba: number;
       dispositivo: string | null;
+      /** Nadie en Yako usa ese chat: al confirmar se le abre una cuenta. */
+      esNuevo: boolean;
     }
   | { estado: 'ya_dirige'; intentoId: string; academia: string; dispositivo: string | null }
-  | { estado: 'prueba_usada' | 'usa_telegram' | 'no_existe' };
+  /** WhatsApp no entregó su celular, y sin él no se sabe si ya tiene cuenta. */
+  | { estado: 'falta_celular' }
+  | { estado: MotivoSinCrear | 'no_existe' };
 
 export type ResultadoAlta =
   | { estado: 'creada' | 'ya_dirige'; academia: AcademiaBreve }
-  | { estado: 'prueba_usada' | 'usa_telegram' | 'no_existe' };
+  | { estado: MotivoSinCrear | 'no_existe' };
 
 /**
  * Crear una academia desde la página principal o desde el perfil. Desde la página
@@ -79,11 +88,16 @@ export class AltaAcademiaService {
     const [{ total }] = await this.db.db
       .select({ total: count() })
       .from(altasAcademia)
-      .where(gt(altasAcademia.creadaEn, new Date(ahora.getTime() - HORA)));
+      .where(
+        and(
+          eq(altasAcademia.celular, datos.celular),
+          gt(altasAcademia.creadaEn, new Date(ahora.getTime() - HORA)),
+        ),
+      );
 
-    if (total >= MAXIMO_ALTAS_POR_HORA) {
+    if (total >= MAXIMO_POR_CELULAR_Y_HORA) {
       throw new HttpException(
-        `Ahora mismo no podemos crear más academias. Escríbenos a ${this.config.get('SOLICITUDES_CORREO')}`,
+        `Ya lo intentaste varias veces con ese celular. Espera una hora o escríbenos a ${this.config.get('SOLICITUDES_CORREO')}`,
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
@@ -112,7 +126,10 @@ export class AltaAcademiaService {
   async resultado(
     intentoId: string,
     secreto: string,
-  ): Promise<{ resultado: 'creada' | 'ya_dirige' | null; academia: AcademiaBreve | null }> {
+  ): Promise<{
+    resultado: 'creada' | 'ya_dirige' | MotivoSinCrear | null;
+    academia: AcademiaBreve | null;
+  }> {
     await this.auth.consultarIntento(intentoId, secreto);
 
     const [alta] = await this.db.db
@@ -120,11 +137,9 @@ export class AltaAcademiaService {
       .from(altasAcademia)
       .where(eq(altasAcademia.intentoId, intentoId));
 
-    if (!alta?.resultado || !alta.academiaId) return { resultado: null, academia: null };
-
     return {
-      resultado: alta.resultado,
-      academia: await this.academias.obtener(alta.academiaId),
+      resultado: alta?.resultado ?? null,
+      academia: alta?.academiaId ? await this.academias.obtener(alta.academiaId) : null,
     };
   }
 
@@ -147,13 +162,16 @@ export class AltaAcademiaService {
     const { dispositivo } = intento;
     const cuenta = await this.cuentaDe(chat);
 
-    if (cuenta === 'usa_telegram') return { estado: 'usa_telegram' };
+    if (cuenta === 'usa_telegram') return this.cerrarSinCrear(intento.id, cuenta, chat);
+    if (cuenta === 'falta_celular') return { estado: cuenta };
 
     const situacion = cuenta.usuarioId
       ? await this.fundacion.situacionDe(cuenta.usuarioId)
       : ({ estado: 'libre' } as const);
 
-    if (situacion.estado === 'prueba_usada') return situacion;
+    if (situacion.estado === 'prueba_usada') {
+      return this.cerrarSinCrear(intento.id, 'prueba_usada', chat);
+    }
     if (situacion.estado === 'ya_dirige') {
       return {
         estado: 'ya_dirige',
@@ -171,7 +189,28 @@ export class AltaAcademiaService {
       ciudad: describirMunicipio(alta.ciudad),
       diasPrueba: await this.fundacion.diasDePrueba(),
       dispositivo,
+      esNuevo: !cuenta.usuarioId,
     };
+  }
+
+  /**
+   * No se puede crear: la página que espera lo sabe al momento, y el formulario
+   * queda sin los datos de la persona.
+   */
+  async cerrarSinCrear(
+    intentoId: string,
+    motivo: MotivoSinCrear,
+    chat: Chat,
+  ): Promise<{ estado: MotivoSinCrear | 'no_existe' }> {
+    if (!(await this.auth.rechazarIntento(intentoId, null, chat.canal, chat.canalUserId))) {
+      return { estado: 'no_existe' };
+    }
+    await this.db.db
+      .update(altasAcademia)
+      .set({ resultado: motivo, nombre: null, celular: null })
+      .where(and(eq(altasAcademia.intentoId, intentoId), isNull(altasAcademia.resultado)));
+
+    return { estado: motivo };
   }
 
   /** Dijo que sí en el chat: todo nace junto, y la página que espera entra. */
@@ -180,7 +219,8 @@ export class AltaAcademiaService {
 
     const cuenta = await this.cuentaDe(chat);
 
-    if (cuenta === 'usa_telegram') return { estado: 'usa_telegram' };
+    if (cuenta === 'usa_telegram') return this.cerrarSinCrear(intentoId, cuenta, chat);
+    if (cuenta === 'falta_celular') return { estado: 'no_existe' };
     if (cuenta.usuarioId && (await this.identidad.estaBloqueadoGrave(cuenta.usuarioId)))
       return { estado: 'no_existe' };
 
@@ -188,7 +228,9 @@ export class AltaAcademiaService {
       ? await this.fundacion.situacionDe(cuenta.usuarioId)
       : ({ estado: 'libre' } as const);
 
-    if (situacion.estado === 'prueba_usada') return situacion;
+    if (situacion.estado === 'prueba_usada') {
+      return this.cerrarSinCrear(intentoId, 'prueba_usada', chat);
+    }
 
     const res = await this.db.db.transaction(async (tx): Promise<ResultadoAlta> => {
       const ahora = new Date();
@@ -265,6 +307,7 @@ export class AltaAcademiaService {
       return resultado;
     });
 
+    if (res.estado === 'prueba_usada') return this.cerrarSinCrear(intentoId, res.estado, chat);
     await this.identidad.olvidar(chat);
     if (res.estado === 'creada') this.fundacion.avisar(res.academia);
 
@@ -324,14 +367,30 @@ export class AltaAcademiaService {
    * De quién es ese chat; sin `usuarioId` si es alguien nuevo. A quien ya está en Yako con
    * ese celular pero entra por otro lado no se le abre una segunda cuenta.
    */
-  private async cuentaDe(chat: Chat): Promise<{ usuarioId: string | null } | 'usa_telegram'> {
+  private async cuentaDe(
+    chat: Chat,
+  ): Promise<{ usuarioId: string | null } | 'usa_telegram' | 'falta_celular'> {
     const usuarioId = await this.identidad.usuarioDe(chat);
 
-    if (usuarioId || !chat.celular) return { usuarioId };
+    if (usuarioId || chat.canal !== 'whatsapp') return { usuarioId };
+    if (!chat.celular) return 'falta_celular';
 
-    const cuenta = await this.acudientes.cuentaDe(chat.celular);
+    const [cuenta, [delPersonal]] = await Promise.all([
+      this.acudientes.cuentaDe(chat.celular),
+      // En la ficha se escribe a mano: con o sin indicativo, espacios o guiones.
+      this.db.db
+        .select({ id: academiaPersonal.id })
+        .from(academiaPersonal)
+        .where(
+          and(
+            isNotNull(academiaPersonal.usuarioId),
+            sql`right(regexp_replace(${academiaPersonal.celular}, '\\D', '', 'g'), 10) = ${chat.celular.slice(-10)}`,
+          ),
+        )
+        .limit(1),
+    ]);
 
-    if (cuenta.tipo === 'otra') return 'usa_telegram';
+    if (cuenta.tipo === 'otra' || delPersonal) return 'usa_telegram';
     return { usuarioId: cuenta.tipo === 'suya' ? cuenta.usuarioId : null };
   }
 }

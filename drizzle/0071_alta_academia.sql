@@ -11,7 +11,7 @@ CREATE TABLE "altas_academia" (
 	"academia_id" uuid,
 	"creada_en" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "altas_academia_intento_id_unique" UNIQUE("intento_id"),
-	CONSTRAINT "altas_academia_resultado_check" CHECK ("altas_academia"."resultado" in ('creada', 'ya_dirige'))
+	CONSTRAINT "altas_academia_resultado_check" CHECK ("altas_academia"."resultado" in ('creada', 'ya_dirige', 'prueba_usada', 'usa_telegram'))
 );
 --> statement-breakpoint
 ALTER TABLE "altas_academia" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint

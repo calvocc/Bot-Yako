@@ -934,7 +934,8 @@ Reglas aprobadas:
 - **Quien ya usa Yako** la crea desde su perfil, con la misma cuenta.
 - **Una prueba por persona.** Si ya dirige una academia, entra a esa; para otra, pide ayuda.
 - **La solicitud de hoy se conserva** como «Prefiero que me ayuden».
-- **Contra abusos:** un límite por hora, un campo trampa y la confirmación desde un chat real.
+- **Contra abusos:** la confirmación desde un chat real, un campo trampa y un máximo de 5 intentos por hora con el mismo celular. No hay un tope general: un robot dejaría a todos sin poder crear la suya.
+- **Una sola cuenta.** Al confirmar por WhatsApp, a quien ya está en Yako con ese celular (acudiente o personal) se le pide entrar como siempre, y quien ya usa Telegram puede decirlo con un botón.
 
 ### 2. Equipos, jugadores y acudientes (diseño aprobado, falta construirlo)
 

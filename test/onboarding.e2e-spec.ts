@@ -101,7 +101,8 @@ describe('Onboarding y organización (e2e)', () => {
       expect(adaptador.ultimoTexto).toContain('No encuentro ese municipio');
       await decir('la union');
       expect(adaptador.ultimoTexto).toContain('4. La Unión, Valle del Cauca');
-      await tocar('onb:ciu:05400');
+      const numero = /(\d)\. La Unión, Antioquia/.exec(adaptador.ultimoTexto)![1];
+      await decir(numero);
       expect(adaptador.ultimoTexto).toContain('tu nombre');
 
       await decir('Carolina Díaz');
@@ -186,8 +187,24 @@ describe('Onboarding y organización (e2e)', () => {
     await crear(usuario, 'E2E Una vez');
     await decir('/start');
     await tocar('onb:crear');
-    expect(adaptador.ultimoTexto).toContain('E2E Una vez');
+    expect(adaptador.ultimoTexto).toContain('Ya diriges "E2E Una vez"');
     expect(adaptador.ultimoTexto).toContain('primer equipo');
+    await decir('/ayuda');
+    expect(adaptador.ultimoTexto).toContain('/nuevoequipo');
+    expect(adaptador.ultimoTexto).not.toContain('/permisos');
+
+    // Le quitaron la dirección mientras escribía: no se crea el equipo.
+    await decir('/start');
+    await tocar('onb:crear');
+    await decir('Sub-8');
+    const suspender = (estado: string) =>
+      db.db.execute(sql`
+        update academia_personal set estado = ${estado} where academia_id in (
+          select id from academias where nombre = 'E2E Una vez')`);
+    await suspender('suspendido');
+    await tocar('onb:fmt:0');
+    expect(adaptador.ultimoTexto).toContain('Ya no eres admin');
+    await suspender('activo');
 
     // Sin equipos igual administra su academia: puede crear el primero.
     await decir('/nuevoequipo');
@@ -278,6 +295,31 @@ describe('Onboarding y organización (e2e)', () => {
 
       expect(adaptador.ultimoTexto).toContain('administrador');
     });
+  });
+
+  it('el personal con todos los equipos recibe los nuevos, y /permisos no baja a quien dirige', async () => {
+    const caro = nuevoUsuario();
+    const andres = nuevoUsuario();
+    await crear(caro, 'E2E Dirección');
+    const andresId = await usuarioIdDe(app, andres.canalUserId);
+    await db.db.execute(sql`
+      insert into academia_personal
+        (academia_id, usuario_id, nombre, estado, rol_base, todos_los_equipos, permisos)
+      select academia_id, ${andresId}, 'Andrés', 'activo', rol_base, todos_los_equipos, permisos
+      from academia_personal where nombre = 'Carolina Díaz' and academia_id in (
+        select id from academias where nombre = 'E2E Dirección')`);
+
+    await procesador.procesar(textoDePrueba('Sub-11', caro));
+    await procesador.procesar(seleccionDePrueba('onb:fmt:0', caro));
+    await procesador.procesar(textoDePrueba('/listo', caro));
+    const roles = async () => (await membresias.equiposDe(andresId)).map((e) => e.rol);
+    expect(await roles()).toEqual(['admin']);
+
+    await procesador.procesar(textoDePrueba('/permisos', caro));
+    await procesador.procesar(seleccionDePrueba(`pm:u:${andresId}`, caro));
+    await procesador.procesar(seleccionDePrueba('pm:r:viewer', caro));
+    expect(adaptador.ultimoTexto).toContain('dirige la academia');
+    expect(await roles()).toEqual(['admin']);
   });
 
   describe('resolución de equipo (RF-7.2)', () => {

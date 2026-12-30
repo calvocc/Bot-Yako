@@ -25,6 +25,7 @@ const resolvedorFijo: ResolvedorUsuario = {
 };
 const membresiasAdmin = {
   equiposDe: () => Promise.resolve([{ rol: 'admin' }]),
+  academiasQueAdministra: () => Promise.resolve([]),
 } as unknown as MembresiasService;
 
 class SesionesEnMemoria {

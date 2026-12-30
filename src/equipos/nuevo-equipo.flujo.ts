@@ -259,27 +259,8 @@ export class NuevoEquipoFlujo {
     const nombre = leerTexto(ctx.datos, CLAVE_NOMBRE);
     const academiaId = leerTexto(ctx.datos, CLAVE_ACADEMIA_ID);
 
-    // El rol se comprobó al elegir la academia, pero desde entonces pudo
-    // revocarse: entre elegir el formato y tocar el botón pueden pasar minutos.
-    const sigueSiendoAdmin = ctx.usuarioId
-      ? await this.membresias.esAdminDeAcademia(ctx.usuarioId, academiaId)
-      : false;
-
-    if (!sigueSiendoAdmin) {
-      return {
-        tipo: 'finalizar',
-        respuesta: { texto: textos.yaNoEsAdmin() },
-      };
-    }
-
-    // Pudo pasar a plan invitado / cierre o solo lectura mientras tenía la conversación abierta.
-    const bloqueoInv = await this.membresias.bloqueoInvitada(academiaId, 'general');
-    if (bloqueoInv) {
-      return { tipo: 'finalizar', respuesta: { texto: bloqueoInv.mensaje } };
-    }
-    if (await this.membresias.academiaEnSoloLectura(academiaId)) {
-      return { tipo: 'finalizar', respuesta: { texto: textosFacturacion.bloqueado() } };
-    }
+    const impedimento = await this.equipos.impedimentoParaCrear(ctx.usuarioId ?? '', academiaId);
+    if (impedimento) return { tipo: 'finalizar', respuesta: { texto: impedimento } };
 
     try {
       const equipo = await this.equipos.crear(academiaId, nombre, formato, ctx.usuarioId ?? '');

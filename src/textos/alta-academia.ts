@@ -10,6 +10,7 @@ export const plano = (texto: string): string => texto.replace(/[*_~`[\]]/g, '');
 export const textos = {
   botonCrear: 'Sí, crearla',
   botonEntrar: 'Sí, entrar',
+  botonUsaTelegram: 'Ya uso Telegram',
   botonNo: 'No fui yo',
 
   confirmar: (d: {
@@ -18,11 +19,15 @@ export const textos = {
     ciudad: string;
     diasPrueba: number;
     dispositivo: string | null;
+    usaTelegram: boolean;
   }): string =>
     [
       `Hola, ${plano(nombreDePila(d.nombre))}. ¿Creamos *${plano(d.academia)}* en ${d.ciudad}?`,
       '',
       `Quedas a cargo de la dirección, con ${d.diasPrueba} días sin pagar.`,
+      ...(d.usaTelegram
+        ? ['', `Si ya entras a Yako con Telegram, toca «${textos.botonUsaTelegram}».`]
+        : []),
       ...enAparato(d.dispositivo),
     ].join('\n'),
 
@@ -40,6 +45,10 @@ export const textos = {
 
   pruebaUsada: (correo: string): string =>
     `Con esta cuenta ya usaste los días sin pagar, y son una vez por persona. Escríbenos a ${correo} y te ayudamos a crear otra academia.`,
+  pedirCelular: (): string =>
+    'Para crear tu academia necesitamos saber si ya tienes cuenta. Compártenos tu celular con el botón.',
+  sigueEnTelegram: (): string =>
+    'No creamos nada. Vuelve a la página y confirma con Telegram: así todo queda en la misma cuenta.',
   rechazada: (): string => '🚫 No creamos nada y nadie entró a tu cuenta.',
   vencida: (): string => '⏳ Ese código ya venció o se usó. Vuelve a la página y créala otra vez.',
   repetir: 'Toca uno de los dos botones:',

@@ -67,14 +67,19 @@ export const altasAcademia = pgTable(
     /** `573005550188`. Es el contacto, no la prueba de quién es. */
     celular: text('celular'),
     versionTerminos: text('version_terminos').notNull(),
-    /** `ya_dirige`: quien confirmó ya dirigía una, y entra a esa. */
-    resultado: text('resultado', { enum: ['creada', 'ya_dirige'] }),
+    /** `ya_dirige`: entra a la que ya tenía. Con los dos últimos no se creó nada. */
+    resultado: text('resultado', {
+      enum: ['creada', 'ya_dirige', 'prueba_usada', 'usa_telegram'],
+    }),
     usuarioId: uuid('usuario_id').references(() => usuarios.id, { onDelete: 'cascade' }),
     academiaId: uuid('academia_id').references(() => academias.id, { onDelete: 'set null' }),
     creadaEn: timestamp('creada_en', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    check('altas_academia_resultado_check', sql`${t.resultado} in ('creada', 'ya_dirige')`),
+    check(
+      'altas_academia_resultado_check',
+      sql`${t.resultado} in ('creada', 'ya_dirige', 'prueba_usada', 'usa_telegram')`,
+    ),
     index('idx_altas_academia_creada').on(t.creadaEn),
     index('idx_altas_academia_usuario').on(t.usuarioId),
   ],

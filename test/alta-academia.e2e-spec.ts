@@ -3,7 +3,7 @@ import { type INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { sql } from 'drizzle-orm';
 import request from 'supertest';
-import { AltaAcademiaService, MAXIMO_ALTAS_POR_HORA } from '../src/auth/alta-academia.service';
+import { AltaAcademiaService, MAXIMO_POR_CELULAR_Y_HORA } from '../src/auth/alta-academia.service';
 import { HEADER_AUTH_SECRETO } from '../src/auth/codigo-ingreso';
 import { ChannelRegistry } from '../src/channels/channel.registry';
 import { ProcesadorMensajes } from '../src/channels/procesador-mensajes.service';
@@ -239,11 +239,38 @@ describe('Crear la academia desde la página (e2e)', () => {
     };
     expect(lista.municipios).toHaveLength(1122);
 
-    const fila = { academia: 'ALTA Robot', ciudad: '05615', versionTerminos: 'v2' };
+    await mandar({ web: 'https://robot.example' }).expect(400);
+
+    const fila = {
+      academia: 'ALTA Robot',
+      ciudad: '05615',
+      versionTerminos: 'v2',
+      celular: '573005550188',
+    };
     await db.db
       .insert(altasAcademia)
-      .values(Array(MAXIMO_ALTAS_POR_HORA).fill(fila) as (typeof fila)[]);
+      .values(Array(MAXIMO_POR_CELULAR_Y_HORA).fill(fila) as (typeof fila)[]);
     await mandar({}).expect(429);
+    // El robot no le quita el turno a nadie más.
+    await mandar({ celular: '301 555 0188' }).expect(201);
+  });
+
+  it('la página sabe al momento que ya usó su prueba', async () => {
+    const q = nuevo();
+    const uno = await pedir();
+    await decir(q, `/start aca_${uno.codigo}`);
+    await tocar(q, boton('Sí, crearla'));
+    await db.db.execute(sql`delete from academias where nombre = 'ALTA Bosque'`);
+
+    const dos = await pedir();
+    await decir(q, `/start aca_${dos.codigo}`);
+    expect(adaptador.ultimoTexto).toContain('una vez por persona');
+    expect(await resultado(dos)).toEqual({ resultado: 'prueba_usada', academia: null });
+    const estado = await http()
+      .get(`/api/v1/auth/intento/${dos.intentoId}`)
+      .set(HEADER_AUTH_SECRETO, dos.secreto)
+      .expect(200);
+    expect(estado.body).toMatchObject({ estado: 'rechazado' });
   });
 
   it('lo que nadie confirma se borra al día siguiente', async () => {

@@ -3885,13 +3885,13 @@ export function documentoOpenApi(): DocumentoOpenApi {
             '201': { description: 'Intento de ingreso, con el enlace al chat' },
             '400': { description: 'Falta un dato o no es válido' },
             '409': { description: 'Los términos cambiaron' },
-            '429': { description: 'Demasiadas en la última hora' },
+            '429': { description: 'Demasiadas en la última hora con ese celular' },
           },
         },
       },
       '/sitio/academias/{intentoId}': {
         get: {
-          summary: 'Qué pasó al confirmar: `creada`, o `ya_dirige` si entra a la que ya tenía',
+          summary: 'Qué pasó al confirmar: `creada`, `ya_dirige`, `prueba_usada` o `usa_telegram`',
           tags: ['Sitio'],
           parameters: [
             {

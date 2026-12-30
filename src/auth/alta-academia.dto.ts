@@ -40,6 +40,12 @@ export class AltaAcademiaDto extends CrearAcademiaDto {
   @Length(2, 80, { message: 'Tu nombre va de 2 a 80 letras' })
   nombre!: string;
 
+  /** Campo trampa: las personas no lo ven, y un robot lo llena. */
+  @IsOptional()
+  @IsString()
+  @Length(0, 0, { message: 'No pudimos recibir el formulario' })
+  web?: string;
+
   @IsOptional()
   @IsIn(['telegram', 'whatsapp'])
   canal?: CanalIngreso;

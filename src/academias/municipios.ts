@@ -109,11 +109,13 @@ export function buscarMunicipios(texto: string): Municipio[] {
 
   if (!buscado) return [];
 
-  // «Bucaramanga» es solo una aunque haya nombres que la contengan.
-  const exactos = BUSCABLES.filter((b) => b.nombre === buscado || b.todo === buscado);
-  const lista =
-    exactos.length > 0
-      ? exactos
+  const conDepartamento = BUSCABLES.filter((b) => b.todo === buscado);
+  const exactos = BUSCABLES.filter((b) => b.nombre === buscado);
+  const lista = conDepartamento.length
+    ? conDepartamento
+    : exactos.length > 0
+      ? // «San Pedro» también puede ser San Pedro de los Milagros.
+        [...exactos, ...BUSCABLES.filter((b) => b.nombre.startsWith(`${buscado} `))]
       : [
           ...BUSCABLES.filter((b) => b.todo.startsWith(buscado)),
           ...BUSCABLES.filter((b) => ` ${b.todo}`.includes(` ${buscado}`)),

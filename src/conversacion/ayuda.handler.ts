@@ -22,8 +22,17 @@ export class AyudaHandler {
   ) {}
 
   async ejecutar(usuarioId?: string): Promise<RespuestaBot> {
-    const equipos = usuarioId ? await this.membresias.equiposDe(usuarioId) : [];
-    const lineas = comandosParaUsuario(this.router.comandosRegistrados, equipos).map(
+    const [equipos, academias] = usuarioId
+      ? await Promise.all([
+          this.membresias.equiposDe(usuarioId),
+          this.membresias.academiasQueAdministra(usuarioId),
+        ])
+      : [[], []];
+    const lineas = comandosParaUsuario(
+      this.router.comandosRegistrados,
+      equipos,
+      academias.length > 0,
+    ).map(
       (comando) =>
         `/${comando.nombre} — ${comando.descripcion}${textos.ayuda.etiquetaRol[comando.rolMinimo]}`,
     );

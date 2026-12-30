@@ -173,11 +173,14 @@ export class ProcesadorMensajes {
     }
 
     try {
-      const equipos = await this.membresias.equiposDe(usuarioId);
+      const [equipos, academias] = await Promise.all([
+        this.membresias.equiposDe(usuarioId),
+        this.membresias.academiasQueAdministra(usuarioId),
+      ]);
 
       await adaptador.actualizarMenu?.(
         destino,
-        comandosParaUsuario(this.router.comandosRegistrados, equipos),
+        comandosParaUsuario(this.router.comandosRegistrados, equipos, academias.length > 0),
       );
       await this.redis.ejecutar((redis) =>
         redis.set(clave, huella, 'EX', TTL_MENU_PUBLICADO_SEGUNDOS),

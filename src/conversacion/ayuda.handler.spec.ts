@@ -9,6 +9,7 @@ const routerFalso = {
 function membresiasCon(...roles: ('viewer' | 'editor' | 'admin')[]): MembresiasService {
   return {
     equiposDe: () => Promise.resolve(roles.map((rol) => ({ rol }))),
+    academiasQueAdministra: () => Promise.resolve([]),
     hijosDe: () => Promise.resolve([]),
   } as unknown as MembresiasService;
 }
@@ -67,6 +68,7 @@ describe('AyudaHandler y la IA', () => {
   it('a una familia le cuenta que puede preguntar sobre su hijo', async () => {
     const familia = {
       equiposDe: () => Promise.resolve([{ rol: 'viewer' }]),
+      academiasQueAdministra: () => Promise.resolve([]),
       hijosDe: () => Promise.resolve([{ jugadorId: 'j1' }]),
     } as unknown as MembresiasService;
 

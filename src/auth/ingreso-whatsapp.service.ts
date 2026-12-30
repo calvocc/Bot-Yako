@@ -40,6 +40,7 @@ const ID = {
   esNuevo: 'wa:per:nuevo:',
   crearSi: 'wa:aca:si:',
   crearNo: 'wa:aca:no:',
+  crearTelegram: 'wa:aca:tg:',
   conectarSi: 'wa:con:si:',
   conectarNo: 'wa:con:no:',
   soyYo: 'wa:cel:si',
@@ -132,8 +133,16 @@ export class IngresoWhatsappService {
       return this.seguirEnTelegram(m, invitacion, codigo, usuarioId);
     }
     if (id.startsWith(ID.crearSi)) {
-      const res = await this.altas.confirmar(id.slice(ID.crearSi.length), m);
+      const res = await this.altas.confirmar(id.slice(ID.crearSi.length), {
+        ...m,
+        celular: m.celular ?? (await this.celularCompartido(m)),
+      });
       return { texto: respuestaAlta(res, this.config.get('SOLICITUDES_CORREO')) };
+    }
+    if (id.startsWith(ID.crearTelegram)) {
+      const intentoId = id.slice(ID.crearTelegram.length);
+      const { estado } = await this.altas.cerrarSinCrear(intentoId, 'usa_telegram', m);
+      return { texto: estado === 'no_existe' ? alta.vencida() : alta.sigueEnTelegram() };
     }
     if (id.startsWith(ID.crearNo)) {
       const intentoId = id.slice(ID.crearNo.length);
@@ -175,15 +184,9 @@ export class IngresoWhatsappService {
 
     if (!intento) return this.preguntarConexion(m, codigo);
 
-    const academia = await this.altas.preguntar(codigo, m);
+    const academia = await this.preguntarAlta(m, codigo, m.celular);
 
-    if (academia) {
-      return respuestaPreguntaAlta(
-        academia,
-        { si: ID.crearSi, no: ID.crearNo },
-        this.config.get('SOLICITUDES_CORREO'),
-      );
-    }
+    if (academia) return academia;
 
     const acceso = usuarioId ? await this.auth.describirAccesoDe(usuarioId) : null;
 
@@ -203,6 +206,39 @@ export class IngresoWhatsappService {
     return m.celular
       ? this.preguntarQuienEs(m, m.celular, codigo)
       : this.pedirCelular(m, codigo, textos.pedirCelular());
+  }
+
+  /** `null`: ese código no es de una academia nueva. */
+  private async preguntarAlta(
+    m: MensajeWhatsAppEntrante,
+    codigo: string,
+    celular: string | null,
+  ): Promise<RespuestaBot | null> {
+    const pregunta = await this.altas.preguntar(codigo, { ...m, celular });
+
+    if (!pregunta) return null;
+    if (pregunta.estado === 'falta_celular') {
+      return this.pedirCelular(m, codigo, alta.pedirCelular());
+    }
+
+    return respuestaPreguntaAlta(
+      pregunta,
+      {
+        si: ID.crearSi,
+        no: ID.crearNo,
+        ...(this.telegram() ? { telegram: ID.crearTelegram } : {}),
+      },
+      this.config.get('SOLICITUDES_CORREO'),
+    );
+  }
+
+  /** El que compartió en esta conversación para crear su academia. */
+  private async celularCompartido(m: MensajeWhatsAppEntrante): Promise<string | null> {
+    const sesion = await this.sesiones.leer(m);
+
+    return sesion?.flujoId === FLUJO && sesion.pasoId === 'alta'
+      ? leerTexto(sesion.datos, 'celular') || null
+      : null;
   }
 
   // ---- Sumar este WhatsApp a una cuenta ----
@@ -262,9 +298,14 @@ export class IngresoWhatsappService {
 
     const codigo = leerTexto(sesion.datos, 'codigo');
 
-    return celular
-      ? this.preguntarQuienEs(m, celular, codigo)
-      : this.pedirCelular(m, codigo, textos.contactoAjeno());
+    if (!celular) return this.pedirCelular(m, codigo, textos.contactoAjeno());
+
+    const academia = await this.preguntarAlta(m, codigo, celular);
+
+    if (!academia) return this.preguntarQuienEs(m, celular, codigo);
+
+    await this.sesiones.guardar(m, { flujoId: FLUJO, pasoId: 'alta', datos: { celular } });
+    return academia;
   }
 
   private async preguntarQuienEs(

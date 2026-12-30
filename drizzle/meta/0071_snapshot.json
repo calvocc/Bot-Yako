@@ -16749,7 +16749,7 @@
       "checkConstraints": {
         "altas_academia_resultado_check": {
           "name": "altas_academia_resultado_check",
-          "value": "\"altas_academia\".\"resultado\" in ('creada', 'ya_dirige')"
+          "value": "\"altas_academia\".\"resultado\" in ('creada', 'ya_dirige', 'prueba_usada', 'usa_telegram')"
         }
       },
       "isRLSEnabled": true

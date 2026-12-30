@@ -48,6 +48,8 @@ const PASOS = {
 const CLAVE_ACADEMIA_ID = 'academiaId';
 const CLAVE_ACADEMIA_NOMBRE = 'academiaNombre';
 const CLAVE_CIUDAD = 'ciudad';
+const CLAVE_CIUDADES = 'ciudadesOfrecidas';
+const CLAVE_YA_LA_TENIA = 'yaLaTenia';
 const CLAVE_PERSONA = 'nombrePersona';
 const CLAVE_CELULAR = 'celular';
 const CLAVE_EQUIPO_ID = 'equipoId';
@@ -171,7 +173,9 @@ export class OnboardingFlujo {
             : ({ estado: 'libre' } as const);
 
           if (situacion.estado === 'prueba_usada') return this.pruebaUsada();
-          if (situacion.estado === 'ya_dirige') return seguirConEquipo(situacion.academia);
+          if (situacion.estado === 'ya_dirige') {
+            return this.seguirConLaSuya(ctx, situacion.academia);
+          }
 
           return { tipo: 'ir', pasoId: PASOS.nombreAcademia };
         }
@@ -261,10 +265,17 @@ export class OnboardingFlujo {
 
       recibir: (ctx: ContextoFlujo): Promise<Transicion> => {
         const { seleccionId } = ctx.mensaje;
+        const texto = ctx.mensaje.texto?.trim() ?? '';
+        const ofrecidas = ctx.datos[CLAVE_CIUDADES];
+        // Las opciones van numeradas: hay quien contesta con el número.
+        const porNumero =
+          Array.isArray(ofrecidas) && /^\d\.?$/.test(texto)
+            ? (ofrecidas as string[])[parseInt(texto, 10) - 1]
+            : undefined;
         const elegida = seleccionId?.startsWith(PREFIJO_CIUDAD)
           ? seleccionId.slice(PREFIJO_CIUDAD.length)
-          : '';
-        const halladas = elegida ? [] : buscarMunicipios(ctx.mensaje.texto ?? '');
+          : (porNumero ?? '');
+        const halladas = elegida ? [] : buscarMunicipios(texto);
         const ciudad = halladas.length === 1 ? halladas[0].codigo : elegida;
 
         if (esMunicipio(ciudad)) {
@@ -279,6 +290,7 @@ export class OnboardingFlujo {
 
         return Promise.resolve({
           tipo: 'repetir',
+          datos: { [CLAVE_CIUDADES]: opciones.map((m) => m.codigo) },
           respuesta: opciones.length
             ? {
                 texto: textos.variasCiudades(
@@ -366,7 +378,9 @@ export class OnboardingFlujo {
 
         // Pudo crearla en la página mientras tanto.
         const situacion = await this.fundacion.situacionDe(ctx.usuarioId);
-        if (situacion.estado === 'ya_dirige') return seguirConEquipo(situacion.academia);
+        if (situacion.estado === 'ya_dirige') {
+          return this.seguirConLaSuya(ctx, situacion.academia);
+        }
 
         const academia = await this.fundacion.fundar(ctx.usuarioId, {
           academia: leerTexto(ctx.datos, CLAVE_ACADEMIA_NOMBRE),
@@ -379,6 +393,18 @@ export class OnboardingFlujo {
         return academia ? seguirConEquipo(academia) : this.pruebaUsada();
       },
     };
+  }
+
+  /** Ya tenía una: sigue con el equipo de esa, si puede crearlo. */
+  private async seguirConLaSuya(
+    ctx: ContextoFlujo,
+    academia: { id: string; nombre: string },
+  ): Promise<Transicion> {
+    const impedimento = await this.equipos.impedimentoParaCrear(ctx.usuarioId ?? '', academia.id);
+
+    return impedimento
+      ? { tipo: 'finalizar', respuesta: { texto: impedimento } }
+      : seguirConEquipo(academia, true);
   }
 
   private pruebaUsada(): Transicion {
@@ -398,9 +424,12 @@ export class OnboardingFlujo {
         const repetido = ctx.datos[CLAVE_NOMBRE_REPETIDO];
         const nombreRepetido = typeof repetido === 'string' ? repetido : '';
 
+        const nombreAcademia = leerTexto(ctx.datos, CLAVE_ACADEMIA_NOMBRE);
         const texto = nombreRepetido
           ? textos.nombreEquipoRepetido(nombreRepetido)
-          : textos.academiaCreada(leerTexto(ctx.datos, CLAVE_ACADEMIA_NOMBRE));
+          : ctx.datos[CLAVE_YA_LA_TENIA]
+            ? textos.academiaYaTuya(nombreAcademia)
+            : textos.academiaCreada(nombreAcademia);
 
         return Promise.resolve({ respuesta: { texto } });
       },
@@ -492,6 +521,9 @@ export class OnboardingFlujo {
   ): Promise<Transicion> {
     const academiaId = leerTexto(ctx.datos, CLAVE_ACADEMIA_ID);
     const nombre = leerTexto(ctx.datos, CLAVE_EQUIPO_NOMBRE);
+    const impedimento = await this.equipos.impedimentoParaCrear(ctx.usuarioId ?? '', academiaId);
+
+    if (impedimento) return { tipo: 'finalizar', respuesta: { texto: impedimento } };
 
     try {
       const equipo = await this.equipos.crear(academiaId, nombre, formato, ctx.usuarioId ?? '');
@@ -552,10 +584,14 @@ export class OnboardingFlujo {
 const textoLimpio = (ctx: ContextoFlujo): string => String(limpiarTexto(ctx.mensaje.texto ?? ''));
 
 /** Con la academia ya creada, aquí o en la página, sigue el primer equipo. */
-function seguirConEquipo(academia: { id: string; nombre: string }): Transicion {
+function seguirConEquipo(academia: { id: string; nombre: string }, yaLaTenia = false): Transicion {
   return {
     tipo: 'ir',
     pasoId: PASOS.nombreEquipo,
-    datos: { [CLAVE_ACADEMIA_ID]: academia.id, [CLAVE_ACADEMIA_NOMBRE]: academia.nombre },
+    datos: {
+      [CLAVE_ACADEMIA_ID]: academia.id,
+      [CLAVE_ACADEMIA_NOMBRE]: academia.nombre,
+      [CLAVE_YA_LA_TENIA]: yaLaTenia,
+    },
   };
 }

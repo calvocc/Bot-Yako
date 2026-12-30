@@ -57,6 +57,8 @@ export const textos = {
 
   academiaCreada: (nombreAcademia: string) =>
     `Academia "${nombreAcademia}" creada ✅\n\nAhora el primer equipo o categoría. ¿Cómo se llama? (por ejemplo: Sub-11)`,
+  academiaYaTuya: (nombreAcademia: string) =>
+    `Ya diriges "${nombreAcademia}", así que seguimos con esa.\n\nVamos con el primer equipo o categoría. ¿Cómo se llama? (por ejemplo: Sub-11)`,
   nombreEquipoRepetido: (nombreRepetido: string) =>
     `Ya tienes un equipo llamado "${nombreRepetido}". Elige otro nombre:`,
   preguntaNombreEquipo: () => '¿Cómo se llama el equipo? (por ejemplo: Sub-11)',

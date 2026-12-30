@@ -22,6 +22,10 @@ describe('municipios', () => {
     expect(nombres('la unión')).toHaveLength(4);
     expect(nombres('cali')).toContain('Santiago de Cali, Valle del Cauca');
     expect(nombres('cucuta')).toEqual(['San José de Cúcuta, Norte de Santander']);
+    // Con el nombre exacto de unos, también salen los que empiezan igual.
+    expect(nombres('san pedro')).toEqual(
+      expect.arrayContaining(['San Pedro, Sucre', 'San Pedro de los Milagros, Antioquia']),
+    );
     expect(nombres('  ')).toEqual([]);
     expect(nombres('xyz')).toEqual([]);
   });

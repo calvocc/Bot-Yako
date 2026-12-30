@@ -1,8 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, ne } from 'drizzle-orm';
 import { DbService } from '../db/db.service';
-import { equipos } from '../db/schema';
+import { academiaPersonal, equipos } from '../db/schema';
 import { MembresiasService } from '../identidad/membresias.service';
+import { permisosDeFicha, rolParaEquipoAsignado } from '../personal/permisos';
+import { textos } from '../textos/equipos';
+import { textos as textosFacturacion } from '../textos/facturacion';
 
 export interface FormatoPartido {
   cantidadTiempos: number;
@@ -76,11 +79,45 @@ export class EquiposService {
       // Fuera, quedaría un equipo sin admin y con el nombre ya ocupado, así
       // que ni siquiera se podría rehacer con el mismo nombre.
       await this.membresias.asignarRol(creadorId, fila.id, 'admin', tx);
+      // El bot mira el rol en cada equipo: sin esto, el personal con todos los
+      // equipos vería en el panel uno que en el chat no puede abrir.
+      const personal = await tx
+        .select()
+        .from(academiaPersonal)
+        .where(
+          and(
+            eq(academiaPersonal.academiaId, academiaId),
+            eq(academiaPersonal.estado, 'activo'),
+            eq(academiaPersonal.todosLosEquipos, true),
+            isNotNull(academiaPersonal.usuarioId),
+            ne(academiaPersonal.usuarioId, creadorId),
+          ),
+        );
+      for (const p of personal) {
+        const rol = rolParaEquipoAsignado(p.rolBase, permisosDeFicha(p), null);
+        await this.membresias.asignarRol(p.usuarioId!, fila.id, rol, tx);
+      }
 
       return fila;
     });
 
     return this.mapear(equipo);
+  }
+
+  /**
+   * Por qué esa persona no puede crear un equipo ahí, o `null` si puede. Se mira
+   * justo antes de crearlo: entre una respuesta y otra pueden pasar minutos.
+   */
+  async impedimentoParaCrear(usuarioId: string, academiaId: string): Promise<string | null> {
+    if (!(await this.membresias.esAdminDeAcademia(usuarioId, academiaId))) {
+      return textos.yaNoEsAdmin();
+    }
+    const bloqueo = await this.membresias.bloqueoInvitada(academiaId, 'general');
+    if (bloqueo) return bloqueo.mensaje;
+
+    return (await this.membresias.academiaEnSoloLectura(academiaId))
+      ? textosFacturacion.bloqueado()
+      : null;
   }
 
   async obtener(equipoId: string): Promise<Equipo | null> {
