@@ -5,7 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { and, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { AdminService } from '../api/admin.service';
 import type { SesionActiva } from '../api/sesiones.service';
 import { TypedConfigService } from '../config/config.service';
@@ -131,14 +131,85 @@ export class PlanesFamiliaService {
   }
 
   /** Cuántos partidos distintos ya tienen eventos registrados para las fichas de este niño. */
-  async partidosRegistradosDe(personaId: string): Promise<number> {
+  async partidosRegistradosDe(personaId: string, excluirPartidoId?: string): Promise<number> {
     const [fila] = await this.db.db
       .select({ total: sql<number>`count(distinct ${eventos.partidoId})::int` })
       .from(eventos)
       .innerJoin(jugadores, eq(jugadores.id, eventos.jugadorId))
       .innerJoin(partidos, eq(partidos.id, eventos.partidoId))
-      .where(and(eq(jugadores.personaId, personaId), isNull(eventos.eliminadoEn)));
+      .where(
+        and(
+          eq(jugadores.personaId, personaId),
+          isNull(eventos.eliminadoEn),
+          excluirPartidoId ? ne(eventos.partidoId, excluirPartidoId) : undefined,
+        ),
+      );
     return fila?.total ?? 0;
+  }
+
+  /**
+   * Estado efectivo Freemium de una familia en un partido en vivo:
+   * - Excluye el partido en curso al contar partidos previos para que todo el 1er partido quede abierto.
+   * - Devuelve el mejor nivel entre los hijos del usuario en ese equipo.
+   */
+  async estadoFamiliaEnPartido(
+    usuarioId: string,
+    equipoId: string,
+    partidoId: string,
+    hoy: string = hoyLocal(),
+  ): Promise<{
+    nivelEfectivo: 'gratis' | 'jugador' | 'equipo';
+    primerPartidoAbierto: boolean;
+    jugadorIdPlan: string | null;
+  }> {
+    const hijos = await this.db.db
+      .select({
+        jugadorId: jugadores.id,
+        personaId: jugadores.personaId,
+        plan: planesNino.plan,
+        vigenteHasta: planesNino.vigenteHasta,
+      })
+      .from(familiasEquipo)
+      .innerJoin(jugadores, eq(jugadores.id, familiasEquipo.jugadorId))
+      .leftJoin(planesNino, eq(planesNino.personaId, jugadores.personaId))
+      .where(
+        and(
+          eq(familiasEquipo.equipoId, equipoId),
+          eq(familiasEquipo.usuarioId, usuarioId),
+          eq(familiasEquipo.estado, 'confirmada'),
+          eq(jugadores.activo, true),
+        ),
+      );
+
+    if (hijos.length === 0) {
+      // Dueño sin hijo propio registrado en el equipo: conserva acceso completo de administración del equipo.
+      return { nivelEfectivo: 'equipo', primerPartidoAbierto: false, jugadorIdPlan: null };
+    }
+
+    const partidosCompletosGratis = this.config.get('YAKO_FAMILIA_PARTIDOS_COMPLETOS_GRATIS');
+    let mejorNivel: 'gratis' | 'jugador' | 'equipo' = 'gratis';
+    let primerPartidoAbierto = false;
+    const jugadorIdPlan = hijos[0].jugadorId;
+
+    for (const h of hijos) {
+      if (!h.personaId) continue;
+      const previos = await this.partidosRegistradosDe(h.personaId, partidoId);
+      const ef = resolverPlanEfectivo({
+        planGuardado: h.plan ?? null,
+        vigenteHasta: h.vigenteHasta ?? null,
+        partidosRegistrados: previos,
+        partidosCompletosGratis,
+        hoy,
+      });
+      if (ef.primerPartidoAbierto) primerPartidoAbierto = true;
+      if (ef.nivel === 'equipo') {
+        mejorNivel = 'equipo';
+      } else if (ef.nivel === 'jugador' && mejorNivel === 'gratis') {
+        mejorNivel = 'jugador';
+      }
+    }
+
+    return { nivelEfectivo: mejorNivel, primerPartidoAbierto, jugadorIdPlan };
   }
 
   /** Estado efectivo del plan para un niño (usado por la pantalla de plan y por PartidoVivo). */

@@ -24,8 +24,8 @@ export const EVENTOS_GRATIS_VIVO = [
   'gol_tiro_libre',
   'autogol',
   'recuperacion',
-  'amarilla',
-  'roja',
+  'tarjeta_amarilla',
+  'tarjeta_roja',
   'cambio',
 ] as const;
 

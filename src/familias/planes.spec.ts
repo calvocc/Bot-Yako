@@ -11,8 +11,8 @@ describe('planes familiares — Freemium, vigencia y referidos', () => {
     expect(esEventoPermitidoEnGratis('gol_penal')).toBe(true);
     expect(esEventoPermitidoEnGratis('autogol')).toBe(true);
     expect(esEventoPermitidoEnGratis('recuperacion')).toBe(true);
-    expect(esEventoPermitidoEnGratis('amarilla')).toBe(true);
-    expect(esEventoPermitidoEnGratis('roja')).toBe(true);
+    expect(esEventoPermitidoEnGratis('tarjeta_amarilla')).toBe(true);
+    expect(esEventoPermitidoEnGratis('tarjeta_roja')).toBe(true);
     expect(esEventoPermitidoEnGratis('cambio')).toBe(true);
 
     // Eventos pagos (con candado en Gratis)

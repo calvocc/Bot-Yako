@@ -40,6 +40,8 @@ import {
   type PermisoFamilia,
   type PlanFamilia,
 } from '../familias/acceso-familias.service';
+import { esEventoPermitidoEnGratis, type NivelPlanNino } from '../familias/planes';
+import { PlanesFamiliaService } from '../familias/planes-familia.service';
 import { iniciales, nombreCortoEnEquipo } from '../insignias/nombres';
 import { type Jugador, JugadoresService } from '../jugadores/jugadores.service';
 import { AlineacionService } from '../partidos/alineacion.service';
@@ -115,7 +117,13 @@ export interface EstadoPartidoPanel {
   cierre: { nombre: string; soyYo: boolean; en: string } | null;
   puede: { reabrir: boolean; escoger: boolean };
   /** Solo en un equipo de familias. Con `jugador`, todo lo de arriba ya viene recortado. */
-  familia: { plan: PlanFamilia; dueno: boolean } | null;
+  familia: {
+    plan: PlanFamilia;
+    dueno: boolean;
+    nivelEfectivo: NivelPlanNino;
+    primerPartidoAbierto: boolean;
+    jugadorIdPlan: string | null;
+  } | null;
   /** Goles que pudieron ser el mismo. No cuentan hasta que alguien responda. */
   dudas: DudaVivo[];
   /** Lo que anotaron dos personas y contó una sola vez. */
@@ -197,6 +205,7 @@ export class PartidoVivoService {
     private readonly privacidad: PrivacidadService,
     private readonly sincronizador: SincronizarVivoService,
     private readonly familias: AccesoFamiliasService,
+    private readonly planesFamilia: PlanesFamiliaService,
   ) {}
 
   // --- Quién entra ------------------------------------------------------
@@ -659,6 +668,18 @@ export class PartidoVivoService {
     }
     if (partido.estado === 'cerrado') throw yaCerrado();
     if (!partido.modoCarga) throw new ConflictException('El partido no ha empezado');
+    if (familia && !esEventoPermitidoEnGratis(dato.tipo)) {
+      const estadoPlan = await this.planesFamilia.estadoFamiliaEnPartido(
+        sesion.usuarioId,
+        partido.equipoId,
+        partidoId,
+      );
+      if (estadoPlan.nivelEfectivo === 'gratis') {
+        throw new ForbiddenException(
+          'Este evento es parte del plan Jugador o Equipo. Actívalo por Nequi desde el plan de tu hijo.',
+        );
+      }
+    }
     const enVivo = partido.modoCarga === 'en_vivo';
     const quienes = await this.jugadoresDelEvento(partido, dato, enVivo, familia);
 
@@ -1235,7 +1256,17 @@ export class PartidoVivoService {
           }
         : null,
       puede: { reabrir: reabre, escoger: !familia && sesion.cara === 'academia' },
-      familia: familia ? { plan: familia.plan, dueno: familia.dueno } : null,
+      familia: familia
+        ? {
+            plan: familia.plan,
+            dueno: familia.dueno,
+            ...(await this.planesFamilia.estadoFamiliaEnPartido(
+              sesion.usuarioId,
+              partido.equipoId,
+              partido.id,
+            )),
+          }
+        : null,
       ...this.repetidosVisibles(partido, vistos, repetidos, (e) =>
         eventoVivo(e, sesion.usuarioId, nombrar),
       ),
