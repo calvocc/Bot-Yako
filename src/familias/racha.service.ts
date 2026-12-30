@@ -36,7 +36,7 @@ import { hoyLocal } from '../partidos/fechas';
 import {
   calcularRacha,
   dentroDeVentanaRetroactiva,
-  esRetoSeguroParaNino,
+  diaSemanaDe,
   HITOS_INSIGNIA_RACHA,
   MAX_COMODINES_MES,
   normalizarDiasEntreno,
@@ -241,57 +241,27 @@ export class RachaService {
       .onConflictDoNothing();
   }
 
-  /** Carga la pantalla completa de racha deportiva y retos seguros de la semana. */
-  async obtener(sesion: SesionActiva, personaId: string, hoy: string = hoyLocal()) {
-    const ctx = await this.exigirContextoNino(sesion, personaId);
-    const semana = lunesDeSemana(hoy);
+  /** Resuelve las misiones seguras asignadas al niño para `semana` (compartido por GET y completar). */
+  private async resolverMisionesSemana(
+    ctx: ContextoNino,
+    semana: string,
+    rangoEdad: RangoEdadNino | null,
+    nivel: number,
+  ) {
+    const [bibliotecaDb, [programada], historialSemanas, cumplidosSemana] = await Promise.all([
+      this.db.db
+        .select()
+        .from(retosCatalogo)
+        .where(isNull(retosCatalogo.archivadoEn))
+        .orderBy(asc(retosCatalogo.nombre)),
+      this.db.db.select().from(retosSemana).where(eq(retosSemana.semana, semana)).limit(1),
+      this.db.db.select().from(retosSemana).orderBy(asc(retosSemana.semana)),
+      this.db.db
+        .select()
+        .from(retosCumplidos)
+        .where(and(eq(retosCumplidos.personaId, ctx.personaId), eq(retosCumplidos.semana, semana))),
+    ]);
 
-    const [[config], diasDb, bibliotecaDb, [programada], historialSemanas, cumplidosSemana, nivel] =
-      await Promise.all([
-        this.db.db.select().from(rachaConfig).where(eq(rachaConfig.personaId, personaId)).limit(1),
-        this.db.db
-          .select({
-            fecha: rachaDias.fecha,
-            marca: rachaDias.marca,
-            origen: rachaDias.origen,
-          })
-          .from(rachaDias)
-          .where(eq(rachaDias.personaId, personaId))
-          .orderBy(asc(rachaDias.fecha)),
-        this.db.db
-          .select()
-          .from(retosCatalogo)
-          .where(isNull(retosCatalogo.archivadoEn))
-          .orderBy(asc(retosCatalogo.nombre)),
-        this.db.db.select().from(retosSemana).where(eq(retosSemana.semana, semana)).limit(1),
-        this.db.db.select().from(retosSemana).orderBy(asc(retosSemana.semana)),
-        this.db.db
-          .select()
-          .from(retosCumplidos)
-          .where(and(eq(retosCumplidos.personaId, personaId), eq(retosCumplidos.semana, semana))),
-        this.nivelActualDe(ctx.jugadorId),
-      ]);
-
-    const diasEntreno = config?.diasEntreno ?? DIAS_ENTRENO_DEFECTO;
-    const pausadaDesde = config?.pausadaDesde ?? null;
-    const rangoEdad = rangoEdadEfectivo({
-      fechaNacimiento: ctx.fechaNacimiento,
-      rangoEdad: (config?.rangoEdad as RangoEdadNino | null) ?? null,
-      hoy,
-    });
-
-    const estadoRacha = calcularRacha({
-      diasEntreno,
-      pausadaDesde,
-      registros: diasDb.map((d) => ({
-        fecha: d.fecha,
-        marca: d.marca as MarcaRacha,
-        origen: d.origen as OrigenRacha,
-      })),
-      hoy,
-    });
-
-    // Resolver semana y filtrar con los 3 filtros inteligentes (edad/impacto → posición → dificultad).
     const ultimoUso = new Map<string, string>();
     for (const s of historialSemanas) {
       if (s.semana >= semana) continue;
@@ -432,6 +402,50 @@ export class RachaService {
       }
     }
 
+    return misiones;
+  }
+
+  /** Carga la pantalla completa de racha deportiva y retos seguros de la semana. */
+  async obtener(sesion: SesionActiva, personaId: string, hoy: string = hoyLocal()) {
+    const ctx = await this.exigirContextoNino(sesion, personaId);
+    const semana = lunesDeSemana(hoy);
+
+    const [[config], diasDb, nivel] = await Promise.all([
+      this.db.db.select().from(rachaConfig).where(eq(rachaConfig.personaId, personaId)).limit(1),
+      this.db.db
+        .select({
+          fecha: rachaDias.fecha,
+          marca: rachaDias.marca,
+          origen: rachaDias.origen,
+        })
+        .from(rachaDias)
+        .where(eq(rachaDias.personaId, personaId))
+        .orderBy(asc(rachaDias.fecha)),
+      this.nivelActualDe(ctx.jugadorId),
+    ]);
+
+    const diasEntreno = config?.diasEntreno ?? DIAS_ENTRENO_DEFECTO;
+    const pausadaDesde = config?.pausadaDesde ?? null;
+    const rangoEdad = rangoEdadEfectivo({
+      fechaNacimiento: ctx.fechaNacimiento,
+      rangoEdad: (config?.rangoEdad as RangoEdadNino | null) ?? null,
+      hoy,
+    });
+
+    const [estadoRacha, misiones] = [
+      calcularRacha({
+        diasEntreno,
+        pausadaDesde,
+        registros: diasDb.map((d) => ({
+          fecha: d.fecha,
+          marca: d.marca as MarcaRacha,
+          origen: d.origen as OrigenRacha,
+        })),
+        hoy,
+      }),
+      await this.resolverMisionesSemana(ctx, semana, rangoEdad, nivel),
+    ];
+
     const ganadasSet = new Set<string>(estadoRacha.insigniasAlcanzadas);
     const insigniasRacha = HITOS_INSIGNIA_RACHA.map((h) => ({
       clave: h.clave,
@@ -561,12 +575,26 @@ export class RachaService {
     }
 
     if (dto.marca === 'comodin') {
-      const mesFecha = fecha.slice(0, 7);
-      const existentes = await this.db.db
-        .select({ fecha: rachaDias.fecha, marca: rachaDias.marca })
-        .from(rachaDias)
-        .where(and(eq(rachaDias.personaId, personaId), eq(rachaDias.marca, 'comodin')));
+      const [[config], existentes] = await Promise.all([
+        this.db.db
+          .select({ diasEntreno: rachaConfig.diasEntreno })
+          .from(rachaConfig)
+          .where(eq(rachaConfig.personaId, personaId))
+          .limit(1),
+        this.db.db
+          .select({ fecha: rachaDias.fecha, marca: rachaDias.marca })
+          .from(rachaDias)
+          .where(and(eq(rachaDias.personaId, personaId), eq(rachaDias.marca, 'comodin'))),
+      ]);
 
+      const diasEntreno = config?.diasEntreno ?? DIAS_ENTRENO_DEFECTO;
+      if (!diasEntreno.includes(diaSemanaDe(fecha))) {
+        throw new BadRequestException(
+          'En un día de descanso no necesitas comodín: marca «Descansé»',
+        );
+      }
+
+      const mesFecha = fecha.slice(0, 7);
       const otrosComodinesMes = existentes.filter(
         (e) => e.fecha.slice(0, 7) === mesFecha && e.fecha !== fecha,
       ).length;
@@ -601,11 +629,11 @@ export class RachaService {
   }
 
   /**
-   * Marca un reto de esta semana como completado:
-   * - Valida seguridad por edad/impacto (nunca permite completar un reto inseguro).
+   * Marca un reto asignado esta semana como completado:
+   * - Exige que el reto pertenezca a las misiones seguras asignadas al niño esta semana.
    * - Valida permiso Plus para retos de posición en academias.
-   * - Congela `puntosGanados` y `cuentaEnRanking`.
-   * - Marca automáticamente `hoy` como `'reto'` en la racha (+1 Racha).
+   * - Congela `puntosGanados`, `esDeLaSemana` y `cuentaEnRanking`.
+   * - Marca `hoy` como `'reto'` en la racha (+1 Racha) sin sobrescribir `'entrene'` ni `'jugue'`.
    */
   async completarReto(
     sesion: SesionActiva,
@@ -617,22 +645,14 @@ export class RachaService {
     const ctx = await this.exigirContextoNino(sesion, personaId);
     const semana = lunesDeSemana(hoy);
 
-    const [[reto], [config]] = await Promise.all([
-      this.db.db
-        .select()
-        .from(retosCatalogo)
-        .where(and(eq(retosCatalogo.id, retoId), isNull(retosCatalogo.archivadoEn)))
-        .limit(1),
+    const [[config], nivel] = await Promise.all([
       this.db.db
         .select({ rangoEdad: rachaConfig.rangoEdad })
         .from(rachaConfig)
         .where(eq(rachaConfig.personaId, personaId))
         .limit(1),
+      this.nivelActualDe(ctx.jugadorId),
     ]);
-
-    if (!reto) {
-      throw new NotFoundException('Reto no encontrado');
-    }
 
     const rangoEdad = rangoEdadEfectivo({
       fechaNacimiento: ctx.fechaNacimiento,
@@ -640,16 +660,16 @@ export class RachaService {
       hoy,
     });
 
-    if (!esRetoSeguroParaNino(reto, rangoEdad)) {
-      throw new BadRequestException('Este reto no está recomendado para la edad del jugador');
+    const misiones = await this.resolverMisionesSemana(ctx, semana, rangoEdad, nivel);
+    const mision = misiones.find((m) => m.id === retoId);
+
+    if (!mision) {
+      throw new NotFoundException('Este reto no está asignado para esta semana');
     }
 
-    const esDeLaSemana = reto.posiciones.length === 0;
-    if (!esDeLaSemana && !ctx.tienePlus) {
+    if (mision.bloqueadoPorPlus) {
       throw new ForbiddenException('Los retos de tu posición están disponibles con Yako Plus');
     }
-
-    const cuentaEnRanking = esDeLaSemana;
 
     await this.db.db
       .insert(retosCumplidos)
@@ -658,33 +678,45 @@ export class RachaService {
         retoId,
         semana,
         fecha: hoy,
-        esDeLaSemana,
-        cuentaEnRanking,
-        puntosGanados: reto.puntos,
+        esDeLaSemana: mision.esDeLaSemana,
+        cuentaEnRanking: mision.cuentaEnRanking,
+        puntosGanados: mision.puntos,
         marcadoPor: sesion.usuarioId,
       })
       .onConflictDoNothing();
 
-    // Si tiene racha activa (equipo de familia o Plus), suma automáticamente +1 Racha hoy.
+    // Si tiene racha activa (equipo de familia o Plus), suma automáticamente +1 Racha hoy
+    // sin sobrescribir una actividad principal ya marcada (`entrene` o `jugue`).
     if (ctx.tienePlus) {
-      const origen: OrigenRacha = dto.origen ?? 'familia';
-      await this.db.db
-        .insert(rachaDias)
-        .values({
-          personaId,
-          fecha: hoy,
-          marca: 'reto',
-          origen,
-          marcadoPor: sesion.usuarioId,
-        })
-        .onConflictDoUpdate({
-          target: [rachaDias.personaId, rachaDias.fecha],
-          set: {
+      const [marcaHoy] = await this.db.db
+        .select({ marca: rachaDias.marca })
+        .from(rachaDias)
+        .where(and(eq(rachaDias.personaId, personaId), eq(rachaDias.fecha, hoy)))
+        .limit(1);
+
+      const puedeMarcarReto =
+        !marcaHoy || marcaHoy.marca === 'comodin' || marcaHoy.marca === 'descanse';
+
+      if (puedeMarcarReto) {
+        const origen: OrigenRacha = dto.origen ?? 'familia';
+        await this.db.db
+          .insert(rachaDias)
+          .values({
+            personaId,
+            fecha: hoy,
             marca: 'reto',
             origen,
             marcadoPor: sesion.usuarioId,
-          },
-        });
+          })
+          .onConflictDoUpdate({
+            target: [rachaDias.personaId, rachaDias.fecha],
+            set: {
+              marca: 'reto',
+              origen,
+              marcadoPor: sesion.usuarioId,
+            },
+          });
+      }
     }
 
     const estado = await this.obtener(sesion, personaId, hoy);
