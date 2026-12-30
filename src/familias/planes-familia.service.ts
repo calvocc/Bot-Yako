@@ -19,6 +19,7 @@ import {
   isNotNull,
   isNull,
   lt,
+  ne,
   or,
   sql,
 } from 'drizzle-orm';
@@ -39,7 +40,7 @@ import {
 import { NotificadorService } from '../facturacion/notificador.service';
 import { hoyLocal, sumarDias } from '../partidos/fechas';
 import { PushService } from '../push/push.service';
-import { planVigenteDePersonas } from './plan-vigente';
+import { personasDelMismoNino, planVigenteDePersonas } from './plan-vigente';
 import {
   calcularNuevaVigencia,
   calcularProgresoReferidos,
@@ -368,12 +369,13 @@ export class PlanesFamiliaService {
   /** Pantalla de plan y pago Nequi del niño + progreso de referidos de la familia. */
   async obtenerPlanNino(sesion: SesionActiva, personaId: string, hoy: string = hoyLocal()) {
     const persona = await this.exigirFamiliaDeNino(sesion, personaId);
+    const mismas = (await personasDelMismoNino(this.db.db, [personaId])).get(personaId)!;
     const [estado, pagos, referidosRows] = await Promise.all([
       this.estadoEfectivoDe(personaId, hoy),
       this.db.db
         .select()
         .from(pagosFamilia)
-        .where(eq(pagosFamilia.personaId, personaId))
+        .where(inArray(pagosFamilia.personaId, mismas))
         .orderBy(desc(pagosFamilia.creadoEn))
         .limit(10),
       this.db.db
@@ -413,6 +415,26 @@ export class PlanesFamiliaService {
   }
 
   /** La familia reporta un pago por Nequi (valida número configurado y referencia única). */
+  /** Si ya tiene plan en su otra ficha, renueva ahí: así los días se suman. */
+  private async dondeYaPaga(personaId: string, hoy: string): Promise<string> {
+    const mismas = (await personasDelMismoNino(this.db.db, [personaId])).get(personaId)!;
+    if (mismas.length === 1) return personaId;
+    const [conPlan] = await this.db.db
+      .select({ personaId: planesNino.personaId })
+      .from(planesNino)
+      .where(
+        and(
+          inArray(planesNino.personaId, mismas),
+          ne(planesNino.plan, 'gratis'),
+          gte(planesNino.vigenteHasta, hoy),
+        ),
+      )
+      .orderBy(desc(planesNino.vigenteHasta))
+      .limit(1);
+
+    return conPlan?.personaId ?? personaId;
+  }
+
   async reportarPagoNequi(
     sesion: SesionActiva,
     personaId: string,
@@ -423,6 +445,7 @@ export class PlanesFamiliaService {
       throw new ServiceUnavailableException('El pago por Nequi todavía no está disponible');
     }
     await this.exigirFamiliaDeNino(sesion, personaId);
+    const personaDelPago = await this.dondeYaPaga(personaId, hoy);
     const referencia = dto.referencia.trim();
     const monto = this.montoOficial(dto.plan, dto.periodo);
 
@@ -446,7 +469,7 @@ export class PlanesFamiliaService {
       const [creado] = await this.db.db
         .insert(pagosFamilia)
         .values({
-          personaId,
+          personaId: personaDelPago,
           usuarioId: sesion.usuarioId,
           plan: dto.plan,
           periodo: dto.periodo,

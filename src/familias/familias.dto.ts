@@ -286,3 +286,31 @@ export class JuntarEquiposDto {
   @Type(() => ParejaDto)
   partidos!: ParejaDto[];
 }
+
+export class PermisoTraspasoDto {
+  @IsBoolean()
+  permitido!: boolean;
+}
+
+class NinoPorRecibirDto {
+  @IsUUID()
+  jugadorId!: string;
+
+  /** Quién es en la academia. Vacío: es otro niño, entra como nuevo. */
+  @IsOptional()
+  @IsUUID()
+  personaId?: string | null;
+}
+
+export class RecibirEquipoDto {
+  /** Solo si ya hay un equipo con el mismo nombre. */
+  @IsOptional()
+  @Nombre()
+  nombre?: string;
+
+  @IsArray()
+  @ArrayMaxSize(60)
+  @ValidateNested({ each: true })
+  @Type(() => NinoPorRecibirDto)
+  ninos!: NinoPorRecibirDto[];
+}

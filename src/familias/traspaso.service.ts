@@ -80,10 +80,12 @@ export class TraspasoService {
     ]);
     const suyos = [...permiso.hijos];
     const [[academia], hijos] = await Promise.all([
-      this.db.db
-        .select({ nombre: academias.nombre })
-        .from(academias)
-        .where(eq(academias.id, traspaso?.academiaId ?? equipoId)),
+      traspaso?.academiaId
+        ? this.db.db
+            .select({ nombre: academias.nombre })
+            .from(academias)
+            .where(eq(academias.id, traspaso.academiaId))
+        : [],
       traspaso && suyos.length > 0
         ? this.db.db
             .select({
@@ -111,7 +113,7 @@ export class TraspasoService {
       estado: traspaso?.estado ?? null,
       // Solo el dueño lo comparte, y sirve hasta que una academia lo pide.
       token: permiso.dueno ? (traspaso?.token ?? null) : null,
-      academia: traspaso?.academiaId ? (academia?.nombre ?? null) : null,
+      academia: academia?.nombre ?? null,
       hijos,
     };
   }
@@ -397,6 +399,9 @@ export class TraspasoService {
       if (!ficha) {
         const elegido = respuesta.get(n.jugadorId);
         const persona = conocidos.find((c) => c.personaId === elegido?.personaId);
+        if (persona && permitidos.some((p) => p.personaDestinoId === persona.personaId)) {
+          throw new BadRequestException(`${persona.nombre} ya llegó con otro niño de este equipo`);
+        }
         if (elegido?.personaId && !persona) {
           throw new NotFoundException('Ese niño ya no está en tu academia');
         }
@@ -521,8 +526,6 @@ export class TraspasoService {
           // Los suma la base con cada gol que se copia.
           marcadorPropio: 0,
           marcadorRival: 0,
-          marcadorPropioConfirmado: p.marcadorPropioConfirmado ?? p.marcadorPropio,
-          marcadorRivalConfirmado: p.marcadorRivalConfirmado ?? p.marcadorRival,
         })),
       )
       .onConflictDoNothing()

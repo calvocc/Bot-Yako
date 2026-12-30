@@ -27,6 +27,7 @@ import {
   insigniasNiveles,
   jugadores,
   partidos,
+  partidosTraidos,
   personas,
   retosCumplidos,
   torneoCategorias,
@@ -705,24 +706,32 @@ export class InsigniasService {
     hoy: string,
   ): Promise<CalcularCon> {
     const fin = `${temporada}-12-31`;
-    const [datos, asistencia, diasSemana, programados, deTorneo, guardados] = await Promise.all([
-      this.ambitos.datosDe(equipoId, temporada, { tipo: 'temporada' }),
-      this.entrenamientosSvc.asistenciaPorFecha(equipoId, temporada, hoy),
-      this.entrenamientosSvc.reglas(equipoId).then((reglas) => reglas.map((r) => r.dia)),
-      this.db.db
-        .select({ tiempos: partidos.cantidadTiempos, minutos: partidos.minutosPorTiempo })
-        .from(partidos)
-        .where(
-          and(
-            eq(partidos.equipoId, equipoId),
-            ne(partidos.estado, 'cerrado'),
-            gte(partidos.fecha, hoy),
-            lte(partidos.fecha, fin),
+    const [todos, asistencia, diasSemana, programados, deTorneo, guardados, traidos] =
+      await Promise.all([
+        this.ambitos.datosDe(equipoId, temporada, { tipo: 'temporada' }),
+        this.entrenamientosSvc.asistenciaPorFecha(equipoId, temporada, hoy),
+        this.entrenamientosSvc.reglas(equipoId).then((reglas) => reglas.map((r) => r.dia)),
+        this.db.db
+          .select({ tiempos: partidos.cantidadTiempos, minutos: partidos.minutosPorTiempo })
+          .from(partidos)
+          .where(
+            and(
+              eq(partidos.equipoId, equipoId),
+              ne(partidos.estado, 'cerrado'),
+              gte(partidos.fecha, hoy),
+              lte(partidos.fecha, fin),
+            ),
           ),
-        ),
-      this.partidosDeTorneo(equipoId, temporada),
-      this.nivelesGuardados(equipoId, temporada),
-    ]);
+        this.partidosDeTorneo(equipoId, temporada),
+        this.nivelesGuardados(equipoId, temporada),
+        this.partidosTraidosDe(equipoId),
+      ]);
+    // Los que anotaron las familias antes de llegar se ven, pero no dan puntos ni ranking.
+    const datos: DatosAmbito = {
+      ...todos,
+      partidos: todos.partidos.filter((p) => !traidos.has(p.id)),
+      porPartido: todos.porPartido.filter((p) => !traidos.has(p.partidoId)),
+    };
 
     const ganado = new Map(guardados.map((g) => [g.jugadorId, g.nivel ?? 1]));
     const ganadoRanking = new Map(
@@ -933,6 +942,16 @@ export class InsigniasService {
       .where(inArray(jugadores.id, [...jugadorIds]));
 
     return new Map(filas.map((f) => [f.jugadorId, f.personaId]));
+  }
+
+  private async partidosTraidosDe(equipoId: string): Promise<Set<string>> {
+    const filas = await this.db.db
+      .select({ id: partidosTraidos.partidoId })
+      .from(partidosTraidos)
+      .innerJoin(partidos, eq(partidos.id, partidosTraidos.partidoId))
+      .where(eq(partidos.equipoId, equipoId));
+
+    return new Set(filas.map((f) => f.id));
   }
 
   /** Los partidos cerrados del equipo que son de un campeonato de Yako. */
