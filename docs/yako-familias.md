@@ -27,28 +27,31 @@ Búsqueda del 30 de diciembre de 2026 en tiendas y sitios. No se instalaron las 
 
 ## Decisiones
 
-- **30 días gratis con todo abierto**; después, plan. Por defecto, **Jugador $9.900** y **Equipo $19.900** al mes; por año, $79.900 y $159.900.
-- Los días gratis y todos los precios **se cambian desde el `.env`**, como hoy los de las academias.
-- Descuento cada mes por cada persona que entró con su código **y compró**. En el perfil se ve cuántos se registraron y cuántos compraron.
+- **Estrategia Freemium ($0 siempre gratis) + primer partido completo abierto** para maximizar viralidad sin fricción. Planes pagos por defecto: **Jugador $9.900** y **Equipo $19.900** al mes; por año, $79.900 y $159.900.
+- Todos los precios y reglas de referidos **se cambian desde el `.env`**, como hoy los de las academias.
+- **Referidos:** **1 mes gratis por cada 5 familias invitadas que paguen.** En el perfil se ve cuántos se registraron y el avance hacia el próximo mes gratis, sin mostrar quién no compró.
+- **Cobro por etapas:** Fase 1 con **Nequi / transferencia + comprobante y aprobación en 1 clic desde `/admin/familias`** (cero comisión y arranque inmediato, empujando el plan anual); Fase 2 conecta **Wompi** sobre la misma tabla de suscripciones y pagos al escalar volumen.
 - **La racha es deportiva, no de uso de la app.** Descansar también cuenta, y se puede marcar toda la semana en un solo día.
 - **Cuando la academia se une, pagan los dos:** la academia por sus niños, y la familia sigue con su plan, con descuento, por las funciones premium.
 - El dueño del equipo anota a los demás niños como los conozca: dorsal y nombre, sin foto. Al entrar con el código, cada familia escoge a su hijo, completa sus datos y autoriza.
 
 ## Cómo funciona
 
-**1. Empezar.** El padre crea su equipo en yako.futbol: nombre, formato y su hijo. No necesita academia.
+**1. Empezar.** El padre crea su equipo en yako.futbol: nombre, formato y su hijo. No necesita academia ni tarjeta.
 
-**2. Los dos planes**
+**2. Los tres planes (Freemium)**
 
-|                                 | Jugador                                                 | Equipo                             |
-| ------------------------------- | ------------------------------------------------------- | ---------------------------------- |
-| Anota                           | Lo de su hijo y el marcador                             | Lo de todos                        |
-| Ve                              | Lo de su hijo, lo haya anotado quien sea, y el marcador | Todo el equipo                     |
-| Comparte el código y hace match | Sí                                                      | Sí                                 |
-| Racha, retos, nivel e insignias | De su hijo                                              | De su hijo; del equipo, las cifras |
+|                                 | Gratis ($0 siempre)                                                                                                                                                                                                     | Jugador ($9.900/mes · $79.900/año)                          | Equipo ($19.900/mes · $159.900/año)         |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------- |
+| Crear equipo y código           | Sí (motor viral)                                                                                                                                                                                                        | Sí                                                          | Sí                                          |
+| Primer partido                  | **Completo abierto** (prueba todos los eventos una vez)                                                                                                                                                                 | Completo                                                    | Completo                                    |
+| Registro en vivo (partido 2+)   | **Básico:** gol del equipo (eligiendo si lo anotó su hijo u otro chico del equipo), gol rival, **recuperación**, **tarjetas** y **cambio**. Los demás eventos salen visibles con candado 🔒; al tocarlos ofrece el plan | **Todos los eventos** de su hijo + nota del partido         | **Todos los eventos** de **todo el equipo** |
+| Match entre familias            | Ve cuántas jugadas anotaron otros (detalle con candado 🔒)                                                                                                                                                              | Match completo de su hijo                                   | Match completo de todo el equipo            |
+| Racha, retos, nivel e insignias | Racha básica visible + reto de la semana; comodines, pausa, retos de posición e insignias por desbloquear 🔒                                                                                                            | Racha completa, comodines, pausa, retos de posición y nivel | Igual + cifras completas de todo el equipo  |
 
 - El plan es por niño y cubre a sus dos acudientes.
 - Un equipo puede tener varios padres con plan Equipo.
+- Si un plan pago vence, el niño vuelve automáticamente a **Gratis** sin perder ningún dato ni partido.
 
 **3. El código.** Se comparte por WhatsApp. Quien lo recibe escoge plan y cuál es su hijo. **El dueño confirma** que sí es la familia de ese niño: sin eso, cualquiera con el código vería datos de un menor. El código se puede cambiar o apagar.
 
@@ -99,12 +102,13 @@ Búsqueda del 30 de diciembre de 2026 en tiendas y sitios. No se instalaron las 
 - **Insignias de racha y niveles:** insignias de racha de **7, 30, 100 y 365 días** (siempre 0 puntos). Los cinco niveles, de Promesa a Leyenda, usan la fórmula actual más los puntos de retos e insignias (con tope del 20 %).
 - En una academia, la racha de casa da insignias pero **no suma puntos ni cambia el ranking**: allá el entrenador es quien toma lista. Los retos sí suman, con las reglas de «Tres límites», punto 2.
 
-**7. Gratis, planes y referidos** (los descuentos por referido, por validar)
+**7. Freemium, cobro por Nequi y referidos**
 
-- **30 días con todo abierto**, sin tarjeta: unos 4 partidos. Una vez por niño.
-- Al terminar, **lo suyo se sigue viendo y se puede descargar**; para anotar más, escoge plan. Nunca se borra ni se esconde la historia del niño.
-- **10 % de descuento por cada referido que esté pagando, hasta 50 %.** Si deja de pagar, ese descuento termina.
-- En el perfil: «12 se registraron · 4 compraron · tu descuento: 40 %», sin mostrar quién no compró.
+- **Gratis para siempre ($0)** + **primer partido completo abierto**, sin tarjeta. Desde el segundo partido aplican los candados del plan Gratis.
+- Al vencer un plan pago, **vuelve a Gratis** y todo lo suyo se sigue viendo y descargando. Nunca se borra ni se esconde la historia del niño.
+- **Cobro Fase 1 (Nequi / transferencia):** la familia ve el valor exacto, transfiere por Nequi, sube el comprobante y Yako lo aprueba en 1 clic desde `/admin/familias` (recordatorio automático 3 días antes de vencer). Sin comisión de pasarela. En **Fase 2** se conecta **Wompi** sobre la misma tabla de suscripciones y pagos.
+- **Referidos:** **1 mes gratis por cada 5 familias invitadas que paguen** (valor configurable desde `.env`).
+- En el perfil: «8 se registraron · 3 de 5 familias pagando para tu próximo mes gratis», sin mostrar quién no compró.
 
 **8. La academia se une: pagan los dos**
 
@@ -169,13 +173,13 @@ Tres límites que no se cruzan:
 
 Con estos valores por defecto si la variable no está, igual que `YAKO_PRECIO_POR_NINO` y `YAKO_DIAS_PRUEBA` en `src/config/env.schema.ts`. Van aparte de los de academias: cambiar uno no mueve el otro.
 
-| Variable                                             | Por defecto    |
-| ---------------------------------------------------- | -------------- |
-| `YAKO_FAMILIA_DIAS_GRATIS`                           | 30             |
-| `YAKO_JUGADOR_MES` / `YAKO_JUGADOR_ANIO`             | 9900 / 79900   |
-| `YAKO_EQUIPO_MES` / `YAKO_EQUIPO_ANIO`               | 19900 / 159900 |
-| `YAKO_PLUS_MES` / `YAKO_PLUS_ANIO` (con academia)    | 4900 / 39900   |
-| `YAKO_REFERIDO_DESCUENTO` / `YAKO_REFERIDO_TOPE` (%) | 10 / 50        |
+| Variable                                      | Por defecto    |
+| --------------------------------------------- | -------------- |
+| `YAKO_FAMILIA_PARTIDOS_COMPLETOS_GRATIS`      | 1              |
+| `YAKO_JUGADOR_MES` / `YAKO_JUGADOR_ANIO`      | 9900 / 79900   |
+| `YAKO_EQUIPO_MES` / `YAKO_EQUIPO_ANIO`        | 19900 / 159900 |
+| `YAKO_PLUS_MES` / `YAKO_PLUS_ANIO` (academia) | 4900 / 39900   |
+| `YAKO_REFERIDOS_PARA_MES_GRATIS`              | 5              |
 
 - Las páginas y pantallas leen el valor de la API: ningún precio queda escrito en el panel.
 - **Un cambio vale para compras nuevas y para la siguiente renovación, con aviso previo.** Lo ya pagado no cambia, y quien está en sus días gratis conserva la fecha que se le dijo.
@@ -183,7 +187,7 @@ Con estos valores por defecto si la variable no está, igual que `YAKO_PRECIO_PO
 ## Riesgos
 
 1. **Datos de niños de otras familias.** La ley exceptúa lo de uso solo doméstico, pero al compartirse con otros probablemente ya no aplica. Hace falta que un abogado lo apruebe **antes de abrirlo al público**. Mientras tanto: sin foto ni fecha de nacimiento, visible solo dentro del equipo, y cualquier familia puede pedir que quiten a su hijo.
-2. **Wompi:** sin cuenta verificada no se cobra. Tiene que estar lista antes de abrir al público: los 30 días gratis no dan más margen. También hay que ver con el contador el IVA y la factura electrónica.
+2. **Cobro y operación manual:** arrancar con **Nequi + aprobación en `/admin/familias`** evita bloquearse esperando Wompi y ahorra 12–20 % de comisión en tickets bajos; al pasar de ~80–100 pagos mensuales conviene conectar Wompi sobre la misma estructura. También hay que revisar con el contador el IVA y la factura electrónica.
 3. **Equipos con un solo padre:** el código no sirve si nadie más entra. Por eso el plan Jugador debe valer la pena solo.
 4. **Molestar a las academias:** no se usan su escudo ni se dice que son clientes. El tono es «tus familias ya la usan».
 5. **Que parezca doble cobro:** se evita con la tabla de arriba y mostrando en el perfil «Esto lo incluye tu academia» y «Esto es de tu Plus».
