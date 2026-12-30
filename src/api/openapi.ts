@@ -5127,6 +5127,130 @@ export function documentoOpenApi(): DocumentoOpenApi {
           responses: { '201': { description: 'Denuncia registrada y foto ocultada' } },
         },
       },
+      '/admin/inicio': {
+        get: {
+          summary:
+            'Inicio de administración de Yako: conteos agregados, academias por resolver y altas de hoy (requiere superadmin + passkey)',
+          tags: ['Admin'],
+          security: SEGURIDAD_SESION,
+          responses: {
+            '200': { description: 'Resumen de administración' },
+            '403': { description: 'Sesión sin passkey (huella o rostro)' },
+            '404': { description: 'No es superadmin' },
+          },
+        },
+      },
+      '/admin/academias': {
+        get: {
+          summary: 'Listado de todas las academias con conteos agregados y estado de cuenta',
+          tags: ['Admin'],
+          security: SEGURIDAD_SESION,
+          responses: { '200': { description: 'Resumen y lista de academias' } },
+        },
+      },
+      '/admin/academias/{academiaId}': {
+        get: {
+          summary:
+            'Detalle de una academia con facturas, conteos agregados y datos de quien la dirige (sin datos de niños)',
+          tags: ['Admin'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          responses: {
+            '200': { description: 'Detalle de academia' },
+            '404': { description: 'Academia no encontrada' },
+          },
+        },
+      },
+      '/admin/academias/{academiaId}/pagos': {
+        post: {
+          summary: 'Registra un pago manual de una factura de la academia',
+          tags: ['Admin'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['facturaId', 'monto', 'referencia'],
+            properties: {
+              facturaId: idJson,
+              monto: { type: 'integer', minimum: 1 },
+              referencia: { type: 'string', minLength: 1, maxLength: 120 },
+            },
+          }),
+          responses: {
+            '201': { description: 'Pago registrado y estado actualizado' },
+            '409': { description: 'Factura ya pagada, anulada o referencia repetida' },
+          },
+        },
+      },
+      '/admin/academias/{academiaId}/dias': {
+        post: {
+          summary: 'Otorga más días de prueba o plazo sobre facturas pendientes de la academia',
+          tags: ['Admin'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['dias'],
+            properties: {
+              dias: { type: 'integer', minimum: 1, maximum: 180 },
+              motivo: { type: 'string', maxLength: 200 },
+            },
+          }),
+          responses: { '201': { description: 'Plazo extendido' } },
+        },
+      },
+      '/admin/academias/{academiaId}/precio': {
+        put: {
+          summary: 'Actualiza el precio especial por niño o la exención de cobro de una academia',
+          tags: ['Admin'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            properties: {
+              precioPorNino: { type: ['integer', 'null'], minimum: 0, maximum: 500000 },
+              exenta: { type: 'boolean' },
+            },
+          }),
+          responses: { '200': { description: 'Tarifa actualizada' } },
+        },
+      },
+      '/admin/acceso': {
+        get: {
+          summary: 'Lista quién administra Yako y los últimos cambios de auditoría',
+          tags: ['Admin'],
+          security: SEGURIDAD_SESION,
+          responses: { '200': { description: 'Administradores y bitácora de cambios' } },
+        },
+        post: {
+          summary: 'Agrega una persona al equipo que administra Yako',
+          tags: ['Admin'],
+          security: SEGURIDAD_SESION,
+          requestBody: jsonBody({
+            type: 'object',
+            properties: {
+              usuarioId: idJson,
+              celular: { type: 'string', minLength: 7, maxLength: 24 },
+            },
+          }),
+          responses: {
+            '201': { description: 'Administrador agregado' },
+            '404': { description: 'Cuenta de Yako no encontrada' },
+          },
+        },
+      },
+      '/admin/acceso/{usuarioId}': {
+        delete: {
+          summary: 'Revoca el acceso de administración a una persona',
+          tags: ['Admin'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('usuarioId')],
+          responses: {
+            '200': { description: 'Acceso revocado' },
+            '409': { description: 'Administrador definido en variables de entorno' },
+          },
+        },
+      },
       '/openapi.json': {
         get: {
           summary: 'Documento OpenAPI 3.1 de la API del panel',

@@ -15,6 +15,8 @@ export interface SesionActiva {
   invitadoId?: string | null;
   /** Solo en la sesión de invitado: qué puede ver de su equipo. */
   seccionesInvitado?: SeccionInvitado[];
+  /** True si la sesión se abrió con passkey (huella o rostro). */
+  conPasskey?: boolean;
   /** `validar` corrió el vencimiento en este pedido: hay que reemitir la cookie. */
   renovada?: boolean;
 }
@@ -34,6 +36,7 @@ export class SesionesService {
     dispositivo: string | null = null,
     ahora: Date = new Date(),
     invitado?: { equipoId: string; invitadoId: string; venceEn: Date },
+    conPasskey = false,
   ): Promise<{ token: string; sesion: SesionActiva }> {
     if (await this.tieneBloqueoGrave(usuarioId)) {
       throw new ForbiddenException(
@@ -50,6 +53,7 @@ export class SesionesService {
         dispositivo: dispositivo?.slice(0, 200) ?? null,
         equipoInvitadoId: invitado?.equipoId ?? null,
         invitadoId: invitado?.invitadoId ?? null,
+        conPasskey: invitado ? false : conPasskey,
         tokenHash: hashToken(token),
         venceEn: invitado?.venceEn ?? vencimiento(cara, ahora),
         ultimoUsoEn: ahora,
@@ -60,6 +64,7 @@ export class SesionesService {
         cara: sesiones.cara,
         equipoInvitadoId: sesiones.equipoInvitadoId,
         invitadoId: sesiones.invitadoId,
+        conPasskey: sesiones.conPasskey,
         venceEn: sesiones.venceEn,
       });
 
@@ -79,6 +84,7 @@ export class SesionesService {
           cara: sesiones.cara,
           equipoInvitadoId: sesiones.equipoInvitadoId,
           invitadoId: sesiones.invitadoId,
+          conPasskey: sesiones.conPasskey,
           venceEn: sesiones.venceEn,
           ultimoUsoEn: sesiones.ultimoUsoEn,
         },
