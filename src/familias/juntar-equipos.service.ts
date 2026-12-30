@@ -310,7 +310,10 @@ export class JuntarEquiposService {
     }
   }
 
-  /** Las demás familias del otro equipo piden entrar a este, con el niño ya escogido. */
+  /**
+   * Las demás familias del otro equipo piden entrar a este, con el niño ya escogido.
+   * También las que allá seguían esperando: ese equipo ya no puede responderles.
+   */
   private async traerFamilias(
     tx: EjecutorDb,
     equipoId: string,
@@ -322,8 +325,13 @@ export class JuntarEquiposService {
       tx
         .select({ familia: familiasEquipo, nino: jugadores })
         .from(familiasEquipo)
-        .innerJoin(jugadores, eq(jugadores.id, familiasEquipo.jugadorId))
-        .where(and(eq(familiasEquipo.equipoId, traeId), eq(familiasEquipo.estado, 'confirmada'))),
+        .leftJoin(jugadores, eq(jugadores.id, familiasEquipo.jugadorId))
+        .where(
+          and(
+            eq(familiasEquipo.equipoId, traeId),
+            inArray(familiasEquipo.estado, ['pendiente', 'confirmada']),
+          ),
+        ),
       tx
         .select()
         .from(familiasEquipo)
@@ -335,10 +343,15 @@ export class JuntarEquiposService {
         ),
     ]);
     const nuevas = suyas.flatMap(({ familia: f, nino }) => {
-      const jugadorId = ninos.get(nino.id);
-      const yaEsta = aqui.some((a) => a.usuarioId === f.usuarioId && a.jugadorId === jugadorId);
+      const jugadorId = (nino && ninos.get(nino.id)) ?? null;
+      const espera = f.estado === 'pendiente';
+      const yaEsta = aqui.some(
+        (a) =>
+          a.usuarioId === f.usuarioId &&
+          (jugadorId ? a.jugadorId === jugadorId : a.ninoNombre === f.ninoNombre),
+      );
 
-      return !jugadorId || yaEsta
+      return (!jugadorId && !espera) || yaEsta
         ? []
         : [
             {
@@ -347,9 +360,11 @@ export class JuntarEquiposService {
               jugadorId,
               plan: f.plan,
               celular: f.celular,
-              ninoNombre: nino.nombre,
-              dorsal: nino.dorsal,
-              posicion: nino.posicion,
+              celularVerificado: f.celularVerificado,
+              // Si no lo deja mostrar, el dueño ve «El 7» hasta que su familia cambie de idea.
+              ninoNombre: espera || !nino ? f.ninoNombre : nino.nombre,
+              dorsal: espera || !nino ? f.dorsal : nino.dorsal,
+              posicion: espera || !nino ? f.posicion : nino.posicion,
               mostrarAlEquipo: f.mostrarAlEquipo,
               versionTerminos: f.versionTerminos,
               creadaEn: ahora,
@@ -358,6 +373,10 @@ export class JuntarEquiposService {
           ];
     });
     if (nuevas.length > 0) await tx.insert(familiasEquipo).values(nuevas);
+    await tx
+      .update(familiasEquipo)
+      .set({ estado: 'cancelada', avisarDesde: null, decididaEn: ahora })
+      .where(and(eq(familiasEquipo.equipoId, traeId), eq(familiasEquipo.estado, 'pendiente')));
   }
 
   // --- Partidos ---------------------------------------------------------

@@ -48,4 +48,19 @@ export const textos = {
     `✅ Ya estás en *${plano(equipo)}*. Entra a Yako para ver los partidos de tu hijo.`,
   rechazadaPorElDueno: (equipo: string): string =>
     `No pudieron confirmar tu solicitud en *${plano(equipo)}*. Habla con quien te mandó el código.`,
+
+  enLaCampana: {
+    solicitud: (equipo: string) => ({
+      titulo: 'Una familia quiere entrar',
+      texto: `${equipo}. Confirma si la conoces.`,
+    }),
+    confirmada: (equipo: string) => ({
+      titulo: 'Ya te confirmaron',
+      texto: `Entraste a ${equipo}.`,
+    }),
+    rechazada: (equipo: string) => ({
+      titulo: 'No te confirmaron',
+      texto: `${equipo}. Habla con quien te mandó el código.`,
+    }),
+  },
 };

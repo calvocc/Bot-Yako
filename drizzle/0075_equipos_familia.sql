@@ -10,6 +10,7 @@ CREATE TABLE "altas_familia" (
 	"codigo" text,
 	"nombre" text,
 	"celular" text,
+	"celular_verificado" boolean DEFAULT false NOT NULL,
 	"version_terminos" text NOT NULL,
 	"resultado" text,
 	"usuario_id" uuid,
@@ -50,6 +51,7 @@ CREATE TABLE "familias_equipo" (
 	"plan" text NOT NULL,
 	"estado" text DEFAULT 'pendiente' NOT NULL,
 	"celular" text,
+	"celular_verificado" boolean DEFAULT false NOT NULL,
 	"nino_nombre" text NOT NULL,
 	"dorsal" smallint,
 	"posicion" "posicion_jugador",
@@ -60,6 +62,7 @@ CREATE TABLE "familias_equipo" (
 	"decidida_por" uuid,
 	"decidida_en" timestamp with time zone,
 	"avisar_desde" timestamp with time zone,
+	"aviso_visto_en" timestamp with time zone,
 	CONSTRAINT "familias_equipo_plan_check" CHECK ("familias_equipo"."plan" in ('jugador', 'equipo')),
 	CONSTRAINT "familias_equipo_estado_check" CHECK ("familias_equipo"."estado" in ('pendiente', 'confirmada', 'rechazada', 'cancelada', 'retirada')),
 	CONSTRAINT "familias_equipo_confirmada_check" CHECK ("familias_equipo"."estado" <> 'confirmada' or "familias_equipo"."jugador_id" is not null)

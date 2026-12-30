@@ -168,6 +168,8 @@ export class TiemposService {
   async iniciarPostPartido(
     partidoId: string,
     usuarioId: string,
+    /** Quiénes jugaron, si ya se sabe: en los equipos de familias, su hijo. */
+    jugaron: readonly string[] = [],
   ): Promise<ResultadoInicioPostPartido> {
     const resultado = await this.db.db.transaction(async (tx) => {
       const partido = await this.bloquear(tx, partidoId);
@@ -185,6 +187,7 @@ export class TiemposService {
       // huérfana quedaría contaminando las notas del resumen con jugadores
       // que quizás nunca tuvieron un evento en esta carga.
       await this.alineacion.borrarTitulares(partidoId, tx);
+      await this.alineacion.guardarTitulares(partidoId, usuarioId, jugaron, tx);
 
       const [fila] = await tx
         .update(partidos)

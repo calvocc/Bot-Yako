@@ -164,11 +164,16 @@ export class SincronizarVivoService {
           partidoId,
           paso.eventoId,
           usuarioId,
-          async (tx, { jugadorId, tiempo }) => {
+          async (tx, { jugadorId, tiempo }, queda) => {
+            if (queda?.jugadorId) {
+              const { jugadorId: otro, reportadoPor, id } = queda;
+              await this.alineacion.agregarSiHaceFalta(partidoId, otro, reportadoPor, tx, id);
+            }
             if (tiempo === null && jugadorId) {
               await this.alineacion.quitarSiSobra(partidoId, jugadorId, tx);
             }
           },
+          revision.familia !== undefined,
         );
         if (tipo === 'partido_cerrado') throw new ConflictException('El partido ya se cerró');
         this.cola.limpiarRecientesDePartido(partidoId);

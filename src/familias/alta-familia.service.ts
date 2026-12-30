@@ -220,6 +220,11 @@ export class AltaFamiliaService {
           cuenta.usuarioId ? { usuarioId: cuenta.usuarioId } : { nombre: alta.nombre ?? '' },
           tx,
         ));
+      // Con WhatsApp el celular es el del chat, no el que escribió.
+      const celular =
+        chat.canal === 'whatsapp' && chat.celular
+          ? { celular: chat.celular.replace(/\D/g, ''), celularVerificado: true }
+          : { celular: alta.celular, celularVerificado: false };
       const equipo =
         alta.tipo === 'equipo'
           ? await this.familias.crearEn(tx, usuarioId, {
@@ -228,13 +233,19 @@ export class AltaFamiliaService {
               minutos: alta.minutos ?? 20,
               nino: alta.nino ?? '',
               dorsal: alta.dorsal,
-              celular: alta.celular,
+              ...celular,
               terminos: alta.versionTerminos,
             })
           : null;
       await tx
         .update(altasFamilia)
-        .set({ resultado: 'lista', usuarioId, equipoId: equipo?.id ?? null, nino: null })
+        .set({
+          resultado: 'lista',
+          usuarioId,
+          equipoId: equipo?.id ?? null,
+          nino: null,
+          ...celular,
+        })
         .where(eq(altasFamilia.id, alta.id));
       await tx
         .update(intentosIngreso)

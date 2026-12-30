@@ -52,10 +52,16 @@ Búsqueda del 30 de diciembre de 2026 en tiendas y sitios. No se instalaron las 
 
 **3. El código.** Se comparte por WhatsApp. Quien lo recibe escoge plan y cuál es su hijo. **El dueño confirma** que sí es la familia de ese niño: sin eso, cualquiera con el código vería datos de un menor. El código se puede cambiar o apagar.
 
+- **El dueño ve si el celular está comprobado.** Es el del WhatsApp con el que esa persona entró; si lo escribió a mano, se le dice que pregunte antes de confirmar.
+- **La solicitud y la respuesta quedan en la campana de Yako.** Quien usa Telegram o activó las notificaciones además recibe el aviso.
+- **Nadie adivina códigos:** 10 que no existan por persona y por hora; sin cuenta, 200 por hora para cada palabra (`TUCAN-…`).
+- El segundo acudiente queda con el plan que el niño ya tiene. El dueño puede quitar a uno sin quitar al otro.
+
 **4. El match.** Todos anotan sobre el mismo partido del equipo:
 
 - Lo igual en menos de 1 minuto se une solo, la regla de `src/eventos/repetidos.ts`.
 - Al terminar sale una pantalla tipo Panini: **«Coinciden 6 · Solo tú 2 · Solo Diana 3»**, y se suma lo que falte con un toque. Con plan Jugador solo compara lo de su hijo y los goles del marcador.
+- Si alguien borra lo que anotó y otra persona también lo vio, queda lo de esa otra y el marcador no baja.
 - Si dos padres ya habían creado el mismo equipo por separado, el match empareja niños y partidos («¿Es el mismo?») y copia lo que falta. No borra nada.
 
 **5. La racha deportiva**

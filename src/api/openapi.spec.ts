@@ -279,7 +279,7 @@ describe('documentoOpenApi', () => {
       '/familias/equipos/{equipoId}/ninos',
       '/familias/equipos/{equipoId}/ninos/{jugadorId}',
       '/familias/equipos/{equipoId}/ninos/{jugadorId}/cifras',
-      '/familias/equipos/{equipoId}/ninos/{jugadorId}/familia',
+      '/familias/equipos/{equipoId}/familias/{familiaId}',
       '/familias/equipos/{equipoId}/ninos/{jugadorId}/mi-familia',
       '/familias/equipos/{equipoId}/plan',
       '/familias/equipos/{equipoId}/codigo',

@@ -4,7 +4,14 @@ import { alias } from 'drizzle-orm/pg-core';
 import { CacheRapidaService } from '../core/cache/cache-rapida.service';
 import { claveEnCancha, claveEstadoPartido } from '../core/cache/claves-cache';
 import { DbService, type EjecutorDb } from '../db/db.service';
-import { eventos, eventosRepetidos, jugadores, partidos, usuarios } from '../db/schema';
+import {
+  eventos,
+  eventosRepetidos,
+  eventosSumados,
+  jugadores,
+  partidos,
+  usuarios,
+} from '../db/schema';
 import type { Posicion } from '../jugadores/posicion';
 import { calcularMinuto, contextoEn, type TiempoJugado } from '../partidos/minuto';
 import { mapearPartido, type Partido } from '../partidos/partido.mapper';
@@ -408,7 +415,13 @@ export class EventosService {
     partidoId: string,
     eventoId: string,
     usuarioId: string,
-    alBorrar?: (tx: EjecutorDb, evento: EventoCargado) => Promise<void>,
+    alBorrar?: (
+      tx: EjecutorDb,
+      evento: EventoCargado,
+      queda: EventoCargado | null,
+    ) => Promise<void>,
+    /** Si otra persona también lo anotó y quien borra borra lo suyo, cuenta el de esa otra. */
+    respetarOtros = false,
   ): Promise<ResultadoBorrado> {
     const resultado = await this.db.db.transaction(async (tx) => {
       const partido = await this.leerPartido(tx, partidoId);
@@ -417,6 +430,10 @@ export class EventosService {
       if (partido.estado === 'cerrado') return { tipo: 'partido_cerrado' as const };
 
       const detalle = await this.detalleDe(tx, eventoId);
+      const queda =
+        respetarOtros && detalle?.reportadoPor === usuarioId
+          ? await this.cederAOtro(tx, partidoId, detalle)
+          : null;
       await this.soltarRepetidos(tx, partidoId, eventoId);
 
       const borradas = await tx
@@ -434,7 +451,7 @@ export class EventosService {
       // De otro partido, o alguien ya lo borró entre que se listó y se tocó.
       if (!detalle || borradas.length === 0) return { tipo: 'ya_no_esta' as const };
 
-      await alBorrar?.(tx, detalle);
+      await alBorrar?.(tx, detalle, queda);
 
       const [actualizado] = await tx
         .select({
@@ -469,7 +486,17 @@ export class EventosService {
     partidoId: string,
     eventoId: string,
     jugadorId: string,
-    alReasignar?: (tx: EjecutorDb, antes: EventoCargado, partido: Partido) => Promise<void>,
+    alReasignar?: (
+      tx: EjecutorDb,
+      antes: EventoCargado,
+      partido: Partido,
+      queda: EventoCargado | null,
+    ) => Promise<void>,
+    /**
+     * Quien cambia lo suyo, donde nadie manda sobre lo que vio otra persona: si otra
+     * dijo que fue el de antes, cuenta el de ella y este queda por resolver.
+     */
+    respetandoA: string | null = null,
   ): Promise<ResultadoReasignar> {
     return this.db.db.transaction(async (tx) => {
       const partido = await this.leerPartido(tx, partidoId);
@@ -488,6 +515,10 @@ export class EventosService {
       if (!jugadorValido) return { tipo: 'jugador_invalido' as const };
 
       const antes = alReasignar ? await this.detalleDe(tx, eventoId) : null;
+      const queda =
+        antes?.jugadorId && antes.jugadorId !== jugadorId && antes.reportadoPor === respetandoA
+          ? await this.cederAOtro(tx, partidoId, antes, jugadorId)
+          : null;
       const actualizados = await tx
         .update(eventos)
         .set({ jugadorId })
@@ -503,7 +534,21 @@ export class EventosService {
         .returning({ id: eventos.id });
 
       if (actualizados.length === 0) return { tipo: 'ya_no_esta' as const };
-      if (antes) await alReasignar?.(tx, antes, partido);
+      if (antes) await alReasignar?.(tx, antes, partido, queda);
+      if (queda && esGol(queda.tipo)) {
+        // El marcador no sube: puede ser el mismo gol con otro autor.
+        await tx
+          .insert(eventosRepetidos)
+          .values({ eventoId, repetidoDe: queda.id, estado: 'duda' })
+          .onConflictDoUpdate({
+            target: eventosRepetidos.eventoId,
+            set: { repetidoDe: queda.id, estado: 'duda', decididoPor: null, decididoEn: null },
+          });
+        await tx
+          .update(eventos)
+          .set({ eliminadoEn: new Date(), eliminadoPor: respetandoA })
+          .where(eq(eventos.id, eventoId));
+      }
 
       const detalle = await this.detalleDe(tx, eventoId);
 
@@ -741,6 +786,86 @@ export class EventosService {
           sueltos.map((s) => s.id),
         ),
       );
+  }
+
+  /**
+   * Quien anotó este lo borra o lo cambia, pero otra persona también lo vio: pasa a
+   * contar el de ella, con todo lo que estaba unido a este. `null`: nadie más lo vio.
+   */
+  private async cederAOtro(
+    tx: EjecutorDb,
+    partidoId: string,
+    evento: EventoCargado,
+    /** Al cambiar el jugador: solo importa quien no diga lo mismo que el cambio. */
+    nuevoJugadorId?: string,
+  ): Promise<EventoCargado | null> {
+    const [vigente] = await tx
+      .select({ id: eventos.id })
+      .from(eventos)
+      .where(
+        and(
+          eq(eventos.id, evento.id),
+          eq(eventos.partidoId, partidoId),
+          isNull(eventos.eliminadoEn),
+        ),
+      );
+    if (!vigente) return null;
+    const [[unido], [sumado]] = await Promise.all([
+      tx
+        .select({ id: eventos.id })
+        .from(eventosRepetidos)
+        .innerJoin(eventos, eq(eventos.id, eventosRepetidos.eventoId))
+        .where(
+          and(
+            eq(eventosRepetidos.repetidoDe, evento.id),
+            eq(eventosRepetidos.estado, 'unido'),
+            nuevoJugadorId ? ne(eventos.jugadorId, nuevoJugadorId) : undefined,
+          ),
+        )
+        .orderBy(eventos.creadoEn)
+        .limit(1),
+      tx
+        .select({ usuarioId: eventosSumados.usuarioId })
+        .from(eventosSumados)
+        .where(eq(eventosSumados.eventoId, evento.id))
+        .orderBy(eventosSumados.creadoEn)
+        .limit(1),
+    ]);
+    let id = unido?.id;
+    if (id) {
+      await tx.delete(eventosRepetidos).where(eq(eventosRepetidos.eventoId, id));
+      await tx
+        .update(eventos)
+        .set({ eliminadoEn: null, eliminadoPor: null })
+        .where(eq(eventos.id, id));
+    } else if (sumado) {
+      // Lo vio sin anotarlo aparte: queda uno igual a nombre suyo.
+      const [fila] = await tx.select().from(eventos).where(eq(eventos.id, evento.id));
+      const [copia] = await tx
+        .insert(eventos)
+        .values({ ...fila, id: undefined, reportadoPor: sumado.usuarioId })
+        .returning({ id: eventos.id });
+      id = copia.id;
+    }
+    if (!id) return null;
+    await tx
+      .update(eventosRepetidos)
+      .set({ repetidoDe: id })
+      .where(eq(eventosRepetidos.repetidoDe, evento.id));
+    const queda = await this.detalleDe(tx, id);
+    const otros = await tx
+      .delete(eventosSumados)
+      .where(eq(eventosSumados.eventoId, evento.id))
+      .returning();
+    const siguen = otros.filter((o) => o.usuarioId !== queda?.reportadoPor);
+    if (siguen.length > 0) {
+      await tx
+        .insert(eventosSumados)
+        .values(siguen.map((o) => ({ ...o, eventoId: id })))
+        .onConflictDoNothing();
+    }
+
+    return queda;
   }
 
   /** Si el que contó no decía de quién fue el gol y el otro sí, se le pone. */

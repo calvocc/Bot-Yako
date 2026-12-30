@@ -1,5 +1,5 @@
 {
-  "id": "3e8f213f-e92e-4660-9fce-b8f26bb700c2",
+  "id": "a4ec418f-81cc-4c08-beb8-178aa0e12ad8",
   "prevId": "d887fe08-7f0f-4f2f-acbd-64e5d9c46130",
   "version": "7",
   "dialect": "postgresql",
@@ -16977,6 +16977,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "celular_verificado": {
+          "name": "celular_verificado",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "version_terminos": {
           "name": "version_terminos",
           "type": "text",
@@ -17408,6 +17415,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "celular_verificado": {
+          "name": "celular_verificado",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "nino_nombre": {
           "name": "nino_nombre",
           "type": "text",
@@ -17467,6 +17481,12 @@
         },
         "avisar_desde": {
           "name": "avisar_desde",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "aviso_visto_en": {
+          "name": "aviso_visto_en",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

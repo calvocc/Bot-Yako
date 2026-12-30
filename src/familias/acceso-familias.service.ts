@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import type { SesionActiva } from '../api/sesiones.service';
 import { DbService } from '../db/db.service';
 import { equipos, equiposFamilia, familiasEquipo, jugadores, planesNino } from '../db/schema';
@@ -92,20 +92,64 @@ export class AccesoFamiliasService {
     return permiso;
   }
 
-  /** Los niños cuya familia no dejó mostrar el nombre a las demás. */
+  /**
+   * Los niños cuya familia no dejó mostrar el nombre a las demás. Si ya no tiene
+   * familia en el equipo, vale lo último que decidió la que salió.
+   */
   async sinNombre(equipoId: string): Promise<Set<string>> {
     const filas = await this.db.db
-      .select({ jugadorId: familiasEquipo.jugadorId })
+      .select({
+        jugadorId: familiasEquipo.jugadorId,
+        estado: familiasEquipo.estado,
+        mostrar: familiasEquipo.mostrarAlEquipo,
+      })
       .from(familiasEquipo)
       .where(
         and(
           eq(familiasEquipo.equipoId, equipoId),
-          eq(familiasEquipo.estado, 'confirmada'),
-          eq(familiasEquipo.mostrarAlEquipo, false),
+          inArray(familiasEquipo.estado, ['confirmada', 'retirada']),
         ),
-      );
+      )
+      .orderBy(asc(familiasEquipo.decididaEn));
+    const porNino = new Map<string | null, typeof filas>();
+    for (const f of filas) porNino.set(f.jugadorId, [...(porNino.get(f.jugadorId) ?? []), f]);
 
-    return new Set(filas.flatMap((f) => f.jugadorId ?? []));
+    return new Set(
+      [...porNino].flatMap(([jugadorId, suyas]) => {
+        const estan = suyas.filter((f) => f.estado === 'confirmada');
+        const deciden = estan.length > 0 ? estan : suyas.slice(-1);
+
+        return jugadorId && deciden.some((f) => !f.mostrar) ? [jugadorId] : [];
+      }),
+    );
+  }
+
+  /**
+   * Si este equipo se juntó con otro, el de más adelante donde esa persona ya está.
+   * `null`: todavía no la confirman allá, y este es el único que puede ver.
+   */
+  async sigueEn(
+    usuarioId: string,
+    { equipoId, unidoA }: Pick<PermisoFamilia, 'equipoId' | 'unidoA'>,
+  ): Promise<{ id: string; nombre: string } | null> {
+    const vistos = new Set([equipoId]);
+    let ultimo: { id: string; nombre: string } | null = null;
+    for (let id = unidoA; id && !vistos.has(id);) {
+      vistos.add(id);
+      const permiso = await this.permisoDe(usuarioId, id);
+      if (permiso) {
+        ultimo = { id, nombre: permiso.nombre };
+        id = permiso.unidoA;
+      } else {
+        const [fila] = await this.db.db
+          .select({ unidoA: equiposFamilia.unidoA })
+          .from(equiposFamilia)
+          .where(eq(equiposFamilia.equipoId, id));
+        id = fila?.unidoA ?? null;
+      }
+    }
+
+    return ultimo;
   }
 }
 

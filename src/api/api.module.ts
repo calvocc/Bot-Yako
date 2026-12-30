@@ -37,6 +37,7 @@ import { AltaFamiliaService } from '../familias/alta-familia.service';
 import { AvisosFamiliasService, pushDeFamilias } from '../familias/avisos-familias.service';
 import { FamiliasController } from '../familias/familias.controller';
 import { FamiliasService } from '../familias/familias.service';
+import { IntentosCodigoService } from '../familias/intentos-codigo.service';
 import { JuntarEquiposService } from '../familias/juntar-equipos.service';
 import { AgenteAcademiaService } from '../ia/agente-academia.service';
 import { AgenteService } from '../ia/agente.service';
@@ -255,6 +256,7 @@ import { YoController } from './yo.controller';
     AccesoFamiliasService,
     AvisosFamiliasService,
     FamiliasService,
+    IntentosCodigoService,
     JuntarEquiposService,
     AltaFamiliaService,
     AltaFamiliaFlujo,

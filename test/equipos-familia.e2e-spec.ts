@@ -17,6 +17,8 @@ import {
 } from '../src/channels/testing/fake.adapter';
 import { CobrosService } from '../src/cobros/cobros.service';
 import { PublicacionesService } from '../src/comunidad/publicaciones.service';
+import { TypedConfigService } from '../src/config/config.service';
+import { RedisService } from '../src/core/redis/redis.service';
 import { DbService } from '../src/db/db.service';
 import {
   academias,
@@ -25,6 +27,7 @@ import {
   cuentasAcademia,
   equipos,
   eventos,
+  eventosRepetidos,
   familiasEquipo,
   identidadesUsuario,
   jugadores,
@@ -35,8 +38,10 @@ import {
 } from '../src/db/schema';
 import { AlertaCambiosService } from '../src/facturacion/alerta-cambios.service';
 import { FacturacionService } from '../src/facturacion/facturacion.service';
+import { NotificadorService } from '../src/facturacion/notificador.service';
 import { AltaFamiliaService } from '../src/familias/alta-familia.service';
 import { AvisosFamiliasService } from '../src/familias/avisos-familias.service';
+import { MAX_POR_PALABRA } from '../src/familias/intentos-codigo.service';
 import { InsigniasService } from '../src/insignias/insignias.service';
 import { hoyLocal, sumarDias } from '../src/partidos/fechas';
 import { VERSION_TERMINOS_USO } from '../src/privacidad/reglas-privacidad';
@@ -181,6 +186,10 @@ describe('Equipos de familias (e2e)', () => {
 
   afterEach(async () => {
     await db.db.delete(academias).where(eq(academias.tipo, 'familia'));
+    await app.get(RedisService).ejecutar(async (redis) => {
+      const claves = await redis.keys('codigo-equipo:*');
+      if (claves.length > 0) await redis.del(...claves);
+    });
     telegram.limpiar();
   });
 
@@ -357,7 +366,11 @@ describe('Equipos de familias (e2e)', () => {
       const [pide] = await cuerpoDe<object[]>(
         pedir(papa, 'get', `/familias/equipos/${equipo.id}/solicitudes`),
       );
-      expect(pide).toMatchObject({ nombre: 'Ajena Páez', celularTermina: '0123' });
+      expect(pide).toMatchObject({
+        nombre: 'Ajena Páez',
+        celularTermina: '0123',
+        celularVerificado: false,
+      });
       await pedir(papa, 'post', `/familias/equipos/${equipo.id}/solicitudes/${id}/rechazar`).expect(
         204,
       );
@@ -399,8 +412,127 @@ describe('Equipos de familias (e2e)', () => {
       await sinCuenta('get', `/sitio/equipos/${nuevo.codigo}`).expect(404);
 
       await pedir(diana, 'get', `/familias/equipos/${e.id}`).expect(200);
-      await pedir(papa, 'delete', `/familias/equipos/${e.id}/ninos/${e.tomas}/familia`).expect(204);
+      // Tomás tiene dos acudientes: se va el que no era y el otro sigue.
+      await pedir(papa, 'put', `/familias/equipos/${e.id}/codigo`, { activo: true }).expect(200);
+      await entrar(ajena, { ...e, codigo: nuevo.codigo }, { jugadorId: e.tomas, nino: 'Tomás' });
+      const { ninos } = await cuerpoDe<{
+        ninos: { id: string; familias: { id: string; nombre: string }[] }[];
+      }>(pedir(papa, 'get', `/familias/equipos/${e.id}`));
+      const suyas = ninos.find((n) => n.id === e.tomas)!.familias;
+      expect(suyas.map((f) => f.nombre).sort()).toEqual(['Ajena', 'Diana']);
+      const dianas = suyas.find((f) => f.nombre === 'Diana')!.id;
+      const quitar = `/familias/equipos/${e.id}/familias/${dianas}`;
+      await pedir(raul, 'delete', quitar).expect(403);
+      await pedir(papa, 'delete', quitar).expect(204);
       await pedir(diana, 'get', `/familias/equipos/${e.id}`).expect(404);
+      await pedir(ajena, 'get', `/familias/equipos/${e.id}`).expect(200);
+    });
+
+    it('el dueño sabe si el celular es el de su WhatsApp o uno que escribió', async () => {
+      const equipo = await crearEquipo(papa, 'Tucanes', 'Jacob', 10);
+      const config = app.get(TypedConfigService);
+      const leer = config.get.bind(config);
+      const encendido = jest
+        .spyOn(config, 'get')
+        .mockImplementation(
+          ((clave: 'WHATSAPP_ENABLED') => clave === 'WHATSAPP_ENABLED' || leer(clave)) as never,
+        );
+      const intento = await cuerpoDe<{ intentoId: string; codigo: string; secreto: string }>(
+        sinCuenta('post', '/sitio/familias/codigo', {
+          codigo: equipo.codigo,
+          nombre: 'Elena Díaz',
+          celular: '3005550199',
+          terminos: VERSION_TERMINOS_USO,
+          canal: 'whatsapp',
+        }),
+        201,
+      );
+      encendido.mockRestore();
+      const chat = {
+        canal: 'whatsapp' as const,
+        canalUserId: '978003',
+        chatId: '978003',
+        celular: '573015550144',
+      };
+      const altas = app.get(AltaFamiliaService);
+      await altas.preguntar(intento.codigo, chat);
+      expect((await altas.confirmar(intento.intentoId, chat)).estado).toBe('entro');
+      const { token } = await cuerpoDe<{ token: string }>(
+        sinCuenta('post', `/auth/intento/${intento.intentoId}/canjear`, {
+          secreto: intento.secreto,
+          cara: 'familia',
+        }),
+      );
+      const cuerpo = solicitud(equipo.codigo, { nino: 'Leo', celular: '3005550199' });
+      await pedir({ ...persona(), token }, 'post', '/familias/solicitudes', cuerpo).expect(201);
+      const lista = await cuerpoDe<object[]>(
+        pedir(papa, 'get', `/familias/equipos/${equipo.id}/solicitudes`),
+      );
+      expect(lista).toMatchObject([{ celularTermina: '0144', celularVerificado: true }]);
+    });
+
+    it('la solicitud y la respuesta quedan en la campana, para quien no usa Telegram', async () => {
+      const campana = async (quien: Quien) => ({
+        ...(await cuerpoDe<{ sinVer: number }>(pedir(quien, 'get', '/familia/avisos/sin-ver'))),
+        ...(await cuerpoDe<{ equipos: { tipo: string; nuevo: boolean }[]; leidoEn: string }>(
+          pedir(quien, 'get', '/familia/avisos'),
+        )),
+      });
+      const equipo = await crearEquipo(papa, 'Tucanes', 'Jacob Mora', 10);
+      const { id } = await cuerpoDe<{ id: string }>(
+        pedir(diana, 'post', '/familias/solicitudes', solicitud(equipo.codigo, { nino: 'Tomás' })),
+        201,
+      );
+      const dePapa = await campana(papa);
+      expect(dePapa).toMatchObject({ sinVer: 1, equipos: [{ tipo: 'solicitud', nuevo: true }] });
+      expect(JSON.stringify(dePapa)).not.toContain('Tomás');
+      expect(await campana(diana)).toMatchObject({ sinVer: 0, equipos: [] });
+
+      await pedir(
+        papa,
+        'post',
+        `/familias/equipos/${equipo.id}/solicitudes/${id}/confirmar`,
+      ).expect(204);
+      expect(await campana(papa)).toMatchObject({ sinVer: 0, equipos: [] });
+      const deDiana = await campana(diana);
+      expect(deDiana).toMatchObject({ sinVer: 1, equipos: [{ tipo: 'confirmada', nuevo: true }] });
+      await pedir(diana, 'post', '/familia/avisos/vistos', { hasta: deDiana.leidoEn }).expect(204);
+      expect(await campana(diana)).toMatchObject({ sinVer: 0, equipos: [{ nuevo: false }] });
+    });
+
+    it('un aviso que no pudo salir se intenta en la próxima tanda, hasta que deja de ser noticia', async () => {
+      const avisos = app.get(AvisosFamiliasService);
+      const horas = (n: number) => new Date(Date.now() + n * 3_600_000);
+      const falla = jest
+        .spyOn(app.get(NotificadorService), 'avisarUsuarios')
+        .mockRejectedValue(new Error('sin red'));
+      try {
+        await escenario();
+        await new Promise((listo) => setTimeout(listo, 500));
+        expect(await avisos.enviarPendientes(horas(24))).toBe(2);
+        expect(await avisos.enviarPendientes(horas(25))).toBe(2);
+        falla.mockResolvedValue(undefined as never);
+        expect(await avisos.enviarPendientes(horas(26))).toBe(2);
+        expect(await avisos.enviarPendientes(horas(27))).toBe(0);
+
+        await db.db.update(familiasEquipo).set({ avisarDesde: new Date() });
+        falla.mockRejectedValue(new Error('sin red'));
+        expect(await avisos.enviarPendientes(horas(40))).toBeGreaterThan(0);
+        expect(await avisos.enviarPendientes(horas(41))).toBe(0);
+      } finally {
+        falla.mockRestore();
+      }
+    });
+
+    it('la segunda familia ve el plan que ya tiene el niño, y queda con ese', async () => {
+      const e = await escenario();
+      const { ninos } = await cuerpoDe<{ ninos: { id: string; plan: string | null }[] }>(
+        pedir(ajena, 'get', `/familias/codigo/${e.codigo}`),
+      );
+      expect(ninos.find((n) => n.id === e.tomas)!.plan).toBe('jugador');
+      const id = await entrar(ajena, e, { jugadorId: e.tomas, nino: 'Tomás', plan: 'equipo' });
+      const [fila] = await db.db.select().from(familiasEquipo).where(eq(familiasEquipo.id, id));
+      expect(fila.plan).toBe('jugador');
     });
 
     it('frena a quien prueba códigos', async () => {
@@ -409,6 +541,25 @@ describe('Equipos de familias (e2e)', () => {
         await pedir(ajena, 'get', '/familias/codigo/TUCAN-22222').expect(404);
       }
       await pedir(ajena, 'get', `/familias/codigo/${equipo.codigo}`).expect(429);
+      await pedir(
+        ajena,
+        'post',
+        '/familias/solicitudes',
+        solicitud(equipo.codigo, { nino: 'Leo' }),
+      ).expect(429);
+      await pedir(diana, 'get', `/familias/codigo/${equipo.codigo}`).expect(200);
+    });
+
+    it('sin cuenta también: por palabra, y los que sí existen no cuentan', async () => {
+      const equipo = await crearEquipo(papa, 'Zorros', 'Jacob', 10);
+      const bueno = () => sinCuenta('get', `/sitio/equipos/${equipo.codigo}`);
+      for (let i = 0; i < 5; i++) await bueno().expect(200);
+      for (let i = 0; i < MAX_POR_PALABRA; i++) {
+        await sinCuenta('get', '/sitio/equipos/ZORROS-22222').expect(404);
+      }
+      await bueno().expect(429);
+      await sinCuenta('get', '/sitio/equipos/PUMAS-22222').expect(404);
+      await pedir(diana, 'get', `/familias/codigo/${equipo.codigo}`).expect(200);
     });
   });
 
@@ -516,6 +667,116 @@ describe('Equipos de familias (e2e)', () => {
         .where(eq(familiasEquipo.jugadorId, e.tomas));
       expect(fila.n).toBe('Jugador retirado');
     });
+  });
+
+  describe('lo que pidió la familia se respeta', () => {
+    const editar = (quien: Quien, equipoId: string, jugadorId: string, cuerpo: object) =>
+      pedir(quien, 'patch', `/familias/equipos/${equipoId}/ninos/${jugadorId}`, cuerpo);
+
+    it('el nombre sigue oculto cuando la familia se va', async () => {
+      const e = await escenario();
+      await editar(diana, e.id, e.tomas, { mostrarAlEquipo: false }).expect(204);
+      await pedir(diana, 'delete', `/familias/equipos/${e.id}/ninos/${e.tomas}/mi-familia`).expect(
+        204,
+      );
+      const ve = JSON.stringify(
+        await cuerpoDe<object>(pedir(raul, 'get', `/familias/equipos/${e.id}`)),
+      );
+      expect(ve).toContain('El 7');
+      expect(ve).not.toContain('Tomás');
+    });
+
+    it('borrarlo limpia también lo rechazado y lo que pidió por fuera de la lista', async () => {
+      const e = await escenario();
+      for (const extra of [{ jugadorId: e.tomas }, {}]) {
+        const { id } = await cuerpoDe<{ id: string }>(
+          pedir(
+            ajena,
+            'post',
+            '/familias/solicitudes',
+            solicitud(e.codigo, { nino: 'Tomás Herrera', ...extra }),
+          ),
+          201,
+        );
+        await pedir(papa, 'post', `/familias/equipos/${e.id}/solicitudes/${id}/rechazar`).expect(
+          204,
+        );
+      }
+      await pedir(diana, 'delete', `/familias/equipos/${e.id}/ninos/${e.tomas}`).expect(204);
+      const quedan = await db.db
+        .select({ n: familiasEquipo.ninoNombre })
+        .from(familiasEquipo)
+        .where(eq(familiasEquipo.equipoId, e.id));
+      expect(JSON.stringify(quedan)).not.toContain('Tomás');
+    });
+  });
+
+  describe('dos que vieron lo mismo', () => {
+    /** Raúl lo anotó sin señal: al llegar se une solo. */
+    const tambienRaul = async (partidoId: string, jugadorId: string) => {
+      const pasos = [
+        { paso: 'evento', haceMs: 0, evento: { ...evento({ jugadorId }), vistos: [] } },
+      ];
+      const { resultados } = await cuerpoDe<{ resultados: { resultado: string }[] }>(
+        pedir(raul, 'post', `/partidos/${partidoId}/vivo/sincronizar`, { pasos }),
+      );
+      expect(resultados.map((r) => r.resultado)).toEqual(['unido']);
+    };
+
+    it('si uno borra lo suyo, queda el del otro y el marcador no baja', async () => {
+      const e = await escenario();
+      const id = await crearPartido(papa, e.id, 'Halcones');
+      await vivo(papa, 'put', id, '/titulares', { jugadorIds: [e.jacob, e.tomas, e.samuel] });
+      await vivo(papa, 'post', id, '/iniciar');
+      await anotar(papa, id, { jugadorId: e.jacob });
+      await tambienRaul(id, e.jacob);
+      const [gol] = (await vivo(papa, 'get', id)).eventos;
+      const queda = await vivo(papa, 'delete', id, `/eventos/${gol.id}`);
+      expect(queda.marcador.propio).toBe(1);
+      expect(queda.eventos).toMatchObject([{ tipo: 'gol', jugador: { id: e.jacob } }]);
+      expect(queda.eventos[0].id).not.toBe(gol.id);
+
+      // Papá lo suma otra vez, y Raúl borra el suyo: queda el de papá.
+      await cuerpoDe(
+        pedir(papa, 'post', `/familias/partidos/${id}/match`, { eventoIds: [queda.eventos[0].id] }),
+      );
+      const otra = await vivo(raul, 'delete', id, `/eventos/${queda.eventos[0].id}`);
+      expect(otra.marcador.propio).toBe(1);
+      expect(otra.eventos).toHaveLength(1);
+      const ultima = await vivo(papa, 'delete', id, `/eventos/${otra.eventos[0].id}`);
+      expect(ultima).toMatchObject({ marcador: { propio: 0 }, eventos: [] });
+    });
+
+    it('si uno cambia el jugador, el gol del otro sigue y no se cuenta dos veces', async () => {
+      const e = await escenario();
+      const id = await crearPartido(papa, e.id, 'Halcones');
+      await vivo(papa, 'put', id, '/titulares', { jugadorIds: [e.jacob, e.tomas, e.samuel] });
+      await vivo(papa, 'post', id, '/iniciar');
+      await anotar(papa, id, { jugadorId: e.jacob });
+      await tambienRaul(id, e.jacob);
+      const [gol] = (await vivo(papa, 'get', id)).eventos;
+      const queda = await vivo(papa, 'patch', id, `/eventos/${gol.id}`, { jugadorId: e.samuel });
+      expect(queda.marcador.propio).toBe(1);
+      expect(queda.eventos).toMatchObject([{ tipo: 'gol', jugador: { id: e.jacob } }]);
+      expect(await db.db.$count(eventosRepetidos, eq(eventosRepetidos.eventoId, gol.id))).toBe(1);
+    });
+  });
+
+  it('registrado después y sin jugadas, el partido le cuenta a su hijo', async () => {
+    const e = await escenario();
+    const id = await crearPartido(papa, e.id, 'Halcones');
+    await vivo(papa, 'post', id, '/despues');
+    await vivo(diana, 'post', id, '/despues');
+    await vivo(papa, 'post', id, '/cerrar', { propio: 0, rival: 0 });
+    for (const [quien, nino] of [
+      [papa, e.jacob],
+      [diana, e.tomas],
+    ] as const) {
+      const cifras = await cuerpoDe<{ partidos: object[] }>(
+        pedir(quien, 'get', `/familias/equipos/${e.id}/ninos/${nino}/cifras`),
+      );
+      expect(cifras.partidos).toHaveLength(1);
+    }
   });
 
   describe('el match', () => {
@@ -696,6 +957,117 @@ describe('Equipos de familias (e2e)', () => {
         .from(jugadores)
         .where(eq(jugadores.nombre, 'Mateo Vélez'));
       expect(quedan).toEqual([]);
+    });
+
+    it('las otras familias no quedan sin equipo, ni pierden lo que pidieron', async () => {
+      const s = await separados();
+      // Diana ya está en el de Lucía con Jacob, sin dejar ver el nombre; Ajena espera.
+      const enElOtro = (quien: Quien, extra: object) =>
+        cuerpoDe<{ id: string }>(
+          pedir(quien, 'post', '/familias/solicitudes', solicitud(s.otro.codigo, extra)),
+          201,
+        );
+      const { id } = await enElOtro(diana, {
+        jugadorId: s.suJacob,
+        nino: 'Jacob Secreto',
+        mostrarAlEquipo: false,
+      });
+      await pedir(
+        lucia,
+        'post',
+        `/familias/equipos/${s.otro.id}/solicitudes/${id}/confirmar`,
+      ).expect(204);
+      await enElOtro(ajena, { nino: 'Nico Páez' });
+
+      const ruta = `/familias/equipos/${s.e.id}/juntar/${s.solicitudId}`;
+      const p = await cuerpoDe<Propuesta>(pedir(papa, 'get', ruta));
+      const parejas = (l: Propuesta['ninos']) =>
+        l.map((x) => ({ suyo: x.suyo.id, nuestro: x.nuestro }));
+      await pedir(papa, 'post', ruta, {
+        ninos: p.ninos.map((n) => ({
+          suyo: n.suyo.id,
+          nuestro: n.suyo.id === s.suJacob ? s.e.samuel : n.nuestro,
+        })),
+        partidos: parejas(p.partidos),
+      }).expect(204);
+
+      const piden = await cuerpoDe<{ id: string; nombre: string; nino: string | null }[]>(
+        pedir(papa, 'get', `/familias/equipos/${s.e.id}/solicitudes`),
+      );
+      expect(piden.map((x) => [x.nombre, x.nino]).sort()).toEqual([
+        ['Ajena Páez', 'Nico Páez'],
+        ['Diana Rojas', null],
+      ]);
+      expect(JSON.stringify(piden)).not.toContain('Secreto');
+
+      const mio = async (quien: Quien) =>
+        (
+          await cuerpoDe<{ equipos: { id: string; unidoA: object; sigueEn: object | null }[] }>(
+            pedir(quien, 'get', '/familias/equipos'),
+          )
+        ).equipos.find((x) => x.id === s.otro.id)!;
+      // Lucía ya entró al otro; quien solo estaba en el viejo lo sigue mirando.
+      expect(await mio(lucia)).toMatchObject({ sigueEn: { id: s.e.id } });
+      await db.db
+        .update(familiasEquipo)
+        .set({ estado: 'retirada', decididaEn: new Date() })
+        .where(and(eq(familiasEquipo.equipoId, s.e.id), eq(familiasEquipo.usuarioId, lucia.id)));
+      expect(await mio(lucia)).toMatchObject({ unidoA: { id: s.e.id }, sigueEn: null });
+    });
+
+    it('borrar al niño llega a los equipos juntados en cadena', async () => {
+      const a = await crearEquipo(papa, 'Tucanes', 'Jacob Mora', 10);
+      const b = await crearEquipo(lucia, 'Tucanes B', 'Ana Vélez', 3);
+      const c = await crearEquipo(diana, 'Tucanes C', 'Mateo Rojas', 7);
+      // C se junta con B, y después B con A.
+      const juntar = async (
+        dueno: Quien,
+        equipo: { id: string; codigo: string },
+        quien: Quien,
+        traeEquipoId: string,
+        nino: string,
+      ) => {
+        const { id } = await cuerpoDe<{ id: string }>(
+          pedir(
+            quien,
+            'post',
+            '/familias/solicitudes',
+            solicitud(equipo.codigo, { nino, plan: 'equipo', traeEquipoId }),
+          ),
+          201,
+        );
+        await pedir(
+          dueno,
+          'post',
+          `/familias/equipos/${equipo.id}/solicitudes/${id}/confirmar`,
+        ).expect(204);
+        const ruta = `/familias/equipos/${equipo.id}/juntar/${id}`;
+        const p = await cuerpoDe<Propuesta>(pedir(dueno, 'get', ruta));
+        const parejas = (l: Propuesta['ninos']) =>
+          l.map((x) => ({ suyo: x.suyo.id, nuestro: x.nuestro }));
+        await pedir(dueno, 'post', ruta, {
+          ninos: parejas(p.ninos),
+          partidos: parejas(p.partidos),
+        }).expect(204);
+      };
+      await juntar(lucia, b, diana, c.id, 'Mateo Rojas');
+      await juntar(papa, a, lucia, b.id, 'Ana Vélez');
+      const pendiente = (
+        await cuerpoDe<{ id: string; nombre: string }[]>(
+          pedir(papa, 'get', `/familias/equipos/${a.id}/solicitudes`),
+        )
+      ).find((x) => x.nombre === 'Diana Rojas')!;
+      await pedir(
+        papa,
+        'post',
+        `/familias/equipos/${a.id}/solicitudes/${pendiente.id}/confirmar`,
+      ).expect(204);
+      const mateos = () =>
+        db.db.select().from(jugadores).where(eq(jugadores.nombre, 'Mateo Rojas'));
+      expect(await mateos()).toHaveLength(3);
+      const enA = (await mateos()).find((j) => j.equipoId === a.id)!.id;
+      await pedir(diana, 'delete', `/familias/equipos/${a.id}/ninos/${enA}`).expect(204);
+      expect(await mateos()).toHaveLength(0);
     });
 
     it('«no son el mismo»: cada uno sigue por su lado', async () => {

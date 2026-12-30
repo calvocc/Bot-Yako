@@ -2,8 +2,6 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
-  HttpException,
-  HttpStatus,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -52,13 +50,13 @@ import {
   AccesoFamiliasService,
   exigirSinJuntar,
   nombreVisible,
-  type PermisoFamilia,
   type PlanFamilia,
   sinSuNombre,
 } from './acceso-familias.service';
 import { AvisosFamiliasService } from './avisos-familias.service';
 import { generarCodigoEquipo, normalizarCodigoEquipo } from './codigo-equipo';
 import type { EditarNinoFamiliaDto, PartidoFamiliaDto, SolicitudFamiliaDto } from './familias.dto';
+import { IntentosCodigoService } from './intentos-codigo.service';
 import { mismoRival } from './rival';
 
 /** Dos por niño, como en las academias. */
@@ -66,8 +64,6 @@ const MAX_FAMILIAS_POR_NINO = 2;
 export const MAX_EQUIPOS_POR_PERSONA = 5;
 export const MAX_NINOS = 40;
 const MAX_PENDIENTES = 5;
-/** Códigos que no existen antes de pedirle que espere: nadie los adivina probando. */
-export const MAX_CODIGOS_MALOS = 10;
 const HORA_MS = 3_600_000;
 /** La familia ve por este tiempo que le dijeron que no. */
 const DIAS_RECHAZADA = 30;
@@ -81,6 +77,7 @@ export interface EquipoNuevo {
   dorsal?: number | null;
   terminos: string;
   celular?: string | null;
+  celularVerificado?: boolean;
 }
 
 type Fila = typeof familiasEquipo.$inferSelect;
@@ -88,9 +85,6 @@ type Fila = typeof familiasEquipo.$inferSelect;
 /** Los equipos que arman las familias, sin academia: la lista, el código y quién entra. */
 @Injectable()
 export class FamiliasService {
-  /** Códigos que no existían, por persona. */
-  private readonly fallos = new Map<string, { hasta: number; van: number }>();
-
   constructor(
     private readonly db: DbService,
     private readonly acceso: AccesoFamiliasService,
@@ -99,6 +93,7 @@ export class FamiliasService {
     private readonly identidad: IdentidadService,
     private readonly config: TypedConfigService,
     private readonly cache: CacheRapidaService,
+    private readonly intentos: IntentosCodigoService,
   ) {}
 
   /** Lo que muestran las páginas: nada queda escrito en el panel. */
@@ -187,6 +182,7 @@ export class FamiliasService {
       plan: 'equipo',
       estado: 'confirmada',
       celular: datos.celular ?? null,
+      celularVerificado: datos.celularVerificado ?? false,
       ninoNombre: datos.nino,
       dorsal: datos.dorsal ?? null,
       mostrarAlEquipo: true,
@@ -207,14 +203,17 @@ export class FamiliasService {
     throw new ConflictException('No pudimos crear el código. Intenta otra vez.');
   }
 
-  /** Los días gratis son una vez por niño: la segunda familia conserva los que quedan. */
+  /**
+   * Los días gratis son una vez por niño: la segunda familia conserva los que quedan, y
+   * el plan que ya tenía. Devuelve el que quedó.
+   */
   private async empezarPlan(
     tx: EjecutorDb,
     personaId: string | null | undefined,
     plan: PlanFamilia,
     usuarioId: string,
-  ): Promise<void> {
-    if (!personaId) return;
+  ): Promise<PlanFamilia> {
+    if (!personaId) return plan;
     const hoy = hoyLocal();
     await tx
       .insert(planesNino)
@@ -226,6 +225,12 @@ export class FamiliasService {
         actualizadoPor: usuarioId,
       })
       .onConflictDoNothing();
+    const [fila] = await tx
+      .select({ plan: planesNino.plan })
+      .from(planesNino)
+      .where(eq(planesNino.personaId, personaId));
+
+    return fila?.plan ?? plan;
   }
 
   // --- Mis equipos ------------------------------------------------------
@@ -293,15 +298,16 @@ export class FamiliasService {
   private async resumenDe(usuarioId: string, equipoId: string) {
     const permiso = await this.acceso.permisoDe(usuarioId, equipoId);
     if (!permiso) return null;
-    const [lista, porConfirmar, nuevo] = await Promise.all([
+    const [lista, porConfirmar, nuevo, sigueEn] = await Promise.all([
       this.jugadores.listar(equipoId),
-      permiso.dueno ? this.cuantasPorConfirmar(equipoId) : 0,
+      permiso.dueno && !permiso.unidoA ? this.cuantasPorConfirmar(equipoId) : 0,
       permiso.unidoA
         ? this.db.db
             .select({ nombre: equipos.nombre })
             .from(equipos)
             .where(eq(equipos.id, permiso.unidoA))
         : [],
+      this.acceso.sigueEn(usuarioId, permiso),
     ]);
 
     return {
@@ -315,6 +321,8 @@ export class FamiliasService {
       porConfirmar,
       /** Se juntó con este: allá se sigue anotando. */
       unidoA: permiso.unidoA ? { id: permiso.unidoA, nombre: nuevo[0]?.nombre ?? '' } : null,
+      /** Donde ya la confirmaron. Vacío: mientras tanto sigue mirando este. */
+      sigueEn,
     };
   }
 
@@ -330,7 +338,7 @@ export class FamiliasService {
   /** La pantalla del equipo. Con plan Jugador solo trae a su hijo y cuántos son. */
   async equipo(sesion: SesionActiva, equipoId: string) {
     const permiso = await this.acceso.exigir(sesion, equipoId);
-    const [[formato], lista, familias, ocultos, porConfirmar, porJuntar, gratis] =
+    const [[formato], lista, familias, ocultos, porConfirmar, porJuntar, planes, sigueEn] =
       await Promise.all([
         this.db.db
           .select({
@@ -344,7 +352,8 @@ export class FamiliasService {
         this.acceso.sinNombre(equipoId),
         permiso.dueno ? this.cuantasPorConfirmar(equipoId) : 0,
         permiso.dueno ? this.porJuntar(equipoId) : [],
-        this.gratisDe(permiso),
+        this.planesDe([...permiso.hijos]),
+        this.acceso.sigueEn(sesion.usuarioId, permiso),
       ]);
     const verTodo = permiso.dueno || permiso.plan === 'equipo';
 
@@ -355,6 +364,7 @@ export class FamiliasService {
       soyDueno: permiso.dueno,
       plan: permiso.plan,
       unidoA: permiso.unidoA,
+      sigueEn,
       ninosEnTotal: lista.length,
       familiasEnYako: new Set(familias.map((f) => f.usuarioId)).size,
       ninos: lista
@@ -369,12 +379,14 @@ export class FamiliasService {
             dorsal: j.dorsal,
             posicion: j.posicion,
             esMio: permiso.hijos.has(j.id),
-            /** Nombre de pila de quienes lo acompañan. Vacío: falta su familia. */
+            /** Quienes lo acompañan, con su nombre de pila. Vacío: falta su familia. */
             familias: suyas
               .filter((f) => f.usuarioId !== sesion.usuarioId)
-              .map((f) => nombreDePila(f.nombre)),
+              .map((f) => ({ id: f.id, nombre: nombreDePila(f.nombre) })),
             mostrarAlEquipo: mia?.mostrarAlEquipo ?? null,
-            gratisHasta: gratis.get(j.id) ?? null,
+            /** Solo de sus hijos: cada niño tiene el suyo. */
+            plan: planes.get(j.id)?.plan ?? null,
+            gratisHasta: planes.get(j.id)?.hasta ?? null,
           };
         }),
       porConfirmar,
@@ -397,15 +409,17 @@ export class FamiliasService {
       .orderBy(asc(familiasEquipo.creadaEn));
   }
 
-  private async gratisDe({ hijos }: PermisoFamilia): Promise<Map<string, string>> {
-    if (hijos.size === 0) return new Map();
+  private async planesDe(
+    ids: readonly string[],
+  ): Promise<Map<string, { plan: PlanFamilia; hasta: string }>> {
+    if (ids.length === 0) return new Map();
     const filas = await this.db.db
-      .select({ id: jugadores.id, hasta: planesNino.gratisHasta })
+      .select({ id: jugadores.id, plan: planesNino.plan, hasta: planesNino.gratisHasta })
       .from(jugadores)
       .innerJoin(planesNino, eq(planesNino.personaId, jugadores.personaId))
-      .where(inArray(jugadores.id, [...hijos]));
+      .where(inArray(jugadores.id, [...ids]));
 
-    return new Map(filas.map((f) => [f.id, f.hasta]));
+    return new Map(filas.map((f) => [f.id, f]));
   }
 
   /** Los que otra familia creó por aparte y ofreció juntar con este. */
@@ -615,7 +629,7 @@ export class FamiliasService {
         await tx.update(jugadores).set({ activo: false }).where(eq(jugadores.id, jugadorId));
         return;
       }
-      await this.borrarRastro(tx, nino, sesion.usuarioId);
+      await this.borrarRastro(tx, { ...nino, equipoId }, sesion.usuarioId);
       for (const copia of await this.enEquiposJuntados(tx, equipoId, jugadorId, sesion.usuarioId)) {
         await this.borrarRastro(tx, copia, sesion.usuarioId);
         tocados.push(copia.equipoId);
@@ -624,32 +638,50 @@ export class FamiliasService {
     for (const id of tocados) await this.cache.invalidar(clavePlantillaActiva(id));
   }
 
-  /** El mismo niño en los equipos que se juntaron con este, si ninguna otra familia lo tiene. */
+  /**
+   * El mismo niño en los equipos que se juntaron con este, si ninguna otra familia lo
+   * tiene. Sigue toda la cadena: el otro pudo juntarse antes, o después, con un tercero.
+   */
   private async enEquiposJuntados(
     tx: EjecutorDb,
     equipoId: string,
     jugadorId: string,
     usuarioId: string,
   ) {
-    const filas = await tx
-      .select({
-        de: equiposFamilia.equipoId,
-        a: equiposFamilia.unidoA,
-        ninos: equiposFamilia.ninosUnidos,
-      })
-      .from(equiposFamilia)
-      .where(or(eq(equiposFamilia.unidoA, equipoId), eq(equiposFamilia.equipoId, equipoId)));
-    const ids = filas.flatMap(({ de, ninos }) =>
-      de === equipoId
-        ? (ninos?.[jugadorId] ?? [])
-        : Object.entries(ninos ?? {}).flatMap(([suyo, nuestro]) =>
-            nuestro === jugadorId ? [suyo] : [],
-          ),
-    );
+    const elMismo = new Set([jugadorId]);
+    const vistos = new Set<string>();
+    for (let faltan = [equipoId]; faltan.length > 0;) {
+      const filas = await tx
+        .select({
+          de: equiposFamilia.equipoId,
+          a: equiposFamilia.unidoA,
+          ninos: equiposFamilia.ninosUnidos,
+        })
+        .from(equiposFamilia)
+        .where(
+          or(inArray(equiposFamilia.unidoA, faltan), inArray(equiposFamilia.equipoId, faltan)),
+        );
+      for (const id of faltan) vistos.add(id);
+      for (const { ninos } of filas) {
+        for (const [suyo, nuestro] of Object.entries(ninos ?? {})) {
+          if (elMismo.has(suyo) || elMismo.has(nuestro)) elMismo.add(suyo).add(nuestro);
+        }
+      }
+      faltan = [...new Set(filas.flatMap((f) => [f.de, f.a ?? f.de]))].filter(
+        (id) => !vistos.has(id),
+      );
+    }
+    elMismo.delete(jugadorId);
+    const ids = [...elMismo];
     if (ids.length === 0) return [];
     const [copias, familias] = await Promise.all([
       tx
-        .select({ id: jugadores.id, personaId: jugadores.personaId, equipoId: jugadores.equipoId })
+        .select({
+          id: jugadores.id,
+          nombre: jugadores.nombre,
+          personaId: jugadores.personaId,
+          equipoId: jugadores.equipoId,
+        })
         .from(jugadores)
         .where(inArray(jugadores.id, ids)),
       tx
@@ -669,7 +701,7 @@ export class FamiliasService {
 
   private async borrarRastro(
     tx: EjecutorDb,
-    nino: { id: string; personaId: string | null },
+    nino: { id: string; nombre: string; personaId: string | null; equipoId: string },
     usuarioId: string,
   ): Promise<void> {
     // Los que cuentan y los que otra persona repitió: ninguno lo nombra.
@@ -702,14 +734,25 @@ export class FamiliasService {
       .update(familiasEquipo)
       .set({
         estado: 'retirada',
-        ninoNombre: NINO_RETIRADO,
-        dorsal: null,
-        posicion: null,
         avisarDesde: null,
         decididaPor: usuarioId,
         decididaEn: new Date(),
       })
       .where(vigentesDe(nino.id));
+    // También en lo rechazado o cancelado, y en lo que pidió antes de que estuviera en la lista.
+    await tx
+      .update(familiasEquipo)
+      .set({ ninoNombre: NINO_RETIRADO, dorsal: null, posicion: null })
+      .where(
+        or(
+          eq(familiasEquipo.jugadorId, nino.id),
+          and(
+            eq(familiasEquipo.equipoId, nino.equipoId),
+            isNull(familiasEquipo.jugadorId),
+            sql`lower(${familiasEquipo.ninoNombre}) = lower(${nino.nombre})`,
+          ),
+        ),
+      );
   }
 
   // --- El código --------------------------------------------------------
@@ -760,9 +803,23 @@ export class FamiliasService {
     return this.codigo(sesion, equipoId);
   }
 
-  private async equipoDelCodigo(texto: string, ejecutor: EjecutorDb = this.db.db) {
+  /** Quien prueba códigos que no existen termina esperando, tenga cuenta o no. */
+  private async equipoDelCodigo(
+    texto: string,
+    usuarioId: string | null,
+    ejecutor: EjecutorDb = this.db.db,
+  ) {
     const codigo = normalizarCodigoEquipo(texto);
-    if (!codigo) return null;
+    if (!codigo) throw codigoMalo();
+    const equipo = await this.intentos.contando(codigo, usuarioId, () =>
+      this.conEseCodigo(codigo, ejecutor),
+    );
+    if (!equipo) throw codigoMalo();
+
+    return equipo;
+  }
+
+  private async conEseCodigo(codigo: string, ejecutor: EjecutorDb) {
     const [fila] = await ejecutor
       .select({
         id: equipos.id,
@@ -788,8 +845,7 @@ export class FamiliasService {
 
   /** Antes de tener cuenta: solo de qué equipo es y quién invita. Ningún niño. */
   async invitacion(texto: string) {
-    const equipo = await this.equipoDelCodigo(texto);
-    if (!equipo) throw codigoMalo();
+    const equipo = await this.equipoDelCodigo(texto, null);
 
     return {
       codigo: equipo.codigo,
@@ -803,26 +859,10 @@ export class FamiliasService {
    * «¿Cuál es tu hijo?». Con cuenta y con el código, porque trae nombres de niños: el
    * de pila y la inicial, y sin los que ya tienen a sus dos acudientes.
    */
-  async paraElegir(sesion: SesionActiva, texto: string, ahora = Date.now()) {
+  async paraElegir(sesion: SesionActiva, texto: string) {
     await this.exigirPersona(sesion);
     const { usuarioId } = sesion;
-    const van = this.fallos.get(usuarioId);
-    if (van && van.hasta > ahora && van.van >= MAX_CODIGOS_MALOS) {
-      throw new HttpException(
-        'Probaste varios códigos que no existen. Espera una hora o pide el enlace otra vez.',
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
-    }
-    const equipo = await this.equipoDelCodigo(texto);
-    if (!equipo) {
-      this.fallos.set(
-        usuarioId,
-        van && van.hasta > ahora
-          ? { ...van, van: van.van + 1 }
-          : { hasta: ahora + HORA_MS, van: 1 },
-      );
-      throw codigoMalo();
-    }
+    const equipo = await this.equipoDelCodigo(texto, usuarioId);
     const [lista, vigentes, ocultos, otros] = await Promise.all([
       this.jugadores.listar(equipo.id),
       this.db.db
@@ -854,6 +894,7 @@ export class FamiliasService {
     ]);
     const mias = vigentes.filter((v) => v.usuarioId === usuarioId);
     const conMio = new Set(mias.map((v) => v.jugadorId));
+    const conPlan = await this.planesDe(lista.map((j) => j.id));
 
     return {
       codigo: equipo.codigo,
@@ -875,6 +916,8 @@ export class FamiliasService {
           id: j.id,
           nombre: ocultos.has(j.id) ? sinSuNombre(j.dorsal) : nombreCortoEnEquipo(j.nombre),
           dorsal: j.dorsal,
+          /** El que ya le puso otra familia: cubre a sus dos acudientes. */
+          plan: conPlan.get(j.id)?.plan ?? null,
         })),
       misOtrosEquipos: otros,
     };
@@ -891,10 +934,12 @@ export class FamiliasService {
     await this.exigirPersona(sesion);
     exigirTerminosVigentes(datos.terminos);
     const { usuarioId } = sesion;
-    const celular = datos.celular ?? (await this.celularDe(usuarioId));
+    const suyo = await this.celularDe(usuarioId);
+    // El de su WhatsApp vale más que el que escriba.
+    const celular =
+      datos.celular && !suyo?.verificado ? { numero: datos.celular, verificado: false } : suyo;
     const res = await this.db.db.transaction(async (tx) => {
-      const equipo = await this.equipoDelCodigo(datos.codigo, tx);
-      if (!equipo) throw codigoMalo();
+      const equipo = await this.equipoDelCodigo(datos.codigo, usuarioId, tx);
       await this.bloquear(tx, equipo.id);
       const mias = await tx
         .select()
@@ -929,7 +974,8 @@ export class FamiliasService {
           usuarioId,
           jugadorId: datos.jugadorId ?? null,
           plan: datos.plan,
-          celular,
+          celular: celular?.numero ?? null,
+          celularVerificado: celular?.verificado ?? false,
           ninoNombre: datos.nino,
           dorsal: datos.dorsal ?? null,
           posicion: datos.posicion ?? null,
@@ -1033,12 +1079,16 @@ export class FamiliasService {
   // --- El dueño confirma ------------------------------------------------
 
   async porConfirmar(sesion: SesionActiva, equipoId: string) {
-    await this.acceso.exigir(sesion, equipoId, { dueno: true });
+    const { unidoA } = await this.acceso.exigir(sesion, equipoId, { dueno: true });
+    if (unidoA) return [];
+    const ocultos = await this.acceso.sinNombre(equipoId);
     const filas = await this.db.db
       .select({
         id: familiasEquipo.id,
         nombre: usuarios.nombre,
         celular: familiasEquipo.celular,
+        celularVerificado: familiasEquipo.celularVerificado,
+        mostrar: familiasEquipo.mostrarAlEquipo,
         nino: familiasEquipo.ninoNombre,
         dorsal: familiasEquipo.dorsal,
         plan: familiasEquipo.plan,
@@ -1059,13 +1109,20 @@ export class FamiliasService {
       id: f.id,
       nombre: f.nombre,
       celularTermina: f.celular?.slice(-4) ?? null,
-      nino: f.nino,
+      /** Si no, lo escribió a mano: el dueño no debe confirmar solo por eso. */
+      celularVerificado: f.celularVerificado,
+      /** Vacío: está en la lista y su familia no deja mostrar el nombre. */
+      nino: f.jugadorId && !f.mostrar ? null : f.nino,
       dorsal: f.dorsal,
       plan: f.plan,
       creadaEn: f.creadaEn.toISOString(),
       /** El de la lista que dijo que es. Vacío: no lo encontró y se agrega al confirmar. */
       esEl: f.jugadorId
-        ? { id: f.jugadorId, nombre: f.jugador ?? '', dorsal: f.jugadorDorsal }
+        ? {
+            id: f.jugadorId,
+            nombre: ocultos.has(f.jugadorId) ? sinSuNombre(f.jugadorDorsal) : (f.jugador ?? ''),
+            dorsal: f.jugadorDorsal,
+          }
         : null,
       trae: f.trae,
     }));
@@ -1102,7 +1159,7 @@ export class FamiliasService {
       }
       await tx
         .update(familiasEquipo)
-        .set({ avisarDesde: cuandoEscribir(ahora) })
+        .set({ avisarDesde: cuandoEscribir(ahora), avisoVistoEn: null })
         .where(eq(familiasEquipo.id, fila.id));
     });
     await this.cache.invalidar(clavePlantillaActiva(equipoId));
@@ -1145,12 +1202,12 @@ export class FamiliasService {
           .where(eq(jugadores.id, nuevo.id));
       }
     }
+    const { personaId } = await this.ninoDe(tx, fila.equipoId, jugadorId);
+    const plan = await this.empezarPlan(tx, personaId, fila.plan, fila.usuarioId);
     await tx
       .update(familiasEquipo)
-      .set({ estado: 'confirmada', jugadorId, decididaPor: usuarioId, decididaEn: ahora })
+      .set({ estado: 'confirmada', jugadorId, plan, decididaPor: usuarioId, decididaEn: ahora })
       .where(eq(familiasEquipo.id, fila.id));
-    const { personaId } = await this.ninoDe(tx, fila.equipoId, jugadorId);
-    await this.empezarPlan(tx, personaId, fila.plan, fila.usuarioId);
   }
 
   /** El número que pidió, si nadie más lo tiene. */
@@ -1176,12 +1233,8 @@ export class FamiliasService {
     return otro ? null : dorsal;
   }
 
-  /** Confirmó a quien no era: deja de ver todo en el siguiente toque. */
-  async quitarFamilia(
-    sesion: SesionActiva,
-    equipoId: string,
-    { jugadorId }: { jugadorId: string },
-  ): Promise<void> {
+  /** Confirmó a quien no era: deja de ver todo en el siguiente toque. El otro acudiente sigue. */
+  async quitarFamilia(sesion: SesionActiva, equipoId: string, familiaId: string): Promise<void> {
     await this.acceso.exigir(sesion, equipoId, { dueno: true });
     const quitadas = await this.db.db
       .update(familiasEquipo)
@@ -1193,14 +1246,14 @@ export class FamiliasService {
       })
       .where(
         and(
+          eq(familiasEquipo.id, familiaId),
           eq(familiasEquipo.equipoId, equipoId),
-          eq(familiasEquipo.jugadorId, jugadorId),
           eq(familiasEquipo.estado, 'confirmada'),
           ne(familiasEquipo.usuarioId, sesion.usuarioId),
         ),
       )
       .returning({ id: familiasEquipo.id });
-    if (quitadas.length === 0) throw new NotFoundException('Ese niño no tiene familia en Yako');
+    if (quitadas.length === 0) throw new NotFoundException('Esa familia ya no está');
   }
 
   // --- El plan ----------------------------------------------------------
@@ -1360,24 +1413,27 @@ export class FamiliasService {
     }
   }
 
-  /** El que dejó al registrarse, o en otra solicitud. */
-  private async celularDe(usuarioId: string): Promise<string | null> {
+  /** El de su WhatsApp; si entró por otro lado, el que escribió al registrarse o en otra solicitud. */
+  private async celularDe(
+    usuarioId: string,
+  ): Promise<{ numero: string; verificado: boolean } | null> {
     const [[alta], [otra]] = await Promise.all([
       this.db.db
-        .select({ celular: altasFamilia.celular })
+        .select({ numero: altasFamilia.celular, verificado: altasFamilia.celularVerificado })
         .from(altasFamilia)
         .where(and(eq(altasFamilia.usuarioId, usuarioId), isNotNull(altasFamilia.celular)))
-        .orderBy(desc(altasFamilia.creadaEn))
+        .orderBy(desc(altasFamilia.celularVerificado), desc(altasFamilia.creadaEn))
         .limit(1),
       this.db.db
-        .select({ celular: familiasEquipo.celular })
+        .select({ numero: familiasEquipo.celular, verificado: familiasEquipo.celularVerificado })
         .from(familiasEquipo)
         .where(and(eq(familiasEquipo.usuarioId, usuarioId), isNotNull(familiasEquipo.celular)))
-        .orderBy(desc(familiasEquipo.creadaEn))
+        .orderBy(desc(familiasEquipo.celularVerificado), desc(familiasEquipo.creadaEn))
         .limit(1),
     ]);
+    const suyo = [alta, otra].find((c) => c?.verificado) ?? alta ?? otra;
 
-    return alta?.celular ?? otra?.celular ?? null;
+    return suyo?.numero ? { numero: suyo.numero, verificado: suyo.verificado } : null;
   }
 }
 

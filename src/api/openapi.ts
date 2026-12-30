@@ -2106,7 +2106,7 @@ export function documentoOpenApi(): DocumentoOpenApi {
           responses: {
             '200': {
               description:
-                'Avisos con su texto, `siguiente` para pedir más y `leidoEn` para marcarlos vistos',
+                'Avisos con su texto, los de sus `equipos` de familias en la primera página, `siguiente` para pedir más y `leidoEn` para marcarlos vistos',
             },
           },
         },
@@ -4218,11 +4218,11 @@ export function documentoOpenApi(): DocumentoOpenApi {
           },
         },
       },
-      '/familias/equipos/{equipoId}/ninos/{jugadorId}/familia': {
+      '/familias/equipos/{equipoId}/familias/{familiaId}': {
         delete: {
-          summary: 'El dueño quita a la familia que confirmó por error',
+          summary: 'El dueño quita a la persona que confirmó por error; el otro acudiente sigue',
           tags: ['Equipos de familias'],
-          parameters: [paramUuid('equipoId'), paramUuid('jugadorId')],
+          parameters: [paramUuid('equipoId'), paramUuid('familiaId')],
           responses: {
             '204': { description: 'Quitada' },
             '403': { description: 'Eso lo hace quien creó el equipo' },

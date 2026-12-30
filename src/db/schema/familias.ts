@@ -77,6 +77,8 @@ export const familiasEquipo = pgTable(
       .default('pendiente'),
     /** `573005550188`. El dueño solo ve cómo termina, para saber quién pide entrar. */
     celular: text('celular'),
+    /** Es el del WhatsApp con el que entró. Si no, lo escribió a mano y se le dice al dueño. */
+    celularVerificado: boolean('celular_verificado').notNull().default(false),
     /** Como lo escribió su familia: reemplaza al nombre que anotó el dueño. */
     ninoNombre: text('nino_nombre').notNull(),
     dorsal: smallint('dorsal'),
@@ -91,6 +93,8 @@ export const familiasEquipo = pgTable(
     decididaEn: timestamp('decidida_en', { withTimezone: true }),
     /** Cuándo contarle: al dueño que piden entrar, o a la familia la respuesta. */
     avisarDesde: timestamp('avisar_desde', { withTimezone: true }),
+    /** Ya lo vio en la campana: el dueño la solicitud, o la familia la respuesta. */
+    avisoVistoEn: timestamp('aviso_visto_en', { withTimezone: true }),
   },
   (t) => [
     uniqueIndex('uq_familias_equipo_nino')
@@ -167,6 +171,8 @@ export const altasFamilia = pgTable(
     nombre: text('nombre'),
     /** Queda para que el dueño lo reconozca cuando pida entrar. */
     celular: text('celular'),
+    /** Confirmó con ese WhatsApp: el celular es suyo. */
+    celularVerificado: boolean('celular_verificado').notNull().default(false),
     versionTerminos: text('version_terminos').notNull(),
     resultado: text('resultado', { enum: ['lista', 'usa_telegram'] }),
     usuarioId: uuid('usuario_id').references(() => usuarios.id, { onDelete: 'cascade' }),

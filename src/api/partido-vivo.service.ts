@@ -561,11 +561,20 @@ export class PartidoVivoService {
 
   /** Sin reloj, cuando ya se jugó. */
   async registrarDespues(sesion: SesionActiva, partidoId: string): Promise<EstadoPartidoPanel> {
-    const { partido } = await this.exigirAbierto(sesion, partidoId);
+    const { partido, familia } = await this.exigirAbierto(sesion, partidoId);
     await this.exigirQueSeaElDia(partido);
     if (partido.modoCarga !== 'post_partido') {
-      const { tipo } = await this.tiempos.iniciarPostPartido(partidoId, sesion.usuarioId);
+      const { tipo } = await this.tiempos.iniciarPostPartido(partidoId, sesion.usuarioId, [
+        ...(familia?.hijos ?? []),
+      ]);
       if (tipo === 'cerrado') throw yaCerrado();
+    }
+    // Con plan Jugador no hay «¿Quiénes jugaron?»: registra porque su hijo jugó, aunque
+    // no haya hecho nada que anotar y otra familia haya empezado.
+    if (familia?.plan === 'jugador') {
+      for (const id of familia.hijos) {
+        await this.alineacion.agregarSiHaceFalta(partidoId, id, sesion.usuarioId);
+      }
     }
 
     return this.estado(sesion, partidoId);
@@ -840,17 +849,30 @@ export class PartidoVivoService {
       partidoId,
       eventoId,
       sesion.usuarioId,
-      async (tx, { jugadorId }) => {
+      async (tx, { jugadorId }, queda) => {
+        if (queda) await this.marcarQueJugo(tx, partidoId, queda);
         if (partido.modoCarga === 'post_partido' && jugadorId) {
           await this.alineacion.quitarSiSobra(partidoId, jugadorId, tx);
         }
       },
+      // En familias nadie manda sobre lo que vio otra: borra lo suyo, no el gol.
+      familia !== null,
     );
     if (tipo === 'partido_cerrado') throw yaCerrado();
     this.cola.limpiarRecientesDePartido(partidoId);
     if (partido.modoCarga === 'post_partido') await this.cache.invalidarPartido(partidoId);
 
     return this.estado(sesion, partidoId);
+  }
+
+  private async marcarQueJugo(
+    tx: EjecutorDb,
+    partidoId: string,
+    { id, jugadorId, reportadoPor }: EventoCargado,
+  ): Promise<void> {
+    if (jugadorId) {
+      await this.alineacion.agregarSiHaceFalta(partidoId, jugadorId, reportadoPor, tx, id);
+    }
   }
 
   async cambiarJugador(
@@ -867,7 +889,8 @@ export class PartidoVivoService {
       partidoId,
       eventoId,
       jugadorId,
-      async (tx, antes, bloqueado) => {
+      async (tx, antes, bloqueado, queda) => {
+        if (queda) await this.marcarQueJugo(tx, partidoId, queda);
         if (partido.modoCarga === 'en_vivo' && !familia) {
           await this.exigirQueJugara(bloqueado, jugadorId, antes.creadoEn, tx);
           return;
@@ -883,6 +906,7 @@ export class PartidoVivoService {
           await this.alineacion.quitarSiSobra(partidoId, antes.jugadorId, tx);
         }
       },
+      familia ? sesion.usuarioId : null,
     );
     if (tipo === 'partido_cerrado') throw yaCerrado();
     if (tipo !== 'reasignado') throw new NotFoundException('Ese evento ya no está');

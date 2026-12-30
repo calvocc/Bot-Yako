@@ -110,15 +110,15 @@ export class FamiliasController {
     return this.familias.cifras(sesion, equipoId, jugadorId);
   }
 
-  /** El dueño quita a la familia que confirmó por error. El niño sigue en la lista. */
-  @Delete('equipos/:equipoId/ninos/:jugadorId/familia')
+  /** El dueño quita a la persona que confirmó por error. El niño y su otro acudiente siguen. */
+  @Delete('equipos/:equipoId/familias/:familiaId')
   @HttpCode(HttpStatus.NO_CONTENT)
   quitarFamilia(
     @Sesion() sesion: SesionActiva,
     @Param('equipoId', id()) equipoId: string,
-    @Param('jugadorId', id()) jugadorId: string,
+    @Param('familiaId', id()) familiaId: string,
   ) {
-    return this.familias.quitarFamilia(sesion, equipoId, { jugadorId });
+    return this.familias.quitarFamilia(sesion, equipoId, familiaId);
   }
 
   @Put('equipos/:equipoId/plan')
