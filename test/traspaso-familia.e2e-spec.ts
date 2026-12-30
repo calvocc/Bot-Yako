@@ -111,18 +111,21 @@ describe('Traspaso de equipo de familias a academia (e2e)', () => {
   });
 
   const armarEquipoFamilia = async () => {
-    const equipo = await cuerpoDe<{ id: string; codigo: string }>(
+    const { id: equipoId } = await cuerpoDe<{ id: string }>(
       pedir(papa, 'post', '/familias/equipos', {
         equipo: 'Tucanes Barrio',
         tiempos: 2,
         minutos: 25,
         nino: 'Jacob Mora',
         dorsal: 10,
-        autorizaDatos: true,
         terminos: VERSION_TERMINOS_USO,
       }),
       201,
     );
+    const { codigo } = await cuerpoDe<{ codigo: string }>(
+      pedir(papa, 'get', `/familias/equipos/${equipoId}/codigo`),
+    );
+    const equipo = { id: equipoId, codigo };
     const tomas = (
       await cuerpoDe<{ id: string }>(
         pedir(papa, 'post', `/familias/equipos/${equipo.id}/ninos`, { nombre: 'Tomás', dorsal: 7 }),
@@ -153,9 +156,11 @@ describe('Traspaso de equipo de familias a academia (e2e)', () => {
         }),
         201,
       );
-      await pedir(papa, 'post', `/familias/equipos/${equipo.id}/solicitudes/${sol.id}`, {
-        aceptar: true,
-      }).expect(204);
+      await pedir(
+        papa,
+        'post',
+        `/familias/equipos/${equipo.id}/solicitudes/${sol.id}/confirmar`,
+      ).expect(204);
     };
 
     await unir(diana, tomas, 'Tomás Herrera', 7);
