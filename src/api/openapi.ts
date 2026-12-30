@@ -87,6 +87,12 @@ const jsonBody = (schema: Record<string, unknown>) => ({
   content: { 'application/json': { schema } },
 });
 
+const paramTokenTraspaso = {
+  name: 'token',
+  in: 'path' as const,
+  required: true,
+  schema: { type: 'string' },
+};
 const idJson = { type: 'string', format: 'uuid' };
 const listaIds = { type: 'array', items: idJson };
 
@@ -4430,6 +4436,126 @@ export function documentoOpenApi(): DocumentoOpenApi {
           responses: {
             '200': { description: 'El match otra vez' },
             '404': { description: 'No existe, o esa persona no está en el equipo' },
+          },
+        },
+      },
+      '/familias/equipos/{equipoId}/traspaso': {
+        get: {
+          summary: 'En qué va el paso a la academia y qué respondió por sus hijos',
+          tags: ['Equipos de familias'],
+          parameters: [paramUuid('equipoId')],
+          responses: {
+            '200': { description: 'Estado, academia e hijos. El `token` solo lo ve el dueño' },
+            '404': { description: 'No existe, o esa persona no está en el equipo' },
+          },
+        },
+        post: {
+          summary: '«Invita a tu academia»: el enlace `/a/{token}`, siempre el mismo',
+          tags: ['Equipos de familias'],
+          parameters: [paramUuid('equipoId')],
+          responses: {
+            '200': { description: 'Lo mismo que el GET, con `token`' },
+            '403': { description: 'Eso lo hace quien creó el equipo' },
+          },
+        },
+        delete: {
+          summary: 'Apaga el enlace. Lo que la academia ya recibió se queda allá',
+          tags: ['Equipos de familias'],
+          parameters: [paramUuid('equipoId')],
+          responses: {
+            '204': { description: 'Apagado' },
+            '403': { description: 'Eso lo hace quien creó el equipo' },
+          },
+        },
+      },
+      '/familias/equipos/{equipoId}/traspaso/ninos/{jugadorId}': {
+        put: {
+          summary: 'La familia dice si pasa lo de su hijo. Vale la última respuesta',
+          tags: ['Equipos de familias'],
+          parameters: [paramUuid('equipoId'), paramUuid('jugadorId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['permitido'],
+            properties: { permitido: { type: 'boolean' } },
+          }),
+          responses: {
+            '204': { description: 'Guardado' },
+            '404': { description: 'No es su hijo' },
+            '409': { description: 'Ninguna academia lo ha pedido' },
+          },
+        },
+      },
+      '/academias/{academiaId}/traspasos': {
+        get: {
+          summary: 'Los equipos de familias que pidió o recibió la academia',
+          tags: ['Equipos de familias'],
+          parameters: [paramUuid('academiaId')],
+          responses: {
+            '200': { description: 'Del más nuevo al más viejo' },
+            '403': { description: 'Esto lo hace la dirección' },
+          },
+        },
+      },
+      '/academias/{academiaId}/traspasos/{token}': {
+        get: {
+          summary: 'El equipo que le comparten: cantidades, y solo los niños con permiso',
+          tags: ['Equipos de familias'],
+          parameters: [paramUuid('academiaId'), paramTokenTraspaso],
+          responses: {
+            '200': { description: 'Con `posibles`: quién podría ser ya en la academia' },
+            '404': { description: 'Ese enlace ya no sirve' },
+            '409': { description: 'Otra academia ya lo pidió' },
+          },
+        },
+        delete: {
+          summary: '«Ahora no»: el enlace queda abierto y se borra lo que respondieron',
+          tags: ['Equipos de familias'],
+          parameters: [paramUuid('academiaId'), paramTokenTraspaso],
+          responses: {
+            '204': { description: 'Listo' },
+            '409': { description: 'Ese equipo ya lo recibió' },
+          },
+        },
+      },
+      '/academias/{academiaId}/traspasos/{token}/pedir': {
+        post: {
+          summary: 'Quiere el equipo: se le pregunta a cada familia',
+          tags: ['Equipos de familias'],
+          parameters: [paramUuid('academiaId'), paramTokenTraspaso],
+          responses: {
+            '200': { description: 'Lo mismo que el GET' },
+            '409': { description: 'Otra academia ya lo pidió' },
+          },
+        },
+      },
+      '/academias/{academiaId}/traspasos/{token}/recibir': {
+        post: {
+          summary: 'Trae el equipo, o lo que falte. Repetirlo no duplica nada',
+          tags: ['Equipos de familias'],
+          parameters: [paramUuid('academiaId'), paramTokenTraspaso],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['ninos'],
+            properties: {
+              nombre: { type: 'string', description: 'Solo si el nombre ya está ocupado' },
+              ninos: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  required: ['jugadorId'],
+                  properties: {
+                    jugadorId: idJson,
+                    personaId: { ...idJson, nullable: true, description: 'Vacío: es otro niño' },
+                  },
+                },
+              },
+            },
+          }),
+          responses: {
+            '200': { description: 'Equipo, cuántos llegaron y a qué familias falta invitar' },
+            '409': {
+              description: '`posible_mismo` (falta decir si es él) o `nombre_repetido`',
+            },
           },
         },
       },

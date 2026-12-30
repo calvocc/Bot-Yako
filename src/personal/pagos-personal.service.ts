@@ -1357,6 +1357,8 @@ export class PagosPersonalService {
           and(
             eq(equipos.academiaId, academiaId),
             eq(partidos.estado, 'cerrado'),
+            // Los que llegaron con un equipo de familias no los dirigió nadie de aquí.
+            sql`not exists (select 1 from partidos_traidos t where t.partido_id = ${partidos.id})`,
             gte(partidos.fecha, fechaInicio),
             lte(partidos.fecha, fechaFin),
             usarEquiposAsignados

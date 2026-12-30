@@ -163,6 +163,53 @@ export class AcudientesService {
   }
 
   /**
+   * La familia que llega con su equipo ya tiene cuenta: queda conectada sin invitación.
+   * A un niño que ya era de la academia solo si ese celular, comprobado, ya estaba
+   * anotado: que se llamen igual no alcanza para abrirle lo suyo. `false`: hay que invitarla.
+   */
+  async conectarFamilia(
+    tx: EjecutorDb,
+    nino: Nino & { esNuevo: boolean },
+    familia: {
+      usuarioId: string;
+      nombre: string;
+      celular: string | null;
+      celularVerificado: boolean;
+    },
+    anotadoPor: string,
+  ): Promise<boolean> {
+    await this.bloquearNino(tx, nino);
+    const anotados = await tx
+      .select()
+      .from(acudientesContacto)
+      .where(eq(acudientesContacto.personaId, nino.personaId));
+    if (anotados.some((a) => a.usuarioId === familia.usuarioId)) return true;
+    const celular = familia.celular && normalizarCelular(familia.celular);
+    if (!celular) return false;
+    const suyo = anotados.find((a) => a.celular === celular);
+
+    if (suyo) {
+      if (suyo.usuarioId || !familia.celularVerificado) return false;
+      await tx
+        .update(acudientesContacto)
+        .set({ usuarioId: familia.usuarioId })
+        .where(eq(acudientesContacto.id, suyo.id));
+    } else {
+      if (!nino.esNuevo || anotados.length >= MAX_ACUDIENTES) return false;
+      await tx.insert(acudientesContacto).values({
+        personaId: nino.personaId,
+        celular,
+        nombre: familia.nombre,
+        usuarioId: familia.usuarioId,
+        anotadoPor,
+      });
+    }
+    await this.conectarFichas(tx, familia.usuarioId, [nino.personaId]);
+
+    return true;
+  }
+
+  /**
    * Quien ya entró conserva su cuenta aunque cambie el celular. Si todavía no
    * ha entrado y cambia el número, el enlace pudo ir a otra persona: se anula.
    */

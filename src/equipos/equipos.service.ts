@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { and, asc, eq, isNull } from 'drizzle-orm';
-import { DbService } from '../db/db.service';
+import { DbService, type EjecutorDb } from '../db/db.service';
 import { academiaPersonal, equipos, usuariosEquipos } from '../db/schema';
 import { MembresiasService } from '../identidad/membresias.service';
 import { permisosDeFicha, rolParaEquipoAsignado } from '../personal/permisos';
@@ -60,12 +60,13 @@ export class EquiposService {
     formato: FormatoPartido,
     creadorId: string,
     lugar: { sedeId?: string | null; categoriaId?: string | null } = {},
+    ejecutor?: EjecutorDb,
   ): Promise<Equipo> {
-    const yaExiste = await this.buscarPorNombre(academiaId, nombre);
+    const hacer = async (tx: EjecutorDb) => {
+      if (await this.buscarPorNombre(academiaId, nombre, tx)) {
+        throw new NombreDeEquipoRepetidoError(nombre);
+      }
 
-    if (yaExiste) throw new NombreDeEquipoRepetidoError(nombre);
-
-    const equipo = await this.db.db.transaction(async (tx) => {
       const [fila] = await tx
         .insert(equipos)
         .values({
@@ -117,7 +118,8 @@ export class EquiposService {
       }
 
       return fila;
-    });
+    };
+    const equipo = await (ejecutor ? hacer(ejecutor) : this.db.db.transaction(hacer));
 
     return this.mapear(equipo);
   }
@@ -155,8 +157,12 @@ export class EquiposService {
   }
 
   /** También entre los archivados: conservan su nombre para cuando vuelvan. */
-  private async buscarPorNombre(academiaId: string, nombre: string): Promise<boolean> {
-    const existentes = await this.db.db
+  private async buscarPorNombre(
+    academiaId: string,
+    nombre: string,
+    ejecutor: EjecutorDb = this.db.db,
+  ): Promise<boolean> {
+    const existentes = await ejecutor
       .select({ nombre: equipos.nombre })
       .from(equipos)
       .where(eq(equipos.academiaId, academiaId));

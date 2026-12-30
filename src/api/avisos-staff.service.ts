@@ -523,6 +523,7 @@ export class AvisosStaffService implements OnModuleDestroy {
           p.cerrado_por, ${nada}, false, ${nada}
         from partidos p join equipos e on e.id = p.equipo_id
         where p.estado = 'cerrado' and p.cerrado_en > ${reciente} and p.reabierto_en is null
+          and not exists (select 1 from partidos_traidos t where t.partido_id = p.id)
           and p.fecha between ${desdeDia}::date and ${hoy}::date ${de(sql`e.academia_id`)}`,
       sql`select 'factura', f.academia_id, null::uuid[], f.id || ':nueva', f.creado_en,
           ${nada}, ${nada}, false, ${nada}
@@ -589,6 +590,7 @@ export class AvisosStaffService implements OnModuleDestroy {
           union all
           select p.equipo_id from partidos p
             where p.estado = 'cerrado' and ${sinResumir(dia.desde)}
+              and not exists (select 1 from partidos_traidos t where t.partido_id = p.id)
               and p.fecha >= ${sumarDias(dia.fecha, -DIAS_PARTIDO_RECIENTE)}::date
               and ${enElDia(sql`p.cerrado_en`)}
         ) x join equipos e on e.id = x.equipo_id
@@ -1635,6 +1637,7 @@ export class AvisosStaffService implements OnModuleDestroy {
                   coalesce(p.marcador_rival_confirmado, p.marcador_rival)::int as contra
                 from partidos p join equipos e on e.id = p.equipo_id
                 where ${mios} and p.estado = 'cerrado' and ${sinResumir(desde)}
+                  and not exists (select 1 from partidos_traidos t where t.partido_id = p.id)
                   and p.cerrado_por is distinct from ${usuarioId}::uuid
                   and p.fecha >= ${sumarDias(fila.fecha, -DIAS_PARTIDO_RECIENTE)}::date
                   and ${enElDia(sql`p.cerrado_en`)}
