@@ -7,7 +7,7 @@
 
 Vender solo a academias es lento y hay competencia. La idea es venderle también al padre que quiere llevar el avance de su hijo. Ese padre invita a otros con un código, el equipo se llena, y la academia termina llegando porque sus familias ya usan Yako.
 
-**Conclusión: es viable y conviene hacerlo en la misma app.** Lo más costoso ya existe: registro en vivo, uso sin señal, unir lo que anotan dos personas, niveles, insignias, avisos y portal de familias. Lo nuevo es el equipo sin academia, el código, la racha, los planes y el paso a una academia. Lo que hay que resolver antes de cobrar es **Wompi** y la **revisión legal** sobre datos de niños de otras familias.
+**Conclusión: es viable y conviene hacerlo en la misma app.** Lo más costoso ya existe: registro en vivo, uso sin señal, unir lo que anotan dos personas, niveles, insignias, avisos y portal de familias. Lo nuevo es el equipo sin academia, el código, la racha, los planes y el paso a una academia. Lo que hay que resolver antes de cobrar es la **revisión legal** sobre datos de niños de otras familias.
 
 ## Qué existe hoy
 
@@ -32,7 +32,8 @@ Búsqueda del 30 de diciembre de 2026 en tiendas y sitios. No se instalaron las 
 - **Referidos:** **+1 mes gratis por cada 5 familias invitadas que paguen.** Si ya tiene plan anual (o mensual) activo, ese mes **se acumula extendiendo automáticamente su próxima fecha de renovación** (y si está en Gratis, activa 1 mes de plan Jugador). En el perfil se ve cuántos se registraron y el avance hacia el próximo mes gratis, sin mostrar quién no compró.
 - **Cobro por etapas:** Fase 1 con **Nequi / transferencia + comprobante y aprobación en 1 clic desde `/admin/familias`** (cero comisión y arranque inmediato, empujando el plan anual); Fase 2 conecta **Wompi** sobre la misma tabla de suscripciones y pagos al escalar volumen.
 - **La racha es deportiva, no de uso de la app.** Descansar también cuenta, y se puede marcar toda la semana en un solo día.
-- **Cuando la academia se une, pagan los dos:** la academia por sus niños, y la familia sigue con su plan, con descuento, por las funciones premium.
+- **Si la academia se une, el plan de la familia no cambia:** quien ya pagó sigue con acceso a todo hasta que se le termine lo pagado. Sin descuentos, sin abonos y sin cambio de plan.
+- **Las familias de las academias tienen el mismo plan Gratis, un poco ampliado:** todo lo que su academia ya les incluye más lo del plan Gratis. No hay un plan aparte para ellas.
 - El dueño del equipo anota a los demás niños como los conozca: dorsal y nombre, sin foto. Al entrar con el código, cada familia escoge a su hijo, completa sus datos y autoriza.
 
 ## Cómo funciona
@@ -110,48 +111,50 @@ Búsqueda del 30 de diciembre de 2026 en tiendas y sitios. No se instalaron las 
 - **Referidos:** **+1 mes gratis por cada 5 familias invitadas que paguen** (configurable desde `.env`). En planes anuales, los meses ganados **se acumulan alargando la fecha de vencimiento de la temporada** (para el siguiente pago del próximo año), sin complicar el monto a transferir por Nequi. Si quien invitó está en Gratis, recibe 1 mes de plan Jugador.
 - En el perfil: «8 se registraron · 3 de 5 familias pagando para tu próximo mes gratis (+1 mes ya abonado a tu renovación)», sin mostrar quién no compró.
 
-**8. La academia se une: pagan los dos**
+**8. La academia se une**
 
-La regla para que nadie sienta que paga dos veces: **la academia paga por lo que pasa en la academia; la familia, por lo que el niño hace por fuera y por llevar su historia.**
+La academia paga por sus niños, como hoy. A la familia no se le mueve nada:
 
-| Incluido por la academia (la familia no paga)                 | **Yako Plus** (lo paga la familia)                                                         |
-| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| Partidos, cifras y ficha de su hijo                           | **Racha deportiva** y armar la semana                                                      |
-| Asistencia a los entrenos de la academia                      | **Entrenos por fuera**: en casa, en el parque, con otro profe                              |
-| Nivel, insignias de la academia, muro y **reto de la semana** | **Retos de su posición**, que suben el nivel más rápido                                    |
-| Registrar partidos si el entrenador lo escoge                 | **Sus apuntes** del partido de su hijo, solo para la familia; el entrenador puede sumarlos |
-| Avisos, pagos y comunicados                                   | **Historia completa**: academia, equipo de barrio y años anteriores en un solo perfil      |
-| Consultas a la IA de hoy                                      | **Resumen del mes con IA** y álbum de la temporada para descargar                          |
+- **Con un plan pagado (Jugador o Equipo):** sigue igual, con acceso a todo, hasta la fecha que ya pagó. No se le baja el precio, no se le abona nada y no pasa a otro plan. Los meses ganados por referidos tampoco cambian.
+- **Al terminar lo pagado:** renueva su plan si quiere, al precio normal, o queda con el Gratis de su academia.
+- **Sin plan:** queda con el Gratis de su academia, que se activa solo.
+- **Si la academia se va o el niño se retira:** conserva su plan pagado, o vuelve al Gratis de siempre, con toda su historia.
 
-- **Precio de Plus con academia: $4.900 al mes o $39.900 al año**, la mitad del plan Jugador. Baja solo el día que la academia se une, y lo ya pagado se abona.
-- **Se le ofrece a todas las familias de la academia**, no solo a las que ya pagaban, con los mismos 30 días gratis. Ahí está el ingreso nuevo.
-- Quien tenía plan **Equipo** pasa a Plus en el equipo de la academia: allá lo de todos lo lleva el entrenador y cada familia ve lo suyo. Si tiene otro equipo por fuera, lo conserva con su plan.
-- Los descuentos no se suman: vale el mayor entre el de academia y el de referidos.
-- Si la academia se va o el niño se retira, la familia vuelve al plan Jugador si quiere, con toda su historia.
+**El Gratis de las familias de academia**
+
+| Incluido, sin pagar                                                                                                            | Con plan Jugador                                                      |
+| ------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
+| Todo lo que hoy ven: partidos, cifras y ficha de su hijo, asistencia, nivel, insignias, muro, avisos, pagos, comunicados e IA  | **Racha completa:** comodines, pausa por lesión e insignias de racha  |
+| Registrar partidos completos si el entrenador lo escoge, sin candados                                                          | **Retos de su posición**, que suben el nivel más rápido               |
+| **Reto de la semana**                                                                                                          | **Entrenos por fuera:** en casa, en el parque, con otro profe         |
+| **Racha básica visible**, igual que en el plan Gratis                                                                          | **Historia completa:** academia y equipo de barrio en un solo perfil  |
+
+- El plan **Equipo** abre todo en el equipo de la familia. En el de la academia cada familia ve lo suyo, porque lo de todos lo lleva el entrenador.
+- Los candados del plan Gratis (registro básico desde el segundo partido, match con detalle cerrado) **son solo para los equipos de familias**. En una academia no aplican.
 
 Tres límites que no se cruzan:
 
 1. **No quitar nada de lo que hoy ven gratis** las familias de una academia. A la academia se le vende «todo incluido»; si su familia encuentra cobros en lo básico, la que se queja es la academia. Por eso los entrenos **de la academia** siguen incluidos y los premium son los de por fuera.
 2. **Pagar nunca da ventaja en el ranking.** Dentro de una academia:
 
-   |                                      | Todos los niños                          | Con Plus                     |
+   |                                      | Todos los niños                          | Con plan pagado              |
    | ------------------------------------ | ---------------------------------------- | ---------------------------- |
    | Reto de la semana                    | Sí, da puntos                            | Sí, da puntos                |
    | Retos de su posición                 | Los ve con candado                       | Sí, dan puntos para su nivel |
-   | Racha y sus insignias                | No                                       | Sí, sin puntos               |
+   | Racha                                | Básica, sin puntos                       | Completa y con insignias, sin puntos |
    | Tope de puntos por retos e insignias | 20 %                                     | 20 %                         |
    | Cuenta en el ranking                 | Reto de la semana e insignias de partido | Lo mismo                     |
 
-   Con Plus se sube de nivel más rápido, pero el tope es igual para todos: sin Plus también se llega a Leyenda. El ranking se ordena sin los puntos de los retos de Plus.
+   Con un plan pagado se sube de nivel más rápido, pero el tope es igual para todos: con el Gratis también se llega a Leyenda. El ranking se ordena sin los puntos de los retos de posición.
 
-3. **La academia lo sabe antes de unirse** y puede pedir que no se ofrezca Plus dentro de sus avisos.
+3. **La academia lo sabe antes de unirse** y puede pedir que no se ofrezcan los planes dentro de sus avisos.
 
 **Cómo entra la academia**
 
 - Botón **«Invita a tu academia»**: un mensaje listo para WhatsApp con cuántas familias la usan, sin datos de niños.
 - La dirección recibe el equipo, empareja a los niños con los suyos y aprueba. Pasa lo de los niños cuya familia da permiso; lo demás queda como «Gol del equipo».
 - Los datos **se copian con su origen marcado**. Lo de la familia queda intacto, y los partidos traídos no cambian el ranking de la academia.
-- El argumento para el padre: «si tu academia entra, tu plan baja a la mitad y además ves lo que anota el entrenador».
+- El argumento para el padre: «si tu academia entra, además ves lo que anota el entrenador, y tu plan sigue igual».
 
 ## Las cuentas
 
@@ -163,11 +166,11 @@ Tres límites que no se cruzan:
 | ------------------------------------ | -------- | -------- | ------------ |
 | Antes: 5 familias con plan Jugador   | —        | $49.500  | $49.500      |
 | Se une y las familias dejan de pagar | $250.000 | —        | $250.000     |
-| Se une y 5 siguen con Plus           | $250.000 | $24.500  | $274.500     |
-| Se une y 20 toman Plus               | $250.000 | $98.000  | **$348.000** |
+| Se une y 5 renuevan su plan          | $250.000 | $49.500  | $299.500     |
+| Se une y 20 tienen plan Jugador      | $250.000 | $198.000 | **$448.000** |
 
-- Son escenarios, no pronósticos: cuántas toman Plus se mide en el piloto. De $4.900 mensuales, la comisión se lleva unos $990 (20 %); del pago anual, unos $2.100 (5 %). **Plus con academia conviene venderlo por año.**
-- Más adelante se le puede dar a la academia una parte de cada Plus para que lo promueva, como el reparto 60/40 que ya existe. No va al inicio: primero hay que ver si se vende solo.
+- Son escenarios, no pronósticos: cuántas familias de academia pagan se mide en el piloto.
+- Más adelante se le puede dar a la academia una parte de cada plan para que lo promueva, como el reparto 60/40 que ya existe. No va al inicio: primero hay que ver si se vende solo.
 
 ### Lo que se cambia desde el `.env`
 
@@ -178,11 +181,11 @@ Con estos valores por defecto si la variable no está, igual que `YAKO_PRECIO_PO
 | `YAKO_FAMILIA_PARTIDOS_COMPLETOS_GRATIS`      | 1              |
 | `YAKO_JUGADOR_MES` / `YAKO_JUGADOR_ANIO`      | 9900 / 79900   |
 | `YAKO_EQUIPO_MES` / `YAKO_EQUIPO_ANIO`        | 19900 / 159900 |
-| `YAKO_PLUS_MES` / `YAKO_PLUS_ANIO` (academia) | 4900 / 39900   |
 | `YAKO_REFERIDOS_PARA_MES_GRATIS`              | 5              |
 
 - Las páginas y pantallas leen el valor de la API: ningún precio queda escrito en el panel.
-- **Un cambio vale para compras nuevas y para la siguiente renovación, con aviso previo.** Lo ya pagado no cambia, y quien está en sus días gratis conserva la fecha que se le dijo.
+- **Un cambio vale para compras nuevas y para la siguiente renovación, con aviso previo.** Lo ya pagado no cambia.
+- `YAKO_FAMILIA_DIAS_GRATIS` **sale en la entrega 3**: ya no hay 30 días gratis, tampoco para quienes entraron en el piloto. Al publicar los planes pasan a Gratis.
 
 ## Riesgos
 
@@ -190,7 +193,7 @@ Con estos valores por defecto si la variable no está, igual que `YAKO_PRECIO_PO
 2. **Cobro y operación manual:** arrancar con **Nequi + aprobación en `/admin/familias`** evita bloquearse esperando Wompi y ahorra 12–20 % de comisión en tickets bajos; al pasar de ~80–100 pagos mensuales conviene conectar Wompi sobre la misma estructura. También hay que revisar con el contador el IVA y la factura electrónica.
 3. **Equipos con un solo padre:** el código no sirve si nadie más entra. Por eso el plan Jugador debe valer la pena solo.
 4. **Molestar a las academias:** no se usan su escudo ni se dice que son clientes. El tono es «tus familias ya la usan».
-5. **Que parezca doble cobro:** se evita con la tabla de arriba y mostrando en el perfil «Esto lo incluye tu academia» y «Esto es de tu Plus».
+5. **Que parezca doble cobro:** se evita con la tabla de arriba y mostrando en el perfil «Esto lo incluye tu academia» y «Esto es de tu plan».
 6. **Presión sobre el niño:** sin ranking entre niños en estos equipos; los demás ven cifras, no puntos.
 
 ## Construcción
@@ -207,15 +210,17 @@ Se reutiliza:
 
 Las migraciones son **solo aditivas** (desde `0075`) y no tocan los datos actuales. Las familias de una academia conservan gratis todo lo que ven hoy.
 
-El plan de la familia va en su propia tabla, **por niño y no por academia**, y no toca `facturas` ni `cuentas_academia`. Un solo servicio responde qué tiene cada niño (incluido, Plus, prueba o plan) y tanto la API como las pantallas le preguntan a él.
+El plan de la familia va en su propia tabla, **por niño y no por academia**, y no toca `facturas` ni `cuentas_academia`. Un solo servicio responde qué tiene cada niño (Gratis, Gratis de academia, Jugador o Equipo, y hasta qué fecha) y tanto la API como las pantallas le preguntan a él.
+
+El niño tiene una ficha en el equipo de familias y otra en la academia. Al recibir el equipo, las dos quedan unidas para que el plan pagado valga en ambas hasta su fecha.
 
 | Entrega               | Qué incluye                                                                 | Se publica                          |
 | --------------------- | --------------------------------------------------------------------------- | ----------------------------------- |
 | 0. Documento y diseño | `docs/yako-familias.md` y pantallas en el lienzo                            | No tiene código                     |
 | 1. Equipo de familias | Crear equipo, código, confirmar al hijo, anotar por plan y match            | Piloto cerrado                      |
 | 2. Racha y retos      | Semana, comodines, retos e insignias nuevas                                 | Piloto cerrado                      |
-| 3. Planes             | 30 días gratis, referidos, cobro con Wompi, página `/familias`              | Abierto, con abogado y Wompi listos |
-| 4. Paso a la academia | Invitarla, emparejar, copiar, bajar el precio y ofrecer Plus a sus familias | Abierto                             |
+| 3. Planes             | Gratis, primer partido abierto, planes pagos, Nequi, referidos y `/familias` | Abierto, con abogado listo          |
+| 4. Paso a la academia | Invitarla, dar permiso, emparejar, copiar y el Gratis de academia           | Abierto                             |
 
 Cada entrega es API y después panel, un PR por parte.
 
@@ -231,8 +236,8 @@ La entrega 2 necesita antes las entregas A y B de la administración, que es un 
 - Racha: descanso, comodín, lesión, marcar 7 días atrás y cambio de mes.
 - Seguridad de retos: ningún menor de 12 años (ni sin edad registrada) recibe retos de impacto alto, sin importar su nivel; menores de 9 años solo reciben impacto bajo; al completar un reto suma `+1 Racha` automáticamente.
 - Paso a la academia: repetirlo no duplica y los datos de la familia quedan idénticos.
-- Familia de academia sin Plus: ve exactamente lo mismo que hoy, y su puesto en el ranking es igual con o sin Plus.
-- Al unirse la academia baja el precio y se abona lo pagado; al salir, vuelve sin perder la racha ni la historia.
-- Cambiar cada valor en el `.env` se refleja en la API y en las pantallas, sin mover lo ya pagado ni los días gratis en curso.
-- Referidos y cobros: pago repetido, rechazado y cancelado en el ambiente de pruebas de Wompi.
+- Familia de academia sin plan: ve todo lo de hoy más la racha básica y el reto de la semana, y su puesto en el ranking es igual con o sin plan.
+- Al unirse la academia, un plan pagado conserva el acceso, el precio y la fecha; al terminar queda en el Gratis de academia sin perder la racha ni la historia.
+- Cambiar cada valor en el `.env` se refleja en la API y en las pantallas, sin mover lo ya pagado.
+- Referidos y cobros: comprobante repetido, rechazado y aprobado dos veces no suman tiempo de más.
 - Todas las pruebas de los dos repositorios. Antes de fusionar migraciones, dump de producción y huella antes y después.
