@@ -69,8 +69,8 @@ Búsqueda del 30 de diciembre de 2026 en tiendas y sitios. No se instalaron las 
 
 **6. Retos, insignias y niveles**
 
-- Retos cortos cada semana (técnica, pase, hábitos) e insignias de racha de 7, 30, 100 y 365 días. Los retos salen **según la posición del niño** y los administra Yako desde el panel (punto 9).
-- Los cinco niveles, de Promesa a Leyenda, usan la fórmula actual con los entrenamientos marcados por la familia, más los puntos de retos e insignias (punto 9).
+- Retos cortos cada semana (técnica, pase, hábitos) e insignias de racha de 7, 30, 100 y 365 días. Los retos salen **según la posición del niño** y los administra Yako ([`yako-administracion.md`](yako-administracion.md)).
+- Los cinco niveles, de Promesa a Leyenda, usan la fórmula actual con los entrenamientos marcados por la familia, más los puntos de retos e insignias.
 - En una academia, la racha de casa da insignias pero **no suma puntos ni cambia el ranking**: allá el entrenador es quien toma lista. Una insignia de racha creada en la administración tampoco da puntos allá.
 
 **7. Gratis, planes y referidos** (los descuentos por referido, por validar)
@@ -112,46 +112,6 @@ Tres límites que no se cruzan:
 - Los datos **se copian con su origen marcado**. Lo de la familia queda intacto, y los partidos traídos no cambian el ranking de la academia.
 - El argumento para el padre: «si tu academia entra, tu plan baja a la mitad y además ves lo que anota el entrenador».
 
-**9. La administración de Yako (superadministrador)**
-
-Un área del panel solo para quien maneja Yako, aparte de las academias, con cinco secciones: Inicio, Retos, Insignias, Academias y Familias.
-
-_Retos_
-
-- Hay una **biblioteca**: cada reto tiene nombre, cómo se hace, posición (todos, arqueros, defensas, medios o delanteros, una o varias), edad, y una meta en repeticiones, minutos, días o una sola vez.
-- Se programan por **semana**: un **reto de la semana** destacado para todos, uno por posición y, si se quiere, una insignia sorpresa. Se puede dejar listo varias semanas adelante.
-- Si algo queda sin escoger, Yako repite uno de la biblioteca que haga más tiempo no sale. Una semana nunca sale vacía.
-- La semana que ya empezó no se cambia: los niños llevan avance.
-- Un niño sin posición recibe el reto de la semana y los de «todos».
-
-_Insignias_
-
-- Se crean escogiendo **qué se cuenta** (goles, asistencias, atajadas, recuperaciones, bloqueos, regates, pases, partidos sin recibir gol, días de racha o retos cumplidos), cuántos, en cuánto tiempo y para qué posición. Solo se ofrece lo que Yako ya mide. Una cuenta nueva sí necesita código.
-- **Sorpresa:** la familia solo ve «Hay una insignia sorpresa esta semana» hasta que el niño la gana. La API no manda la condición a la familia.
-- Antes de guardar se ve cuántos niños la habrían ganado el mes pasado, para no hacerla ni imposible ni regalada.
-- Las insignias de hoy pasan al catálogo tal como están. **Cambiar o archivar una nunca le quita la insignia a quien ya la ganó**, y la regla nueva cuenta desde ese día.
-- Las que existen hoy empiezan en 0 puntos, como están; si se les pone un valor, cuenta para las que se ganen desde ese día.
-
-_Puntos_
-
-- **Cada reto e insignia tiene sus puntos, y suman para subir de nivel.** Por defecto 10 un reto, 20 el reto de la semana y 30 una insignia (un entrenamiento vale 10). Se cambian al crearlos.
-- Los puntos quedan guardados con lo ganado: cambiar el valor después no le sube ni le baja a quien ya lo ganó.
-- **Tope:** los retos y las insignias pueden aportar hasta el 20 % de los puntos de la temporada. Así ayudan a llegar a Leyenda, pero no reemplazan entrenar y jugar. Es el mismo mecanismo del tope de las acciones (`topeAcciones`).
-- **En una academia** las insignias de partido suman para todos y cuentan en el ranking, porque salen de lo que anotó el entrenador o quien él designó. Si los retos, que marca la familia, también suman allá está **por decidir** (ver «Tres límites», punto 2).
-- En las academias, las insignias de partidos nuevas aplican para todos los niños; los retos y la racha son de Plus.
-
-_Academias y familias_
-
-- **Academias:** registradas, niños activos, estado de la cuenta, lo que pagan, última vez que la usaron. Desde ahí se registra un pago, se dan más días y se cambia el precio, lo que hoy se hace con `/facturacion` en el chat interno, que sigue funcionando.
-- **Familias:** plan, estado, próximo pago, rechazos y referidos. Se le pueden regalar días o cancelar el plan.
-- **No muestra nombres, cifras ni fotos de niños.** Solo cantidades, y los datos de quien dirige o paga.
-
-_Acceso_
-
-- El primer administrador se define en el servidor (`YAKO_SUPERADMINS`), no desde el panel. Ese administrador puede agregar a otros.
-- Se entra con la sesión de Yako y **siempre con huella o rostro (passkey)**. Sin eso, las rutas `/api/v1/admin/*` no responden, aunque la persona dirija una academia.
-- Queda registro de quién cambió qué y cuándo.
-
 ## Las cuentas
 
 - La comisión publicada de Wompi es [2,65 % + $700 más IVA](https://www.enter.co/?p=587327), por confirmar con ellos. De $9.900 mensuales se van unos $1.150 (12 %); de $79.900 anuales, unos $3.350 (4 %). Por eso conviene empujar el pago anual.
@@ -172,14 +132,13 @@ _Acceso_
 
 Con estos valores por defecto si la variable no está, igual que `YAKO_PRECIO_POR_NINO` y `YAKO_DIAS_PRUEBA` en `src/config/env.schema.ts`. Van aparte de los de academias: cambiar uno no mueve el otro.
 
-| Variable                                             | Por defecto      |
-| ---------------------------------------------------- | ---------------- |
-| `YAKO_FAMILIA_DIAS_GRATIS`                           | 30               |
-| `YAKO_JUGADOR_MES` / `YAKO_JUGADOR_ANIO`             | 9900 / 79900     |
-| `YAKO_EQUIPO_MES` / `YAKO_EQUIPO_ANIO`               | 19900 / 159900   |
-| `YAKO_PLUS_MES` / `YAKO_PLUS_ANIO` (con academia)    | 4900 / 39900     |
-| `YAKO_REFERIDO_DESCUENTO` / `YAKO_REFERIDO_TOPE` (%) | 10 / 50          |
-| `YAKO_SUPERADMINS` (usuarios que administran Yako)   | sin valor: nadie |
+| Variable                                             | Por defecto    |
+| ---------------------------------------------------- | -------------- |
+| `YAKO_FAMILIA_DIAS_GRATIS`                           | 30             |
+| `YAKO_JUGADOR_MES` / `YAKO_JUGADOR_ANIO`             | 9900 / 79900   |
+| `YAKO_EQUIPO_MES` / `YAKO_EQUIPO_ANIO`               | 19900 / 159900 |
+| `YAKO_PLUS_MES` / `YAKO_PLUS_ANIO` (con academia)    | 4900 / 39900   |
+| `YAKO_REFERIDO_DESCUENTO` / `YAKO_REFERIDO_TOPE` (%) | 10 / 50        |
 
 - Las páginas y pantallas leen el valor de la API: ningún precio queda escrito en el panel.
 - **Un cambio vale para compras nuevas y para la siguiente renovación, con aviso previo.** Lo ya pagado no cambia, y quien está en sus días gratis conserva la fecha que se le dijo.
@@ -201,7 +160,7 @@ Se reutiliza:
 
 - `src/eventos/repetidos.ts` (`buscarRepetido`) para el match.
 - `src/api/partido-vivo.service.ts` (`exigirRegistrador`): se agrega el permiso por plan; `components/vivo/` y `lib/vivo.ts` en el panel.
-- `src/insignias/logros.ts`, `puntos.ts` y `niveles.ts`; el catálogo de insignias y los retos pasan a la base (punto 9), cargados con lo que hoy está en el código.
+- `src/insignias/logros.ts`, `puntos.ts` y `niveles.ts`; el catálogo de insignias y los retos salen de la administración de Yako ([`yako-administracion.md`](yako-administracion.md)).
 - `src/api/plantilla.service.ts` y `components/plantilla/es-el-mismo.tsx` para emparejar niños.
 - `src/auth/alta-academia.service.ts` como modelo del registro confirmado por chat, y las autorizaciones que ya existen en `src/privacidad/`.
 
@@ -209,16 +168,17 @@ Las migraciones son **solo aditivas** (desde `0073`) y no tocan los datos actual
 
 El plan de la familia va en su propia tabla, **por niño y no por academia**, y no toca `facturas` ni `cuentas_academia`. Un solo servicio responde qué tiene cada niño (incluido, Plus, prueba o plan) y tanto la API como las pantallas le preguntan a él.
 
-| Entrega               | Qué incluye                                                                                             | Se publica                          |
-| --------------------- | ------------------------------------------------------------------------------------------------------- | ----------------------------------- |
-| 0. Documento y diseño | `docs/yako-familias.md` y pantallas en el lienzo                                                        | No tiene código                     |
-| 1. Equipo de familias | Crear equipo, código, confirmar al hijo, anotar por plan y match                                        | Piloto cerrado                      |
-| 2a. Administración    | Acceso de superadministrador, retos por semana y posición, insignias, lista de academias y de familias  | Solo Yako                           |
-| 2b. Racha y retos     | Semana, comodines, retos e insignias nuevas                                                             | Piloto cerrado                      |
-| 3. Planes             | 30 días gratis, referidos, cobro con Wompi, página `/familias` y pagos de familias en la administración | Abierto, con abogado y Wompi listos |
-| 4. Paso a la academia | Invitarla, emparejar, copiar, bajar el precio y ofrecer Plus a sus familias                             | Abierto                             |
+| Entrega               | Qué incluye                                                                 | Se publica                          |
+| --------------------- | --------------------------------------------------------------------------- | ----------------------------------- |
+| 0. Documento y diseño | `docs/yako-familias.md` y pantallas en el lienzo                            | No tiene código                     |
+| 1. Equipo de familias | Crear equipo, código, confirmar al hijo, anotar por plan y match            | Piloto cerrado                      |
+| 2. Racha y retos      | Semana, comodines, retos e insignias nuevas                                 | Piloto cerrado                      |
+| 3. Planes             | 30 días gratis, referidos, cobro con Wompi, página `/familias`              | Abierto, con abogado y Wompi listos |
+| 4. Paso a la academia | Invitarla, emparejar, copiar, bajar el precio y ofrecer Plus a sus familias | Abierto                             |
 
 Cada entrega es API y después panel, un PR por parte.
+
+La entrega 2 necesita antes las entregas A y B de la administración, que es un plan aparte: [`yako-administracion.md`](yako-administracion.md).
 
 **Piloto antes de la entrega 3:** 3 o 4 equipos y unas 25 familias, empezando por conocidos. Dura 60 días y es gratis para ellas: en el piloto todavía no se cobra. Seguimos si al final la mitad anotó al menos 4 partidos, cada equipo tiene 3 familias o más, y al menos 1 de cada 5 dice que pagaría. Si no, ajustamos antes de gastar en cobros.
 
@@ -233,8 +193,4 @@ Cada entrega es API y después panel, un PR por parte.
 - Al unirse la academia baja el precio y se abona lo pagado; al salir, vuelve sin perder la racha ni la historia.
 - Cambiar cada valor en el `.env` se refleja en la API y en las pantallas, sin mover lo ya pagado ni los días gratis en curso.
 - Referidos y cobros: pago repetido, rechazado y cancelado en el ambiente de pruebas de Wompi.
-- Administración: quien dirige una academia no entra ni por el panel ni por la API; tampoco un administrador sin passkey. Ninguna respuesta trae nombres o cifras de niños.
-- Catálogo: al pasar las insignias a la base, cada niño queda con las mismas que tenía. Cambiar, archivar o programar no quita ninguna ni baja puntos o niveles, y el tope del 20 % se respeta.
-- La condición de una insignia sorpresa no sale en ninguna respuesta a la familia antes de ganarla.
-- Una semana sin programar, un niño sin posición y un cambio de posición a mitad de semana.
 - Todas las pruebas de los dos repositorios. Antes de fusionar migraciones, dump de producción y huella antes y después.
