@@ -255,6 +255,29 @@ export const envSchema = z
       .min(16, 'YAKO_ADMIN_SECRETO debe tener al menos 16 caracteres')
       .max(256)
       .optional(),
+
+    /**
+     * UUIDs de los superadministradores iniciales de Yako (`/admin` y `/api/v1/admin/*`),
+     * separados por coma. Si está vacío nadie entra desde `.env`.
+     */
+    YAKO_SUPERADMINS: z
+      .string()
+      .optional()
+      .transform((valor) =>
+        valor
+          ? valor
+              .split(',')
+              .map((id) => id.trim())
+              .filter(Boolean)
+          : [],
+      )
+      .refine(
+        (ids) =>
+          ids.every((id) =>
+            /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id),
+          ),
+        { message: 'YAKO_SUPERADMINS debe contener UUIDs válidos separados por coma' },
+      ),
   })
   // Si alguien enciende WhatsApp, exigimos la config completa en el arranque
   // en vez de fallar en el primer mensaje entrante.

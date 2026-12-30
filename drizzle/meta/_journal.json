@@ -516,8 +516,15 @@
     {
       "idx": 73,
       "version": "7",
-      "when": 1798642823282,
-      "tag": "0073_equipos_familia",
+      "when": 1798642496381,
+      "tag": "0073_superadmin_acceso",
+      "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1798646036939,
+      "tag": "0074_equipos_familia",
       "breakpoints": true
     }
   ]

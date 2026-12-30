@@ -567,6 +567,7 @@ export class AuthService {
       carasDisponibles,
       resumirDispositivo(dispositivo),
       ahora,
+      Boolean(sesion.conPasskey),
     );
 
     await this.sesiones.revocar(sesion.id, ahora);
@@ -581,6 +582,7 @@ export class AuthService {
     carasDisponibles: Cara[],
     dispositivo: string | null,
     ahora: Date = new Date(),
+    conPasskey = false,
   ): Promise<SesionEmitida> {
     const [usuario] = await this.db.db
       .select({ id: usuarios.id, nombre: usuarios.nombre })
@@ -593,7 +595,14 @@ export class AuthService {
     }
 
     const academias = cara === 'academia' ? await this.acceso.academiasDe(usuarioId) : [];
-    const { token, sesion } = await this.sesiones.crear(usuarioId, cara, dispositivo, ahora);
+    const { token, sesion } = await this.sesiones.crear(
+      usuarioId,
+      cara,
+      dispositivo,
+      ahora,
+      undefined,
+      conPasskey,
+    );
 
     return {
       token,

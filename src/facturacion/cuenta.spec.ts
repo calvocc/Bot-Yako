@@ -68,6 +68,16 @@ describe('estadoCuenta', () => {
     expect(estadoCuenta({ ...base, pendientes: [], hoy: '2027-04-20' })).toBe('al_dia');
   });
 
+  it('al prorrogar una factura más allá de diaSoloLectura sale de solo lectura', () => {
+    const prorrogada = [{ venceEn: '2027-04-22' }];
+    expect(fechaSoloLectura('2027-04-22', REGLAS)).toBe('2027-04-27');
+    expect(estadoCuenta({ ...base, pendientes: prorrogada, hoy: '2027-04-15' })).toBe('al_dia');
+    expect(estadoCuenta({ ...base, pendientes: prorrogada, hoy: '2027-04-23' })).toBe('vencida');
+    expect(estadoCuenta({ ...base, pendientes: prorrogada, hoy: '2027-04-27' })).toBe(
+      'solo_lectura',
+    );
+  });
+
   it('una cuenta exenta nunca cambia, deba lo que deba', () => {
     expect(estadoCuenta({ ...base, exenta: true, pendientes: marzo, hoy: '2027-12-31' })).toBe(
       'exenta',

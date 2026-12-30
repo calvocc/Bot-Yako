@@ -9,6 +9,7 @@
  *   solo lectura: se puede consultar todo, pero no cargar nada nuevo.
  * - Una cuenta exenta (el prototipo) nunca se factura ni se bloquea.
  */
+import { sumarDias } from '../partidos/fechas';
 import { periodoDe, periodoSiguiente, type Periodo } from './periodos';
 
 export type EstadoCuenta = 'gracia' | 'al_dia' | 'vencida' | 'solo_lectura' | 'exenta' | 'invitada';
@@ -52,7 +53,8 @@ export function fechaVencimiento(periodoFacturado: Periodo, reglas: ReglasFactur
 
 /** Desde cuándo una factura sin pagar deja la cuenta en solo lectura. */
 export function fechaSoloLectura(venceEn: string, reglas: ReglasFacturacion): string {
-  return diaDelMes(periodoDe(venceEn), reglas.diaSoloLectura);
+  const margen = Math.max(0, reglas.diaSoloLectura - reglas.diaVencimiento);
+  return sumarDias(venceEn, margen);
 }
 
 /**
