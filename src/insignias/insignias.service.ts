@@ -27,6 +27,7 @@ import {
   jugadores,
   partidos,
   personas,
+  retosCumplidos,
   torneoCategorias,
   torneoFases,
   torneoInscripciones,
@@ -166,6 +167,9 @@ interface FilaCalculada {
   calculo: {
     puntos: PuntosTemporada;
     avance: AvanceNivel;
+    /** Puntos y avance excluyendo retos de posición (Plus nunca da ventaja en el ranking). */
+    puntosRanking: number;
+    avanceRanking: AvanceNivel;
     logros: LogroGanado[];
     partidosFamilia: number;
   } | null;
@@ -592,8 +596,8 @@ export class InsigniasService {
         .onConflictDoNothing()
         .returning({ jugadorId: insigniasNiveles.jugadorId, nivel: insigniasNiveles.nivel });
 
-      // Las insignias sí siguen a los datos: si se corrige un partido y el
-      // tercer gol no era suyo, el hat-trick se va.
+      // Las insignias de partido siguen a los datos (si se corrige un partido, se ajustan),
+      // pero las insignias de racha (`racha_*`) se preservan intactas.
       for (const f of conCalculo) {
         const vigentes = f.calculo.logros.map((l) => l.logro);
         await tx
@@ -602,6 +606,7 @@ export class InsigniasService {
             and(
               eq(insigniasLogros.jugadorId, f.jugadorId),
               eq(insigniasLogros.temporada, temporada),
+              sql`${insigniasLogros.logro} not like 'racha_%'`,
               vigentes.length > 0 ? sql`${insigniasLogros.logro} not in ${vigentes}` : undefined,
             ),
           );
@@ -701,6 +706,8 @@ export class InsigniasService {
     ]);
     const activos = datos.plantilla.filter((j) => j.activo);
     const personaDe = await this.personasDe(activos.map((j) => j.id));
+    const personaIds = [...new Set([...personaDe.values()])];
+    const bonosRetos = await this.retosPorPersona(personaIds, temporada);
     const jugadosPor = partidosPorJugador(datos, deTorneo);
     const duracion = new Map(datos.porPartido.map((p) => [p.partidoId, p.minutoFinal]));
     const cerrados = datos.partidos.map((p) => ({
@@ -754,7 +761,21 @@ export class InsigniasService {
         .filter((a) => a.fecha >= primera)
         .map((a) => ({ fecha: a.fecha, presente: a.presentes.has(jugador.id) }));
       const mesEnCurso = hoy.slice(0, 7);
-      const puntos = calcularPuntos(suyos, jugados, mesEnCurso, config.puntos);
+      const bonoReto = base.personaId ? bonosRetos.get(base.personaId) : undefined;
+      const puntos = calcularPuntos(
+        suyos,
+        jugados,
+        mesEnCurso,
+        config.puntos,
+        bonoReto?.total ?? 0,
+      );
+      const puntosParaRanking = calcularPuntos(
+        suyos,
+        jugados,
+        mesEnCurso,
+        config.puntos,
+        bonoReto?.ranking ?? 0,
+      );
       const posibles = puntosPosibles(
         [...suyos.map((e) => e.fecha), ...faltantes],
         [...cerrados.filter((p) => p.fecha >= primera).map((p) => p.minutos), ...minutosFuturos],
@@ -771,6 +792,13 @@ export class InsigniasService {
         calculo: {
           puntos,
           avance: calcularNivel(puntos.total, posibles, config.umbrales, ganado.get(jugador.id)),
+          puntosRanking: puntosParaRanking.total,
+          avanceRanking: calcularNivel(
+            puntosParaRanking.total,
+            posibles,
+            config.umbrales,
+            ganado.get(jugador.id),
+          ),
           logros: calcularLogros({
             entrenamientos: suyos,
             partidos: jugados,
@@ -792,6 +820,35 @@ export class InsigniasService {
       yaCalculado: guardados.some((g) => g.propio),
       ganado,
     });
+  }
+
+  /**
+   * Puntos de retos cumplidos en la temporada, separados en total (nivel personal)
+   * y ranking (solo reto de la semana, nunca retos de posición de Plus).
+   */
+  private async retosPorPersona(
+    personaIds: readonly string[],
+    temporada: number,
+  ): Promise<Map<string, { total: number; ranking: number }>> {
+    if (personaIds.length === 0) return new Map();
+    const desde = `${temporada}-01-01`;
+    const hasta = `${temporada}-12-31`;
+    const filas = await this.db.db
+      .select({
+        personaId: retosCumplidos.personaId,
+        total: sql<number>`coalesce(sum(${retosCumplidos.puntosGanados}), 0)::int`,
+        ranking: sql<number>`coalesce(sum(case when ${retosCumplidos.cuentaEnRanking} then ${retosCumplidos.puntosGanados} else 0 end), 0)::int`,
+      })
+      .from(retosCumplidos)
+      .where(
+        and(
+          inArray(retosCumplidos.personaId, [...personaIds]),
+          between(retosCumplidos.fecha, desde, hasta),
+        ),
+      )
+      .groupBy(retosCumplidos.personaId);
+
+    return new Map(filas.map((f) => [f.personaId, { total: f.total, ranking: f.ranking }]));
   }
 
   /**
@@ -1014,9 +1071,9 @@ function compararFilas(a: FilaCalculada, b: FilaCalculada): number {
   }
 
   return (
-    b.calculo.avance.nivel - a.calculo.avance.nivel ||
-    b.calculo.avance.avance - a.calculo.avance.avance ||
-    b.calculo.puntos.total - a.calculo.puntos.total ||
+    b.calculo.avanceRanking.nivel - a.calculo.avanceRanking.nivel ||
+    b.calculo.avanceRanking.avance - a.calculo.avanceRanking.avance ||
+    b.calculo.puntosRanking - a.calculo.puntosRanking ||
     a.nombre.localeCompare(b.nombre, 'es')
   );
 }

@@ -5813,6 +5813,16 @@ export function documentoOpenApi(): DocumentoOpenApi {
         },
       },
       '/admin/retos/{retoId}': {
+        get: {
+          summary: 'Obtiene el detalle de un reto de la biblioteca para editarlo',
+          tags: ['Admin'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('retoId')],
+          responses: {
+            '200': { description: 'Reto encontrado' },
+            '404': { description: 'Reto no encontrado' },
+          },
+        },
         patch: {
           summary: 'Edita o archiva/reactiva un reto de la biblioteca',
           tags: ['Admin'],

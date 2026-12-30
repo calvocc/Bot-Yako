@@ -1,3 +1,4 @@
+import { aplicarTopeBono } from './catalogo';
 import type { Valores } from './valores';
 
 /**
@@ -68,6 +69,8 @@ export interface PuntosTemporada {
   partido: number;
   /** Lo que dan las acciones, ya con el tope de la academia. */
   rendimiento: number;
+  /** Puntos de retos semanales aplicados con el tope del 20 %. */
+  retos: number;
   /** Lo que restan las tarjetas. */
   descuento: number;
   entrenamientos: { presentes: number; total: number };
@@ -142,6 +145,7 @@ export function calcularPuntos(
   partidos: readonly PartidoJugado[],
   mesEnCurso: string,
   v: Valores,
+  bonoRetosBruto = 0,
 ): PuntosTemporada {
   const presentes = entrenamientos.filter((e) => e.presente).length;
   const rachas = contarRachas(entrenamientos);
@@ -163,12 +167,15 @@ export function calcularPuntos(
   const rendimiento = Math.min(Math.round(porAcciones + porNota), tope);
   const tarjetas = { amarillas: suma((p) => p.amarillas), rojas: suma((p) => p.rojas) };
   const descuento = tarjetas.amarillas * v.amarilla + tarjetas.rojas * v.roja;
+  const base = Math.max(0, compromiso + partido + rendimiento - descuento);
+  const retos = aplicarTopeBono(base, bonoRetosBruto);
 
   return {
-    total: Math.max(0, compromiso + partido + rendimiento - descuento),
+    total: base + retos,
     compromiso,
     partido,
     rendimiento,
+    retos,
     descuento,
     entrenamientos: { presentes, total: entrenamientos.length },
     rachas,

@@ -1,3 +1,5 @@
+import { calcularPuntos } from '../insignias/puntos';
+import { VALORES_YAKO } from '../insignias/valores';
 import {
   calcularRacha,
   dentroDeVentanaRetroactiva,
@@ -210,5 +212,20 @@ describe('retos — 3 filtros inteligentes y reglas de seguridad', () => {
     expect(rangoEdadEfectivo({ fechaNacimiento: null, rangoEdad: null, hoy: '2026-12-30' })).toBe(
       null,
     );
+  });
+
+  it('suma los puntos de retos cumplidos al total de temporada respetando el tope del 20 %', () => {
+    // 10 entrenamientos presentes * 10 pts + 2 rachas de 4 * 15 pts = 130 pts base
+    const entrenos = Array.from({ length: 10 }, (_, i) => ({
+      fecha: `2026-12-${String(i + 1).padStart(2, '0')}`,
+      presente: true,
+    }));
+    const sinRetos = calcularPuntos(entrenos, [], '2026-12', VALORES_YAKO, 0);
+    const conRetos = calcularPuntos(entrenos, [], '2026-12', VALORES_YAKO, 200);
+    // 10 * 10 + 2 rachas * 20 = 140 pts base => floor(140 * 20 / 80) = 35
+    const topeEsperado = Math.floor((sinRetos.total * 20) / 80);
+    expect(sinRetos.retos).toBe(0);
+    expect(conRetos.retos).toBe(topeEsperado);
+    expect(conRetos.total).toBe(sinRetos.total + topeEsperado);
   });
 });

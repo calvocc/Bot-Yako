@@ -363,6 +363,43 @@ export class AdminCatalogoService {
     };
   }
 
+  /** Obtiene un reto puntual de la biblioteca para editarlo desde `/admin/retos/[retoId]`. */
+  async obtenerReto(retoId: string) {
+    if (!UUID.test(retoId)) {
+      throw new NotFoundException('Reto no encontrado');
+    }
+
+    const [r] = await this.db.db
+      .select()
+      .from(retosCatalogo)
+      .where(eq(retosCatalogo.id, retoId))
+      .limit(1);
+
+    if (!r) {
+      throw new NotFoundException('Reto no encontrado');
+    }
+
+    return {
+      reto: {
+        id: r.id,
+        nombre: r.nombre,
+        comoSeHace: r.comoSeHace,
+        posiciones: r.posiciones,
+        edad: r.edad,
+        nivelImpacto: r.nivelImpacto,
+        tipoSuperficie: r.tipoSuperficie,
+        nivelDificultad: r.nivelDificultad,
+        material: r.material,
+        meta: r.meta,
+        unidad: r.unidad,
+        puntos: r.puntos,
+        esDestacado: r.esDestacado,
+        archivado: r.archivadoEn !== null,
+        creadoEn: r.creadoEn.toISOString(),
+      },
+    };
+  }
+
   /** Edita o archiva/reactiva un reto existente en la biblioteca. */
   async editarReto(retoId: string, dto: EditarRetoAdminDto, actorId: string) {
     if (!UUID.test(retoId)) {
