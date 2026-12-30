@@ -14,9 +14,12 @@ import { SesionStore } from '../conversacion/sesion.store';
 import { CacheRapidaService } from '../core/cache/cache-rapida.service';
 import { reservarUnaVez } from '../core/cache/reservar-una-vez';
 import { RedisService } from '../core/redis/redis.service';
+import { respuestaPreguntaFamilia, textoAlConfirmar } from '../familias/alta-familia.flujo';
+import { AltaFamiliaService } from '../familias/alta-familia.service';
 import { IdentidadService } from '../identidad/identidad.service';
 import { PersonalService } from '../personal/personal.service';
 import { textos as alta } from '../textos/alta-academia';
+import { textos as familia } from '../textos/alta-familia';
 import { textos as chats } from '../textos/chats';
 import { textos as invitaciones } from '../textos/invitaciones';
 import { textos } from '../textos/whatsapp';
@@ -41,6 +44,9 @@ const ID = {
   crearSi: 'wa:aca:si:',
   crearNo: 'wa:aca:no:',
   crearTelegram: 'wa:aca:tg:',
+  familiaSi: 'wa:fam:si:',
+  familiaNo: 'wa:fam:no:',
+  familiaTelegram: 'wa:fam:tg:',
   conectarSi: 'wa:con:si:',
   conectarNo: 'wa:con:no:',
   soyYo: 'wa:cel:si',
@@ -62,6 +68,7 @@ export class IngresoWhatsappService {
     private readonly auth: AuthService,
     private readonly chats: ChatsService,
     private readonly altas: AltaAcademiaService,
+    private readonly familias: AltaFamiliaService,
     private readonly acudientes: AcudientesService,
     private readonly personal: PersonalService,
     private readonly identidad: IdentidadService,
@@ -149,6 +156,22 @@ export class IngresoWhatsappService {
       const ok = await this.auth.rechazarIntento(intentoId, usuarioId, m.canal, m.canalUserId);
       return { texto: ok ? alta.rechazada() : alta.vencida() };
     }
+    if (id.startsWith(ID.familiaSi)) {
+      const chat = { ...m, celular: m.celular ?? (await this.celularCompartido(m)) };
+      return {
+        texto: await textoAlConfirmar(this.familias.confirmar(id.slice(ID.familiaSi.length), chat)),
+      };
+    }
+    if (id.startsWith(ID.familiaTelegram)) {
+      const intentoId = id.slice(ID.familiaTelegram.length);
+      const { estado } = await this.familias.cerrarSinCrear(intentoId, m);
+      return { texto: estado === 'no_existe' ? familia.vencida() : familia.sigueEnTelegram() };
+    }
+    if (id.startsWith(ID.familiaNo)) {
+      const intentoId = id.slice(ID.familiaNo.length);
+      const ok = await this.auth.rechazarIntento(intentoId, usuarioId, m.canal, m.canalUserId);
+      return { texto: ok ? familia.rechazada() : familia.vencida() };
+    }
     if (id.startsWith(ID.conectarSi)) {
       return this.conectarChat(m, id.slice(ID.conectarSi.length));
     }
@@ -208,7 +231,7 @@ export class IngresoWhatsappService {
       : this.pedirCelular(m, codigo, textos.pedirCelular());
   }
 
-  /** `null`: ese código no es de una academia nueva. */
+  /** `null`: ese código no es de una academia nueva ni de una familia. */
   private async preguntarAlta(
     m: MensajeWhatsAppEntrante,
     codigo: string,
@@ -216,7 +239,7 @@ export class IngresoWhatsappService {
   ): Promise<RespuestaBot | null> {
     const pregunta = await this.altas.preguntar(codigo, { ...m, celular });
 
-    if (!pregunta) return null;
+    if (!pregunta) return this.preguntarFamilia(m, codigo, celular);
     if (pregunta.estado === 'falta_celular') {
       return this.pedirCelular(m, codigo, alta.pedirCelular());
     }
@@ -232,7 +255,25 @@ export class IngresoWhatsappService {
     );
   }
 
-  /** El que compartió en esta conversación para crear su academia. */
+  private async preguntarFamilia(
+    m: MensajeWhatsAppEntrante,
+    codigo: string,
+    celular: string | null,
+  ): Promise<RespuestaBot | null> {
+    const pregunta = await this.familias.preguntar(codigo, { ...m, celular });
+    if (!pregunta) return null;
+    if (pregunta.estado === 'falta_celular') {
+      return this.pedirCelular(m, codigo, familia.pedirCelular());
+    }
+
+    return respuestaPreguntaFamilia(pregunta, {
+      si: ID.familiaSi,
+      no: ID.familiaNo,
+      ...(this.telegram() ? { telegram: ID.familiaTelegram } : {}),
+    });
+  }
+
+  /** El que compartió en esta conversación para crear su academia o su equipo. */
   private async celularCompartido(m: MensajeWhatsAppEntrante): Promise<string | null> {
     const sesion = await this.sesiones.leer(m);
 

@@ -234,6 +234,11 @@ están en el entorno, mandan sobre los de la tabla: con ellos se factura y son l
 página de inicio. Una factura ya emitida no cambia. Las academias que existían al aplicar la
 migración 0026 quedaron `exentas`: nunca se facturan ni se bloquean.
 
+**Equipos de familias**: `YAKO_FAMILIA_DIAS_GRATIS` (30), `YAKO_JUGADOR_MES` y `YAKO_JUGADOR_ANIO`
+(9900 / 79900), `YAKO_EQUIPO_MES` y `YAKO_EQUIPO_ANIO` (19900 / 159900). Son opcionales, van aparte de
+los precios de academia y por ahora solo se muestran: todavía no se cobra. Estos equipos son filas de
+`academias` con `tipo = 'familia'` y no entran en facturas, cobros, encuestas ni torneos.
+
 ## Avisos en el navegador y en la app instalada
 
 Suenan en el celular o el computador de cada persona, con la app instalada o sin ella (en iPhone,

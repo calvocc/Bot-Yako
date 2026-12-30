@@ -82,7 +82,7 @@ export const DIAS_AVISOS = 90;
 export const DIAS_PARTIDO_RECIENTE = 7;
 const AVISOS_POR_PAGINA = 30;
 /** En la campana se lee "9+" de ahí en adelante. */
-const TOPE_CAMPANA = 10;
+export const TOPE_CAMPANA = 10;
 const MAX_INTENTOS = 3;
 /** Quien toma un envío lo reserva este rato; si se cae, lo retoma la próxima corrida. */
 const RESERVA_MS = 10 * 60_000;

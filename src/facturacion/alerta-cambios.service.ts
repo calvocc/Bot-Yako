@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { and, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { soloAcademias } from '../academias/tipo';
 import { DbService } from '../db/db.service';
 import { academias, alertasCambiosEstado, personas, personasCambiosEstado } from '../db/schema';
 import { hoyLocal, sumarDias } from '../partidos/fechas';
@@ -38,9 +39,10 @@ export class AlertaCambiosService {
       .select({ personaId: personasCambiosEstado.personaId })
       .from(personasCambiosEstado)
       .innerJoin(personas, eq(personas.id, personasCambiosEstado.personaId))
+      .innerJoin(academias, eq(academias.id, personas.academiaId))
       .where(
         and(
-          isNotNull(personas.academiaId),
+          soloAcademias(),
           opciones.academiaId ? eq(personas.academiaId, opciones.academiaId) : undefined,
           inArray(personasCambiosEstado.accion, [
             'activar',

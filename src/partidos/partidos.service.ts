@@ -12,10 +12,14 @@ import {
   or,
   sql,
 } from 'drizzle-orm';
+import { esEquipoDeFamilias } from '../academias/tipo';
 import type { MensajeAdicional } from '../channels/channel.types';
 import { CacheRapidaService } from '../core/cache/cache-rapida.service';
 import { claveEnCancha, claveEstadoPartido } from '../core/cache/claves-cache';
-import { EventosDominio } from '../core/eventos-dominio/eventos-dominio.service';
+import {
+  EventosDominio,
+  type EventoPartidoCerrado,
+} from '../core/eventos-dominio/eventos-dominio.service';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import type { FormatoPartido } from '../equipos/equipos.service';
 import { competencias, equipos, partidos, usuarios } from '../db/schema';
@@ -403,7 +407,7 @@ export class PartidosService {
       ]);
       const avisos: string[] = [];
       const alFinal: MensajeAdicional[] = [];
-      await this.eventosDominio?.emitirPartidoCerrado({
+      await this.contarQueCerro({
         partidoId,
         equipoId: resultado.partido.equipoId,
         avisos,
@@ -429,12 +433,18 @@ export class PartidosService {
     ]);
     const partido = await this.obtener(partidoId);
     if (partido?.estado !== 'cerrado') return;
-    await this.eventosDominio?.emitirPartidoCerrado({
+    await this.contarQueCerro({
       partidoId,
       equipoId: partido.equipoId,
       avisos: [],
       cerradoPor: partido.cerradoPor ?? undefined,
     });
+  }
+
+  /** Encuestas, muro, niveles, torneos y avisos son de las academias. */
+  private async contarQueCerro(evento: EventoPartidoCerrado): Promise<void> {
+    if (!this.eventosDominio || (await esEquipoDeFamilias(this.db.db, evento.equipoId))) return;
+    await this.eventosDominio.emitirPartidoCerrado(evento);
   }
 
   /**

@@ -200,6 +200,25 @@ describe('Administración interna de Yako (/api/v1/admin) (e2e)', () => {
       .expect(200);
     expect(JSON.stringify(resAcademias.body)).not.toContain(NOMBRE_NINO_SECRETO);
 
+    // Un equipo de familias no es una academia.
+    const [familias] = await db.db
+      .insert(academias)
+      .values({ nombre: 'ADMIN_TEST Tucanes', tipo: 'familia' })
+      .returning();
+    creados.academias.push(familias.id);
+    for (const ruta of ['inicio', 'academias']) {
+      const res = await http()
+        .get(`/api/v1/admin/${ruta}`)
+        .set('Authorization', `Bearer ${tokenSuper}`)
+        .expect(200);
+      expect(JSON.stringify(res.body)).toContain('ADMIN_TEST Academia Sur');
+      expect(JSON.stringify(res.body)).not.toContain('ADMIN_TEST Tucanes');
+    }
+    await http()
+      .get(`/api/v1/admin/academias/${familias.id}`)
+      .set('Authorization', `Bearer ${tokenSuper}`)
+      .expect(404);
+
     const resDetalle = await http()
       .get(`/api/v1/admin/academias/${academia.id}`)
       .set('Authorization', `Bearer ${tokenSuper}`)

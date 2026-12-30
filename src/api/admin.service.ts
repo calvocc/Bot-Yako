@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { and, asc, desc, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { describirMunicipio } from '../academias/municipios';
+import { soloAcademias } from '../academias/tipo';
 import { TypedConfigService } from '../config/config.service';
 import { CacheRapidaService } from '../core/cache/cache-rapida.service';
 import { DbService } from '../db/db.service';
@@ -124,6 +125,7 @@ export class AdminService {
         })
         .from(academias)
         .leftJoin(cuentasAcademia, eq(cuentasAcademia.academiaId, academias.id))
+        .where(soloAcademias())
         .orderBy(desc(academias.creadoEn)),
       this.db.db
         .select({
@@ -232,6 +234,7 @@ export class AdminService {
         })
         .from(academias)
         .leftJoin(cuentasAcademia, eq(cuentasAcademia.academiaId, academias.id))
+        .where(soloAcademias())
         .orderBy(asc(academias.nombre)),
       this.db.db
         .select({
@@ -411,7 +414,7 @@ export class AdminService {
       })
       .from(academias)
       .leftJoin(cuentasAcademia, eq(cuentasAcademia.academiaId, academias.id))
-      .where(eq(academias.id, academiaId))
+      .where(and(eq(academias.id, academiaId), soloAcademias()))
       .limit(1);
 
     if (!academia) {
@@ -974,7 +977,7 @@ export class AdminService {
     const [fila] = await this.db.db
       .select({ id: academias.id, nombre: academias.nombre })
       .from(academias)
-      .where(eq(academias.id, academiaId))
+      .where(and(eq(academias.id, academiaId), soloAcademias()))
       .limit(1);
 
     if (!fila) {

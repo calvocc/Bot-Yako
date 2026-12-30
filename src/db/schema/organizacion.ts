@@ -16,13 +16,24 @@ import {
 } from 'drizzle-orm/pg-core';
 import { estadoPersonaEnum, posicionJugadorEnum } from './enums';
 
-export const academias = pgTable('academias', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  nombre: text('nombre').notNull(),
-  /** Código DANE del municipio. Vacío en las anteriores a este dato y en las invitadas a un torneo. */
-  ciudad: text('ciudad'),
-  creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
-});
+export const academias = pgTable(
+  'academias',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    nombre: text('nombre').notNull(),
+    /** Código DANE del municipio. Vacío en las anteriores a este dato y en las invitadas a un torneo. */
+    ciudad: text('ciudad'),
+    /**
+     * `familia`: un equipo que armó un papá, sin academia. Comparte partidos y eventos,
+     * pero no se factura ni entra a lo que recorre academias: ver `soloAcademias`.
+     */
+    tipo: text('tipo', { enum: ['academia', 'familia'] })
+      .notNull()
+      .default('academia'),
+    creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check('academias_tipo_check', sql`${t.tipo} in ('academia', 'familia')`)],
+);
 
 /** Sede física de la academia (cancha). Opcional: una academia puede no usarlas. */
 export const sedes = pgTable(

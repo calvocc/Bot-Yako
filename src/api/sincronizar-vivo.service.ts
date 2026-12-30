@@ -53,6 +53,12 @@ export interface RevisionPaso {
     evento: EventoDePaso,
     enVivo: boolean,
   ) => Promise<{ jugadorId: string | null; jugadorEntraId: string | null }>;
+  /** En un equipo de familias cada una escoge a los suyos, y nadie lleva la banca. */
+  familia?: {
+    titulares: (ids: readonly string[]) => Promise<string[]>;
+    alIniciar: () => Promise<string[]>;
+    exigirQueSeaSuyo: (eventoId: string) => Promise<void>;
+  };
 }
 
 const LISTO: ResultadoPaso = { resultado: 'listo' };
@@ -114,14 +120,29 @@ export class SincronizarVivoService {
         // Uno que ya salió del equipo no puede dejar el partido sin empezar.
         const ids = await revision.delEquipo([...new Set(paso.jugadorIds)]);
         if (ids.length === 0) throw new ConflictException('Primero escoge los titulares');
-        await this.alineacion.guardarTitularesAntesDeEmpezar(partidoId, usuarioId, ids);
+        const como = await this.alineacion.guardarTitularesAntesDeEmpezar(
+          partidoId,
+          usuarioId,
+          revision.familia ? await revision.familia.titulares(ids) : ids,
+        );
+        // Otra familia lo empezó mientras este celular estaba sin señal.
+        if (revision.familia && como === 'ya_empezo') {
+          for (const id of ids) {
+            await this.alineacion.agregarSiHaceFalta(partidoId, id, usuarioId);
+          }
+        }
         return { resultado: LISTO };
       }
       case 'iniciar': {
         const partido = await this.partidos.obtener(partidoId);
         if (!partido || partido.modoCarga) return { resultado: LISTO };
         await revision.exigirQueSeaElDia(partido);
-        const { tipo } = await this.tiempos.iniciarEnVivo(partidoId, usuarioId, [], en);
+        const { tipo } = await this.tiempos.iniciarEnVivo(
+          partidoId,
+          usuarioId,
+          (await revision.familia?.alIniciar()) ?? [],
+          en,
+        );
         if (tipo === 'sin_titulares') throw new ConflictException('Primero escoge los titulares');
         return { resultado: LISTO };
       }
@@ -138,15 +159,21 @@ export class SincronizarVivoService {
       case 'evento':
         return this.evento(partidoId, usuarioId, paso.evento, en, paso.haceMs, revision);
       case 'borrar': {
+        await revision.familia?.exigirQueSeaSuyo(paso.eventoId);
         const { tipo } = await this.eventos.borrar(
           partidoId,
           paso.eventoId,
           usuarioId,
-          async (tx, { jugadorId, tiempo }) => {
+          async (tx, { jugadorId, tiempo }, queda) => {
+            if (queda?.jugadorId) {
+              const { jugadorId: otro, reportadoPor, id } = queda;
+              await this.alineacion.agregarSiHaceFalta(partidoId, otro, reportadoPor, tx, id);
+            }
             if (tiempo === null && jugadorId) {
               await this.alineacion.quitarSiSobra(partidoId, jugadorId, tx);
             }
           },
+          revision.familia !== undefined,
         );
         if (tipo === 'partido_cerrado') throw new ConflictException('El partido ya se cerró');
         this.cola.limpiarRecientesDePartido(partidoId);
@@ -199,7 +226,7 @@ export class SincronizarVivoService {
       tardio,
       vistos: evento.vistos,
       revisar: (tx, bloqueado, momento) =>
-        this.revisar(tx, bloqueado, quienes, usuarioId, momento, tardio),
+        this.revisar(tx, bloqueado, quienes, usuarioId, momento, tardio, Boolean(revision.familia)),
     });
     if (guardado && !tardio) this.cola.anotarReciente(partidoId, guardado);
 
@@ -214,9 +241,10 @@ export class SincronizarVivoService {
     usuarioId: string,
     en: Date,
     tardio: boolean,
+    sinBanca: boolean,
   ): Promise<string | null> {
     if (!jugadorId) return null;
-    if (partido.modoCarga === 'post_partido') {
+    if (partido.modoCarga === 'post_partido' || sinBanca) {
       await this.alineacion.agregarSiHaceFalta(partido.id, jugadorId, usuarioId, tx);
       return null;
     }

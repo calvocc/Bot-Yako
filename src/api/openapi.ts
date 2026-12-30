@@ -2106,7 +2106,7 @@ export function documentoOpenApi(): DocumentoOpenApi {
           responses: {
             '200': {
               description:
-                'Avisos con su texto, `siguiente` para pedir más y `leidoEn` para marcarlos vistos',
+                'Avisos con su texto, los de sus `equipos` de familias en la primera página, `siguiente` para pedir más y `leidoEn` para marcarlos vistos',
             },
           },
         },
@@ -4003,6 +4003,492 @@ export function documentoOpenApi(): DocumentoOpenApi {
           responses: {
             '200': { description: 'En qué quedó: `aprobado` si alcanzó a confirmarla' },
             '404': { description: 'No existe o el secreto no es el suyo' },
+          },
+        },
+      },
+      '/sitio/familias/plan': {
+        get: {
+          summary: 'Días gratis y precios de los planes de familia (sin sesión)',
+          tags: ['Sitio'],
+          responses: { '200': { description: 'Listo' } },
+        },
+      },
+      '/sitio/equipos/{codigo}': {
+        get: {
+          summary: 'De qué equipo es un código y quién invita; ningún niño (sin sesión)',
+          tags: ['Sitio'],
+          parameters: [{ name: 'codigo', in: 'path', required: true, schema: { type: 'string' } }],
+          responses: {
+            '200': { description: 'Equipo, quién invita y planes' },
+            '404': { description: 'El código no existe o ya lo cambiaron' },
+          },
+        },
+      },
+      '/sitio/familias': {
+        post: {
+          summary: 'Pide crear un equipo de familias; nace al confirmar en el chat (sin sesión)',
+          tags: ['Sitio'],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['equipo', 'tiempos', 'minutos', 'nino', 'nombre', 'celular', 'terminos'],
+            properties: {
+              equipo: { type: 'string' },
+              tiempos: { type: 'integer' },
+              minutos: { type: 'integer' },
+              nino: { type: 'string' },
+              dorsal: { type: ['integer', 'null'], minimum: 0, maximum: 99 },
+              terminos: { type: 'string' },
+              nombre: { type: 'string' },
+              celular: { type: 'string' },
+              canal: { type: 'string', enum: ['telegram', 'whatsapp'], default: 'whatsapp' },
+            },
+          }),
+          responses: {
+            '201': { description: 'Intento de ingreso, con el enlace al chat' },
+            '409': { description: 'Los términos cambiaron' },
+            '429': { description: 'Demasiadas en la última hora con ese celular' },
+          },
+        },
+      },
+      '/sitio/familias/codigo': {
+        post: {
+          summary:
+            'Pide entrar con el código de un equipo; la cuenta nace al confirmar en el chat (sin sesión)',
+          tags: ['Sitio'],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['codigo', 'nombre', 'celular', 'terminos'],
+            properties: {
+              codigo: { type: 'string' },
+              nombre: { type: 'string' },
+              celular: { type: 'string' },
+              terminos: { type: 'string' },
+              canal: { type: 'string', enum: ['telegram', 'whatsapp'], default: 'whatsapp' },
+            },
+          }),
+          responses: {
+            '201': { description: 'Intento de ingreso, con el enlace al chat' },
+            '404': { description: 'El código no existe o ya lo cambiaron' },
+            '409': { description: 'Los términos cambiaron' },
+            '429': { description: 'Demasiadas en la última hora con ese celular' },
+          },
+        },
+      },
+      '/sitio/familias/{intentoId}': {
+        get: {
+          summary: 'Qué pasó al confirmar: `lista` o `usa_telegram`',
+          tags: ['Sitio'],
+          parameters: [
+            paramUuid('intentoId'),
+            { name: 'x-auth-secreto', in: 'header', required: true, schema: { type: 'string' } },
+          ],
+          responses: {
+            '200': { description: 'Resultado, equipo y código; `null` mientras no confirme' },
+            '404': { description: 'No existe o el secreto no es el suyo' },
+          },
+        },
+        delete: {
+          summary: 'Anula la que falta confirmar',
+          tags: ['Sitio'],
+          parameters: [
+            paramUuid('intentoId'),
+            { name: 'x-auth-secreto', in: 'header', required: true, schema: { type: 'string' } },
+          ],
+          responses: {
+            '200': { description: 'En qué quedó' },
+            '404': { description: 'No existe o el secreto no es el suyo' },
+          },
+        },
+      },
+      '/familias/equipos': {
+        get: {
+          summary: 'Mis equipos de familias y mis solicitudes',
+          tags: ['Equipos de familias'],
+          responses: { '200': { description: 'Listo' } },
+        },
+        post: {
+          summary: 'Crea un equipo para quien ya entró',
+          tags: ['Equipos de familias'],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['equipo', 'tiempos', 'minutos', 'nino', 'terminos'],
+            properties: {
+              equipo: { type: 'string' },
+              tiempos: { type: 'integer' },
+              minutos: { type: 'integer' },
+              nino: { type: 'string' },
+              dorsal: { type: ['integer', 'null'], minimum: 0, maximum: 99 },
+              terminos: { type: 'string' },
+            },
+          }),
+          responses: {
+            '201': { description: 'Equipo creado' },
+            '409': { description: 'Los términos cambiaron, o ya tiene todos los que puede' },
+          },
+        },
+      },
+      '/familias/equipos/{equipoId}': {
+        get: {
+          summary: 'La lista y el estado del equipo. Con plan Jugador, solo su hijo',
+          tags: ['Equipos de familias'],
+          parameters: [paramUuid('equipoId')],
+          responses: {
+            '200': { description: 'Equipo' },
+            '404': { description: 'No existe, o esa persona no está en el equipo' },
+          },
+        },
+        patch: {
+          summary: 'Cambia el nombre y el formato',
+          tags: ['Equipos de familias'],
+          parameters: [paramUuid('equipoId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['equipo', 'tiempos', 'minutos'],
+            properties: {
+              equipo: { type: 'string' },
+              tiempos: { type: 'integer' },
+              minutos: { type: 'integer' },
+            },
+          }),
+          responses: {
+            '200': { description: 'Equipo' },
+            '403': { description: 'Eso lo hace quien creó el equipo' },
+          },
+        },
+      },
+      '/familias/equipos/{equipoId}/ninos': {
+        post: {
+          summary: 'Agrega un niño, con el nombre como lo conozca',
+          tags: ['Equipos de familias'],
+          parameters: [paramUuid('equipoId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['nombre'],
+            properties: {
+              nombre: { type: 'string' },
+              dorsal: { type: ['integer', 'null'], minimum: 0, maximum: 99 },
+            },
+          }),
+          responses: {
+            '201': { description: 'Agregado' },
+            '403': { description: 'Eso lo hace quien creó el equipo' },
+            '409': { description: 'Ese número ya lo tiene otro, o el equipo está lleno' },
+          },
+        },
+      },
+      '/familias/equipos/{equipoId}/ninos/{jugadorId}': {
+        patch: {
+          summary: 'Corrige un niño: su familia, o el dueño si no tiene',
+          tags: ['Equipos de familias'],
+          parameters: [paramUuid('equipoId'), paramUuid('jugadorId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: [],
+            properties: {
+              nombre: { type: 'string' },
+              dorsal: { type: ['integer', 'null'], minimum: 0, maximum: 99 },
+              posicion: { type: ['string', 'null'] },
+              mostrarAlEquipo: { type: 'boolean' },
+            },
+          }),
+          responses: {
+            '204': { description: 'Guardado' },
+            '403': { description: 'Eso lo decide su familia' },
+          },
+        },
+        delete: {
+          summary:
+            'Lo saca. Si es su familia, no queda ni el nombre y sus goles quedan como «Gol del equipo»',
+          tags: ['Equipos de familias'],
+          parameters: [paramUuid('equipoId'), paramUuid('jugadorId')],
+          responses: {
+            '204': { description: 'Sacado' },
+            '409': { description: 'Tiene familia en Yako: hay que quitarla primero' },
+          },
+        },
+      },
+      '/familias/equipos/{equipoId}/ninos/{jugadorId}/cifras': {
+        get: {
+          summary: 'Lo de un niño, partido por partido',
+          tags: ['Equipos de familias'],
+          parameters: [paramUuid('equipoId'), paramUuid('jugadorId')],
+          responses: {
+            '200': { description: 'Totales y partidos' },
+            '404': { description: 'No existe, o con su plan no lo puede ver' },
+          },
+        },
+      },
+      '/familias/equipos/{equipoId}/familias/{familiaId}': {
+        delete: {
+          summary: 'El dueño quita a la persona que confirmó por error; el otro acudiente sigue',
+          tags: ['Equipos de familias'],
+          parameters: [paramUuid('equipoId'), paramUuid('familiaId')],
+          responses: {
+            '204': { description: 'Quitada' },
+            '403': { description: 'Eso lo hace quien creó el equipo' },
+          },
+        },
+      },
+      '/familias/equipos/{equipoId}/ninos/{jugadorId}/mi-familia': {
+        delete: {
+          summary: 'Salir del equipo; lo que anotó se queda',
+          tags: ['Equipos de familias'],
+          parameters: [paramUuid('equipoId'), paramUuid('jugadorId')],
+          responses: {
+            '204': { description: 'Salió' },
+            '404': { description: 'No existe, o esa persona no está en el equipo' },
+          },
+        },
+      },
+      '/familias/equipos/{equipoId}/plan': {
+        put: {
+          summary: 'Cambia el plan de un hijo',
+          tags: ['Equipos de familias'],
+          parameters: [paramUuid('equipoId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['jugadorId', 'plan'],
+            properties: {
+              jugadorId: idJson,
+              plan: { type: 'string', enum: ['jugador', 'equipo'] },
+            },
+          }),
+          responses: {
+            '204': { description: 'Cambiado' },
+            '404': { description: 'No existe, o esa persona no está en el equipo' },
+          },
+        },
+      },
+      '/familias/equipos/{equipoId}/codigo': {
+        get: {
+          summary: 'El código para compartir; `null` si está apagado y no es el dueño',
+          tags: ['Equipos de familias'],
+          parameters: [paramUuid('equipoId')],
+          responses: { '200': { description: 'Listo' } },
+        },
+        post: {
+          summary: 'Cambia el código: el anterior deja de servir',
+          tags: ['Equipos de familias'],
+          parameters: [paramUuid('equipoId')],
+          responses: {
+            '201': { description: 'Código nuevo' },
+            '403': { description: 'Eso lo hace quien creó el equipo' },
+          },
+        },
+        put: {
+          summary: 'Prende o apaga el código',
+          tags: ['Equipos de familias'],
+          parameters: [paramUuid('equipoId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['activo'],
+            properties: { activo: { type: 'boolean' } },
+          }),
+          responses: {
+            '200': { description: 'Código' },
+            '403': { description: 'Eso lo hace quien creó el equipo' },
+          },
+        },
+      },
+      '/familias/codigo/{codigo}': {
+        get: {
+          summary: '«¿Cuál es tu hijo?»: los niños que se pueden escoger, con nombre corto',
+          tags: ['Equipos de familias'],
+          parameters: [{ name: 'codigo', in: 'path', required: true, schema: { type: 'string' } }],
+          responses: {
+            '200': { description: 'Equipo, planes y niños' },
+            '404': { description: 'El código no existe o ya lo cambiaron' },
+            '429': { description: 'Probó demasiados códigos que no existen' },
+          },
+        },
+      },
+      '/familias/solicitudes': {
+        post: {
+          summary: 'Pide entrar como familia de un niño, con su autorización',
+          tags: ['Equipos de familias'],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['codigo', 'nino', 'plan', 'autorizaDatos', 'mostrarAlEquipo', 'terminos'],
+            properties: {
+              codigo: { type: 'string' },
+              jugadorId: { type: ['string', 'null'], format: 'uuid' },
+              nino: { type: 'string' },
+              dorsal: { type: ['integer', 'null'], minimum: 0, maximum: 99 },
+              posicion: { type: ['string', 'null'] },
+              plan: { type: 'string', enum: ['jugador', 'equipo'] },
+              autorizaDatos: { type: 'boolean', const: true },
+              mostrarAlEquipo: { type: 'boolean' },
+              celular: { type: 'string' },
+              terminos: { type: 'string' },
+              traeEquipoId: { type: ['string', 'null'], format: 'uuid' },
+            },
+          }),
+          responses: {
+            '201': { description: 'Queda esperando a que el dueño confirme' },
+            '409': { description: 'Ya la pidió, o el niño ya tiene a sus dos acudientes' },
+          },
+        },
+      },
+      '/familias/solicitudes/{solicitudId}': {
+        delete: {
+          summary: 'Cancela la solicitud',
+          tags: ['Equipos de familias'],
+          parameters: [paramUuid('solicitudId')],
+          responses: {
+            '204': { description: 'Cancelada' },
+            '404': { description: 'No existe, o esa persona no está en el equipo' },
+          },
+        },
+      },
+      '/familias/equipos/{equipoId}/solicitudes': {
+        get: {
+          summary: 'Quiénes piden entrar; del celular, solo cómo termina',
+          tags: ['Equipos de familias'],
+          parameters: [paramUuid('equipoId')],
+          responses: {
+            '200': { description: 'Solicitudes' },
+            '403': { description: 'Eso lo hace quien creó el equipo' },
+          },
+        },
+      },
+      '/familias/equipos/{equipoId}/solicitudes/{solicitudId}/confirmar': {
+        post: {
+          summary: 'Sí es la familia de ese niño',
+          tags: ['Equipos de familias'],
+          parameters: [paramUuid('equipoId'), paramUuid('solicitudId')],
+          responses: {
+            '204': { description: 'Entró' },
+            '403': { description: 'Eso lo hace quien creó el equipo' },
+            '404': { description: 'No existe, o esa persona no está en el equipo' },
+          },
+        },
+      },
+      '/familias/equipos/{equipoId}/solicitudes/{solicitudId}/rechazar': {
+        post: {
+          summary: 'No es la familia de ese niño',
+          tags: ['Equipos de familias'],
+          parameters: [paramUuid('equipoId'), paramUuid('solicitudId')],
+          responses: {
+            '204': { description: 'Rechazada' },
+            '403': { description: 'Eso lo hace quien creó el equipo' },
+            '404': { description: 'No existe, o esa persona no está en el equipo' },
+          },
+        },
+      },
+      '/familias/equipos/{equipoId}/partidos': {
+        get: {
+          summary: 'Los partidos con su marcador',
+          tags: ['Equipos de familias'],
+          parameters: [paramUuid('equipoId')],
+          responses: {
+            '200': { description: 'Partidos' },
+            '404': { description: 'No existe, o esa persona no está en el equipo' },
+          },
+        },
+        post: {
+          summary:
+            'Crea un partido; todas las familias anotan sobre ese mismo en `/partidos/{partidoId}/vivo`',
+          tags: ['Equipos de familias'],
+          parameters: [paramUuid('equipoId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['rival', 'fecha'],
+            properties: {
+              rival: { type: 'string' },
+              fecha: { type: 'string', format: 'date' },
+              tiempos: { type: 'integer' },
+              minutos: { type: 'integer' },
+              esOtro: { type: 'boolean' },
+            },
+          }),
+          responses: {
+            '201': { description: 'Creado' },
+            '409': { description: '`ya_existe`: hay uno igual ese día. Con `esOtro` se crea' },
+          },
+        },
+      },
+      '/familias/partidos/{partidoId}/match': {
+        get: {
+          summary:
+            '«Coinciden 6 · Solo tú 2 · Solo Diana 3». Con plan Jugador, su hijo y los goles',
+          tags: ['Equipos de familias'],
+          parameters: [paramUuid('partidoId')],
+          responses: {
+            '200': { description: 'Coinciden, solo tú y lo que falta' },
+            '404': { description: 'No existe, o esa persona no está en el equipo' },
+          },
+        },
+        post: {
+          summary: '«Yo también lo vi»: no cambia el marcador',
+          tags: ['Equipos de familias'],
+          parameters: [paramUuid('partidoId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['eventoIds'],
+            properties: { eventoIds: listaIds },
+          }),
+          responses: {
+            '200': { description: 'El match otra vez' },
+            '404': { description: 'No existe, o esa persona no está en el equipo' },
+          },
+        },
+      },
+      '/familias/equipos/{equipoId}/juntar/{solicitudId}': {
+        get: {
+          summary: 'Las parejas de niños y partidos que Yako cree de dos equipos que eran el mismo',
+          tags: ['Equipos de familias'],
+          parameters: [paramUuid('equipoId'), paramUuid('solicitudId')],
+          responses: {
+            '200': { description: 'Parejas para revisar' },
+            '403': { description: 'Eso lo hace quien creó el equipo' },
+            '404': { description: 'No existe, o esa persona no está en el equipo' },
+          },
+        },
+        post: {
+          summary: 'Los junta: copia lo que falta y el otro queda para mirar',
+          tags: ['Equipos de familias'],
+          parameters: [paramUuid('equipoId'), paramUuid('solicitudId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['ninos', 'partidos'],
+            properties: {
+              ninos: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  required: ['suyo'],
+                  properties: {
+                    suyo: idJson,
+                    nuestro: { type: ['string', 'null'], format: 'uuid' },
+                  },
+                },
+              },
+              partidos: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  required: ['suyo'],
+                  properties: {
+                    suyo: idJson,
+                    nuestro: { type: ['string', 'null'], format: 'uuid' },
+                  },
+                },
+              },
+            },
+          }),
+          responses: {
+            '204': { description: 'Juntos' },
+            '400': { description: 'Una pareja repetida o que ya no está' },
+            '409': { description: 'Ya se juntaron, o hay un partido en juego' },
+          },
+        },
+        delete: {
+          summary: 'No son el mismo equipo',
+          tags: ['Equipos de familias'],
+          parameters: [paramUuid('equipoId'), paramUuid('solicitudId')],
+          responses: {
+            '204': { description: 'Cada uno sigue por su lado' },
+            '404': { description: 'No existe, o esa persona no está en el equipo' },
           },
         },
       },

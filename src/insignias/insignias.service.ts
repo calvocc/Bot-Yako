@@ -16,6 +16,7 @@ import {
   sql,
 } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
+import { equipoDeAcademia } from '../academias/tipo';
 import { DbService } from '../db/db.service';
 import {
   configuracionInsignias,
@@ -505,7 +506,7 @@ export class InsigniasService {
       .from(equipos)
       .where(
         and(
-          academiaId ? eq(equipos.academiaId, academiaId) : undefined,
+          academiaId ? eq(equipos.academiaId, academiaId) : equipoDeAcademia(sql`${equipos.id}`),
           or(
             exists(
               this.db.db

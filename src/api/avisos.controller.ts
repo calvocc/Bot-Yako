@@ -12,9 +12,10 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
+import { AvisosFamiliasService } from '../familias/avisos-familias.service';
 import type { JugadorActivo } from './accesos-jugador.service';
 import { AutenticadoGuard, Sesion } from './autenticado.guard';
-import { AvisosService } from './avisos.service';
+import { AvisosService, TOPE_CAMPANA } from './avisos.service';
 import { AvisosStaffService } from './avisos-staff.service';
 import {
   AjusteAvisoStaffDto,
@@ -30,23 +31,44 @@ import type { SesionActiva } from './sesiones.service';
 @Controller('api/v1/familia/avisos')
 @UseGuards(AutenticadoGuard)
 export class AvisosFamiliaController {
-  constructor(private readonly avisos: AvisosService) {}
+  constructor(
+    private readonly avisos: AvisosService,
+    private readonly equiposFamilia: AvisosFamiliasService,
+  ) {}
 
   @Get()
-  listar(@Sesion() sesion: SesionActiva, @Query() query: MuroQuery) {
-    return this.avisos.listar({ usuarioId: padre(sesion) }, query.antesDe);
+  async listar(@Sesion() sesion: SesionActiva, @Query() query: MuroQuery) {
+    const usuarioId = padre(sesion);
+    const [pagina, equipos] = await Promise.all([
+      this.avisos.listar({ usuarioId }, query.antesDe),
+      // Son pocos: van todos con la primera página.
+      query.antesDe ? [] : this.equiposFamilia.enLaCampana(usuarioId),
+    ]);
+
+    return { ...pagina, equipos };
   }
 
   /** El número de la campana. */
   @Get('sin-ver')
-  sinVer(@Sesion() sesion: SesionActiva) {
-    return this.avisos.sinVer({ usuarioId: padre(sesion) });
+  async sinVer(@Sesion() sesion: SesionActiva) {
+    const usuarioId = padre(sesion);
+    const [{ sinVer }, equipos] = await Promise.all([
+      this.avisos.sinVer({ usuarioId }),
+      this.equiposFamilia.enLaCampana(usuarioId),
+    ]);
+
+    return { sinVer: Math.min(TOPE_CAMPANA, sinVer + equipos.filter((e) => e.nuevo).length) };
   }
 
   @Post('vistos')
   @HttpCode(HttpStatus.NO_CONTENT)
-  vistos(@Sesion() sesion: SesionActiva, @Body() cuerpo: AvisosVistosDto): Promise<void> {
-    return this.avisos.marcarVistos({ usuarioId: padre(sesion) }, new Date(cuerpo.hasta));
+  async vistos(@Sesion() sesion: SesionActiva, @Body() cuerpo: AvisosVistosDto): Promise<void> {
+    const usuarioId = padre(sesion);
+    const hasta = new Date(cuerpo.hasta);
+    await Promise.all([
+      this.avisos.marcarVistos({ usuarioId }, hasta),
+      this.equiposFamilia.marcarVistos(usuarioId, hasta),
+    ]);
   }
 
   @Get('ajustes')

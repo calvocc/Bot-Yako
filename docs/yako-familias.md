@@ -1,6 +1,6 @@
 # Yako para familias: venta directa a padres y jugadores
 
-> Aprobado el 30 de diciembre de 2026. Diseño aprobado el mismo día. **Nada de esto está construido.** Sigue la entrega 1.
+> Aprobado el 30 de diciembre de 2026. Diseño aprobado el mismo día. La entrega 1 está construida, API y panel (migración `0075`), en piloto cerrado. Sigue la entrega 2: racha y retos.
 > Relacionado con: [`yako-saas-producto.md`](yako-saas-producto.md), [`yako-saas-plan.md`](yako-saas-plan.md) (sección 3r) y [`yako-comunidad.md`](yako-comunidad.md).
 
 ## Contexto
@@ -52,10 +52,16 @@ Búsqueda del 30 de diciembre de 2026 en tiendas y sitios. No se instalaron las 
 
 **3. El código.** Se comparte por WhatsApp. Quien lo recibe escoge plan y cuál es su hijo. **El dueño confirma** que sí es la familia de ese niño: sin eso, cualquiera con el código vería datos de un menor. El código se puede cambiar o apagar.
 
+- **El dueño ve si el celular está comprobado.** Es el del WhatsApp con el que esa persona entró; si lo escribió a mano, se le dice que pregunte antes de confirmar.
+- **La solicitud y la respuesta quedan en la campana de Yako.** Quien usa Telegram o activó las notificaciones además recibe el aviso.
+- **Nadie adivina códigos:** 10 que no existan por persona y por hora; sin cuenta, 200 por hora para cada palabra (`TUCAN-…`).
+- El segundo acudiente queda con el plan que el niño ya tiene. El dueño puede quitar a uno sin quitar al otro.
+
 **4. El match.** Todos anotan sobre el mismo partido del equipo:
 
 - Lo igual en menos de 1 minuto se une solo, la regla de `src/eventos/repetidos.ts`.
 - Al terminar sale una pantalla tipo Panini: **«Coinciden 6 · Solo tú 2 · Solo Diana 3»**, y se suma lo que falte con un toque. Con plan Jugador solo compara lo de su hijo y los goles del marcador.
+- Si alguien borra lo que anotó y otra persona también lo vio, queda lo de esa otra y el marcador no baja.
 - Si dos padres ya habían creado el mismo equipo por separado, el match empareja niños y partidos («¿Es el mismo?») y copia lo que falta. No borra nada.
 
 **5. La racha deportiva**
@@ -175,7 +181,7 @@ Se reutiliza:
 - `src/api/plantilla.service.ts` y `components/plantilla/es-el-mismo.tsx` para emparejar niños.
 - `src/auth/alta-academia.service.ts` como modelo del registro confirmado por chat, y las autorizaciones que ya existen en `src/privacidad/`.
 
-Las migraciones son **solo aditivas** (desde `0073`) y no tocan los datos actuales. Las familias de una academia conservan gratis todo lo que ven hoy.
+Las migraciones son **solo aditivas** (desde `0075`) y no tocan los datos actuales. Las familias de una academia conservan gratis todo lo que ven hoy.
 
 El plan de la familia va en su propia tabla, **por niño y no por academia**, y no toca `facturas` ni `cuentas_academia`. Un solo servicio responde qué tiene cada niño (incluido, Plus, prueba o plan) y tanto la API como las pantallas le preguntan a él.
 

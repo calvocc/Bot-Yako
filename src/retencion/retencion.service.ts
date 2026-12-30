@@ -1,5 +1,6 @@
 import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { and, asc, desc, eq, gte, inArray, lt, lte, notInArray, isNull } from 'drizzle-orm';
+import { soloAcademias } from '../academias/tipo';
 import { CobrosService } from '../cobros/cobros.service';
 import { EventosDominio } from '../core/eventos-dominio/eventos-dominio.service';
 import { DbService } from '../db/db.service';
@@ -263,7 +264,10 @@ export class RetencionService {
    * Devuelve el total de avisos enviados al staff.
    */
   async recalcularTodasLasAcademias(hoy: string): Promise<number> {
-    const lista = await this.db.db.select({ id: academias.id }).from(academias);
+    const lista = await this.db.db
+      .select({ id: academias.id })
+      .from(academias)
+      .where(soloAcademias());
     let avisosTotales = 0;
 
     for (const ac of lista) {

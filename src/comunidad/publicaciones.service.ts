@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { eq, type SQL, sql } from 'drizzle-orm';
+import { equipoDeAcademia } from '../academias/tipo';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import { partidos, publicaciones } from '../db/schema';
 import { ZONA_HORARIA } from '../partidos/fechas';
@@ -161,7 +162,9 @@ export class PublicacionesService {
 }
 
 const delEquipo = (alias: 'p' | 'j' | 'pu', equipoId?: string): SQL =>
-  equipoId ? sql`${sql.raw(alias)}.equipo_id = ${equipoId}` : sql`true`;
+  equipoId
+    ? sql`${sql.raw(alias)}.equipo_id = ${equipoId}`
+    : equipoDeAcademia(sql.raw(`${alias}.equipo_id`));
 
 const contarNuevas = (filas: Iterable<{ nueva: boolean }>): number =>
   [...filas].filter((f) => f.nueva).length;
