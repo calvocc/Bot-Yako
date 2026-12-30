@@ -177,6 +177,42 @@ export class AdminCatalogoService {
       );
     }
 
+    const retosIds = [
+      dto.retoSemanaId,
+      dto.retoArqueroId,
+      dto.retoDefensaId,
+      dto.retoMedioId,
+      dto.retoDelanteroId,
+    ].filter((id): id is string => typeof id === 'string');
+
+    if (retosIds.length > 0) {
+      const unicos = [...new Set(retosIds)];
+      const encontrados = await this.db.db
+        .select({ id: retosCatalogo.id })
+        .from(retosCatalogo)
+        .where(and(inArray(retosCatalogo.id, unicos), isNull(retosCatalogo.archivadoEn)));
+      if (encontrados.length !== unicos.length) {
+        throw new BadRequestException('Alguno de los retos escogidos no existe o está archivado');
+      }
+    }
+
+    if (typeof dto.insigniaSorpresaClave === 'string') {
+      const [ins] = await this.db.db
+        .select({ clave: insigniasCatalogo.clave })
+        .from(insigniasCatalogo)
+        .where(
+          and(
+            eq(insigniasCatalogo.clave, dto.insigniaSorpresaClave),
+            eq(insigniasCatalogo.sorpresa, true),
+            isNull(insigniasCatalogo.archivadaEn),
+          ),
+        )
+        .limit(1);
+      if (!ins) {
+        throw new BadRequestException('La insignia sorpresa escogida no existe o no está activa');
+      }
+    }
+
     const [actual] = await this.db.db
       .select()
       .from(retosSemana)
@@ -236,7 +272,7 @@ export class AdminCatalogoService {
       this.db.db
         .select()
         .from(retosCatalogo)
-        .orderBy(asc(retosCatalogo.archivadoEn), asc(retosCatalogo.nombre)),
+        .orderBy(sql`${retosCatalogo.archivadoEn} is not null asc`, asc(retosCatalogo.nombre)),
       this.db.db.select().from(retosSemana),
     ]);
 
@@ -376,7 +412,10 @@ export class AdminCatalogoService {
       this.db.db
         .select()
         .from(insigniasCatalogo)
-        .orderBy(asc(insigniasCatalogo.archivadaEn), asc(insigniasCatalogo.nombre)),
+        .orderBy(
+          sql`${insigniasCatalogo.archivadaEn} is not null asc`,
+          asc(insigniasCatalogo.nombre),
+        ),
       this.db.db
         .select({
           logro: insigniasLogros.logro,
@@ -484,7 +523,8 @@ export class AdminCatalogoService {
 
     const clave = existente ? `${baseClave}_${Date.now().toString(36).slice(-4)}` : baseClave;
     const esRacha = dto.metrica === 'dias_racha';
-    const categoria = dto.sorpresa ? 'sorpresa' : esRacha ? 'racha' : 'partido';
+    const sorpresa = esRacha ? false : dto.sorpresa;
+    const categoria = esRacha ? 'racha' : sorpresa ? 'sorpresa' : 'partido';
     // Las insignias de racha siempre se ganan sin puntos (regla de docs/yako-administracion.md).
     const puntos = esRacha ? 0 : dto.puntos;
 
@@ -500,7 +540,7 @@ export class AdminCatalogoService {
         cantidad: dto.cantidad,
         ventana: dto.ventana,
         puntos,
-        sorpresa: dto.sorpresa,
+        sorpresa,
         delSistema: false,
         creadoPor: actorId,
       })
