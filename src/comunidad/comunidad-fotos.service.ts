@@ -2220,6 +2220,7 @@ export class ComunidadFotosService {
         resolucionNota: denunciasFoto.resolucionNota,
         fotoEstado: fotos.estado,
         creadoEn: denunciasFoto.creadoEn,
+        resueltaEn: denunciasFoto.resueltaEn,
       })
       .from(denunciasFoto)
       .innerJoin(
@@ -2239,6 +2240,7 @@ export class ComunidadFotosService {
         ...f,
         motivoEtiqueta: ETIQUETA_MOTIVO_DENUNCIA[f.motivo],
         creadoEn: f.creadoEn.toISOString(),
+        resueltaEn: f.resueltaEn?.toISOString() ?? null,
       })),
     };
   }

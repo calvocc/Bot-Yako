@@ -359,6 +359,10 @@ describe('Paso de un equipo de familias a una academia (e2e)', () => {
     await decidir(una.denunciaId, 'restaurar').expect(200);
     expect(await estadoDe(una.fotoId)).toBe('visible');
     await decidir(una.denunciaId, 'retirar').expect(409);
+    const vueltas = await cuerpoDe<{ denuncias: { resueltaEn: string | null }[] }>(
+      pedir(yako, 'get', '/admin/denuncias?estado=restaurada'),
+    );
+    expect(vueltas.denuncias[0].resueltaEn).toEqual(expect.any(String));
 
     const dos = await denunciar();
     await decidir(dos.denunciaId, 'retirar').expect(200);
