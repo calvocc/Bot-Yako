@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Header,
   Headers,
@@ -60,5 +61,15 @@ export class SitioController {
     @Headers(HEADER_AUTH_SECRETO) secreto?: string,
   ) {
     return this.altas.resultado(intentoId, secreto ?? '');
+  }
+
+  /** Corrige los datos o cambia de chat: ese intento ya no se puede confirmar. */
+  @Delete('academias/:intentoId')
+  @Header('Cache-Control', 'no-store')
+  anular(
+    @Param('intentoId', new ParseUUIDPipe()) intentoId: string,
+    @Headers(HEADER_AUTH_SECRETO) secreto?: string,
+  ) {
+    return this.altas.anular(intentoId, secreto ?? '');
   }
 }

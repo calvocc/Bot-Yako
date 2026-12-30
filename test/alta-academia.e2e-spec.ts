@@ -209,6 +209,27 @@ describe('Crear la academia desde la página (e2e)', () => {
       .expect(403);
   });
 
+  it('al corregir los datos, la anterior ya no se puede confirmar', async () => {
+    const q = nuevo();
+    const anular = (i: Intento, secreto = i.secreto) =>
+      http().delete(`/api/v1/sitio/academias/${i.intentoId}`).set(HEADER_AUTH_SECRETO, secreto);
+    const mala = await pedir({ academia: 'ALTA Bosqe' });
+    await decir(q, `/start aca_${mala.codigo}`);
+    const si = boton('Sí, crearla');
+
+    await anular(mala, 'otro').expect(404);
+    expect((await anular(mala).expect(200)).body).toEqual({ estado: 'rechazado' });
+    await tocar(q, si);
+    expect(await cuantas('ALTA Bosqe')).toBe(0);
+
+    // La corregida sí, y anularla después de confirmar no la borra.
+    const buena = await pedir();
+    await decir(q, `/start aca_${buena.codigo}`);
+    await tocar(q, boton('Sí, crearla'));
+    expect((await anular(buena).expect(200)).body).toEqual({ estado: 'aprobado' });
+    expect(await cuantas('ALTA Bosque')).toBe(1);
+  });
+
   it('quien ya usa Yako la crea con su misma cuenta, una sola aunque toque dos veces', async () => {
     const q = nuevo();
     const token = await tokenDe(q, 'familia');
