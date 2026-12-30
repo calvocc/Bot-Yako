@@ -70,8 +70,8 @@ Búsqueda del 30 de diciembre de 2026 en tiendas y sitios. No se instalaron las 
 **6. Retos, insignias y niveles**
 
 - Retos cortos cada semana (técnica, pase, hábitos) e insignias de racha de 7, 30, 100 y 365 días. Los retos salen **según la posición del niño** y los administra Yako desde el panel (punto 9).
-- Los cinco niveles, de Promesa a Leyenda, usan la fórmula actual con los entrenamientos marcados por la familia.
-- En una academia, la racha de casa da insignias pero **no suma puntos ni cambia el ranking**: allá el entrenador es quien toma lista.
+- Los cinco niveles, de Promesa a Leyenda, usan la fórmula actual con los entrenamientos marcados por la familia, más los puntos de retos e insignias (punto 9).
+- En una academia, la racha de casa da insignias pero **no suma puntos ni cambia el ranking**: allá el entrenador es quien toma lista. Una insignia de racha creada en la administración tampoco da puntos allá.
 
 **7. Gratis, planes y referidos** (los descuentos por referido, por validar)
 
@@ -130,7 +130,14 @@ _Insignias_
 - **Sorpresa:** la familia solo ve «Hay una insignia sorpresa esta semana» hasta que el niño la gana. La API no manda la condición a la familia.
 - Antes de guardar se ve cuántos niños la habrían ganado el mes pasado, para no hacerla ni imposible ni regalada.
 - Las insignias de hoy pasan al catálogo tal como están. **Cambiar o archivar una nunca le quita la insignia a quien ya la ganó**, y la regla nueva cuenta desde ese día.
-- Retos e insignias creadas aquí **no dan puntos ni cambian niveles o ranking**. Los puntos de cada academia siguen igual.
+- Las que existen hoy empiezan en 0 puntos, como están; si se les pone un valor, cuenta para las que se ganen desde ese día.
+
+_Puntos_
+
+- **Cada reto e insignia tiene sus puntos, y suman para subir de nivel.** Por defecto 10 un reto, 20 el reto de la semana y 30 una insignia (un entrenamiento vale 10). Se cambian al crearlos.
+- Los puntos quedan guardados con lo ganado: cambiar el valor después no le sube ni le baja a quien ya lo ganó.
+- **Tope:** los retos y las insignias pueden aportar hasta el 20 % de los puntos de la temporada. Así ayudan a llegar a Leyenda, pero no reemplazan entrenar y jugar. Es el mismo mecanismo del tope de las acciones (`topeAcciones`).
+- **En una academia** las insignias de partido suman para todos y cuentan en el ranking, porque salen de lo que anotó el entrenador o quien él designó. Si los retos, que marca la familia, también suman allá está **por decidir** (ver «Tres límites», punto 2).
 - En las academias, las insignias de partidos nuevas aplican para todos los niños; los retos y la racha son de Plus.
 
 _Academias y familias_
@@ -227,7 +234,7 @@ Cada entrega es API y después panel, un PR por parte.
 - Cambiar cada valor en el `.env` se refleja en la API y en las pantallas, sin mover lo ya pagado ni los días gratis en curso.
 - Referidos y cobros: pago repetido, rechazado y cancelado en el ambiente de pruebas de Wompi.
 - Administración: quien dirige una academia no entra ni por el panel ni por la API; tampoco un administrador sin passkey. Ninguna respuesta trae nombres o cifras de niños.
-- Catálogo: al pasar las insignias a la base, cada niño queda con las mismas que tenía. Cambiar, archivar o programar no quita ninguna ni mueve puntos o niveles.
+- Catálogo: al pasar las insignias a la base, cada niño queda con las mismas que tenía. Cambiar, archivar o programar no quita ninguna ni baja puntos o niveles, y el tope del 20 % se respeta.
 - La condición de una insignia sorpresa no sale en ninguna respuesta a la familia antes de ganarla.
 - Una semana sin programar, un niño sin posición y un cambio de posición a mitad de semana.
 - Todas las pruebas de los dos repositorios. Antes de fusionar migraciones, dump de producción y huella antes y después.
