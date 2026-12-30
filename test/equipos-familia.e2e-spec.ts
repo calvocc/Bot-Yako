@@ -157,6 +157,18 @@ describe('Equipos de familias (e2e)', () => {
       pedir(papa, 'get', `/familias/equipos/${equipo.id}`),
     );
     const jacob = lista.ninos.find((n) => n.nombre === 'Jacob Mora')!.id;
+    // Simula plan Equipo pagado y vigente para Jacob y Samuel en el escenario base.
+    const fichas = await db.db
+      .select({ personaId: jugadores.personaId })
+      .from(jugadores)
+      .where(inArray(jugadores.id, [jacob, samuel]));
+    const pids = fichas.map((f) => f.personaId).filter((id): id is string => id !== null);
+    if (pids.length > 0) {
+      await db.db
+        .update(planesNino)
+        .set({ vigenteHasta: '2099-12-31' })
+        .where(inArray(planesNino.personaId, pids));
+    }
     return { ...equipo, jacob, tomas, samuel };
   };
 

@@ -35,7 +35,9 @@ import {
   referidosFamilia,
   usuarios,
 } from '../db/schema';
+import { NotificadorService } from '../facturacion/notificador.service';
 import { hoyLocal, sumarDias } from '../partidos/fechas';
+import { PushService } from '../push/push.service';
 import {
   calcularNuevaVigencia,
   calcularProgresoReferidos,
@@ -64,6 +66,8 @@ export class PlanesFamiliaService {
     private readonly db: DbService,
     private readonly config: TypedConfigService,
     private readonly admin: AdminService,
+    private readonly notificador: NotificadorService,
+    private readonly push: PushService,
   ) {}
 
   /** Precios y reglas leídos desde `.env` (nunca quemados en el panel). */
@@ -511,9 +515,34 @@ export class PlanesFamiliaService {
         .update(planesNino)
         .set({ recordatorioVencimientoPara: fila.vigenteHasta })
         .where(eq(planesNino.personaId, fila.personaId));
-      this.logger.log(
-        `Recordatorio 3d registrado para plan ${fila.plan} que vence el ${fila.vigenteHasta}`,
-      );
+
+      const acudientes = await this.db.db
+        .select({ usuarioId: familiasEquipo.usuarioId })
+        .from(familiasEquipo)
+        .innerJoin(jugadores, eq(jugadores.id, familiasEquipo.jugadorId))
+        .where(
+          and(eq(jugadores.personaId, fila.personaId), eq(familiasEquipo.estado, 'confirmada')),
+        );
+
+      const destinos = [...new Set(acudientes.map((a) => a.usuarioId))];
+      if (destinos.length === 0) continue;
+
+      const texto = `Tu plan ${fila.plan} de Yako vence el ${fila.vigenteHasta} (en 3 días). Si quieres renovar por Nequi hazlo desde Plan y pagos; si no, pasas a Gratis sin perder ningún dato.`;
+      try {
+        await this.push.encolar(
+          'familia',
+          destinos.map((usuarioId) => ({
+            quien: { usuarioId },
+            referencia: `vence:${fila.personaId}:${fila.vigenteHasta}`,
+            texto,
+          })),
+        );
+        await this.notificador.avisarUsuarios(destinos, texto);
+      } catch (error) {
+        this.logger.error(
+          `Recordatorio 3d ${fila.personaId}: ${error instanceof Error ? error.message : 'error'}`,
+        );
+      }
     }
 
     return porVencer.length;
@@ -589,12 +618,33 @@ export class PlanesFamiliaService {
       pendientesPorNino.set(p.personaId, (pendientesPorNino.get(p.personaId) ?? 0) + 1);
     }
 
+    const personaIdsPlanes = planesDb.map((p) => p.personaId);
+    const acudientesPorPersona = new Map<string, string>();
+    if (personaIdsPlanes.length > 0) {
+      const filasAcud = await this.db.db
+        .select({ personaId: jugadores.personaId, nombre: usuarios.nombre })
+        .from(familiasEquipo)
+        .innerJoin(jugadores, eq(jugadores.id, familiasEquipo.jugadorId))
+        .innerJoin(usuarios, eq(usuarios.id, familiasEquipo.usuarioId))
+        .where(
+          and(
+            inArray(jugadores.personaId, personaIdsPlanes),
+            eq(familiasEquipo.estado, 'confirmada'),
+          ),
+        );
+      for (const a of filasAcud) {
+        if (a.personaId && !acudientesPorPersona.has(a.personaId)) {
+          acudientesPorPersona.set(a.personaId, a.nombre);
+        }
+      }
+    }
+
     const suscripciones = planesDb.map((p) => {
       const activo = Boolean(p.vigenteHasta && p.vigenteHasta >= hoy && p.plan !== 'gratis');
       const vencido = Boolean(p.vigenteHasta && p.vigenteHasta < hoy);
       return {
         personaId: p.personaId,
-        acudienteNombre: p.acudienteNombre ?? 'Familia',
+        acudienteNombre: acudientesPorPersona.get(p.personaId) ?? p.acudienteNombre ?? 'Familia',
         plan: p.plan,
         periodo: p.periodo,
         vigenteHasta: p.vigenteHasta,
