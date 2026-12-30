@@ -12,6 +12,7 @@ import {
   Put,
   Query,
   UseGuards,
+  StreamableFile,
 } from '@nestjs/common';
 import { AutorizacionesService } from '../retencion/autorizaciones.service';
 import { AccesoService } from './acceso.service';
@@ -31,7 +32,6 @@ const uuid = new ParseUUIDPipe();
 export class MuroFamiliaController {
   constructor(
     private readonly muro: MuroService,
-    private readonly familia: FamiliaService,
     private readonly autorizaciones: AutorizacionesService,
   ) {}
 
@@ -42,7 +42,7 @@ export class MuroFamiliaController {
     @Body() cuerpo: AutorizarMuroDto,
   ) {
     const usuarioId = padre(sesion);
-    const { academiaId } = await this.familia.equiposDeHijo(usuarioId, personaId);
+    const academiaId = await this.muro.academiaDelHijo(usuarioId, personaId);
     await this.autorizaciones.actualizarParaUsuario({
       usuarioId,
       personaId,
@@ -77,6 +77,22 @@ export class MuroFamiliaController {
     return this.muro.partido(equipoId, partidoId, mirada);
   }
 
+  @Get('equipos/:equipoId/muro/partidos/:partidoId/figura')
+  async figura(
+    @Sesion() sesion: SesionActiva,
+    @Param('personaId', uuid) personaId: string,
+    @Param('equipoId', uuid) equipoId: string,
+    @Param('partidoId', uuid) partidoId: string,
+  ): Promise<StreamableFile> {
+    const mirada = await this.mirada(sesion, personaId, equipoId);
+    const { nombre, contenido } = await this.muro.fichaFigura(equipoId, partidoId, mirada);
+
+    return new StreamableFile(contenido, {
+      type: 'image/png',
+      disposition: `inline; filename*=UTF-8''${encodeURIComponent(nombre)}`,
+    });
+  }
+
   @Get('equipos/:equipoId/muro/jugadores/:jugadorId')
   async jugador(
     @Sesion() sesion: SesionActiva,
@@ -103,8 +119,7 @@ export class MuroFamiliaController {
 
   private async mirada(sesion: SesionActiva, personaId: string, equipoId: string): Promise<Mirada> {
     const usuarioId = padre(sesion);
-    const { equipoIds } = await this.familia.equiposDeHijo(usuarioId, personaId);
-    if (!equipoIds.includes(equipoId)) throw new NotFoundException('Equipo no encontrado');
+    await this.muro.academiaDelHijo(usuarioId, personaId, equipoId);
 
     return { cara: 'familia', usuarioId, personaId };
   }

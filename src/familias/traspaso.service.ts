@@ -7,7 +7,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { and, asc, count, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import { AccesoService } from '../api/acceso.service';
 import { AcudientesService } from '../api/acudientes.service';
 import { PlantillaService } from '../api/plantilla.service';
@@ -40,7 +40,7 @@ import { NinosService } from '../ninos/ninos.service';
 import { hoyLocal } from '../partidos/fechas';
 import { PushService } from '../push/push.service';
 import { AccesoFamiliasService } from './acceso-familias.service';
-import { idDeCopia, jugadaQuePasa } from './traspaso';
+import { esGol, idDeCopia, jugadaQuePasa } from './traspaso';
 
 type FilaTraspaso = typeof traspasosEquipo.$inferSelect;
 
@@ -254,12 +254,42 @@ export class TraspasoService {
     };
   }
 
-  /** La dirección quiere el equipo: se le pregunta a cada familia. */
+  /**
+   * La dirección quiere el equipo: se le pregunta a cada familia. Si ya lo había recibido
+   * y el dueño sacó otro enlace, sigue el mismo traspaso para no traer todo dos veces.
+   */
   async pedir(sesion: SesionActiva, academiaId: string, token: string) {
     await this.exigirDireccion(sesion, academiaId);
     const nuevo = await this.db.db.transaction(async (tx) => {
       const traspaso = await this.porToken(tx, token, academiaId, true);
       if (traspaso.estado !== 'abierto') return null;
+      const [anterior] = await tx
+        .select()
+        .from(traspasosEquipo)
+        .where(
+          and(
+            eq(traspasosEquipo.equipoId, traspaso.equipoId),
+            eq(traspasosEquipo.academiaId, academiaId),
+            eq(traspasosEquipo.estado, 'cancelado'),
+            isNotNull(traspasosEquipo.recibidoEn),
+          ),
+        )
+        .orderBy(desc(traspasosEquipo.recibidoEn))
+        .limit(1);
+      if (anterior) {
+        await tx.delete(traspasosEquipo).where(eq(traspasosEquipo.id, traspaso.id));
+        await tx
+          .update(traspasosEquipo)
+          .set({
+            token,
+            estado: 'recibido',
+            pedidoPor: sesion.usuarioId,
+            pedidoEn: new Date(),
+          })
+          .where(eq(traspasosEquipo.id, anterior.id));
+
+        return anterior;
+      }
       await tx
         .update(traspasosEquipo)
         .set({
@@ -386,6 +416,11 @@ export class TraspasoService {
       })
       .from(personas)
       .where(and(eq(personas.academiaId, academiaId), ne(personas.estado, 'archivado')));
+    // También los que llegaron antes y ya no tienen permiso: su ficha sigue siendo de ellos.
+    const yaLlegaron = await tx
+      .select({ jugadorId: traspasosNinos.jugadorId, personaId: traspasosNinos.personaDestinoId })
+      .from(traspasosNinos)
+      .where(eq(traspasosNinos.traspasoId, traspaso.id));
     const mapa = new Map<string, string>();
     const porInvitar: { nino: string; familia: string }[] = [];
 
@@ -399,7 +434,10 @@ export class TraspasoService {
       if (!ficha) {
         const elegido = respuesta.get(n.jugadorId);
         const persona = conocidos.find((c) => c.personaId === elegido?.personaId);
-        if (persona && permitidos.some((p) => p.personaDestinoId === persona.personaId)) {
+        if (
+          persona &&
+          yaLlegaron.some((y) => y.personaId === persona.personaId && y.jugadorId !== n.jugadorId)
+        ) {
           throw new BadRequestException(`${persona.nombre} ya llegó con otro niño de este equipo`);
         }
         if (elegido?.personaId && !persona) {
@@ -550,7 +588,24 @@ export class TraspasoService {
     });
     if (jugaron.length > 0) await tx.insert(partidoTitulares).values(jugaron).onConflictDoNothing();
 
+    // Un partido que ya estaba conserva su marcador: no se le suman goles nuevos.
+    const golesViejos = jugadas
+      .filter((e) => esGol(e.tipo) && !recien.has(copia(e.partidoId)))
+      .map((e) => copia(e.id));
+    const golesPuestos = new Set(
+      golesViejos.length === 0
+        ? []
+        : (
+            await tx
+              .select({ id: eventos.id })
+              .from(eventos)
+              .where(inArray(eventos.id, golesViejos))
+          ).map((g) => g.id),
+    );
+    const golesDeMas = new Set(golesViejos.filter((id) => !golesPuestos.has(id)));
     const pasan = jugadas.flatMap((e) => {
+      if (golesDeMas.has(copia(e.id))) return [];
+
       const quienes = jugadaQuePasa(e, ninos);
 
       return quienes ? [{ ...e, ...quienes, id: copia(e.id), partidoId: copia(e.partidoId) }] : [];

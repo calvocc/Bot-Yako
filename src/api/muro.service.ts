@@ -1,4 +1,10 @@
-import { ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, or, type SQL, sql } from 'drizzle-orm';
 import {
   ComunidadFotosService,
@@ -30,11 +36,20 @@ import {
   usuariosEquipos,
   usuariosJugadores,
 } from '../db/schema';
+import { esDestacable, type NotaJugador } from '../eventos/puntaje';
 import type { TipoEvento } from '../eventos/evento.tipos';
+import { hijosEnFamilias } from '../familias/hijos-en-familias';
+import { conMuroPropio } from '../familias/plan-vigente';
 import { claveNivel, type Nivel } from '../insignias/niveles';
 import { nombreCortoEnEquipo } from '../insignias/nombres';
+import { hoyLocal } from '../partidos/fechas';
+import { PartidosService } from '../partidos/partidos.service';
+import { nombreArchivoCartaMvp, renderizarCartaMvp } from '../resumen/carta-mvp';
+import { ResumenService } from '../resumen/resumen.service';
+import { esEquipoDeFamilias } from '../academias/tipo';
 import { type AutorizacionMuro, AutorizacionesService } from '../retencion/autorizaciones.service';
 import type { TipoReaccion } from './dto';
+import { FamiliaService } from './familia.service';
 import type { PartidoPanel, ResultadoPartido } from './partidos-panel';
 import { PartidosPanelService } from './partidos-panel.service';
 
@@ -125,10 +140,14 @@ interface Contexto {
   nombres: Map<string, string>;
   /** `false`: el hijo no aparece, así que solo se ve lo suyo. */
   abierto: boolean;
+  /** `false`: con el plan Gratis de un equipo de familias se ve el del equipo y no el de su hijo. */
+  muroDelHijo: boolean;
 }
 
 type FilaPublicacion = typeof publicaciones.$inferSelect;
 type Conteos = Partial<Record<TipoEvento, number>>;
+
+const PIDE_PLAN = 'El muro de tu hijo es de los planes Jugador y Equipo';
 
 const SIN_RESPUESTA: AutorizacionMuro = { estado: 'falta', origen: null, desde: null };
 
@@ -149,8 +168,23 @@ export class MuroService {
     private readonly publicaciones: PublicacionesService,
     private readonly partidosPanel: PartidosPanelService,
     private readonly autorizaciones: AutorizacionesService,
+    private readonly resumen: ResumenService,
+    private readonly partidos: PartidosService,
+    private readonly familia: FamiliaService,
     @Optional() private readonly fotosComunidad?: ComunidadFotosService,
   ) {}
+
+  /** El equipo donde está el hijo de esta familia, de academia o de familias; 404 si no es suyo. */
+  async academiaDelHijo(usuarioId: string, personaId: string, equipoId?: string): Promise<string> {
+    const [suyo] = await hijosEnFamilias(this.db.db, [usuarioId], { personaId, equipoId });
+    if (suyo) return suyo.academiaId;
+    const { academiaId, equipoIds } = await this.familia.equiposDeHijo(usuarioId, personaId);
+    if (equipoId && !equipoIds.includes(equipoId)) {
+      throw new NotFoundException('Equipo no encontrado');
+    }
+
+    return academiaId;
+  }
 
   /** El muro del equipo; sin autorización, solo lo del propio niño. */
   async deEquipo(equipoId: string, mirada: Mirada, antesDe?: string) {
@@ -166,7 +200,9 @@ export class MuroService {
               inArray(publicaciones.jugadorId, visibles),
             ),
           )
-        : inArray(publicaciones.jugadorId, visibles),
+        : ctx.muroDelHijo
+          ? inArray(publicaciones.jugadorId, visibles)
+          : sql`false`,
       antesDe,
     );
     const vacio = pagina.publicaciones.length === 0 && !antesDe;
@@ -202,9 +238,17 @@ export class MuroService {
     if (!publicacion) throw new NotFoundException('Partido no encontrado');
 
     const alFinal = Number.MAX_SAFE_INTEGER;
+    const figura = publicacion.partido?.enCorreccion ? null : await this.figuraDe(ctx, partidoId);
+
     return {
       ...this.encabezado(ctx),
       publicacion,
+      figura: figura && {
+        jugador: figura.jugador,
+        unica: figura.unica,
+        /** La ficha lleva la nota, que solo ve su familia. */
+        conFicha: figura.jugador.esPropio && ctx.muroDelHijo,
+      },
       resumenes: publicacion.partido?.enCorreccion
         ? []
         : armadas
@@ -218,11 +262,63 @@ export class MuroService {
     };
   }
 
+  /** La ficha para compartir, solo de su propio hijo: lleva la nota. */
+  async fichaFigura(equipoId: string, partidoId: string, mirada: Mirada) {
+    const ctx = await this.contexto(equipoId, mirada);
+    const figura = await this.figuraDe(ctx, partidoId);
+    if (!figura?.jugador.esPropio) throw new NotFoundException('Ficha no encontrada');
+    if (!ctx.muroDelHijo) throw new ForbiddenException(PIDE_PLAN);
+    const { partido, mvp, unica } = figura;
+
+    return {
+      nombre: nombreArchivoCartaMvp(mvp.nombre),
+      contenido: renderizarCartaMvp({
+        mvp,
+        equipoNombre: ctx.equipo.nombre,
+        rival: partido.rival,
+        marcadorPropio: partido.marcadorPropioConfirmado ?? partido.marcadorPropio,
+        marcadorRival: partido.marcadorRivalConfirmado ?? partido.marcadorRival,
+        fecha: partido.fecha,
+        competenciaNombre: partido.competenciaNombre,
+        titulo: unica ? 'Su partido' : undefined,
+      }),
+    };
+  }
+
+  /** El mejor de un partido cerrado de un equipo de familias, si se puede decir su nombre a quien mira. */
+  private async figuraDe(ctx: Contexto, partidoId: string) {
+    if (!(await esEquipoDeFamilias(this.db.db, ctx.equipo.id))) return null;
+    const partido = await this.partidos.obtener(partidoId);
+    if (partido?.equipoId !== ctx.equipo.id || partido.estado !== 'cerrado') return null;
+    const { notas } = await this.resumen.cierreDelPartido(partido, ctx.equipo.nombre);
+    const mvp: NotaJugador | undefined = notas[0];
+    if (!esDestacable(mvp)) return null;
+    const ficha = ctx.fichas.get(mvp.jugadorId);
+    if (!ficha || !ctx.nombres.has(ficha.jugadorId)) return null;
+
+    return {
+      partido,
+      mvp,
+      jugador: vistaJugador(ficha),
+      unica: await this.soloAnotaronAUno(partidoId),
+    };
+  }
+
+  /** Puede que solo haya jugadas de un niño: no hubo con quién comparar. */
+  private async soloAnotaronAUno(partidoId: string): Promise<boolean> {
+    const conJugadas = await this.db.db.execute<{ jugador_id: string }>(
+      sql`select distinct e.jugador_id from eventos e where e.partido_id = ${partidoId} and ${EVENTO_VISIBLE}`,
+    );
+
+    return [...conJugadas].length <= 1;
+  }
+
   /** El muro de un niño. Si no se puede ver, 404: ni siquiera se dice que existe. */
   async deJugador(equipoId: string, jugadorId: string, mirada: Mirada, antesDe?: string) {
     const ctx = await this.conHistoria(equipoId, mirada);
     const ficha = ctx.fichas.get(jugadorId);
     if (!ficha || !ctx.nombres.has(jugadorId)) throw new NotFoundException('Niño no encontrado');
+    if (!ctx.muroDelHijo) throw new ForbiddenException(PIDE_PLAN);
 
     return {
       ...this.encabezado(ctx),
@@ -305,6 +401,7 @@ export class MuroService {
     return {
       equipo: { id: ctx.equipo.id, nombre: ctx.equipo.nombre },
       abierto: ctx.abierto,
+      muroDelHijo: ctx.muroDelHijo,
       /** El hijo de quien mira, o el propio niño. */
       propio: propia ? vistaJugador(propia) : null,
       autorizacion: ctx.mirada.cara === 'familia' ? (propia?.autorizacion ?? null) : null,
@@ -348,6 +445,9 @@ export class MuroService {
       filas.flatMap((f) => f.personaId ?? []),
     );
     const propiaId = mirada.cara === 'staff' ? null : mirada.personaId;
+    const muroDelHijo =
+      propiaId === null ||
+      (await conMuroPropio(this.db.db, equipoId, [propiaId], hoyLocal())).has(propiaId);
     const fichas = new Map(
       filas.map((f): [string, Ficha] => {
         const autorizacion = (f.personaId && estados.get(f.personaId)) || SIN_RESPUESTA;
@@ -378,6 +478,7 @@ export class MuroService {
       mirada,
       fichas,
       abierto,
+      muroDelHijo,
       nombres: new Map(
         todas
           .filter(
@@ -791,7 +892,7 @@ export class MuroService {
   ): Promise<Map<string, string>> {
     if (usuarioIds.length === 0 || ctx.nombres.size === 0) return new Map();
     const visibles = [...ctx.nombres.keys()];
-    const [porFicha, porContacto] = await Promise.all([
+    const [porFicha, porContacto, enFamilias] = await Promise.all([
       this.db.db
         .select({ usuarioId: usuariosJugadores.usuarioId, jugadorId: usuariosJugadores.jugadorId })
         .from(usuariosJugadores)
@@ -812,11 +913,12 @@ export class MuroService {
             inArray(jugadores.id, visibles),
           ),
         ),
+      hijosEnFamilias(this.db.db, usuarioIds, { equipoId: ctx.equipo.id }),
     ]);
 
     // Con dos hijos en el equipo salen los dos, siempre en el mismo orden.
     const hijos = new Map<string, Set<string>>();
-    for (const { usuarioId, jugadorId } of [...porFicha, ...porContacto]) {
+    for (const { usuarioId, jugadorId } of [...porFicha, ...porContacto, ...enFamilias]) {
       const nombre = ctx.nombres.get(jugadorId);
       if (!usuarioId || !nombre) continue;
       hijos.set(usuarioId, (hijos.get(usuarioId) ?? new Set()).add(nombre));

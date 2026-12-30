@@ -2008,6 +2008,20 @@ export function documentoOpenApi(): DocumentoOpenApi {
           },
         },
       },
+      '/familia/hijos/{personaId}/equipos/{equipoId}/muro/partidos/{partidoId}/figura': {
+        get: {
+          summary:
+            'La ficha de su hijo, figura del partido en un equipo de familias, para compartir',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('personaId'), paramUuid('equipoId'), paramUuid('partidoId')],
+          responses: {
+            '200': { description: 'La imagen, en PNG' },
+            '403': { description: 'En un equipo de familias hace falta el plan Jugador o Equipo' },
+            '404': { description: 'Su hijo no fue la figura' },
+          },
+        },
+      },
       '/familia/hijos/{personaId}/equipos/{equipoId}/muro/jugadores/{jugadorId}': {
         get: {
           summary: 'El muro de un niño, para la familia',
@@ -6233,6 +6247,51 @@ export function documentoOpenApi(): DocumentoOpenApi {
           security: SEGURIDAD_SESION,
           parameters: [paramUuid('personaId')],
           responses: { '201': { description: 'Plan pasado a Gratis' } },
+        },
+      },
+      '/admin/denuncias': {
+        get: {
+          summary: 'Fotos denunciadas en equipos de familias. No dice quién denunció',
+          tags: ['Admin'],
+          security: SEGURIDAD_SESION,
+          parameters: [
+            {
+              name: 'estado',
+              in: 'query',
+              required: false,
+              schema: { type: 'string', enum: ['pendiente', 'restaurada', 'retirada'] },
+            },
+          ],
+          responses: { '200': { description: 'Por defecto, las pendientes' } },
+        },
+      },
+      '/admin/denuncias/{denunciaId}/foto': {
+        get: {
+          summary: 'La foto denunciada en un equipo de familias',
+          tags: ['Admin'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('denunciaId')],
+          responses: { '200': { description: 'Imagen binaria' } },
+        },
+      },
+      '/admin/denuncias/{denunciaId}': {
+        patch: {
+          summary: 'Decide si la foto vuelve, se retira o es un caso grave (bloquea la cuenta)',
+          tags: ['Admin'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('denunciaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['accion'],
+            properties: {
+              accion: { type: 'string', enum: ['restaurar', 'retirar', 'escalar_caso_grave'] },
+              nota: { type: 'string', maxLength: 500 },
+            },
+          }),
+          responses: {
+            '200': { description: 'Resuelta' },
+            '409': { description: 'Ya fue resuelta' },
+          },
         },
       },
       '/admin/planes': {

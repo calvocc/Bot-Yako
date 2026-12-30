@@ -113,6 +113,19 @@ Búsqueda del 30 de diciembre de 2026 en tiendas y sitios. No se instalaron las 
 - **Referidos:** **+1 mes gratis por cada 5 familias invitadas que paguen** (configurable desde `.env`). En planes anuales, los meses ganados **se acumulan alargando la fecha de vencimiento de la temporada** (para el siguiente pago del próximo año), sin complicar el monto a transferir por Nequi. Si quien invitó está en Gratis, recibe 1 mes de plan Jugador.
 - En el perfil: «8 se registraron · 3 de 5 familias pagando para tu próximo mes gratis (+1 mes ya abonado a tu renovación)», sin mostrar quién no compró.
 
+**7a. El muro y la figura del partido**
+
+- **El muro del equipo es para todos, también en Gratis.** Con Gratis se ve completo y se puede reaccionar, pero no se suben fotos y no se abre el muro de su hijo.
+- **Ver y alimentar el muro de su hijo es de los planes pagos** (Jugador o Equipo).
+- Esto aplica solo en los equipos de familias: en una academia el muro sigue como hoy.
+- El muro del equipo muestra todo lo del muro: marcadores, lo que hizo cada niño, niveles, insignias y reacciones.
+- **Si solo anota una familia, el muro igual sirve:** ve cuánto quedó cada partido, los logros del equipo y, con un plan, el muro de su hijo.
+- La ficha lleva la nota, así que cada familia solo saca la de su hijo. De los demás niños, el muro dice quién fue la figura.
+- El plan Equipo se diferencia en que **anota** todas las jugadas de todos y ve las cifras completas, la nota y el detalle de cada niño.
+- Siguen las reglas del muro (`docs/yako-comunidad.md`): solo lo ve el equipo, y un niño aparece con nombre y dorsal, sin foto, solo si su familia lo autorizó. Lo de los demás sale como «Gol del equipo».
+- **Al terminar cada partido Yako escoge la figura** con la misma regla de hoy (la nota más alta, si hizo algo bueno) y arma su ficha para compartir.
+- Si solo hay jugadas anotadas de un niño, no hubo con quién comparar: la ficha dice «Su partido» y no «Figura del partido».
+
 **8. La academia se une**
 
 La academia paga por sus niños, como hoy. A la familia no se le mueve nada:
@@ -131,7 +144,10 @@ La diferencia es quién lleva los datos: sin academia los anota la familia; con 
 | Quién paga                                     | Nadie                                            | La academia, por sus niños                       | La familia                             |
 | Anotar partidos                                | El primero completo; después, el registro básico | Completos, si el entrenador escoge a esa familia | Todo lo de su hijo, siempre            |
 | Juntar lo que anotan otras familias            | Ve cuántas jugadas hay, sin el detalle           | No aplica: el partido lo lleva la academia       | Todo lo de su hijo                     |
-| Asistencia, pagos, muro, comunicados e IA      | No                                               | Sí, como hoy                                     | Solo si su academia usa Yako           |
+| Asistencia, pagos, comunicados e IA            | No                                               | Sí, como hoy                                     | Solo si su academia usa Yako           |
+| Muro del equipo | Lo ve completo y reacciona; no sube fotos | Sí, como hoy | Sí, ve, reacciona y sube fotos |
+| Muro de su hijo | Con candado 🔒 | Sí, como hoy | Sí, lo ve y lo alimenta |
+| Figura del partido con su ficha | La ve en el muro del equipo | Sí, como hoy | Sí, con la ficha para compartir |
 | Nivel e insignias de partidos                  | Con candado 🔒                                    | Sí                                               | Sí                                     |
 | Reto de la semana                              | Sí                                               | Sí                                               | Sí                                     |
 | Racha                                          | Básica                                           | Básica                                           | Completa: comodines, pausa e insignias |

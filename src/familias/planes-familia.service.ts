@@ -368,16 +368,56 @@ export class PlanesFamiliaService {
     };
   }
 
+  /** De esas fichas del mismo niño, las que son de quien entra: solo de ellas ve los pagos. */
+  private async fichasPropias(usuarioId: string, personaIds: readonly string[]) {
+    const ids = [...personaIds];
+    const [enEquipo, enAcademia] = await Promise.all([
+      this.db.db
+        .select({ personaId: jugadores.personaId })
+        .from(familiasEquipo)
+        .innerJoin(jugadores, eq(jugadores.id, familiasEquipo.jugadorId))
+        .where(
+          and(
+            inArray(jugadores.personaId, ids),
+            eq(jugadores.activo, true),
+            eq(familiasEquipo.usuarioId, usuarioId),
+            eq(familiasEquipo.estado, 'confirmada'),
+          ),
+        ),
+      this.db.db
+        .select({ personaId: acudientesContacto.personaId })
+        .from(acudientesContacto)
+        .where(
+          and(
+            inArray(acudientesContacto.personaId, ids),
+            eq(acudientesContacto.usuarioId, usuarioId),
+          ),
+        ),
+    ]);
+
+    return [...enEquipo, ...enAcademia].flatMap((f) => (f.personaId ? [f.personaId] : []));
+  }
+
   /** Pantalla de plan y pago Nequi del niño + progreso de referidos de la familia. */
   async obtenerPlanNino(sesion: SesionActiva, personaId: string, hoy: string = hoyLocal()) {
     const persona = await this.exigirFamiliaDeNino(sesion, personaId);
     const mismas = (await personasDelMismoNino(this.db.db, [personaId])).get(personaId)!;
+    const propias = await this.fichasPropias(sesion.usuarioId, mismas);
     const [estado, pagos, referidosRows, tarifas] = await Promise.all([
       this.estadoEfectivoDe(personaId, hoy),
       this.db.db
         .select()
         .from(pagosFamilia)
-        .where(inArray(pagosFamilia.personaId, mismas))
+        .where(
+          and(
+            inArray(pagosFamilia.personaId, mismas),
+            // La otra familia no ve ni el monto ni la referencia de lo que pagó esta.
+            or(
+              inArray(pagosFamilia.personaId, propias),
+              eq(pagosFamilia.usuarioId, sesion.usuarioId),
+            ),
+          ),
+        )
         .orderBy(desc(pagosFamilia.creadoEn))
         .limit(10),
       this.db.db

@@ -1,4 +1,5 @@
 import { and, desc, eq, gte, inArray, isNotNull, lte, or } from 'drizzle-orm';
+import { esEquipoDeFamilias } from '../academias/tipo';
 import type { EjecutorDb } from '../db/db.service';
 import { pagosFamilia, planesNino, traspasosNinos } from '../db/schema';
 import type { NivelPlanNino } from './planes';
@@ -48,6 +49,23 @@ export async function personasDelMismoNino(
       ],
     ]),
   );
+}
+
+/**
+ * De quiénes se puede abrir y alimentar su propio muro (y sacar su ficha de figura).
+ * En una academia, de todos. En un equipo de familias, solo de los que tienen plan:
+ * con Gratis se ve el muro del equipo y se reacciona.
+ */
+export async function conMuroPropio(
+  db: EjecutorDb,
+  equipoId: string,
+  personaIds: readonly string[],
+  hoy: string,
+): Promise<Set<string>> {
+  if (!(await esEquipoDeFamilias(db, equipoId))) return new Set(personaIds);
+  const planes = await planVigenteDePersonas(db, personaIds, hoy);
+
+  return new Set(personaIds.filter((id) => planes.get(id)?.esPago));
 }
 
 const PESO: Record<NivelPlanNino, number> = { gratis: 0, jugador: 1, equipo: 2 };

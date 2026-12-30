@@ -32,6 +32,7 @@ Es un plan aparte de [`yako-familias.md`](yako-familias.md). Se relacionan en do
 - **Academias:** registradas, niños activos, estado de la cuenta, lo que pagan, última vez que la usaron. Desde ahí se registra un pago, se dan más días y se cambia el precio, lo que hoy se hace con `/facturacion` en el chat interno, que sigue funcionando.
 - **Familias:** plan, estado, próximo pago, rechazos y referidos. Se le pueden regalar días o cancelar el plan.
 - **No muestra nombres, cifras ni fotos de niños.** Solo cantidades, y los datos de quien dirige o paga.
+- **Única excepción: una foto denunciada en un equipo de familias.** Ahí no hay academia que la revise, así que Yako la ve para decidir si vuelve o se retira. No dice quién la denunció y cada decisión queda en el registro de cambios.
 
 ## Acceso
 
