@@ -28,3 +28,4 @@ export * from './whatsapp';
 export * from './sitio';
 export * from './familias';
 export * from './admin';
+export * from './racha';

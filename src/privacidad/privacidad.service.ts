@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { extraerClaveR2, R2Service, urlFotoParaPanel } from '../almacenamiento';
+import { borrarDatosRachaPersona } from '../familias/racha-datos';
 import type { Boton, RespuestaBot } from '../channels/channel.types';
 import { TypedConfigService } from '../config/config.service';
 import { botonComando } from '../conversacion/comandos';
@@ -846,6 +847,8 @@ export class PrivacidadService {
             inactivacionProgramadaPara: null,
           })
           .where(and(eq(personas.id, pid), eq(personas.academiaId, entrada.academiaId)));
+
+        await borrarDatosRachaPersona(tx, pid);
 
         const fichasJugador = await tx
           .select({ id: jugadores.id })

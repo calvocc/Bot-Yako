@@ -31,6 +31,8 @@ export const insigniasNiveles = pgTable(
       .references(() => jugadores.id, { onDelete: 'cascade' }),
     temporada: smallint('temporada').notNull(),
     nivel: smallint('nivel').notNull(),
+    /** True si este nivel se alcanzó solo gracias a retos de posición (Plus): no sube el ranking. */
+    soloPersonal: boolean('solo_personal').notNull().default(false),
     alcanzadoEn: timestamp('alcanzado_en', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

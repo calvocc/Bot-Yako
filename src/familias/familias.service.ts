@@ -25,6 +25,7 @@ import { TypedConfigService } from '../config/config.service';
 import { CacheRapidaService } from '../core/cache/cache-rapida.service';
 import { clavePlantillaActiva } from '../core/cache/claves-cache';
 import { DbService, type EjecutorDb } from '../db/db.service';
+import { borrarDatosRachaPersona } from './racha-datos';
 import {
   academias,
   altasFamilia,
@@ -375,6 +376,7 @@ export class FamiliasService {
 
           return {
             id: j.id,
+            personaId: permiso.hijos.has(j.id) ? j.personaId : null,
             nombre: nombreVisible(permiso, ocultos, j),
             dorsal: j.dorsal,
             posicion: j.posicion,
@@ -729,6 +731,7 @@ export class FamiliasService {
         .update(personas)
         .set({ nombre: NINO_RETIRADO })
         .where(eq(personas.id, nino.personaId));
+      await borrarDatosRachaPersona(tx, nino.personaId);
     }
     await tx
       .update(familiasEquipo)

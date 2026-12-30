@@ -5813,6 +5813,16 @@ export function documentoOpenApi(): DocumentoOpenApi {
         },
       },
       '/admin/retos/{retoId}': {
+        get: {
+          summary: 'Obtiene el detalle de un reto de la biblioteca para editarlo',
+          tags: ['Admin'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('retoId')],
+          responses: {
+            '200': { description: 'Reto encontrado' },
+            '404': { description: 'Reto no encontrado' },
+          },
+        },
         patch: {
           summary: 'Edita o archiva/reactiva un reto de la biblioteca',
           tags: ['Admin'],
@@ -5903,6 +5913,101 @@ export function documentoOpenApi(): DocumentoOpenApi {
             },
           }),
           responses: { '200': { description: 'Insignia actualizada' } },
+        },
+      },
+      '/familias/ninos/{personaId}/racha': {
+        get: {
+          summary: 'Estado de la racha deportiva y retos seguros de esta semana para el niño',
+          tags: ['Familias'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('personaId')],
+          responses: {
+            '200': { description: 'Racha actual, últimos 7 días, comodines, insignias y misiones' },
+            '404': { description: 'Niño no encontrado o sin permiso' },
+          },
+        },
+      },
+      '/familias/ninos/{personaId}/racha/config': {
+        put: {
+          summary:
+            'Configura días de entreno (mínimo 1 de descanso), rango de edad y pausa por lesión',
+          tags: ['Familias'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('personaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            properties: {
+              diasEntreno: {
+                type: 'array',
+                maxItems: 6,
+                items: { type: 'integer', minimum: 0, maximum: 6 },
+              },
+              rangoEdad: {
+                type: ['string', 'null'],
+                enum: ['6_8', '9_11', '12_14', '15_mas', null],
+              },
+              pausada: { type: 'boolean' },
+              pausadaDesde: { type: ['string', 'null'], format: 'date' },
+              pausadaMotivo: { type: ['string', 'null'], maxLength: 80 },
+            },
+          }),
+          responses: {
+            '200': { description: 'Configuración actualizada y estado de la racha' },
+            '400': { description: 'Configuración inválida (p. ej. sin día de descanso)' },
+            '403': { description: 'Requiere Yako Plus en academia' },
+          },
+        },
+      },
+      '/familias/ninos/{personaId}/racha/dias/{fecha}': {
+        put: {
+          summary:
+            'Marca o limpia un día dentro de los últimos 7 días (entrene, jugue, descanse, reto o comodin)',
+          tags: ['Familias'],
+          security: SEGURIDAD_SESION,
+          parameters: [
+            paramUuid('personaId'),
+            {
+              name: 'fecha',
+              in: 'path',
+              required: true,
+              schema: { type: 'string', format: 'date' },
+            },
+          ],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['marca'],
+            properties: {
+              marca: {
+                type: ['string', 'null'],
+                enum: ['entrene', 'jugue', 'descanse', 'reto', 'comodin', null],
+              },
+              origen: { type: 'string', enum: ['familia', 'jugador'] },
+            },
+          }),
+          responses: {
+            '200': { description: 'Día actualizado y estado recalculado de la racha' },
+            '400': { description: 'Fecha fuera de los últimos 7 días' },
+            '409': { description: 'Sin comodines disponibles en ese mes' },
+          },
+        },
+      },
+      '/familias/ninos/{personaId}/retos/{retoId}/completar': {
+        post: {
+          summary: 'Marca un reto semanal seguro como completado y suma +1 a la racha del día',
+          tags: ['Familias'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('personaId'), paramUuid('retoId')],
+          requestBody: jsonBody({
+            type: 'object',
+            properties: {
+              origen: { type: 'string', enum: ['familia', 'jugador'] },
+            },
+          }),
+          responses: {
+            '201': { description: 'Reto registrado y racha actualizada' },
+            '400': { description: 'Reto no seguro para la edad del niño' },
+            '403': { description: 'Reto de posición requiere Yako Plus' },
+          },
         },
       },
       '/openapi.json': {

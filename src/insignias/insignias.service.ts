@@ -22,11 +22,13 @@ import {
   configuracionInsignias,
   entrenamientos,
   equipos,
+  insigniasCatalogo,
   insigniasLogros,
   insigniasNiveles,
   jugadores,
   partidos,
   personas,
+  retosCumplidos,
   torneoCategorias,
   torneoFases,
   torneoInscripciones,
@@ -166,6 +168,9 @@ interface FilaCalculada {
   calculo: {
     puntos: PuntosTemporada;
     avance: AvanceNivel;
+    /** Puntos y avance excluyendo retos de posición (Plus nunca da ventaja en el ranking). */
+    puntosRanking: number;
+    avanceRanking: AvanceNivel;
     logros: LogroGanado[];
     partidosFamilia: number;
   } | null;
@@ -440,7 +445,7 @@ export class InsigniasService {
             puesto: i + 1,
             nombre: visible ? nombreCortoEnEquipo(fila.nombre) : iniciales(fila.nombre),
             esHijo,
-            ...vistaNivel(fila.calculo.avance),
+            ...vistaNivel(fila.calculo.avanceRanking),
           },
         ];
       }),
@@ -586,16 +591,41 @@ export class InsigniasService {
               jugadorId: f.jugadorId,
               temporada,
               nivel: i + 1,
+              soloPersonal: i + 1 > f.calculo.avanceRanking.nivel,
             })),
           ),
         )
         .onConflictDoNothing()
         .returning({ jugadorId: insigniasNiveles.jugadorId, nivel: insigniasNiveles.nivel });
 
-      // Las insignias sí siguen a los datos: si se corrige un partido y el
-      // tercer gol no era suyo, el hat-trick se va.
+      // Si un nivel guardado antes solo por retos de posición (Plus) ahora se alcanza
+      // también sin ellos, se marca como válido para ranking (`soloPersonal = false`).
       for (const f of conCalculo) {
-        const vigentes = f.calculo.logros.map((l) => l.logro);
+        if (f.calculo.avanceRanking.nivel > 0) {
+          await tx
+            .update(insigniasNiveles)
+            .set({ soloPersonal: false })
+            .where(
+              and(
+                eq(insigniasNiveles.jugadorId, f.jugadorId),
+                eq(insigniasNiveles.temporada, temporada),
+                lte(insigniasNiveles.nivel, f.calculo.avanceRanking.nivel),
+                eq(insigniasNiveles.soloPersonal, true),
+              ),
+            );
+        }
+      }
+
+      // Las insignias de partido y asistencia (incluida `racha_10`) siguen a los datos,
+      // pero las insignias de racha deportiva del catálogo (`metrica = 'dias_racha'`) se preservan.
+      const clavesRachaCatalogo = await tx
+        .select({ clave: insigniasCatalogo.clave })
+        .from(insigniasCatalogo)
+        .where(eq(insigniasCatalogo.metrica, 'dias_racha'));
+      const protegidas = clavesRachaCatalogo.map((c) => c.clave);
+
+      for (const f of conCalculo) {
+        const vigentes = [...new Set([...f.calculo.logros.map((l) => l.logro), ...protegidas])];
         await tx
           .delete(insigniasLogros)
           .where(
@@ -695,12 +725,19 @@ export class InsigniasService {
     ]);
 
     const ganado = new Map(guardados.map((g) => [g.jugadorId, g.nivel ?? 1]));
+    const ganadoRanking = new Map(
+      guardados
+        .filter((g): g is typeof g & { nivelRanking: number } => g.nivelRanking !== null)
+        .map((g) => [g.jugadorId, g.nivelRanking]),
+    );
     const [copas, registrados] = await Promise.all([
       this.copasGanadas(equipoId, temporada),
       this.partidosDeLaFamilia(equipoId, temporada),
     ]);
     const activos = datos.plantilla.filter((j) => j.activo);
     const personaDe = await this.personasDe(activos.map((j) => j.id));
+    const personaIds = [...new Set([...personaDe.values()])];
+    const bonosRetos = await this.retosPorPersona(personaIds, temporada);
     const jugadosPor = partidosPorJugador(datos, deTorneo);
     const duracion = new Map(datos.porPartido.map((p) => [p.partidoId, p.minutoFinal]));
     const cerrados = datos.partidos.map((p) => ({
@@ -754,7 +791,21 @@ export class InsigniasService {
         .filter((a) => a.fecha >= primera)
         .map((a) => ({ fecha: a.fecha, presente: a.presentes.has(jugador.id) }));
       const mesEnCurso = hoy.slice(0, 7);
-      const puntos = calcularPuntos(suyos, jugados, mesEnCurso, config.puntos);
+      const bonoReto = base.personaId ? bonosRetos.get(base.personaId) : undefined;
+      const puntos = calcularPuntos(
+        suyos,
+        jugados,
+        mesEnCurso,
+        config.puntos,
+        bonoReto?.total ?? 0,
+      );
+      const puntosParaRanking = calcularPuntos(
+        suyos,
+        jugados,
+        mesEnCurso,
+        config.puntos,
+        bonoReto?.ranking ?? 0,
+      );
       const posibles = puntosPosibles(
         [...suyos.map((e) => e.fecha), ...faltantes],
         [...cerrados.filter((p) => p.fecha >= primera).map((p) => p.minutos), ...minutosFuturos],
@@ -771,6 +822,13 @@ export class InsigniasService {
         calculo: {
           puntos,
           avance: calcularNivel(puntos.total, posibles, config.umbrales, ganado.get(jugador.id)),
+          puntosRanking: puntosParaRanking.total,
+          avanceRanking: calcularNivel(
+            puntosParaRanking.total,
+            posibles,
+            config.umbrales,
+            ganadoRanking.get(jugador.id),
+          ),
           logros: calcularLogros({
             entrenamientos: suyos,
             partidos: jugados,
@@ -795,6 +853,35 @@ export class InsigniasService {
   }
 
   /**
+   * Puntos de retos cumplidos en la temporada, separados en total (nivel personal)
+   * y ranking (solo reto de la semana, nunca retos de posición de Plus).
+   */
+  private async retosPorPersona(
+    personaIds: readonly string[],
+    temporada: number,
+  ): Promise<Map<string, { total: number; ranking: number }>> {
+    if (personaIds.length === 0) return new Map();
+    const desde = `${temporada}-01-01`;
+    const hasta = `${temporada}-12-31`;
+    const filas = await this.db.db
+      .select({
+        personaId: retosCumplidos.personaId,
+        total: sql<number>`coalesce(sum(${retosCumplidos.puntosGanados}), 0)::int`,
+        ranking: sql<number>`coalesce(sum(case when ${retosCumplidos.cuentaEnRanking} then ${retosCumplidos.puntosGanados} else 0 end), 0)::int`,
+      })
+      .from(retosCumplidos)
+      .where(
+        and(
+          inArray(retosCumplidos.personaId, [...personaIds]),
+          between(retosCumplidos.fecha, desde, hasta),
+        ),
+      )
+      .groupBy(retosCumplidos.personaId);
+
+    return new Map(filas.map((f) => [f.personaId, { total: f.total, ranking: f.ranking }]));
+  }
+
+  /**
    * El nivel más alto que cada jugador del equipo ya ganó en la temporada.
    * Cuenta también el de sus fichas inactivas (cambió de equipo o se unieron
    * dos fichas suyas): nadie baja por eso.
@@ -806,6 +893,9 @@ export class InsigniasService {
       .select({
         jugadorId: jugadores.id,
         nivel: max(insigniasNiveles.nivel),
+        nivelRanking: sql<
+          number | null
+        >`max(${insigniasNiveles.nivel}) filter (where not ${insigniasNiveles.soloPersonal})`,
         propio: sql<boolean>`bool_or(${ficha.id} = ${jugadores.id})`,
       })
       .from(jugadores)
@@ -1014,9 +1104,9 @@ function compararFilas(a: FilaCalculada, b: FilaCalculada): number {
   }
 
   return (
-    b.calculo.avance.nivel - a.calculo.avance.nivel ||
-    b.calculo.avance.avance - a.calculo.avance.avance ||
-    b.calculo.puntos.total - a.calculo.puntos.total ||
+    b.calculo.avanceRanking.nivel - a.calculo.avanceRanking.nivel ||
+    b.calculo.avanceRanking.avance - a.calculo.avanceRanking.avance ||
+    b.calculo.puntosRanking - a.calculo.puntosRanking ||
     a.nombre.localeCompare(b.nombre, 'es')
   );
 }

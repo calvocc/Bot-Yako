@@ -18,13 +18,19 @@ import {
   EDADES_RETO,
   ICONOS_INSIGNIA,
   METRICAS_INSIGNIA,
+  NIVELES_DIFICULTAD_RETO,
+  NIVELES_IMPACTO_RETO,
   POSICIONES_RETO,
+  TIPOS_SUPERFICIE_RETO,
   UNIDADES_RETO,
   VENTANAS_INSIGNIA,
   type EdadReto,
   type IconoInsignia,
   type MetricaInsignia,
+  type NivelDificultadReto,
+  type NivelImpactoReto,
   type PosicionReto,
+  type TipoSuperficieReto,
   type UnidadReto,
   type VentanaInsignia,
 } from '../insignias/catalogo';
@@ -47,6 +53,24 @@ export class CrearRetoAdminDto {
 
   @IsIn([...EDADES_RETO], { message: 'Rango de edad no válido' })
   edad!: EdadReto;
+
+  @IsOptional()
+  @IsIn([...NIVELES_IMPACTO_RETO], { message: 'Nivel de impacto no válido' })
+  nivelImpacto?: NivelImpactoReto;
+
+  @IsOptional()
+  @IsIn([...TIPOS_SUPERFICIE_RETO], { message: 'Tipo de superficie no válido' })
+  tipoSuperficie?: TipoSuperficieReto;
+
+  @IsOptional()
+  @IsIn([...NIVELES_DIFICULTAD_RETO], { message: 'Nivel de dificultad no válido' })
+  nivelDificultad?: NivelDificultadReto;
+
+  @IsOptional()
+  @ValidateIf((_, v: unknown) => v !== null && v !== undefined)
+  @IsString()
+  @MaxLength(120, { message: 'El material es muy largo' })
+  material?: string | null;
 
   @Type(() => Number)
   @IsInt({ message: 'La meta debe ser un número entero' })
@@ -89,6 +113,24 @@ export class EditarRetoAdminDto {
   @IsOptional()
   @IsIn([...EDADES_RETO])
   edad?: EdadReto;
+
+  @IsOptional()
+  @IsIn([...NIVELES_IMPACTO_RETO])
+  nivelImpacto?: NivelImpactoReto;
+
+  @IsOptional()
+  @IsIn([...TIPOS_SUPERFICIE_RETO])
+  tipoSuperficie?: TipoSuperficieReto;
+
+  @IsOptional()
+  @IsIn([...NIVELES_DIFICULTAD_RETO])
+  nivelDificultad?: NivelDificultadReto;
+
+  @IsOptional()
+  @ValidateIf((_, v: unknown) => v !== null && v !== undefined)
+  @IsString()
+  @MaxLength(120)
+  material?: string | null;
 
   @IsOptional()
   @Type(() => Number)

@@ -533,6 +533,13 @@
       "when": 1798647346477,
       "tag": "0075_equipos_familia",
       "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1798653583912,
+      "tag": "0076_familias_racha_retos",
+      "breakpoints": true
     }
   ]
 }

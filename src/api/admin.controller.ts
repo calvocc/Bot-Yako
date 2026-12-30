@@ -111,6 +111,11 @@ export class AdminController {
     return this.catalogo.bibliotecaRetos();
   }
 
+  @Get('retos/:retoId')
+  obtenerReto(@Param('retoId') retoId: string) {
+    return this.catalogo.obtenerReto(retoId);
+  }
+
   @Post('retos')
   crearReto(@Body() dto: CrearRetoAdminDto, @Sesion() sesion: SesionActiva) {
     return this.catalogo.crearReto(dto, sesion.usuarioId);

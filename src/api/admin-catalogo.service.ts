@@ -83,6 +83,10 @@ export class AdminCatalogoService {
           comoSeHace: retosCatalogo.comoSeHace,
           posiciones: retosCatalogo.posiciones,
           edad: retosCatalogo.edad,
+          nivelImpacto: retosCatalogo.nivelImpacto,
+          tipoSuperficie: retosCatalogo.tipoSuperficie,
+          nivelDificultad: retosCatalogo.nivelDificultad,
+          material: retosCatalogo.material,
           meta: retosCatalogo.meta,
           unidad: retosCatalogo.unidad,
           puntos: retosCatalogo.puntos,
@@ -296,6 +300,10 @@ export class AdminCatalogoService {
         comoSeHace: r.comoSeHace,
         posiciones: r.posiciones,
         edad: r.edad,
+        nivelImpacto: r.nivelImpacto,
+        tipoSuperficie: r.tipoSuperficie,
+        nivelDificultad: r.nivelDificultad,
+        material: r.material,
         meta: r.meta,
         unidad: r.unidad,
         puntos: r.puntos,
@@ -316,6 +324,10 @@ export class AdminCatalogoService {
         comoSeHace: dto.comoSeHace.trim(),
         posiciones: dto.esDestacado ? [] : dto.posiciones,
         edad: dto.edad,
+        nivelImpacto: dto.nivelImpacto ?? 'bajo',
+        tipoSuperficie: dto.tipoSuperficie ?? 'cualquiera',
+        nivelDificultad: dto.nivelDificultad ?? 'basico',
+        material: dto.material ? dto.material.trim() : null,
         meta: dto.meta,
         unidad: dto.unidad,
         puntos: dto.puntos,
@@ -339,11 +351,52 @@ export class AdminCatalogoService {
       comoSeHace: creado.comoSeHace,
       posiciones: creado.posiciones,
       edad: creado.edad,
+      nivelImpacto: creado.nivelImpacto,
+      tipoSuperficie: creado.tipoSuperficie,
+      nivelDificultad: creado.nivelDificultad,
+      material: creado.material,
       meta: creado.meta,
       unidad: creado.unidad,
       puntos: creado.puntos,
       esDestacado: creado.esDestacado,
       archivado: false,
+    };
+  }
+
+  /** Obtiene un reto puntual de la biblioteca para editarlo desde `/admin/retos/[retoId]`. */
+  async obtenerReto(retoId: string) {
+    if (!UUID.test(retoId)) {
+      throw new NotFoundException('Reto no encontrado');
+    }
+
+    const [r] = await this.db.db
+      .select()
+      .from(retosCatalogo)
+      .where(eq(retosCatalogo.id, retoId))
+      .limit(1);
+
+    if (!r) {
+      throw new NotFoundException('Reto no encontrado');
+    }
+
+    return {
+      reto: {
+        id: r.id,
+        nombre: r.nombre,
+        comoSeHace: r.comoSeHace,
+        posiciones: r.posiciones,
+        edad: r.edad,
+        nivelImpacto: r.nivelImpacto,
+        tipoSuperficie: r.tipoSuperficie,
+        nivelDificultad: r.nivelDificultad,
+        material: r.material,
+        meta: r.meta,
+        unidad: r.unidad,
+        puntos: r.puntos,
+        esDestacado: r.esDestacado,
+        archivado: r.archivadoEn !== null,
+        creadoEn: r.creadoEn.toISOString(),
+      },
     };
   }
 
@@ -368,8 +421,18 @@ export class AdminCatalogoService {
       .set({
         ...(dto.nombre !== undefined ? { nombre: dto.nombre.trim() } : {}),
         ...(dto.comoSeHace !== undefined ? { comoSeHace: dto.comoSeHace.trim() } : {}),
-        ...(dto.posiciones !== undefined ? { posiciones: dto.posiciones } : {}),
+        ...(dto.esDestacado === true
+          ? { posiciones: [] }
+          : dto.posiciones !== undefined
+            ? { posiciones: dto.posiciones }
+            : {}),
         ...(dto.edad !== undefined ? { edad: dto.edad } : {}),
+        ...(dto.nivelImpacto !== undefined ? { nivelImpacto: dto.nivelImpacto } : {}),
+        ...(dto.tipoSuperficie !== undefined ? { tipoSuperficie: dto.tipoSuperficie } : {}),
+        ...(dto.nivelDificultad !== undefined ? { nivelDificultad: dto.nivelDificultad } : {}),
+        ...(dto.material !== undefined
+          ? { material: dto.material ? dto.material.trim() : null }
+          : {}),
         ...(dto.meta !== undefined ? { meta: dto.meta } : {}),
         ...(dto.unidad !== undefined ? { unidad: dto.unidad } : {}),
         ...(dto.puntos !== undefined ? { puntos: dto.puntos } : {}),
