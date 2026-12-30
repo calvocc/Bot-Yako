@@ -119,11 +119,12 @@ Búsqueda del 30 de diciembre de 2026 en tiendas y sitios. No se instalaron las 
 - **Ver y alimentar el muro de su hijo es de los planes pagos** (Jugador o Equipo).
 - Esto aplica solo en los equipos de familias: en una academia el muro sigue como hoy.
 - El muro del equipo muestra todo lo del muro: marcadores, lo que hizo cada niño, niveles, insignias y reacciones.
-- **Si solo anota una familia, el muro igual sirve:** ve cuánto quedó cada partido, los logros del equipo y el muro de su hijo.
+- **Si solo anota una familia, el muro igual sirve:** ve cuánto quedó cada partido, los logros del equipo y, con un plan, el muro de su hijo.
+- La ficha lleva la nota, así que cada familia solo saca la de su hijo. De los demás niños, el muro dice quién fue la figura.
 - El plan Equipo se diferencia en que **anota** todas las jugadas de todos y ve las cifras completas, la nota y el detalle de cada niño.
 - Siguen las reglas del muro (`docs/yako-comunidad.md`): solo lo ve el equipo, y un niño aparece con nombre y dorsal, sin foto, solo si su familia lo autorizó. Lo de los demás sale como «Gol del equipo».
 - **Al terminar cada partido Yako escoge la figura** con la misma regla de hoy (la nota más alta, si hizo algo bueno) y arma su ficha para compartir.
-- Si solo hay jugadas anotadas de un niño, no hubo con quién comparar: la ficha dice «Partido de Jacob» y no «Figura del partido».
+- Si solo hay jugadas anotadas de un niño, no hubo con quién comparar: la ficha dice «Su partido» y no «Figura del partido».
 
 **8. La academia se une**
 

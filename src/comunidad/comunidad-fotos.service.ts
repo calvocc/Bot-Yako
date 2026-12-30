@@ -57,6 +57,9 @@ import {
 import { NotificadorService } from '../facturacion/notificador.service';
 import { MembresiasService } from '../identidad/membresias.service';
 import { nombreCortoEnEquipo } from '../insignias/nombres';
+import { hijosEnFamilias } from '../familias/hijos-en-familias';
+import { conMuroPropio } from '../familias/plan-vigente';
+import { hoyLocal } from '../partidos/fechas';
 import { normalizarPermisos, rolEfectivoDePersonal } from '../personal/permisos';
 import { AutorizacionesService } from '../retencion/autorizaciones.service';
 import type { AmbitoEscrituraAcademia } from '../torneos/invitada';
@@ -76,6 +79,8 @@ import {
   puedeSubirFotoEnEstadoPartido,
   textoAvisoRetiroAutor,
 } from './reglas-fotos';
+
+const SUBIR_PIDE_PLAN = 'Para subir fotos al muro de tu hijo necesitas el plan Jugador o Equipo';
 
 export interface FotoPersonaMarcada {
   personaId: string;
@@ -366,7 +371,7 @@ export class ComunidadFotosService {
     usuarioId: string,
     equipoId: string,
   ): Promise<HijoElegibleEnEquipo[]> {
-    const [porContacto, porJugador] = await Promise.all([
+    const [porContacto, porJugador, enFamilias] = await Promise.all([
       this.db.db
         .select({
           jugadorId: jugadores.id,
@@ -401,12 +406,14 @@ export class ComunidadFotosService {
             eq(personas.estado, 'activo'),
           ),
         ),
+      hijosEnFamilias(this.db.db, [usuarioId], { equipoId }),
     ]);
 
     const porJugadorId = new Map<string, HijoElegibleEnEquipo>();
-    for (const fila of [...porContacto, ...porJugador]) {
+    for (const fila of [...porContacto, ...porJugador, ...enFamilias]) {
       if (!porJugadorId.has(fila.jugadorId)) {
-        porJugadorId.set(fila.jugadorId, fila);
+        const { jugadorId, personaId, nombre } = fila;
+        porJugadorId.set(jugadorId, { jugadorId, personaId, nombre });
       }
     }
     return [...porJugadorId.values()];
@@ -515,7 +522,16 @@ export class ComunidadFotosService {
           esStaff: false,
         };
       }
-      const impedimento = await this.impedimentoParaSubir(partido.academiaId, sesion.usuarioId);
+      const conPlan = await conMuroPropio(
+        this.db.db,
+        partido.equipoId,
+        hijosEnEquipo.map((h) => h.personaId),
+        hoyLocal(),
+      );
+      const impedimento =
+        conPlan.size === 0
+          ? SUBIR_PIDE_PLAN
+          : await this.impedimentoParaSubir(partido.academiaId, sesion.usuarioId);
       if (impedimento) {
         return {
           abierto: true,
@@ -1038,6 +1054,11 @@ export class ComunidadFotosService {
         throw new BadRequestException(
           'Tienes más de un hijo en este equipo: indica a cuál hijo enlazar la foto (jugadorId)',
         );
+      }
+      // Con dos hijos y un solo plan, la foto va al muro del que lo tiene.
+      const suyo = [personaHijoEnlazado.personaId];
+      if ((await conMuroPropio(this.db.db, partido.equipoId, suyo, hoyLocal())).size === 0) {
+        throw new ForbiddenException(SUBIR_PIDE_PLAN);
       }
     }
 

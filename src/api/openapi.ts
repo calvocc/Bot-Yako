@@ -2008,6 +2008,19 @@ export function documentoOpenApi(): DocumentoOpenApi {
           },
         },
       },
+      '/familia/hijos/{personaId}/equipos/{equipoId}/muro/partidos/{partidoId}/figura': {
+        get: {
+          summary: 'La ficha de su hijo cuando fue la figura del partido, para compartir',
+          tags: ['Familia'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('personaId'), paramUuid('equipoId'), paramUuid('partidoId')],
+          responses: {
+            '200': { description: 'La imagen, en PNG' },
+            '403': { description: 'En un equipo de familias hace falta el plan Jugador o Equipo' },
+            '404': { description: 'Su hijo no fue la figura' },
+          },
+        },
+      },
       '/familia/hijos/{personaId}/equipos/{equipoId}/muro/jugadores/{jugadorId}': {
         get: {
           summary: 'El muro de un niño, para la familia',

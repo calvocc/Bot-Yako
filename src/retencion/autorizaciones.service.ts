@@ -19,6 +19,7 @@ import {
   tipoAutorizacionAcudienteEnum,
   usuariosJugadores,
 } from '../db/schema';
+import { hijosEnFamilias } from '../familias/hijos-en-familias';
 import { hoyLocal } from '../partidos/fechas';
 import type { CanalInteraccionFamilia } from './reglas-preguntas';
 
@@ -98,7 +99,7 @@ export class AutorizacionesService {
     usuarioId: string,
     tipo: TipoAutorizacion = 'datos_y_encuestas',
   ): Promise<EstadoAutorizacionHijo[]> {
-    const hijos = await this.hijosDelUsuario(usuarioId);
+    const hijos = await this.hijosPara(usuarioId, tipo);
     if (hijos.length === 0) return [];
 
     const personaIds = hijos.map((h) => h.personaId);
@@ -161,7 +162,7 @@ export class AutorizacionesService {
     tipo?: TipoAutorizacion;
   }): Promise<EstadoAutorizacionHijo[]> {
     const tipo = entrada.tipo ?? 'datos_y_encuestas';
-    const hijos = await this.hijosDelUsuario(entrada.usuarioId);
+    const hijos = await this.hijosPara(entrada.usuarioId, tipo);
     const objetivos = entrada.personaId
       ? hijos.filter((h) => h.personaId === entrada.personaId)
       : hijos;
@@ -379,6 +380,22 @@ export class AutorizacionesService {
 
     if (!nino) throw new NotFoundException('Niño no encontrado');
     return nino;
+  }
+
+  /** El muro y sus fotos también son de los equipos de familias; lo demás, solo de academias. */
+  private async hijosPara(usuarioId: string, tipo: TipoAutorizacion) {
+    const hijos = await this.hijosDelUsuario(usuarioId);
+    if (tipo !== 'muro_equipo' && tipo !== 'foto_comunidad') return hijos;
+    const enFamilias = await hijosEnFamilias(this.db.db, [usuarioId]);
+
+    return [
+      ...new Map(
+        [...hijos, ...enFamilias].map(({ personaId, nombre, academiaId, academiaNombre }) => [
+          personaId,
+          { personaId, nombre, academiaId, academiaNombre },
+        ]),
+      ).values(),
+    ];
   }
 
   /** Resuelve los hijos vinculados a un usuario por `usuarios_jugadores` o `acudientes_contacto`. */

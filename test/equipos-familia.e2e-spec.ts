@@ -1246,4 +1246,77 @@ describe('Equipos de familias (e2e)', () => {
       jugadorId: samuel,
     }).expect(403);
   });
+
+  it('el muro del equipo es para todos; el del hijo, las fotos y la ficha piden plan', async () => {
+    interface Muro {
+      abierto: boolean;
+      muroDelHijo: boolean;
+      publicaciones: { id: string; tipo: string }[];
+    }
+    const e = await escenario();
+    const id = await crearPartido(papa, e.id, 'Halcones');
+    await vivo(papa, 'post', id, '/iniciar');
+    await anotar(papa, id, { jugadorId: e.jacob });
+    await anotar(papa, id, { jugadorId: e.jacob });
+    await anotar(papa, id, { tipo: 'recuperacion', jugadorId: e.tomas });
+    await vivo(papa, 'post', id, '/cerrar', { propio: 2, rival: 0 });
+
+    const fichas = await db.db
+      .select({ id: jugadores.id, personaId: jugadores.personaId })
+      .from(jugadores)
+      .where(inArray(jugadores.id, [e.jacob, e.tomas]));
+    const personaDe = (jugadorId: string) => fichas.find((f) => f.id === jugadorId)!.personaId!;
+    const suyo = (jugadorId: string) => `/familia/hijos/${personaDe(jugadorId)}`;
+    const ruta = (jugadorId: string) => `${suyo(jugadorId)}/equipos/${e.id}/muro`;
+    const muro = (quien: Quien, jugadorId: string) =>
+      cuerpoDe<Muro>(pedir(quien, 'get', ruta(jugadorId)));
+    const plan = (jugadorId: string, valor: 'gratis' | 'jugador') =>
+      db.db
+        .update(planesNino)
+        .set({ plan: valor, vigenteHasta: valor === 'gratis' ? null : '2099-12-31' })
+        .where(eq(planesNino.personaId, personaDe(jugadorId)));
+    const fotosDe = (quien: Quien) =>
+      cuerpoDe<{ puedeSubir: boolean }>(pedir(quien, 'get', `/partidos/${id}/fotos`));
+
+    // Gratis y sin responder el permiso: no se le abre lo de su hijo por ahí.
+    await plan(e.tomas, 'gratis');
+    expect(await muro(diana, e.tomas)).toMatchObject({ abierto: false, publicaciones: [] });
+
+    for (const [quien, nino] of [
+      [papa, e.jacob],
+      [diana, e.tomas],
+    ] as const) {
+      await pedir(quien, 'put', `${suyo(nino)}/muro/autorizacion`, { autorizado: true }).expect(
+        200,
+      );
+    }
+
+    // Gratis: ve todo lo del equipo y reacciona.
+    const gratis = await muro(diana, e.tomas);
+    expect(gratis).toMatchObject({ abierto: true, muroDelHijo: false });
+    const publicacion = gratis.publicaciones.find((p) => p.tipo === 'partido')!;
+    await pedir(diana, 'put', `${ruta(e.tomas)}/publicaciones/${publicacion.id}/reaccion`, {
+      tipo: 'balon',
+    }).expect(200);
+    const detalle = await cuerpoDe<object>(pedir(diana, 'get', `${ruta(e.tomas)}/partidos/${id}`));
+    expect(detalle).toMatchObject({
+      figura: { jugador: { jugadorId: e.jacob }, unica: false, conFicha: false },
+    });
+    // Pero no abre el de su hijo ni sube fotos.
+    await pedir(diana, 'get', `${ruta(e.tomas)}/jugadores/${e.tomas}`).expect(403);
+    expect((await fotosDe(diana)).puedeSubir).toBe(false);
+    await pedir(diana, 'get', `${ruta(e.tomas)}/partidos/${id}/figura`).expect(404);
+
+    // Con el plan Jugador, sí.
+    await plan(e.tomas, 'jugador');
+    expect((await muro(diana, e.tomas)).muroDelHijo).toBe(true);
+    await pedir(diana, 'get', `${ruta(e.tomas)}/jugadores/${e.tomas}`).expect(200);
+    expect((await fotosDe(diana)).puedeSubir).toBe(true);
+
+    // La ficha, solo la familia de la figura y con plan.
+    const png = await pedir(papa, 'get', `${ruta(e.jacob)}/partidos/${id}/figura`).expect(200);
+    expect(png.headers['content-type']).toBe('image/png');
+    await plan(e.jacob, 'gratis');
+    await pedir(papa, 'get', `${ruta(e.jacob)}/partidos/${id}/figura`).expect(403);
+  });
 });

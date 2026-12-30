@@ -34,6 +34,8 @@ export interface DatosCartaMvp {
   /** `YYYY-MM-DD`, se formatea a `DD/MM/YYYY`. */
   fecha: string;
   competenciaNombre?: string | null;
+  /** Con jugadas de un solo niño no hubo con quién comparar: «Su partido». */
+  titulo?: string;
 }
 
 export const SIGLA_POSICION: Record<Posicion, string> = {
@@ -373,7 +375,7 @@ export function armarSvgCartaMvp(datos: DatosCartaMvp): string {
 
   <!-- Título y logo -->
   <rect x="136" y="106" width="396" height="62" rx="8" fill="${LOGO_ORO}" />
-  ${textoSvg(334, 148, 'Figura del partido', { tamano: 34, peso: 800, color: OSCURO, centrado: true })}
+  ${textoSvg(334, 148, datos.titulo ?? 'Figura del partido', { tamano: 34, peso: 800, color: OSCURO, centrado: true })}
   <g transform="translate(740 107) scale(${60 / LOGO_ALTO})">
     <g transform="translate(100 100)">
       <path fill="${LOGO_ORO}" d="${LOGO_PANELES}" />
