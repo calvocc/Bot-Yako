@@ -3,30 +3,44 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
-import { and, count, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import {
+  and,
+  count,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  lte,
+  or,
+  sql,
+} from 'drizzle-orm';
 import { AdminService } from '../api/admin.service';
 import type { SesionActiva } from '../api/sesiones.service';
 import { TypedConfigService } from '../config/config.service';
 import { DbService } from '../db/db.service';
 import {
   acudientesContacto,
-  eventos,
   familiasEquipo,
   jugadores,
   pagosFamilia,
-  partidos,
   personas,
   planesNino,
   referidosFamilia,
   usuarios,
 } from '../db/schema';
-import { hoyLocal } from '../partidos/fechas';
+import { hoyLocal, sumarDias } from '../partidos/fechas';
 import {
   calcularNuevaVigencia,
   calcularProgresoReferidos,
   resolverPlanEfectivo,
+  type NivelPlanNino,
   type PeriodoPlan,
 } from './planes';
 import type {
@@ -38,12 +52,14 @@ import type {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * Servicio central de planes familiares (Freemium $0 + 1er partido abierto,
- * cobro Fase 1 por Nequi aprobado en `/admin/familias` y referidos de +1 mes gratis
- * por cada 5 familias invitadas que paguen).
+ * Servicio central de planes familiares (Freemium $0 + 1er partido abierto fijado por
+ * `primerPartidoGratisId`, cobro Fase 1 por Nequi aprobado en `/admin/familias`,
+ * referidos de +1 mes gratis por cada 5 familias invitadas que paguen y recordatorio 3 días antes).
  */
 @Injectable()
 export class PlanesFamiliaService {
+  private readonly logger = new Logger(PlanesFamiliaService.name);
+
   constructor(
     private readonly db: DbService,
     private readonly config: TypedConfigService,
@@ -130,27 +146,96 @@ export class PlanesFamiliaService {
     return persona;
   }
 
-  /** Cuántos partidos distintos ya tienen eventos registrados para las fichas de este niño. */
-  async partidosRegistradosDe(personaId: string, excluirPartidoId?: string): Promise<number> {
-    const [fila] = await this.db.db
-      .select({ total: sql<number>`count(distinct ${eventos.partidoId})::int` })
-      .from(eventos)
-      .innerJoin(jugadores, eq(jugadores.id, eventos.jugadorId))
-      .innerJoin(partidos, eq(partidos.id, eventos.partidoId))
+  /**
+   * Resuelve el plan pago vigente exacto en `hoy` para una persona, respetando el plan
+   * de cada período aprobado en `pagos_familia` (así pagar otro plan después nunca altera
+   * el tiempo ya pagado del período actual).
+   */
+  private async planVigenteEnFecha(
+    personaId: string,
+    planRow:
+      | {
+          plan: 'gratis' | 'jugador' | 'equipo';
+          vigenteHasta: string | null;
+          periodo: 'mensual' | 'anual' | null;
+          primerPartidoGratisId: string | null;
+          mesesReferidosAcumulados: number;
+        }
+      | undefined,
+    hoy: string,
+  ): Promise<{ planActivo: NivelPlanNino | null; vigenteHasta: string | null }> {
+    const [pagoHoy] = await this.db.db
+      .select({ plan: pagosFamilia.plan, vigenteHasta: pagosFamilia.vigenteHasta })
+      .from(pagosFamilia)
       .where(
         and(
-          eq(jugadores.personaId, personaId),
-          isNull(eventos.eliminadoEn),
-          excluirPartidoId ? ne(eventos.partidoId, excluirPartidoId) : undefined,
+          eq(pagosFamilia.personaId, personaId),
+          eq(pagosFamilia.estado, 'aprobado'),
+          lte(pagosFamilia.vigenteDesde, hoy),
+          gte(pagosFamilia.vigenteHasta, hoy),
         ),
-      );
-    return fila?.total ?? 0;
+      )
+      .orderBy(desc(pagosFamilia.revisadoEn))
+      .limit(1);
+
+    if (pagoHoy) {
+      const nivelPago: NivelPlanNino = pagoHoy.plan === 'equipo' ? 'equipo' : 'jugador';
+      return {
+        planActivo: nivelPago,
+        vigenteHasta: planRow?.vigenteHasta ?? pagoHoy.vigenteHasta,
+      };
+    }
+
+    if (planRow?.vigenteHasta && planRow.vigenteHasta >= hoy && planRow.plan !== 'gratis') {
+      return { planActivo: planRow.plan, vigenteHasta: planRow.vigenteHasta };
+    }
+
+    return { planActivo: null, vigenteHasta: null };
+  }
+
+  /** Fija el primer partido completo gratis de un niño (una sola vez, de forma atómica). */
+  async fijarPrimerPartidoGratis(personaId: string, partidoId: string): Promise<void> {
+    await this.db.db
+      .update(planesNino)
+      .set({ primerPartidoGratisId: partidoId })
+      .where(and(eq(planesNino.personaId, personaId), isNull(planesNino.primerPartidoGratisId)));
+  }
+
+  /** Estado efectivo del plan para un niño (usado en pantalla de plan y racha). */
+  async estadoEfectivoDe(personaId: string, hoy: string = hoyLocal()) {
+    const [planRow] = await this.db.db
+      .select()
+      .from(planesNino)
+      .where(eq(planesNino.personaId, personaId))
+      .limit(1);
+
+    const { planActivo, vigenteHasta } = await this.planVigenteEnFecha(personaId, planRow, hoy);
+    const partidosCompletosGratis = this.config.get('YAKO_FAMILIA_PARTIDOS_COMPLETOS_GRATIS');
+    const partidosUsados = planRow?.primerPartidoGratisId ? 1 : 0;
+
+    const efectivo = resolverPlanEfectivo({
+      planGuardado: planActivo ?? 'gratis',
+      vigenteHasta,
+      partidosRegistrados: partidosUsados,
+      partidosCompletosGratis,
+      hoy,
+    });
+
+    return {
+      ...efectivo,
+      planGuardado: planActivo ?? planRow?.plan ?? 'gratis',
+      periodo: planRow?.periodo ?? null,
+      mesesReferidosAcumulados: planRow?.mesesReferidosAcumulados ?? 0,
+      partidosUsados,
+      partidosCompletosGratis,
+    };
   }
 
   /**
-   * Estado efectivo Freemium de una familia en un partido en vivo:
-   * - Excluye el partido en curso al contar partidos previos para que todo el 1er partido quede abierto.
-   * - Devuelve el mejor nivel entre los hijos del usuario en ese equipo.
+   * Estado efectivo Freemium por niño en un partido en vivo:
+   * - Sin hijos propios en el equipo (dueño sin hijo): queda en `gratis` (nunca gratis ilimitado).
+   * - Cada hermano tiene su propio nivel en `nivelPorJugador`: pagar por uno no desbloquea al otro.
+   * - El cupo del primer partido queda fijado en `primerPartidoGratisId`.
    */
   async estadoFamiliaEnPartido(
     usuarioId: string,
@@ -158,9 +243,11 @@ export class PlanesFamiliaService {
     partidoId: string,
     hoy: string = hoyLocal(),
   ): Promise<{
-    nivelEfectivo: 'gratis' | 'jugador' | 'equipo';
+    nivelEfectivo: NivelPlanNino;
     primerPartidoAbierto: boolean;
     jugadorIdPlan: string | null;
+    nivelPorJugador: Record<string, NivelPlanNino>;
+    primerPartidoPorJugador: Record<string, boolean>;
   }> {
     const hijos = await this.db.db
       .select({
@@ -168,6 +255,9 @@ export class PlanesFamiliaService {
         personaId: jugadores.personaId,
         plan: planesNino.plan,
         vigenteHasta: planesNino.vigenteHasta,
+        periodo: planesNino.periodo,
+        primerPartidoGratisId: planesNino.primerPartidoGratisId,
+        mesesReferidosAcumulados: planesNino.mesesReferidosAcumulados,
       })
       .from(familiasEquipo)
       .innerJoin(jugadores, eq(jugadores.id, familiasEquipo.jugadorId))
@@ -182,26 +272,56 @@ export class PlanesFamiliaService {
       );
 
     if (hijos.length === 0) {
-      // Dueño sin hijo propio registrado en el equipo: conserva acceso completo de administración del equipo.
-      return { nivelEfectivo: 'equipo', primerPartidoAbierto: false, jugadorIdPlan: null };
+      return {
+        nivelEfectivo: 'gratis',
+        primerPartidoAbierto: false,
+        jugadorIdPlan: null,
+        nivelPorJugador: {},
+        primerPartidoPorJugador: {},
+      };
     }
 
     const partidosCompletosGratis = this.config.get('YAKO_FAMILIA_PARTIDOS_COMPLETOS_GRATIS');
-    let mejorNivel: 'gratis' | 'jugador' | 'equipo' = 'gratis';
-    let primerPartidoAbierto = false;
+    const nivelPorJugador: Record<string, NivelPlanNino> = {};
+    const primerPartidoPorJugador: Record<string, boolean> = {};
+    let mejorNivel: NivelPlanNino = 'gratis';
+    let algunPrimerPartido = false;
     const jugadorIdPlan = hijos[0].jugadorId;
 
     for (const h of hijos) {
-      if (!h.personaId) continue;
-      const previos = await this.partidosRegistradosDe(h.personaId, partidoId);
+      if (!h.personaId) {
+        nivelPorJugador[h.jugadorId] = 'gratis';
+        primerPartidoPorJugador[h.jugadorId] = false;
+        continue;
+      }
+
+      const planRow = h.plan
+        ? {
+            plan: h.plan,
+            vigenteHasta: h.vigenteHasta,
+            periodo: h.periodo,
+            primerPartidoGratisId: h.primerPartidoGratisId,
+            mesesReferidosAcumulados: h.mesesReferidosAcumulados ?? 0,
+          }
+        : undefined;
+
+      const { planActivo, vigenteHasta } = await this.planVigenteEnFecha(h.personaId, planRow, hoy);
+      const esSuPrimerPartido =
+        partidosCompletosGratis >= 1 &&
+        (h.primerPartidoGratisId === null || h.primerPartidoGratisId === partidoId);
+
       const ef = resolverPlanEfectivo({
-        planGuardado: h.plan ?? null,
-        vigenteHasta: h.vigenteHasta ?? null,
-        partidosRegistrados: previos,
+        planGuardado: planActivo ?? 'gratis',
+        vigenteHasta,
+        partidosRegistrados: esSuPrimerPartido ? 0 : partidosCompletosGratis,
         partidosCompletosGratis,
         hoy,
       });
-      if (ef.primerPartidoAbierto) primerPartidoAbierto = true;
+
+      nivelPorJugador[h.jugadorId] = ef.nivel;
+      primerPartidoPorJugador[h.jugadorId] = ef.primerPartidoAbierto;
+      if (ef.primerPartidoAbierto) algunPrimerPartido = true;
+
       if (ef.nivel === 'equipo') {
         mejorNivel = 'equipo';
       } else if (ef.nivel === 'jugador' && mejorNivel === 'gratis') {
@@ -209,33 +329,49 @@ export class PlanesFamiliaService {
       }
     }
 
-    return { nivelEfectivo: mejorNivel, primerPartidoAbierto, jugadorIdPlan };
+    return {
+      nivelEfectivo: mejorNivel,
+      primerPartidoAbierto: algunPrimerPartido,
+      jugadorIdPlan,
+      nivelPorJugador,
+      primerPartidoPorJugador,
+    };
   }
 
-  /** Estado efectivo del plan para un niño (usado por la pantalla de plan y por PartidoVivo). */
-  async estadoEfectivoDe(personaId: string, hoy: string = hoyLocal()) {
-    const [[planRow], partidosUsados] = await Promise.all([
-      this.db.db.select().from(planesNino).where(eq(planesNino.personaId, personaId)).limit(1),
-      this.partidosRegistradosDe(personaId),
-    ]);
+  /** Evalúa si el niño objetivo de un evento tiene permiso para eventos pagos y fija su 1er partido gratis. */
+  async verificarEventoEnPartido(entrada: {
+    usuarioId: string;
+    equipoId: string;
+    partidoId: string;
+    jugadorId?: string | null;
+    hoy?: string;
+  }): Promise<{ permitido: boolean; nivel: NivelPlanNino }> {
+    const { usuarioId, equipoId, partidoId, jugadorId, hoy = hoyLocal() } = entrada;
+    const estado = await this.estadoFamiliaEnPartido(usuarioId, equipoId, partidoId, hoy);
 
-    const partidosCompletosGratis = this.config.get('YAKO_FAMILIA_PARTIDOS_COMPLETOS_GRATIS');
-    const efectivo = resolverPlanEfectivo({
-      planGuardado: planRow?.plan ?? null,
-      vigenteHasta: planRow?.vigenteHasta ?? null,
-      partidosRegistrados: partidosUsados,
-      partidosCompletosGratis,
-      hoy,
-    });
+    // Si el evento es para un hijo específico del usuario, se evalúa el plan de ESE hijo.
+    const nivel =
+      jugadorId && estado.nivelPorJugador[jugadorId]
+        ? estado.nivelPorJugador[jugadorId]
+        : estado.nivelEfectivo;
 
-    return {
-      ...efectivo,
-      planGuardado: planRow?.plan ?? 'gratis',
-      periodo: planRow?.periodo ?? null,
-      mesesReferidosAcumulados: planRow?.mesesReferidosAcumulados ?? 0,
-      partidosUsados,
-      partidosCompletosGratis,
-    };
+    if (nivel === 'gratis') {
+      return { permitido: false, nivel };
+    }
+
+    // Si usó el cupo del primer partido gratis, fijarlo en BD para este partido.
+    if (jugadorId && estado.primerPartidoPorJugador[jugadorId]) {
+      const [j] = await this.db.db
+        .select({ personaId: jugadores.personaId })
+        .from(jugadores)
+        .where(eq(jugadores.id, jugadorId))
+        .limit(1);
+      if (j?.personaId) {
+        await this.fijarPrimerPartidoGratis(j.personaId, partidoId);
+      }
+    }
+
+    return { permitido: true, nivel };
   }
 
   /** Pantalla de plan y pago Nequi del niño + progreso de referidos de la familia. */
@@ -285,38 +421,115 @@ export class PlanesFamiliaService {
     };
   }
 
-  /** La familia reporta un pago por Nequi (queda `pendiente` hasta aprobación en `/admin/familias`). */
+  /** La familia reporta un pago por Nequi (valida número configurado y referencia única). */
   async reportarPagoNequi(
     sesion: SesionActiva,
     personaId: string,
     dto: ReportarPagoFamiliaDto,
     hoy: string = hoyLocal(),
   ) {
+    if (!this.config.get('YAKO_NEQUI_NUMERO')) {
+      throw new ServiceUnavailableException('El pago por Nequi todavía no está disponible');
+    }
     await this.exigirFamiliaDeNino(sesion, personaId);
+    const referencia = dto.referencia.trim();
     const monto = this.montoOficial(dto.plan, dto.periodo);
 
-    const [creado] = await this.db.db
-      .insert(pagosFamilia)
-      .values({
-        personaId,
-        usuarioId: sesion.usuarioId,
-        plan: dto.plan,
-        periodo: dto.periodo,
-        monto,
-        medio: 'nequi',
-        referencia: dto.referencia.trim(),
-        estado: 'pendiente',
-      })
-      .returning();
+    const [duplicado] = await this.db.db
+      .select({ id: pagosFamilia.id })
+      .from(pagosFamilia)
+      .where(
+        and(
+          sql`lower(trim(${pagosFamilia.referencia})) = lower(${referencia})`,
+          inArray(pagosFamilia.estado, ['pendiente', 'aprobado']),
+        ),
+      )
+      .limit(1);
+
+    if (duplicado) {
+      throw new ConflictException('Esa referencia de Nequi ya fue reportada anteriormente');
+    }
+
+    let creadoId: string;
+    try {
+      const [creado] = await this.db.db
+        .insert(pagosFamilia)
+        .values({
+          personaId,
+          usuarioId: sesion.usuarioId,
+          plan: dto.plan,
+          periodo: dto.periodo,
+          monto,
+          medio: 'nequi',
+          referencia,
+          estado: 'pendiente',
+        })
+        .returning({ id: pagosFamilia.id });
+      creadoId = creado.id;
+    } catch (err) {
+      const codigo =
+        (err as { code?: string; cause?: { code?: string } })?.code ??
+        (err as { cause?: { code?: string } })?.cause?.code;
+      if (codigo === '23505') {
+        throw new ConflictException('Esa referencia de Nequi ya fue reportada anteriormente');
+      }
+      throw err;
+    }
 
     const planActualizado = await this.obtenerPlanNino(sesion, personaId, hoy);
-    return { pagoId: creado.id, ...planActualizado };
+    return { pagoId: creadoId, ...planActualizado };
+  }
+
+  /**
+   * Tarea diaria: detecta planes pagos que vencen exactamente en 3 días y que todavía
+   * no han recibido recordatorio para esa fecha de vencimiento.
+   */
+  async notificarPlanesPorVencer(hoy: string = hoyLocal()): Promise<number> {
+    const fechaObjetivo = sumarDias(hoy, 3);
+    const porVencer = await this.db.db
+      .select({
+        personaId: planesNino.personaId,
+        plan: planesNino.plan,
+        vigenteHasta: planesNino.vigenteHasta,
+      })
+      .from(planesNino)
+      .where(
+        and(
+          eq(planesNino.vigenteHasta, fechaObjetivo),
+          sql`${planesNino.plan} <> 'gratis'`,
+          or(
+            isNull(planesNino.recordatorioVencimientoPara),
+            sql`${planesNino.recordatorioVencimientoPara} <> ${planesNino.vigenteHasta}`,
+          ),
+        ),
+      );
+
+    if (porVencer.length === 0) return 0;
+
+    for (const fila of porVencer) {
+      await this.db.db
+        .update(planesNino)
+        .set({ recordatorioVencimientoPara: fila.vigenteHasta })
+        .where(eq(planesNino.personaId, fila.personaId));
+      this.logger.log(
+        `Recordatorio 3d registrado para plan ${fila.plan} que vence el ${fila.vigenteHasta}`,
+      );
+    }
+
+    return porVencer.length;
   }
 
   // ---- Entrega C: Administración `/api/v1/admin/familias` (sin nombres ni datos de niños) ----
 
   async panelAdminFamilias(hoy: string = hoyLocal()) {
-    const [pendientesDb, planesDb, [{ totalPagados }], [{ mesesReferidos }]] = await Promise.all([
+    const [
+      pendientesDb,
+      planesDb,
+      [{ totalPagados }],
+      [{ planesActivos }],
+      [{ planesVencidos }],
+      [{ mesesReferidos }],
+    ] = await Promise.all([
       this.db.db
         .select({
           id: pagosFamilia.id,
@@ -333,6 +546,7 @@ export class PlanesFamiliaService {
         .leftJoin(usuarios, eq(usuarios.id, pagosFamilia.usuarioId))
         .where(eq(pagosFamilia.estado, 'pendiente'))
         .orderBy(desc(pagosFamilia.creadoEn)),
+      // Pagos activos primero, luego vencidos, luego gratis (sin esconder a quienes pagaron)
       this.db.db
         .select({
           personaId: planesNino.personaId,
@@ -345,18 +559,35 @@ export class PlanesFamiliaService {
         })
         .from(planesNino)
         .leftJoin(usuarios, eq(usuarios.id, planesNino.actualizadoPor))
-        .orderBy(desc(planesNino.actualizadoEn))
+        .orderBy(
+          sql`case when ${planesNino.vigenteHasta} >= ${hoy} and ${planesNino.plan} <> 'gratis' then 0 when ${planesNino.vigenteHasta} < ${hoy} then 1 else 2 end asc`,
+          desc(planesNino.vigenteHasta),
+          desc(planesNino.actualizadoEn),
+        )
         .limit(100),
       this.db.db
         .select({ totalPagados: count() })
         .from(pagosFamilia)
         .where(eq(pagosFamilia.estado, 'aprobado')),
       this.db.db
+        .select({ planesActivos: count() })
+        .from(planesNino)
+        .where(and(gte(planesNino.vigenteHasta, hoy), sql`${planesNino.plan} <> 'gratis'`)),
+      this.db.db
+        .select({ planesVencidos: count() })
+        .from(planesNino)
+        .where(and(isNotNull(planesNino.vigenteHasta), lt(planesNino.vigenteHasta, hoy))),
+      this.db.db
         .select({
           mesesReferidos: sql<number>`coalesce(sum(${planesNino.mesesReferidosAcumulados}), 0)::int`,
         })
         .from(planesNino),
     ]);
+
+    const pendientesPorNino = new Map<string, number>();
+    for (const p of pendientesDb) {
+      pendientesPorNino.set(p.personaId, (pendientesPorNino.get(p.personaId) ?? 0) + 1);
+    }
 
     const suscripciones = planesDb.map((p) => {
       const activo = Boolean(p.vigenteHasta && p.vigenteHasta >= hoy && p.plan !== 'gratis');
@@ -375,8 +606,8 @@ export class PlanesFamiliaService {
     return {
       resumen: {
         pagosPendientes: pendientesDb.length,
-        planesActivos: suscripciones.filter((s) => s.estado === 'activo').length,
-        planesVencidos: suscripciones.filter((s) => s.estado === 'vencido').length,
+        planesActivos,
+        planesVencidos,
         totalPagosAprobados: totalPagados,
         mesesReferidosAcreditados: mesesReferidos,
       },
@@ -389,13 +620,17 @@ export class PlanesFamiliaService {
         monto: p.monto,
         medio: p.medio,
         referencia: p.referencia,
+        otrosPendientesNino: Math.max(0, (pendientesPorNino.get(p.personaId) ?? 1) - 1),
         creadoEn: p.creadoEn.toISOString(),
       })),
       suscripciones,
     };
   }
 
-  /** Aprueba un pago Nequi en 1 clic, extiende la vigencia y acredita referidos si aplica. */
+  /**
+   * Aprueba un pago Nequi en 1 clic con bloqueo `for('update')` sobre pago y plan,
+   * respetando el plan de cada período ya pagado y acreditando referidos si aplica.
+   */
   async aprobarPagoAdmin(pagoId: string, actorId: string, hoy: string = hoyLocal()) {
     if (!UUID.test(pagoId)) throw new NotFoundException('Pago no encontrado');
 
@@ -404,6 +639,7 @@ export class PlanesFamiliaService {
         .select()
         .from(pagosFamilia)
         .where(eq(pagosFamilia.id, pagoId))
+        .for('update')
         .limit(1);
       if (!pago) throw new NotFoundException('Pago no encontrado');
       if (pago.estado !== 'pendiente') {
@@ -414,6 +650,7 @@ export class PlanesFamiliaService {
         .select()
         .from(planesNino)
         .where(eq(planesNino.personaId, pago.personaId))
+        .for('update')
         .limit(1);
 
       const { vigenteDesde, vigenteHasta } = calcularNuevaVigencia({
@@ -422,7 +659,7 @@ export class PlanesFamiliaService {
         hoy,
       });
 
-      await tx
+      const [actualizado] = await tx
         .update(pagosFamilia)
         .set({
           estado: 'aprobado',
@@ -431,14 +668,26 @@ export class PlanesFamiliaService {
           revisadoPor: actorId,
           revisadoEn: new Date(),
         })
-        .where(eq(pagosFamilia.id, pagoId));
+        .where(and(eq(pagosFamilia.id, pagoId), eq(pagosFamilia.estado, 'pendiente')))
+        .returning({ id: pagosFamilia.id });
 
-      const planDestino = pago.plan === 'equipo' ? 'equipo' : 'jugador';
+      if (!actualizado) {
+        throw new ConflictException('Este pago ya fue revisado');
+      }
+
+      // Respetar el plan vigente HOY si ya tenía otro período pagado en curso; el nuevo pago
+      // entra en vigor a partir de `vigenteDesde` (leído en `planVigenteEnFecha`).
+      const tieneVigenteHoy = Boolean(
+        planActual?.vigenteHasta && planActual.vigenteHasta >= hoy && planActual.plan !== 'gratis',
+      );
+      const planNuevoPago = pago.plan === 'equipo' ? 'equipo' : 'jugador';
+      const planParaHoy = tieneVigenteHoy && planActual ? planActual.plan : planNuevoPago;
+
       await tx
         .insert(planesNino)
         .values({
           personaId: pago.personaId,
-          plan: planDestino,
+          plan: planParaHoy,
           gratisDesde: planActual?.gratisDesde ?? hoy,
           gratisHasta: planActual?.gratisHasta ?? hoy,
           vigenteHasta,
@@ -449,7 +698,7 @@ export class PlanesFamiliaService {
         .onConflictDoUpdate({
           target: planesNino.personaId,
           set: {
-            plan: planDestino,
+            plan: planParaHoy,
             vigenteHasta,
             periodo: pago.periodo,
             actualizadoEn: new Date(),
@@ -507,6 +756,7 @@ export class PlanesFamiliaService {
               .select()
               .from(planesNino)
               .where(eq(planesNino.personaId, hijoReferidor.personaId))
+              .for('update')
               .limit(1);
 
             const ext = calcularNuevaVigencia({
@@ -563,6 +813,7 @@ export class PlanesFamiliaService {
       entidadId: pagoId,
       resumen: `Aprobó pago Nequi (${resultado.pago.plan} ${resultado.pago.periodo}, $${resultado.pago.monto})`,
       detalle: {
+        vigenteDesde: resultado.vigenteDesde,
         vigenteHasta: resultado.vigenteHasta,
         mesReferidoAcreditado: resultado.mesReferidoAcreditado,
       },
@@ -576,28 +827,37 @@ export class PlanesFamiliaService {
     };
   }
 
-  /** Rechaza un comprobante Nequi con motivo visible para la familia. */
+  /** Rechaza un comprobante Nequi con bloqueo `for('update')` para evitar carreras con aprobar. */
   async rechazarPagoAdmin(pagoId: string, dto: RechazarPagoFamiliaAdminDto, actorId: string) {
     if (!UUID.test(pagoId)) throw new NotFoundException('Pago no encontrado');
-    const [pago] = await this.db.db
-      .select()
-      .from(pagosFamilia)
-      .where(eq(pagosFamilia.id, pagoId))
-      .limit(1);
-    if (!pago) throw new NotFoundException('Pago no encontrado');
-    if (pago.estado !== 'pendiente') {
-      throw new ConflictException('Este pago ya fue revisado');
-    }
 
-    await this.db.db
-      .update(pagosFamilia)
-      .set({
-        estado: 'rechazado',
-        motivoRechazo: dto.motivo.trim(),
-        revisadoPor: actorId,
-        revisadoEn: new Date(),
-      })
-      .where(eq(pagosFamilia.id, pagoId));
+    await this.db.db.transaction(async (tx) => {
+      const [pago] = await tx
+        .select()
+        .from(pagosFamilia)
+        .where(eq(pagosFamilia.id, pagoId))
+        .for('update')
+        .limit(1);
+      if (!pago) throw new NotFoundException('Pago no encontrado');
+      if (pago.estado !== 'pendiente') {
+        throw new ConflictException('Este pago ya fue revisado');
+      }
+
+      const [actualizado] = await tx
+        .update(pagosFamilia)
+        .set({
+          estado: 'rechazado',
+          motivoRechazo: dto.motivo.trim(),
+          revisadoPor: actorId,
+          revisadoEn: new Date(),
+        })
+        .where(and(eq(pagosFamilia.id, pagoId), eq(pagosFamilia.estado, 'pendiente')))
+        .returning({ id: pagosFamilia.id });
+
+      if (!actualizado) {
+        throw new ConflictException('Este pago ya fue revisado');
+      }
+    });
 
     await this.admin.registrarCambio({
       usuarioId: actorId,
@@ -619,28 +879,33 @@ export class PlanesFamiliaService {
   ) {
     if (!UUID.test(personaId)) throw new BadRequestException('Identificador no válido');
 
-    const [planActual] = await this.db.db
-      .select()
-      .from(planesNino)
-      .where(eq(planesNino.personaId, personaId))
-      .limit(1);
-    if (!planActual) throw new NotFoundException('Plan de familia no encontrado');
+    const { planDestino, vigenteHasta } = await this.db.db.transaction(async (tx) => {
+      const [planActual] = await tx
+        .select()
+        .from(planesNino)
+        .where(eq(planesNino.personaId, personaId))
+        .for('update')
+        .limit(1);
+      if (!planActual) throw new NotFoundException('Plan de familia no encontrado');
 
-    const { vigenteHasta } = calcularNuevaVigencia({
-      vigenteHastaActual: planActual.vigenteHasta,
-      diasExtra: dto.dias,
-      hoy,
+      const ext = calcularNuevaVigencia({
+        vigenteHastaActual: planActual.vigenteHasta,
+        diasExtra: dto.dias,
+        hoy,
+      });
+      const destino = dto.plan ?? (planActual.plan === 'equipo' ? 'equipo' : 'jugador');
+
+      await tx
+        .update(planesNino)
+        .set({
+          plan: destino,
+          vigenteHasta: ext.vigenteHasta,
+          actualizadoEn: new Date(),
+        })
+        .where(eq(planesNino.personaId, personaId));
+
+      return { planDestino: destino, vigenteHasta: ext.vigenteHasta };
     });
-    const planDestino = dto.plan ?? (planActual.plan === 'equipo' ? 'equipo' : 'jugador');
-
-    await this.db.db
-      .update(planesNino)
-      .set({
-        plan: planDestino,
-        vigenteHasta,
-        actualizadoEn: new Date(),
-      })
-      .where(eq(planesNino.personaId, personaId));
 
     await this.admin.registrarCambio({
       usuarioId: actorId,
@@ -654,7 +919,7 @@ export class PlanesFamiliaService {
     return { ok: true, plan: planDestino, vigenteHasta };
   }
 
-  /** Baja un plan pago a Gratis ($0) sin borrar ningún dato del niño. */
+  /** Baja un plan pago a Gratis ($0) registrando plan y vigencia anteriores en la auditoría. */
   async cancelarPlanAdmin(personaId: string, actorId: string) {
     if (!UUID.test(personaId)) throw new BadRequestException('Identificador no válido');
     const [planActual] = await this.db.db
@@ -679,6 +944,11 @@ export class PlanesFamiliaService {
       entidad: 'plan_nino',
       entidadId: personaId,
       resumen: 'Pasó el plan de familia a Gratis ($0)',
+      detalle: {
+        planAnterior: planActual.plan,
+        vigenteHastaAnterior: planActual.vigenteHasta,
+        mesesReferidosAcumulados: planActual.mesesReferidosAcumulados,
+      },
     });
 
     return { ok: true };

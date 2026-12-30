@@ -1214,14 +1214,25 @@ export class FamiliasService {
     const { personaId } = await this.ninoDe(tx, fila.equipoId, jugadorId);
     const plan = await this.empezarPlan(tx, personaId, fila.plan, fila.usuarioId);
     if (personaId && usuarioId !== fila.usuarioId) {
-      await tx
-        .insert(referidosFamilia)
-        .values({
-          referidorUsuarioId: usuarioId,
-          referidoPersonaId: personaId,
-          referidoUsuarioId: fila.usuarioId,
-        })
-        .onConflictDoNothing();
+      // Solo cuenta como referido si este niño aún no tenía ninguna familia confirmada
+      // (evita que el segundo acudiente del propio hijo cuente como referido).
+      const [yaConfirmado] = await tx
+        .select({ id: familiasEquipo.id })
+        .from(familiasEquipo)
+        .where(
+          and(eq(familiasEquipo.jugadorId, jugadorId), eq(familiasEquipo.estado, 'confirmada')),
+        )
+        .limit(1);
+      if (!yaConfirmado) {
+        await tx
+          .insert(referidosFamilia)
+          .values({
+            referidorUsuarioId: usuarioId,
+            referidoPersonaId: personaId,
+            referidoUsuarioId: fila.usuarioId,
+          })
+          .onConflictDoNothing();
+      }
     }
     await tx
       .update(familiasEquipo)
@@ -1287,6 +1298,24 @@ export class FamiliasService {
     if (!permiso.hijos.has(jugadorId)) throw new NotFoundException('Niño no encontrado');
     const { personaId } = await this.ninoDe(this.db.db, equipoId, jugadorId);
     if (!personaId) throw new NotFoundException('Niño no encontrado');
+
+    const [actual] = await this.db.db
+      .select({ plan: planesNino.plan, vigenteHasta: planesNino.vigenteHasta })
+      .from(planesNino)
+      .where(eq(planesNino.personaId, personaId))
+      .limit(1);
+    const hoy = hoyLocal();
+    if (actual?.vigenteHasta && actual.vigenteHasta >= hoy && actual.plan !== 'gratis') {
+      throw new ForbiddenException(
+        'Ya tienes un plan pagado vigente. Para cambiar de plan, hazlo desde Plan y pagos.',
+      );
+    }
+    if (plan === 'equipo') {
+      throw new ForbiddenException(
+        'El plan Equipo se activa con un pago aprobado desde Plan y pagos.',
+      );
+    }
+
     await this.db.db
       .update(planesNino)
       .set({ plan, actualizadoPor: sesion.usuarioId, actualizadoEn: new Date() })

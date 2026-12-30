@@ -19,10 +19,12 @@ import {
   eventosSumados,
   familiasEquipo,
   jugadores,
+  pagosFamilia,
   partidos,
   partidoTiempos,
   partidoTitulares,
   planesNino,
+  referidosFamilia,
   usuarios,
 } from '../db/schema';
 import { EventosService } from '../eventos/eventos.service';
@@ -297,16 +299,55 @@ export class JuntarEquiposService {
     );
     for (const s of suyos) {
       const personaId = nuevas.get(mapa.get(s.id) ?? '');
-      if (!s.personaId || !personaId) continue;
-      const [plan] = await tx
-        .select()
-        .from(planesNino)
-        .where(eq(planesNino.personaId, s.personaId));
-      if (plan) {
+      if (!s.personaId || !personaId || s.personaId === personaId) continue;
+      const [[origen], [destino]] = await Promise.all([
+        tx.select().from(planesNino).where(eq(planesNino.personaId, s.personaId)).limit(1),
+        tx.select().from(planesNino).where(eq(planesNino.personaId, personaId)).limit(1),
+      ]);
+      if (origen) {
+        if (!destino) {
+          await tx
+            .insert(planesNino)
+            .values({ ...origen, personaId })
+            .onConflictDoNothing();
+        } else {
+          // Conservar el mejor plan pagado y la mayor vigencia sin perder lo ya pagado.
+          const peso = (p: string) => (p === 'equipo' ? 2 : p === 'jugador' ? 1 : 0);
+          const mejorPlan = peso(origen.plan) > peso(destino.plan) ? origen.plan : destino.plan;
+          const mejorVigencia =
+            origen.vigenteHasta &&
+            (!destino.vigenteHasta || origen.vigenteHasta > destino.vigenteHasta)
+              ? origen.vigenteHasta
+              : destino.vigenteHasta;
+          await tx
+            .update(planesNino)
+            .set({
+              plan: mejorPlan,
+              vigenteHasta: mejorVigencia,
+              periodo: origen.periodo ?? destino.periodo,
+              primerPartidoGratisId: destino.primerPartidoGratisId ?? origen.primerPartidoGratisId,
+              mesesReferidosAcumulados:
+                destino.mesesReferidosAcumulados + origen.mesesReferidosAcumulados,
+            })
+            .where(eq(planesNino.personaId, personaId));
+        }
+      }
+
+      // Trasladar historial de pagos y referido a la persona que queda.
+      await tx
+        .update(pagosFamilia)
+        .set({ personaId })
+        .where(eq(pagosFamilia.personaId, s.personaId));
+      const [refDestino] = await tx
+        .select({ id: referidosFamilia.id })
+        .from(referidosFamilia)
+        .where(eq(referidosFamilia.referidoPersonaId, personaId))
+        .limit(1);
+      if (!refDestino) {
         await tx
-          .insert(planesNino)
-          .values({ ...plan, personaId })
-          .onConflictDoNothing();
+          .update(referidosFamilia)
+          .set({ referidoPersonaId: personaId })
+          .where(eq(referidosFamilia.referidoPersonaId, s.personaId));
       }
       await copiarDatosRachaPersona(tx, s.personaId, personaId);
     }

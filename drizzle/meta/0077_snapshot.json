@@ -1,5 +1,5 @@
 {
-  "id": "d37a7093-0a16-4f33-8fc2-81bc148f1f61",
+  "id": "755b7fb0-5a9e-41d0-b302-9ea094035cae",
   "prevId": "511aff2c-eae5-403c-9a18-2a791879fe74",
   "version": "7",
   "dialect": "postgresql",
@@ -17865,6 +17865,22 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "uq_pagos_familia_referencia_activa": {
+          "name": "uq_pagos_familia_referencia_activa",
+          "columns": [
+            {
+              "expression": "lower(trim(\"referencia\"))",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"pagos_familia\".\"estado\" in ('pendiente', 'aprobado') and \"pagos_familia\".\"referencia\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -17975,6 +17991,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "primer_partido_gratis_id": {
+          "name": "primer_partido_gratis_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "recordatorio_vencimiento_para": {
+          "name": "recordatorio_vencimiento_para",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
         "referido_por_usuario_id": {
           "name": "referido_por_usuario_id",
           "type": "uuid",
@@ -18046,6 +18074,19 @@
             "id"
           ],
           "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "planes_nino_primer_partido_gratis_id_partidos_id_fk": {
+          "name": "planes_nino_primer_partido_gratis_id_partidos_id_fk",
+          "tableFrom": "planes_nino",
+          "tableTo": "partidos",
+          "columnsFrom": [
+            "primer_partido_gratis_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         },
         "planes_nino_referido_por_usuario_id_usuarios_id_fk": {

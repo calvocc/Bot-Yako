@@ -592,7 +592,7 @@ describe('Equipos de familias (e2e)', () => {
       const ve = await vivo(diana, 'get', id);
       expect(ve.marcador).toEqual({ propio: 2, rival: 0 });
       expect(ve.jugadores.map((j) => j.id)).toEqual([e.tomas]);
-      expect(ve.familia).toEqual({ plan: 'jugador', dueno: false });
+      expect(ve.familia).toMatchObject({ plan: 'jugador', dueno: false });
       const json = JSON.stringify(ve);
       for (const oculto of [e.jacob, e.samuel, 'Jacob', 'Samuel', 'tarjeta_amarilla']) {
         expect(json).not.toContain(oculto);
@@ -606,12 +606,11 @@ describe('Equipos de familias (e2e)', () => {
       }).expect(403);
       expect(JSON.stringify(await match(diana, id))).not.toMatch(/Jacob|Samuel/);
 
-      // Cambia a Equipo y ve a todos.
+      // Sin pago aprobado, cambiarPlan no entrega Equipo gratis.
       await pedir(diana, 'put', `/familias/equipos/${e.id}/plan`, {
         jugadorId: e.tomas,
         plan: 'equipo',
-      }).expect(204);
-      expect((await vivo(diana, 'get', id)).jugadores).toHaveLength(3);
+      }).expect(403);
       await pedir(diana, 'put', `/familias/equipos/${e.id}/plan`, {
         jugadorId: e.jacob,
         plan: 'equipo',

@@ -162,7 +162,7 @@ export class RachaService {
         )
         .limit(1),
       this.db.db
-        .select({ plan: planesNino.plan })
+        .select({ plan: planesNino.plan, vigenteHasta: planesNino.vigenteHasta })
         .from(planesNino)
         .where(eq(planesNino.personaId, personaId))
         .limit(1),
@@ -189,7 +189,10 @@ export class RachaService {
     const jugadorPrincipal = filasJugadores[0] ?? null;
     const esEquipoFamilia =
       enEquipoFamilia || filasJugadores.some((j) => j.tipoAcademia === 'familia');
-    const tienePlus = esEquipoFamilia || plan !== undefined;
+    const hoy = hoyLocal();
+    const tienePlus = Boolean(
+      plan && plan.plan !== 'gratis' && plan.vigenteHasta !== null && plan.vigenteHasta >= hoy,
+    );
 
     const posicion =
       normalizarPosicion(filasFamilia[0]?.posicion) ??

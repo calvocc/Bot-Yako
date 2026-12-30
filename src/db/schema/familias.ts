@@ -19,6 +19,7 @@ import { posicionJugadorEnum } from './enums';
 import { eventos } from './eventos';
 import { usuarios } from './identidad';
 import { equipos, jugadores, personas } from './organizacion';
+import { partidos } from './partidos';
 
 /**
  * Un equipo que armó un papá en la página. El equipo y sus partidos son los de
@@ -139,6 +140,12 @@ export const planesNino = pgTable(
     vigenteHasta: date('vigente_hasta'),
     /** Periodo del último plan pago (`anual` por defecto o `mensual`). */
     periodo: text('periodo', { enum: ['mensual', 'anual'] }),
+    /** Partido en el que este niño usó su cupo de primer partido completo gratis. */
+    primerPartidoGratisId: uuid('primer_partido_gratis_id').references(() => partidos.id, {
+      onDelete: 'set null',
+    }),
+    /** Fecha `vigente_hasta` para la que ya se envió el recordatorio de 3 días antes. */
+    recordatorioVencimientoPara: date('recordatorio_vencimiento_para'),
     /** Quien invitó a la familia con el código de su equipo (para premio de referidos). */
     referidoPorUsuarioId: uuid('referido_por_usuario_id').references(() => usuarios.id, {
       onDelete: 'set null',
@@ -195,6 +202,9 @@ export const pagosFamilia = pgTable(
   (t) => [
     index('idx_pagos_familia_persona').on(t.personaId, t.creadoEn.desc()),
     index('idx_pagos_familia_estado').on(t.estado, t.creadoEn.desc()),
+    uniqueIndex('uq_pagos_familia_referencia_activa')
+      .on(sql`lower(trim(${t.referencia}))`)
+      .where(sql`${t.estado} in ('pendiente', 'aprobado') and ${t.referencia} is not null`),
     check('pagos_familia_plan_check', sql`${t.plan} in ('jugador', 'equipo', 'plus')`),
     check('pagos_familia_periodo_check', sql`${t.periodo} in ('mensual', 'anual')`),
     check('pagos_familia_monto_check', sql`${t.monto} >= 0`),

@@ -298,6 +298,7 @@ export class ApiModule implements OnModuleInit {
     private readonly altaFamiliaFlujo: AltaFamiliaFlujo,
     private readonly altasFamilia: AltaFamiliaService,
     private readonly avisosFamilias: AvisosFamiliasService,
+    private readonly planesFamilia: PlanesFamiliaService,
     private readonly fundacion: FundarAcademiaService,
     private readonly notificador: NotificadorService,
     private readonly invitacionAcudienteFlujo: InvitacionAcudienteFlujo,
@@ -348,6 +349,9 @@ export class ApiModule implements OnModuleInit {
     this.tareas.registrar('altas_sin_confirmar', () => this.altas.borrarSinConfirmar());
     this.tareas.registrar('altas_familia_sin_confirmar', () =>
       this.altasFamilia.borrarSinConfirmar(),
+    );
+    this.tareas.registrar('recordatorio_planes_familia', (hoy) =>
+      this.planesFamilia.notificarPlanesPorVencer(hoy),
     );
     this.tareas.registrarCadaHora('avisos_equipos_familia', (ahora) =>
       this.avisosFamilias.enviarPendientes(ahora),

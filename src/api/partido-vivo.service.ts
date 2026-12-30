@@ -123,6 +123,8 @@ export interface EstadoPartidoPanel {
     nivelEfectivo: NivelPlanNino;
     primerPartidoAbierto: boolean;
     jugadorIdPlan: string | null;
+    nivelPorJugador: Record<string, NivelPlanNino>;
+    primerPartidoPorJugador: Record<string, boolean>;
   } | null;
   /** Goles que pudieron ser el mismo. No cuentan hasta que alguien responda. */
   dudas: DudaVivo[];
@@ -176,6 +178,9 @@ export interface MatchVivo {
   coinciden: EventoVivo[];
   soloTu: EventoVivo[];
   faltan: { evento: EventoVivo; de: string[] }[];
+  /** True en plan Gratis (partido 2+): solo se muestran conteos sin detalle ni botón sumar. */
+  bloqueado?: boolean;
+  conteos?: { coinciden: number; soloTu: number; faltan: number };
 }
 
 /**
@@ -668,13 +673,14 @@ export class PartidoVivoService {
     }
     if (partido.estado === 'cerrado') throw yaCerrado();
     if (!partido.modoCarga) throw new ConflictException('El partido no ha empezado');
-    if (familia && !esEventoPermitidoEnGratis(dato.tipo)) {
-      const estadoPlan = await this.planesFamilia.estadoFamiliaEnPartido(
-        sesion.usuarioId,
-        partido.equipoId,
+    if (familia) {
+      const check = await this.planesFamilia.verificarEventoEnPartido({
+        usuarioId: sesion.usuarioId,
+        equipoId: partido.equipoId,
         partidoId,
-      );
-      if (estadoPlan.nivelEfectivo === 'gratis') {
+        jugadorId: dato.jugadorId,
+      });
+      if (!esEventoPermitidoEnGratis(dato.tipo) && !check.permitido) {
         throw new ForbiddenException(
           'Este evento es parte del plan Jugador o Equipo. Actívalo por Nequi desde el plan de tu hijo.',
         );
@@ -755,7 +761,22 @@ export class PartidoVivoService {
           return ids.filter((id) => suyos.has(id) && puedeAnotar(familia, id));
         },
         exigirQueSeaElDia: (p) => this.exigirQueSeaElDia(p),
-        jugadores: (p, evento, enVivo) => this.jugadoresDelEvento(p, evento, enVivo, familia),
+        jugadores: async (p, evento, enVivo) => {
+          if (familia) {
+            const check = await this.planesFamilia.verificarEventoEnPartido({
+              usuarioId: sesion.usuarioId,
+              equipoId: p.equipoId,
+              partidoId: p.id,
+              jugadorId: evento.jugadorId,
+            });
+            if (!esEventoPermitidoEnGratis(evento.tipo) && !check.permitido) {
+              throw new ForbiddenException(
+                'Este evento es parte del plan Jugador o Equipo. Actívalo por Nequi desde el plan de tu hijo.',
+              );
+            }
+          }
+          return this.jugadoresDelEvento(p, evento, enVivo, familia);
+        },
         ...(familia
           ? {
               familia: {
@@ -1077,16 +1098,41 @@ export class PartidoVivoService {
   /** «Coinciden 6 · Solo tú 2 · Solo Diana 3». Con plan Jugador, solo su hijo y los goles. */
   async match(sesion: SesionActiva, partidoId: string): Promise<MatchVivo> {
     await this.cola.drenar(partidoId);
-    const lista = await this.quienesVieron(sesion, await this.exigirRegistrador(sesion, partidoId));
+    const suyo = await this.exigirRegistrador(sesion, partidoId);
+    const lista = await this.quienesVieron(sesion, suyo);
     const yo = sesion.usuarioId;
     const mios = lista.filter((l) => l.quienes.has(yo));
+    const coinciden = mios.filter((l) => l.quienes.size > 1).map((l) => l.evento);
+    const soloTu = mios.filter((l) => l.quienes.size === 1).map((l) => l.evento);
+    const faltan = lista
+      .filter((l) => !l.quienes.has(yo))
+      .map((l) => ({ evento: l.evento, de: [...l.quienes.values()] }));
+
+    if (suyo.familia) {
+      const estadoPlan = await this.planesFamilia.estadoFamiliaEnPartido(
+        sesion.usuarioId,
+        suyo.partido.equipoId,
+        partidoId,
+      );
+      if (estadoPlan.nivelEfectivo === 'gratis') {
+        return {
+          bloqueado: true,
+          conteos: {
+            coinciden: coinciden.length,
+            soloTu: soloTu.length,
+            faltan: faltan.length,
+          },
+          coinciden: [],
+          soloTu: [],
+          faltan: [],
+        };
+      }
+    }
 
     return {
-      coinciden: mios.filter((l) => l.quienes.size > 1).map((l) => l.evento),
-      soloTu: mios.filter((l) => l.quienes.size === 1).map((l) => l.evento),
-      faltan: lista
-        .filter((l) => !l.quienes.has(yo))
-        .map((l) => ({ evento: l.evento, de: [...l.quienes.values()] })),
+      coinciden,
+      soloTu,
+      faltan,
     };
   }
 
@@ -1097,6 +1143,18 @@ export class PartidoVivoService {
     eventoIds: readonly string[],
   ): Promise<MatchVivo> {
     const suyo = await this.exigirRegistrador(sesion, partidoId, true);
+    if (suyo.familia) {
+      const estadoPlan = await this.planesFamilia.estadoFamiliaEnPartido(
+        sesion.usuarioId,
+        suyo.partido.equipoId,
+        partidoId,
+      );
+      if (estadoPlan.nivelEfectivo === 'gratis') {
+        throw new ForbiddenException(
+          'El match completo está disponible en el plan Jugador o Equipo.',
+        );
+      }
+    }
     const faltan = new Set(
       (await this.quienesVieron(sesion, suyo))
         .filter((l) => !l.quienes.has(sesion.usuarioId))
