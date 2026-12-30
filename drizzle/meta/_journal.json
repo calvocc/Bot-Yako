@@ -551,8 +551,15 @@
     {
       "idx": 78,
       "version": "7",
-      "when": 1798660694015,
-      "tag": "0078_familias_traspaso_academia",
+      "when": 1798660596015,
+      "tag": "0078_admin_parametros_planes",
+      "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1798662593970,
+      "tag": "0079_familias_traspaso_academia",
       "breakpoints": true
     }
   ]

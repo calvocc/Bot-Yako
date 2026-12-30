@@ -1,5 +1,5 @@
 {
-  "id": "9e9f54ba-ea33-4664-9a76-d496a31586d6",
+  "id": "77dd69fe-a521-43a4-b92c-9ab8294ae604",
   "prevId": "755b7fb0-5a9e-41d0-b302-9ea094035cae",
   "version": "7",
   "dialect": "postgresql",
@@ -17951,6 +17951,125 @@
       },
       "isRLSEnabled": true
     },
+    "public.parametros_planes_familia": {
+      "name": "parametros_planes_familia",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "smallint",
+          "primaryKey": true,
+          "notNull": true,
+          "default": 1
+        },
+        "partidos_completos_gratis": {
+          "name": "partidos_completos_gratis",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "jugador_mes": {
+          "name": "jugador_mes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 9900
+        },
+        "jugador_anio": {
+          "name": "jugador_anio",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 79900
+        },
+        "equipo_mes": {
+          "name": "equipo_mes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 19900
+        },
+        "equipo_anio": {
+          "name": "equipo_anio",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 159900
+        },
+        "referidos_para_mes_gratis": {
+          "name": "referidos_para_mes_gratis",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 5
+        },
+        "nequi_numero": {
+          "name": "nequi_numero",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "nequi_titular": {
+          "name": "nequi_titular",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'Yako'"
+        },
+        "actualizado_por": {
+          "name": "actualizado_por",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "actualizado_en": {
+          "name": "actualizado_en",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "parametros_planes_familia_actualizado_por_usuarios_id_fk": {
+          "name": "parametros_planes_familia_actualizado_por_usuarios_id_fk",
+          "tableFrom": "parametros_planes_familia",
+          "tableTo": "usuarios",
+          "columnsFrom": [
+            "actualizado_por"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "parametros_planes_familia_una_fila": {
+          "name": "parametros_planes_familia_una_fila",
+          "value": "\"parametros_planes_familia\".\"id\" = 1"
+        },
+        "parametros_planes_familia_partidos_check": {
+          "name": "parametros_planes_familia_partidos_check",
+          "value": "\"parametros_planes_familia\".\"partidos_completos_gratis\" in (0, 1)"
+        },
+        "parametros_planes_familia_precios_check": {
+          "name": "parametros_planes_familia_precios_check",
+          "value": "\"parametros_planes_familia\".\"jugador_mes\" >= 0 and \"parametros_planes_familia\".\"jugador_anio\" >= 0 and \"parametros_planes_familia\".\"equipo_mes\" >= 0 and \"parametros_planes_familia\".\"equipo_anio\" >= 0"
+        },
+        "parametros_planes_familia_referidos_check": {
+          "name": "parametros_planes_familia_referidos_check",
+          "value": "\"parametros_planes_familia\".\"referidos_para_mes_gratis\" between 1 and 50"
+        }
+      },
+      "isRLSEnabled": true
+    },
     "public.planes_nino": {
       "name": "planes_nino",
       "schema": "",
@@ -18271,588 +18390,6 @@
           ]
         }
       },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": true
-    },
-    "public.partidos_traidos": {
-      "name": "partidos_traidos",
-      "schema": "",
-      "columns": {
-        "partido_id": {
-          "name": "partido_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "traspaso_id": {
-          "name": "traspaso_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "traido_en": {
-          "name": "traido_en",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "idx_partidos_traidos_traspaso": {
-          "name": "idx_partidos_traidos_traspaso",
-          "columns": [
-            {
-              "expression": "traspaso_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "partidos_traidos_partido_id_partidos_id_fk": {
-          "name": "partidos_traidos_partido_id_partidos_id_fk",
-          "tableFrom": "partidos_traidos",
-          "tableTo": "partidos",
-          "columnsFrom": [
-            "partido_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "partidos_traidos_traspaso_id_traspasos_equipo_id_fk": {
-          "name": "partidos_traidos_traspaso_id_traspasos_equipo_id_fk",
-          "tableFrom": "partidos_traidos",
-          "tableTo": "traspasos_equipo",
-          "columnsFrom": [
-            "traspaso_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": true
-    },
-    "public.traspasos_equipo": {
-      "name": "traspasos_equipo",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "equipo_id": {
-          "name": "equipo_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "token": {
-          "name": "token",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "estado": {
-          "name": "estado",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'abierto'"
-        },
-        "academia_id": {
-          "name": "academia_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "equipo_destino_id": {
-          "name": "equipo_destino_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "creado_por": {
-          "name": "creado_por",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "creado_en": {
-          "name": "creado_en",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "pedido_por": {
-          "name": "pedido_por",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "pedido_en": {
-          "name": "pedido_en",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "recibido_por": {
-          "name": "recibido_por",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "recibido_en": {
-          "name": "recibido_en",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "uq_traspasos_equipo_vigente": {
-          "name": "uq_traspasos_equipo_vigente",
-          "columns": [
-            {
-              "expression": "equipo_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"traspasos_equipo\".\"estado\" <> 'cancelado'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_traspasos_equipo_academia": {
-          "name": "idx_traspasos_equipo_academia",
-          "columns": [
-            {
-              "expression": "academia_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "estado",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_traspasos_equipo_destino": {
-          "name": "idx_traspasos_equipo_destino",
-          "columns": [
-            {
-              "expression": "equipo_destino_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_traspasos_equipo_creado_por": {
-          "name": "idx_traspasos_equipo_creado_por",
-          "columns": [
-            {
-              "expression": "creado_por",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_traspasos_equipo_pedido_por": {
-          "name": "idx_traspasos_equipo_pedido_por",
-          "columns": [
-            {
-              "expression": "pedido_por",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_traspasos_equipo_recibido_por": {
-          "name": "idx_traspasos_equipo_recibido_por",
-          "columns": [
-            {
-              "expression": "recibido_por",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "traspasos_equipo_equipo_id_equipos_id_fk": {
-          "name": "traspasos_equipo_equipo_id_equipos_id_fk",
-          "tableFrom": "traspasos_equipo",
-          "tableTo": "equipos",
-          "columnsFrom": [
-            "equipo_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "traspasos_equipo_academia_id_academias_id_fk": {
-          "name": "traspasos_equipo_academia_id_academias_id_fk",
-          "tableFrom": "traspasos_equipo",
-          "tableTo": "academias",
-          "columnsFrom": [
-            "academia_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "traspasos_equipo_equipo_destino_id_equipos_id_fk": {
-          "name": "traspasos_equipo_equipo_destino_id_equipos_id_fk",
-          "tableFrom": "traspasos_equipo",
-          "tableTo": "equipos",
-          "columnsFrom": [
-            "equipo_destino_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "traspasos_equipo_creado_por_usuarios_id_fk": {
-          "name": "traspasos_equipo_creado_por_usuarios_id_fk",
-          "tableFrom": "traspasos_equipo",
-          "tableTo": "usuarios",
-          "columnsFrom": [
-            "creado_por"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "traspasos_equipo_pedido_por_usuarios_id_fk": {
-          "name": "traspasos_equipo_pedido_por_usuarios_id_fk",
-          "tableFrom": "traspasos_equipo",
-          "tableTo": "usuarios",
-          "columnsFrom": [
-            "pedido_por"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "traspasos_equipo_recibido_por_usuarios_id_fk": {
-          "name": "traspasos_equipo_recibido_por_usuarios_id_fk",
-          "tableFrom": "traspasos_equipo",
-          "tableTo": "usuarios",
-          "columnsFrom": [
-            "recibido_por"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "traspasos_equipo_token_unique": {
-          "name": "traspasos_equipo_token_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "token"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "traspasos_equipo_estado_check": {
-          "name": "traspasos_equipo_estado_check",
-          "value": "\"traspasos_equipo\".\"estado\" in ('abierto', 'pedido', 'recibido', 'cancelado')"
-        },
-        "traspasos_equipo_academia_check": {
-          "name": "traspasos_equipo_academia_check",
-          "value": "\"traspasos_equipo\".\"estado\" not in ('pedido', 'recibido') or \"traspasos_equipo\".\"academia_id\" is not null"
-        }
-      },
-      "isRLSEnabled": true
-    },
-    "public.traspasos_ninos": {
-      "name": "traspasos_ninos",
-      "schema": "",
-      "columns": {
-        "traspaso_id": {
-          "name": "traspaso_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "jugador_id": {
-          "name": "jugador_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "permitido": {
-          "name": "permitido",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "decidido_por": {
-          "name": "decidido_por",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "decidido_en": {
-          "name": "decidido_en",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "persona_id": {
-          "name": "persona_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "persona_destino_id": {
-          "name": "persona_destino_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "jugador_destino_id": {
-          "name": "jugador_destino_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "idx_traspasos_ninos_jugador": {
-          "name": "idx_traspasos_ninos_jugador",
-          "columns": [
-            {
-              "expression": "jugador_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_traspasos_ninos_persona": {
-          "name": "idx_traspasos_ninos_persona",
-          "columns": [
-            {
-              "expression": "persona_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_traspasos_ninos_persona_destino": {
-          "name": "idx_traspasos_ninos_persona_destino",
-          "columns": [
-            {
-              "expression": "persona_destino_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_traspasos_ninos_jugador_destino": {
-          "name": "idx_traspasos_ninos_jugador_destino",
-          "columns": [
-            {
-              "expression": "jugador_destino_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_traspasos_ninos_decidido_por": {
-          "name": "idx_traspasos_ninos_decidido_por",
-          "columns": [
-            {
-              "expression": "decidido_por",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "traspasos_ninos_traspaso_id_traspasos_equipo_id_fk": {
-          "name": "traspasos_ninos_traspaso_id_traspasos_equipo_id_fk",
-          "tableFrom": "traspasos_ninos",
-          "tableTo": "traspasos_equipo",
-          "columnsFrom": [
-            "traspaso_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "traspasos_ninos_jugador_id_jugadores_id_fk": {
-          "name": "traspasos_ninos_jugador_id_jugadores_id_fk",
-          "tableFrom": "traspasos_ninos",
-          "tableTo": "jugadores",
-          "columnsFrom": [
-            "jugador_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "traspasos_ninos_decidido_por_usuarios_id_fk": {
-          "name": "traspasos_ninos_decidido_por_usuarios_id_fk",
-          "tableFrom": "traspasos_ninos",
-          "tableTo": "usuarios",
-          "columnsFrom": [
-            "decidido_por"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "traspasos_ninos_persona_id_personas_id_fk": {
-          "name": "traspasos_ninos_persona_id_personas_id_fk",
-          "tableFrom": "traspasos_ninos",
-          "tableTo": "personas",
-          "columnsFrom": [
-            "persona_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "traspasos_ninos_persona_destino_id_personas_id_fk": {
-          "name": "traspasos_ninos_persona_destino_id_personas_id_fk",
-          "tableFrom": "traspasos_ninos",
-          "tableTo": "personas",
-          "columnsFrom": [
-            "persona_destino_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "traspasos_ninos_jugador_destino_id_jugadores_id_fk": {
-          "name": "traspasos_ninos_jugador_destino_id_jugadores_id_fk",
-          "tableFrom": "traspasos_ninos",
-          "tableTo": "jugadores",
-          "columnsFrom": [
-            "jugador_destino_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "traspasos_ninos_traspaso_id_jugador_id_pk": {
-          "name": "traspasos_ninos_traspaso_id_jugador_id_pk",
-          "columns": [
-            "traspaso_id",
-            "jugador_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": true

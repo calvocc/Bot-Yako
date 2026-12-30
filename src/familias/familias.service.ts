@@ -46,7 +46,8 @@ import { IdentidadService } from '../identidad/identidad.service';
 import { nombreCortoEnEquipo } from '../insignias/nombres';
 import { DorsalOcupadoError, JugadoresService } from '../jugadores/jugadores.service';
 import type { Posicion } from '../jugadores/posicion';
-import { hoyLocal, sumarDias } from '../partidos/fechas';
+import { hoyLocal } from '../partidos/fechas';
+import { leerParametrosPlanesFamilia } from './parametros-planes';
 import { VERSION_TERMINOS_USO } from '../privacidad/reglas-privacidad';
 import {
   AccesoFamiliasService,
@@ -98,17 +99,18 @@ export class FamiliasService {
     private readonly intentos: IntentosCodigoService,
   ) {}
 
-  /** Lo que muestran las páginas: nada queda escrito en el panel. */
-  planes() {
+  /** Lo que muestran las páginas: leído desde `/admin/planes` (con respaldo en `.env`). */
+  async planes() {
+    const params = await leerParametrosPlanesFamilia(this.db.db, this.config);
     return {
-      diasGratis: this.config.get('YAKO_FAMILIA_DIAS_GRATIS'),
+      partidosCompletosGratis: params.partidosCompletosGratis,
       jugador: {
-        mes: this.config.get('YAKO_JUGADOR_MES'),
-        anio: this.config.get('YAKO_JUGADOR_ANIO'),
+        mes: params.jugadorMes,
+        anio: params.jugadorAnio,
       },
       equipo: {
-        mes: this.config.get('YAKO_EQUIPO_MES'),
-        anio: this.config.get('YAKO_EQUIPO_ANIO'),
+        mes: params.equipoMes,
+        anio: params.equipoAnio,
       },
     };
   }
@@ -223,7 +225,7 @@ export class FamiliasService {
         personaId,
         plan,
         gratisDesde: hoy,
-        gratisHasta: sumarDias(hoy, this.config.get('YAKO_FAMILIA_DIAS_GRATIS') - 1),
+        gratisHasta: hoy,
         actualizadoPor: usuarioId,
       })
       .onConflictDoNothing();
@@ -860,7 +862,7 @@ export class FamiliasService {
       codigo: equipo.codigo,
       equipo: equipo.nombre,
       invita: equipo.dueno,
-      planes: this.planes(),
+      planes: await this.planes(),
     };
   }
 
@@ -909,7 +911,7 @@ export class FamiliasService {
       codigo: equipo.codigo,
       equipo: { id: equipo.id, nombre: equipo.nombre },
       invita: equipo.dueno,
-      planes: this.planes(),
+      planes: await this.planes(),
       /** Ya entró o ya pidió entrar con otro hijo. */
       yaEstoy: mias.some((v) => v.estado === 'confirmada') || equipo.duenoId === usuarioId,
       ninos: lista
