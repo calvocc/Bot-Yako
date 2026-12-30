@@ -4,6 +4,7 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 import { CacheRapidaService } from '../core/cache/cache-rapida.service';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import {
+  academiaPersonal,
   academias,
   equipos,
   jugadores,
@@ -11,6 +12,7 @@ import {
   usuariosEquipos,
   usuariosJugadores,
 } from '../db/schema';
+import { permisosDeFicha, rolEfectivoDePersonal } from '../personal/permisos';
 import { cumpleRol, type Rol } from './roles';
 
 export interface EquipoDelUsuario {
@@ -233,7 +235,8 @@ export class MembresiasService {
   }
 
   /**
-   * Admin de la academia = admin de al menos uno de sus equipos.
+   * Admin de la academia = admin de al menos uno de sus equipos, o con ficha de
+   * dirección (quien la creó en la página todavía no tiene ninguno).
    *
    * Los roles viven por equipo (así un papá puede ser Editor en el equipo de su
    * hijo y Viewer en otro), pero acciones como crear un equipo nuevo son de
@@ -241,8 +244,7 @@ export class MembresiasService {
    * habría que mantener sincronizada.
    */
   async esAdminDeAcademia(usuarioId: string, academiaId: string): Promise<boolean> {
-    const propios = await this.equiposDe(usuarioId, 'admin');
-    return propios.some((e) => e.academiaId === academiaId);
+    return (await this.academiasQueAdministra(usuarioId)).some((a) => a.academiaId === academiaId);
   }
 
   /**
@@ -355,12 +357,52 @@ export class MembresiasService {
   async academiasQueAdministra(
     usuarioId: string,
   ): Promise<{ academiaId: string; nombre: string }[]> {
-    const propios = await this.equiposDe(usuarioId, 'admin');
+    const [propios, fichas] = await Promise.all([
+      this.equiposDe(usuarioId, 'admin'),
+      this.academiasQueDirige(usuarioId),
+    ]);
     const vistas = new Map<string, string>();
 
     for (const e of propios) vistas.set(e.academiaId, e.academiaNombre);
+    for (const f of fichas) vistas.set(f.academiaId, f.nombre);
 
     return [...vistas].map(([academiaId, nombre]) => ({ academiaId, nombre }));
+  }
+
+  /** Si administra la academia de ese equipo por su ficha, no por su rol en el equipo. */
+  async dirigePorFicha(usuarioId: string, equipoId: string): Promise<boolean> {
+    const [equipo] = await this.db.db
+      .select({ academiaId: equipos.academiaId })
+      .from(equipos)
+      .where(eq(equipos.id, equipoId));
+
+    return (await this.academiasQueDirige(usuarioId)).some(
+      (a) => a.academiaId === equipo?.academiaId,
+    );
+  }
+
+  /** Por su ficha de personal, tenga equipos o no. */
+  private async academiasQueDirige(
+    usuarioId: string,
+  ): Promise<{ academiaId: string; nombre: string }[]> {
+    const fichas = await this.db.db
+      .select({
+        academiaId: academias.id,
+        nombre: academias.nombre,
+        rolBase: academiaPersonal.rolBase,
+        todosLosEquipos: academiaPersonal.todosLosEquipos,
+        permisos: academiaPersonal.permisos,
+      })
+      .from(academiaPersonal)
+      .innerJoin(academias, eq(academias.id, academiaPersonal.academiaId))
+      .where(and(eq(academiaPersonal.usuarioId, usuarioId), eq(academiaPersonal.estado, 'activo')))
+      .orderBy(asc(academias.nombre));
+
+    return fichas
+      .filter(
+        (f) => rolEfectivoDePersonal(f.rolBase, permisosDeFicha(f), f.todosLosEquipos) === 'admin',
+      )
+      .map(({ academiaId, nombre }) => ({ academiaId, nombre }));
   }
 
   async miembrosDe(equipoId: string): Promise<MiembroDelEquipo[]> {

@@ -207,6 +207,13 @@ const FRANJAS = {
   },
 };
 
+const CAMPOS_ACADEMIA = {
+  academia: { type: 'string', minLength: 2, maxLength: 80 },
+  ciudad: { type: 'string', description: 'Código DANE del municipio' },
+  celular: { type: 'string', description: 'Celular de Colombia' },
+  terminos: { type: 'string', description: 'Versión aceptada; la da `/sitio/plan`' },
+};
+
 export function documentoOpenApi(): DocumentoOpenApi {
   return {
     openapi: '3.1.0',
@@ -3852,6 +3859,83 @@ export function documentoOpenApi(): DocumentoOpenApi {
                 'Precio por niño, tramos y reparto con las familias, días de prueba y día de pago',
             },
           },
+        },
+      },
+      '/sitio/municipios': {
+        get: {
+          summary: 'Municipios de Colombia con su código DANE y su departamento (sin sesión)',
+          tags: ['Sitio'],
+          responses: { '200': { description: 'La lista completa' } },
+        },
+      },
+      '/sitio/academias': {
+        post: {
+          summary: 'Pide crear una academia; nace al confirmar en el chat (sin sesión)',
+          tags: ['Sitio'],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['academia', 'ciudad', 'nombre', 'celular', 'terminos'],
+            properties: {
+              ...CAMPOS_ACADEMIA,
+              nombre: { type: 'string', minLength: 2, maxLength: 80 },
+              canal: { type: 'string', enum: ['telegram', 'whatsapp'], default: 'whatsapp' },
+            },
+          }),
+          responses: {
+            '201': { description: 'Intento de ingreso, con el enlace al chat' },
+            '400': { description: 'Falta un dato o no es válido' },
+            '409': { description: 'Los términos cambiaron' },
+            '429': { description: 'Demasiadas en la última hora con ese celular' },
+          },
+        },
+      },
+      '/sitio/academias/{intentoId}': {
+        get: {
+          summary: 'Qué pasó al confirmar: `creada`, `ya_dirige`, `prueba_usada` o `usa_telegram`',
+          tags: ['Sitio'],
+          parameters: [
+            {
+              name: 'intentoId',
+              in: 'path',
+              required: true,
+              schema: { type: 'string', format: 'uuid' },
+            },
+            { name: 'x-auth-secreto', in: 'header', required: true, schema: { type: 'string' } },
+          ],
+          responses: {
+            '200': { description: 'Resultado y academia; `null` mientras no confirme' },
+            '404': { description: 'No existe o el secreto no es el suyo' },
+          },
+        },
+      },
+      '/academias': {
+        post: {
+          summary: 'Crea una academia para quien ya entró',
+          tags: ['Academia'],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['academia', 'ciudad', 'celular', 'terminos'],
+            properties: CAMPOS_ACADEMIA,
+          }),
+          responses: {
+            '201': { description: 'La academia, con su prueba abierta' },
+            '409': { description: 'Ya dirige una, ya usó su prueba o los términos cambiaron' },
+          },
+        },
+      },
+      '/academias/{academiaId}/primeros-pasos': {
+        get: {
+          summary: 'Lo que le falta a una academia nueva y hasta cuándo va su prueba',
+          tags: ['Academia'],
+          parameters: [
+            {
+              name: 'academiaId',
+              in: 'path',
+              required: true,
+              schema: { type: 'string', format: 'uuid' },
+            },
+          ],
+          responses: { '200': { description: 'Primer equipo, jugadores, personal y prueba' } },
         },
       },
       '/sitio/solicitudes': {

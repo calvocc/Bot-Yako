@@ -16,6 +16,8 @@ export interface DefinicionComando {
   descripcion: string;
   /** Rol mínimo, tal como se muestra en /ayuda. */
   rolMinimo: 'cualquiera' | 'viewer' | 'editor' | 'admin';
+  /** Sirve a quien dirige una academia que todavía no tiene equipos. */
+  sinEquipos?: boolean;
   /** Si es false, no se ofrece en el menú (pero sigue funcionando). */
   visible?: boolean;
 }
@@ -38,7 +40,12 @@ export const COMANDOS: readonly DefinicionComando[] = [
     descripcion: '👨‍👩‍👧 Ver los jugadores a los que estás vinculado',
     rolMinimo: 'cualquiera',
   },
-  { nombre: 'nuevoequipo', descripcion: '🏷️ Crear un equipo o categoría', rolMinimo: 'admin' },
+  {
+    nombre: 'nuevoequipo',
+    descripcion: '🏷️ Crear un equipo o categoría',
+    rolMinimo: 'admin',
+    sinEquipos: true,
+  },
   { nombre: 'plantilla', descripcion: '📋 Ver o editar los jugadores', rolMinimo: 'viewer' },
   {
     nombre: 'editarjugador',
@@ -77,6 +84,7 @@ export const COMANDOS: readonly DefinicionComando[] = [
     nombre: 'facturacion',
     descripcion: '💳 Ver la facturación de Yako y cómo pagar',
     rolMinimo: 'admin',
+    sinEquipos: true,
   },
   {
     nombre: 'academia',
@@ -238,15 +246,17 @@ export function comandosDisponibles(registrados: readonly string[]): DefinicionC
  *
  * Sin equipos (cuenta nueva, o `usuarioId` ausente) esto deja solo lo que es
  * `cualquiera` -- exactamente lo que alguien puede hacer antes de crear o
- * unirse a una academia. Es la base tanto de `/ayuda` como del menú nativo
+ * unirse a una academia -- y, si ya dirige una, lo que no necesita equipos. Es la base tanto de `/ayuda` como del menú nativo
  * de Telegram (por chat, ver `ChannelAdapter.actualizarMenu`).
  */
 export function comandosParaUsuario(
   registrados: readonly string[],
   equiposDelUsuario: readonly { rol: Rol }[],
+  dirigeAcademia = false,
 ): DefinicionComando[] {
   return comandosDisponibles(registrados).filter((comando) => {
     if (comando.rolMinimo === 'cualquiera') return true;
+    if (dirigeAcademia && comando.sinEquipos) return true;
 
     // Recién acá `rolMinimo` quedó angosto a `Rol`: capturarlo en una
     // constante evita que se pierda el estrechamiento al entrar al closure

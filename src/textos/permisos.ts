@@ -11,6 +11,8 @@ export const textos = {
   preguntaRol: (nombre: string) => `¿Qué rol le doy a ${nombre}?`,
   unicoAdmin: (nombre: string, equipoNombre: string) =>
     `${nombre} es el único admin de ${equipoNombre}. Nombra a otro admin antes de bajarle el rol.`,
+  dirigeLaAcademia: (nombre: string) =>
+    `${nombre} dirige la academia, así que su acceso se cambia en el panel, en Personal. No cambié nada.`,
   rolCambiado: (nombre: string, rol: string, equipoNombre: string) =>
     `Listo: ${nombre} ahora es ${rol} en ${equipoNombre} ✅`,
 };

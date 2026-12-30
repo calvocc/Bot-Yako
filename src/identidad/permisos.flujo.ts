@@ -157,6 +157,12 @@ export class PermisosFlujo {
           }
         }
 
+        // Su acceso sale de la ficha de dirección: bajarle el rol aquí diría que
+        // perdió la administración sin quitársela.
+        if (nuevoRol !== 'admin' && (await this.membresias.dirigePorFicha(miembroId, equipoId))) {
+          return { tipo: 'finalizar', respuesta: { texto: textos.dirigeLaAcademia(nombre) } };
+        }
+
         await this.membresias.asignarRol(miembroId, equipoId, nuevoRol);
 
         return {

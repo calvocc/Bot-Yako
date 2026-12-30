@@ -498,6 +498,13 @@
       "when": 1798577185276,
       "tag": "0070_partido_sin_senal",
       "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1798587442385,
+      "tag": "0071_alta_academia",
+      "breakpoints": true
     }
   ]
 }

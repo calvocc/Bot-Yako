@@ -19,6 +19,8 @@ import { estadoPersonaEnum, posicionJugadorEnum } from './enums';
 export const academias = pgTable('academias', {
   id: uuid('id').primaryKey().defaultRandom(),
   nombre: text('nombre').notNull(),
+  /** Código DANE del municipio. Vacío en las anteriores a este dato y en las invitadas a un torneo. */
+  ciudad: text('ciudad'),
   creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
 });
 

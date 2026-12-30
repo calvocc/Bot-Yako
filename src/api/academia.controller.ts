@@ -18,6 +18,8 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
+import { CrearAcademiaDto } from '../auth/alta-academia.dto';
+import { AltaAcademiaService } from '../auth/alta-academia.service';
 import type { Response } from 'express';
 import { CobrosService } from '../cobros/cobros.service';
 import { ComunidadFotosService } from '../comunidad/comunidad-fotos.service';
@@ -119,7 +121,25 @@ export class AcademiaController {
     private readonly fotosComunidad: ComunidadFotosService,
     private readonly invitadosService: InvitadosService,
     private readonly partidosPanel: PartidosPanelService,
+    private readonly altas: AltaAcademiaService,
   ) {}
+
+  /** Una academia nueva para quien ya entró. Queda a cargo de la dirección. */
+  @Post('academias')
+  crearAcademia(@Sesion() sesion: SesionActiva, @Body() cuerpo: CrearAcademiaDto) {
+    return this.altas.crearConSesion(sesion, cuerpo);
+  }
+
+  /** Lo que le falta a una academia recién creada, y hasta cuándo va su prueba. */
+  @Get('academias/:academiaId/primeros-pasos')
+  async primerosPasos(
+    @Sesion() sesion: SesionActiva,
+    @Param('academiaId', uuid) academiaId: string,
+  ) {
+    await this.acceso.exigirAcademia(staff(sesion), academiaId, 'admin');
+
+    return this.panel.primerosPasos(academiaId);
+  }
 
   @Get('academias/:academiaId/temporadas')
   async temporadasAcademia(

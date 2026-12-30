@@ -1,3 +1,4 @@
+import { textos as altaAcademia } from './alta-academia';
 import { textos as auth } from './auth';
 import { textos as chats } from './chats';
 import { textos as cobros } from './cobros';
@@ -37,6 +38,7 @@ import { textos as whatsapp } from './whatsapp';
  * vez de desincronizarse en silencio.
  */
 export const textos = {
+  altaAcademia,
   auth,
   chats,
   comunes,

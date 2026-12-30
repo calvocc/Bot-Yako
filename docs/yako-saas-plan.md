@@ -909,6 +909,63 @@ En producción desde el 29 de diciembre de 2026, en tres partes. Es la misma pá
 - Probar en iPhone real los avisos, pasar lista y el partido sin señal. En Android ya se probaron los avisos.
 - Que un abogado revise la cláusula «Nombres de los jugadores».
 
+## 3q. Lo que todavía no se puede desde la app
+
+Salió del resumen de funciones por canal del 29 de diciembre. El orden es el de prioridad.
+
+### 1. Crear la academia desde la página principal (diseño aprobado, API hecha, falta el panel)
+
+Hasta ahora una academia solo nacía por Telegram, y la página principal apenas recibía una solicitud que alguien de Yako atendía. Diseño en el lienzo, fila «Lo primero: crear la academia y a quien la dirige».
+
+Decidido:
+
+- La academia se crea desde la página principal, junto con la cuenta de quien la dirige.
+- Se piden la ciudad y el celular. La ciudad es un selector que autocompleta con todos los municipios de Colombia.
+- **El bot de Telegram pide los mismos datos y aplica las mismas reglas.** Una sola pieza crea la academia, venga de la página, del perfil o del bot (`src/academias/fundar-academia.service.ts`).
+
+Reglas aprobadas:
+
+- **Datos:** nombre de la academia, ciudad, nombre de la persona, celular y aceptación de los términos.
+- **Ciudad:** los 1.122 municipios, islas y áreas no municipalizadas de la DIVIPOLA del DANE, con su departamento, porque hay nombres repetidos (La Unión está en cuatro). Busca sin importar tildes. Se guarda el código, no el texto. La lista va en el repositorio.
+- **Celular:** es el dato de contacto de quien dirige. Lo que da acceso es la confirmación en el chat, no el número escrito.
+- **Migración solo aditiva:** la ciudad de la academia, vacía en las que ya existen, y la tabla `altas_academia` (`0071`). El celular queda en la ficha de quien dirige. Un formulario que nadie confirma se borra al día siguiente.
+- **Confirmar en el chat:** por WhatsApp o Telegram, con el mismo código que ya usan las invitaciones. La academia, la cuenta y el cargo de dirección se crean juntos al confirmar, nunca antes: un formulario a medias no deja nada.
+- **Al entrar:** tres pasos que se marcan solos (equipo, jugadores, personal) y la fecha en que termina la prueba. Usa los días de `YAKO_DIAS_PRUEBA`.
+- **Quien ya usa Yako** la crea desde su perfil, con la misma cuenta.
+- **Una prueba por persona.** Si ya dirige una academia, entra a esa; para otra, pide ayuda.
+- **La solicitud de hoy se conserva** como «Prefiero que me ayuden».
+- **Contra abusos:** la confirmación desde un chat real, un campo trampa y un máximo de 5 intentos por hora con el mismo celular. No hay un tope general: un robot dejaría a todos sin poder crear la suya.
+- **Una sola cuenta.** Al confirmar por WhatsApp, a quien ya está en Yako con ese celular (acudiente o personal) se le pide entrar como siempre, y quien ya usa Telegram puede decirlo con un botón.
+
+### 2. Equipos, jugadores y acudientes (diseño aprobado, falta construirlo)
+
+Es lo que sigue después de crear la academia. Hoy los equipos y los jugadores solo se crean por Telegram, así que una academia que use solo la app no puede armar su plantilla. Diseño en el lienzo, filas «Equipos: crear, editar y archivar» y «Jugadores y acudientes desde la app».
+
+Decidido:
+
+- Crear, editar y «eliminar» equipos y jugadores desde la app. Eliminar nunca borra: archiva y se puede recuperar.
+- El acudiente se crea ahí mismo, al agregar al jugador.
+
+Reglas aprobadas:
+
+- **Equipo:** nombre, formato, categoría, sede y entrenador. Archivarlo pregunta si sus niños pasan a otro equipo o quedan sin equipo. No se archiva con un partido en juego ni con un torneo sin terminar.
+- **Jugador:** uno por uno, pegando una lista que se revisa antes de guardar, o trayéndolo de otro equipo. Si ya está en la academia, se pregunta si es el mismo, para no duplicarlo ni cobrarlo dos veces.
+- **Sacar del equipo no es retirar de la academia.** Lo primero libera el dorsal y conserva sus cifras. Lo segundo sigue como hoy: deja de cobrarse al cierre del mes.
+- **Acudiente:** nombre, celular y parentesco, con el enlace de invitación listo para enviar. Se mantiene el máximo de 2 por niño.
+- **Permisos:** crear y archivar equipos, quien edita equipos y tiene todos los de la academia. Agregar y editar jugadores, quien edita ese equipo. Anotar acudientes, quien edita niños.
+- **Migración solo aditiva:** la marca de archivado del equipo. Las listas, los avisos, los cobros y el bot dejan de ofrecer los archivados; las cifras y los partidos se conservan.
+
+Partes: API (`Bot-Yako`) y después panel (`yako-panel`), un PR cada una.
+
+### 3. Preguntarle a la IA desde la app
+
+Las familias preguntan por su hijo en Telegram y WhatsApp, y el personal por un equipo en Telegram. Falta llevar las dos cosas a la app, con los mismos límites y la misma privacidad.
+
+### 4. Avisos por WhatsApp y pago en línea
+
+- Los avisos por WhatsApp están construidos y apagados. Se encienden cuando un abogado revise la política.
+- Pagar en línea (Wompi) no existe todavía. Hoy la academia registra cada pago.
+
 ## 4. Valores por definir (van en `parametros_facturacion`, no en el código)
 
 - Precio por niño: ya definido (`Bot-Yako#157`). Base de $2.500 (`YAKO_PRECIO_POR_NINO`): los primeros 100 niños al 100 %, del 101 al 250 al 80 % y desde el 251 al 60 %. O cobro a las familias, 60 % para Yako y 40 % para la academia (`YAKO_PORCENTAJE_REPARTO`). Un precio especial manda sobre los tramos.

@@ -82,6 +82,25 @@ export function codigoConectarDesdeDeepLink(payload: string): string | null {
   return m ? m[1].toUpperCase() : null;
 }
 
+/** Flujo del bot donde quien pidió su academia en la página confirma crearla. */
+export const FLUJO_ALTA_ACADEMIA = 'alta-academia';
+
+/** El mensaje con el que se confirma una academia nueva. */
+export function enlaceAltaWhatsApp(codigo: string, numero: string): string {
+  return enlaceWhatsApp(numero, `Quiero crear mi academia en Yako. Código: YAKO ${codigo}`);
+}
+
+/** `t.me/Bot?start=aca_XXXXXXXX`. */
+export function enlaceAltaTelegram(codigo: string, usuarioBot: string): string {
+  return `https://t.me/${usuarioBot}?start=aca_${codigo}`;
+}
+
+export function codigoAltaDesdeDeepLink(payload: string): string | null {
+  const m = /^aca_([A-Z0-9]{6,16})$/i.exec(payload.trim());
+
+  return m ? m[1].toUpperCase() : null;
+}
+
 export function enlaceWhatsApp(numero: string, texto: string): string {
   return `https://wa.me/${numero}?text=${encodeURIComponent(texto)}`;
 }

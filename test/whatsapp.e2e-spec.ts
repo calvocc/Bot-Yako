@@ -414,6 +414,85 @@ describe('WhatsApp para las familias (e2e)', () => {
     });
   });
 
+  describe('crear la academia', () => {
+    const pedir = async () =>
+      (
+        await request(servidor())
+          .post('/api/v1/sitio/academias')
+          .send({
+            academia: 'WA Bosque',
+            ciudad: '05615',
+            nombre: 'Carolina Díaz',
+            celular: '300 555 0188',
+            terminos: 'v2',
+          })
+          .expect(201)
+      ).body as Intento;
+    const resultado = async (i: Intento) =>
+      (
+        (
+          await request(servidor())
+            .get(`/api/v1/sitio/academias/${i.intentoId}`)
+            .set(HEADER_AUTH_SECRETO, i.secreto)
+            .expect(200)
+        ).body as { resultado: string | null }
+      ).resultado;
+
+    afterEach(async () => {
+      await db.db.execute(sql`delete from academias where nombre = 'WA Bosque'`);
+      await db.db.execute(sql`delete from altas_academia where academia = 'WA Bosque'`);
+      await db.db.execute(sql`delete from academia_personal where nombre = 'WA Andrés'`);
+    });
+
+    it('le abre la cuenta a alguien nuevo al confirmar, y entra', async () => {
+      const q = persona(NADIE);
+      const intento = await pedir();
+      expect(mensajeDe(intento)).toContain('Quiero crear mi academia en Yako');
+
+      await escribir(q, mensajeDe(intento));
+      expect(dicho()).toContain('¿Creamos *WA Bosque* en Rionegro, Antioquia?');
+      expect(await cuentaDe(q)).toBeNull();
+      await tocar(q, 'Sí, crearla');
+      expect(dicho()).toContain('WA Bosque ya está en Yako');
+      expect(await estadoDe(intento)).toMatchObject({ estado: 'aprobado' });
+      expect(await cuentaDe(q)).not.toBeNull();
+    });
+
+    it('quien ya entra con Telegram no queda con dos cuentas', async () => {
+      const q = persona(NADIE);
+      const intento = await pedir();
+      await escribir(q, mensajeDe(intento));
+      await tocar(q, 'Ya uso Telegram');
+      expect(dicho()).toContain('confirma con Telegram');
+      expect(await resultado(intento)).toBe('usa_telegram');
+      expect(await cuentaDe(q)).toBeNull();
+
+      // Al personal lo reconoce por el celular de su ficha, como lo hayan escrito.
+      await db.db.execute(sql`
+        insert into academia_personal (academia_id, usuario_id, nombre, estado, celular)
+        values (${academiaId}, ${adminId}, 'WA Andrés', 'activo', '310 555-0003')`);
+      const otro = await pedir();
+      await escribir(q, mensajeDe(otro));
+      expect(dicho()).toContain('ya tiene una cuenta');
+      expect(await resultado(otro)).toBe('usa_telegram');
+      expect(await cuentaDe(q)).toBeNull();
+    });
+
+    it('con el celular oculto lo pide antes de crear', async () => {
+      const q = persona();
+      const intento = await pedir();
+      await escribir(q, mensajeDe(intento));
+      expect(dicho()).toContain('Compártenos tu celular');
+      await compartir(q, NADIE, 'other');
+      expect(await resultado(intento)).toBeNull();
+
+      await compartir(q, NADIE, 'contact_request');
+      await tocar(q, 'Sí, crearla');
+      expect(dicho()).toContain('WA Bosque ya está en Yako');
+      expect(await resultado(intento)).toBe('creada');
+    });
+  });
+
   describe('primera vez, por el celular que anotó la academia', () => {
     it('conecta a sus dos niños, entra, y la próxima vez solo confirma', async () => {
       await anotar(liam, 'Ana Ríos', ANA);

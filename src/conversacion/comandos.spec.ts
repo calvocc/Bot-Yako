@@ -10,6 +10,14 @@ describe('comandosParaUsuario', () => {
     expect(nombres).toEqual(['ayuda']);
   });
 
+  it('quien dirige una academia sin equipos puede crear el primero', () => {
+    const nombres = (dirige: boolean) =>
+      comandosParaUsuario(['ayuda', 'permisos', 'nuevoequipo'], [], dirige).map((c) => c.nombre);
+
+    expect(nombres(true)).toEqual(['ayuda', 'nuevoequipo']);
+    expect(nombres(false)).toEqual(['ayuda']);
+  });
+
   it('un Viewer ve lo suyo y lo de "cualquiera", pero no lo de Editor ni Admin', () => {
     const nombres = comandosParaUsuario(REGISTRADOS, [{ rol: 'viewer' }]).map((c) => c.nombre);
 
