@@ -42,13 +42,15 @@ Búsqueda del 30 de diciembre de 2026 en tiendas y sitios. No se instalaron las 
 
 **2. Los tres planes (Freemium)**
 
-|                                 | Gratis ($0 siempre)                                                                                                                                                                                                     | Jugador ($9.900/mes · $79.900/año)                          | Equipo ($19.900/mes · $159.900/año)         |
-| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------- |
-| Crear equipo y código           | Sí (motor viral)                                                                                                                                                                                                        | Sí                                                          | Sí                                          |
-| Primer partido                  | **Completo abierto** (prueba todos los eventos una vez)                                                                                                                                                                 | Completo                                                    | Completo                                    |
-| Registro en vivo (partido 2+)   | **Básico:** gol del equipo (eligiendo si lo anotó su hijo u otro chico del equipo), gol rival, **recuperación**, **tarjetas** y **cambio**. Los demás eventos salen visibles con candado 🔒; al tocarlos ofrece el plan | **Todos los eventos** de su hijo + nota del partido         | **Todos los eventos** de **todo el equipo** |
-| Match entre familias            | Ve cuántas jugadas anotaron otros (detalle con candado 🔒)                                                                                                                                                              | Match completo de su hijo                                   | Match completo de todo el equipo            |
-| Racha, retos, nivel e insignias | Racha básica visible + reto de la semana; comodines, pausa, retos de posición e insignias por desbloquear 🔒                                                                                                            | Racha completa, comodines, pausa, retos de posición y nivel | Igual + cifras completas de todo el equipo  |
+|                                                | Gratis ($0 siempre)                                                                                                                                                                                                    | Jugador ($9.900/mes · $79.900/año)                                     | Equipo ($19.900/mes · $159.900/año)         |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------- |
+| Crear equipo y código                          | Sí (motor viral)                                                                                                                                                                                                       | Sí                                                                     | Sí                                          |
+| Primer partido                                 | **Completo abierto** (prueba todos los eventos una vez)                                                                                                                                                                | Completo                                                               | Completo                                    |
+| Registro en vivo (partido 2+)                  | **Básico:** gol del equipo (eligiendo si lo anotó su hijo u otro chico del equipo), gol rival, **recuperación**, **tarjetas** y **cambio**. Los demás eventos salen visibles con candado 🔒; al tocarlos ofrece el plan | **Todos los eventos** de su hijo + nota del partido                    | **Todos los eventos** de **todo el equipo** |
+| Match entre familias                           | Ve cuántas jugadas anotaron otros (detalle con candado 🔒)                                                                                                                                                              | Match completo de su hijo                                              | Match completo de todo el equipo            |
+| Racha, retos, nivel e insignias                | Racha básica visible + reto de la semana; comodines, pausa, retos de posición, nivel e insignias por desbloquear 🔒                                                                                                     | Racha completa, comodines, pausa, retos de posición, nivel e insignias | Igual + cifras completas de todo el equipo  |
+| Entrenos por fuera                             | No                                                                                                                                                                                                                     | Sí: en casa, en el parque, con otro profe                              | Sí                                          |
+| Historia de la academia y del equipo de barrio | Por separado                                                                                                                                                                                                           | Unida en un solo perfil                                                | Unida en un solo perfil                     |
 
 - El plan es por niño y cubre a sus dos acudientes.
 - Un equipo puede tener varios padres con plan Equipo.
@@ -120,15 +122,24 @@ La academia paga por sus niños, como hoy. A la familia no se le mueve nada:
 - **Sin plan:** queda con el Gratis de su academia, que se activa solo.
 - **Si la academia se va o el niño se retira:** conserva su plan pagado, o vuelve al Gratis de siempre, con toda su historia.
 
-**El Gratis de las familias de academia**
+**Los tres, lado a lado**
 
-| Incluido, sin pagar                                                                                                            | Con plan Jugador                                                      |
-| ------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
-| Todo lo que hoy ven: partidos, cifras y ficha de su hijo, asistencia, nivel, insignias, muro, avisos, pagos, comunicados e IA  | **Racha completa:** comodines, pausa por lesión e insignias de racha  |
-| Registrar partidos completos si el entrenador lo escoge, sin candados                                                          | **Retos de su posición**, que suben el nivel más rápido               |
-| **Reto de la semana**                                                                                                          | **Entrenos por fuera:** en casa, en el parque, con otro profe         |
-| **Racha básica visible**, igual que en el plan Gratis                                                                          | **Historia completa:** academia y equipo de barrio en un solo perfil  |
+La diferencia es quién lleva los datos: sin academia los anota la familia; con academia los lleva el entrenador, y la academia ya paga por el niño.
 
+|                                                | Gratis sin academia                              | Gratis en academia                               | Jugador                                |
+| ---------------------------------------------- | ------------------------------------------------ | ------------------------------------------------ | -------------------------------------- |
+| Quién paga                                     | Nadie                                            | La academia, por sus niños                       | La familia                             |
+| Anotar partidos                                | El primero completo; después, el registro básico | Completos, si el entrenador escoge a esa familia | Todo lo de su hijo, siempre            |
+| Juntar lo que anotan otras familias            | Ve cuántas jugadas hay, sin el detalle           | No aplica: el partido lo lleva la academia       | Todo lo de su hijo                     |
+| Asistencia, pagos, muro, comunicados e IA      | No                                               | Sí, como hoy                                     | Solo si su academia usa Yako           |
+| Nivel e insignias de partidos                  | Con candado 🔒                                    | Sí                                               | Sí                                     |
+| Reto de la semana                              | Sí                                               | Sí                                               | Sí                                     |
+| Racha                                          | Básica                                           | Básica                                           | Completa: comodines, pausa e insignias |
+| Retos de su posición                           | Con candado 🔒                                    | Con candado 🔒                                    | Sí                                     |
+| Entrenos por fuera                             | No                                               | No                                               | Sí                                     |
+| Historia de la academia y del equipo de barrio | Por separado                                     | Por separado                                     | Unida en un solo perfil                |
+
+- **Quien paga y además está en una academia suma las dos cosas:** todo lo de la academia más lo de su plan.
 - El plan **Equipo** abre todo en el equipo de la familia. En el de la academia cada familia ve lo suyo, porque lo de todos lo lleva el entrenador.
 - Los candados del plan Gratis (registro básico desde el segundo partido, match con detalle cerrado) **son solo para los equipos de familias**. En una academia no aplican.
 
