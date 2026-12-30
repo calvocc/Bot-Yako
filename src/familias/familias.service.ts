@@ -38,6 +38,7 @@ import {
   partidoTitulares,
   personas,
   planesNino,
+  referidosFamilia,
   usuarios,
 } from '../db/schema';
 import type { FormatoPartido } from '../equipos/equipos.service';
@@ -231,7 +232,7 @@ export class FamiliasService {
       .from(planesNino)
       .where(eq(planesNino.personaId, personaId));
 
-    return fila?.plan ?? plan;
+    return fila?.plan === 'equipo' ? 'equipo' : 'jugador';
   }
 
   // --- Mis equipos ------------------------------------------------------
@@ -421,7 +422,12 @@ export class FamiliasService {
       .innerJoin(planesNino, eq(planesNino.personaId, jugadores.personaId))
       .where(inArray(jugadores.id, [...ids]));
 
-    return new Map(filas.map((f) => [f.id, f]));
+    return new Map(
+      filas.map((f) => [
+        f.id,
+        { plan: f.plan === 'equipo' ? 'equipo' : 'jugador', hasta: f.hasta },
+      ]),
+    );
   }
 
   /** Los que otra familia creó por aparte y ofreció juntar con este. */
@@ -1207,6 +1213,16 @@ export class FamiliasService {
     }
     const { personaId } = await this.ninoDe(tx, fila.equipoId, jugadorId);
     const plan = await this.empezarPlan(tx, personaId, fila.plan, fila.usuarioId);
+    if (personaId && usuarioId !== fila.usuarioId) {
+      await tx
+        .insert(referidosFamilia)
+        .values({
+          referidorUsuarioId: usuarioId,
+          referidoPersonaId: personaId,
+          referidoUsuarioId: fila.usuarioId,
+        })
+        .onConflictDoNothing();
+    }
     await tx
       .update(familiasEquipo)
       .set({ estado: 'confirmada', jugadorId, plan, decididaPor: usuarioId, decididaEn: ahora })

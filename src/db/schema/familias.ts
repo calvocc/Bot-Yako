@@ -4,6 +4,7 @@ import {
   check,
   date,
   index,
+  integer,
   jsonb,
   pgTable,
   primaryKey,
@@ -130,10 +131,20 @@ export const planesNino = pgTable(
     personaId: uuid('persona_id')
       .primaryKey()
       .references(() => personas.id, { onDelete: 'cascade' }),
-    plan: text('plan', { enum: ['jugador', 'equipo'] }).notNull(),
+    plan: text('plan', { enum: ['gratis', 'jugador', 'equipo'] }).notNull(),
     gratisDesde: date('gratis_desde').notNull(),
     /** El último día gratis que se le dijo: cambiar el `.env` no lo mueve. */
     gratisHasta: date('gratis_hasta').notNull(),
+    /** Último día vigente del plan pago (null o pasado = plan Gratis). */
+    vigenteHasta: date('vigente_hasta'),
+    /** Periodo del último plan pago (`anual` por defecto o `mensual`). */
+    periodo: text('periodo', { enum: ['mensual', 'anual'] }),
+    /** Quien invitó a la familia con el código de su equipo (para premio de referidos). */
+    referidoPorUsuarioId: uuid('referido_por_usuario_id').references(() => usuarios.id, {
+      onDelete: 'set null',
+    }),
+    /** Cuántos meses gratis ha acumulado por referidos (1 mes cada 5 referidos que paguen). */
+    mesesReferidosAcumulados: smallint('meses_referidos_acumulados').notNull().default(0),
     actualizadoPor: uuid('actualizado_por').references(() => usuarios.id, {
       onDelete: 'set null',
     }),
@@ -141,9 +152,83 @@ export const planesNino = pgTable(
   },
   (t) => [
     index('idx_planes_nino_actualizado_por').on(t.actualizadoPor),
-    check('planes_nino_plan_check', sql`${t.plan} in ('jugador', 'equipo')`),
+    index('idx_planes_nino_vigente_hasta').on(t.vigenteHasta),
+    check('planes_nino_plan_check', sql`${t.plan} in ('gratis', 'jugador', 'equipo')`),
     check('planes_nino_gratis_check', sql`${t.gratisHasta} >= ${t.gratisDesde}`),
+    check(
+      'planes_nino_periodo_check',
+      sql`${t.periodo} is null or ${t.periodo} in ('mensual', 'anual')`,
+    ),
   ],
+).enableRLS();
+
+/**
+ * Pagos de suscripción familiar (Fase 1: Nequi / transferencia con comprobante aprobado
+ * en `/admin/familias`; Fase 2: Wompi sobre la misma tabla).
+ */
+export const pagosFamilia = pgTable(
+  'pagos_familia',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    personaId: uuid('persona_id')
+      .notNull()
+      .references(() => personas.id, { onDelete: 'cascade' }),
+    usuarioId: uuid('usuario_id').references(() => usuarios.id, { onDelete: 'set null' }),
+    plan: text('plan', { enum: ['jugador', 'equipo', 'plus'] }).notNull(),
+    periodo: text('periodo', { enum: ['mensual', 'anual'] }).notNull(),
+    monto: integer('monto').notNull(),
+    medio: text('medio', { enum: ['nequi', 'manual', 'wompi'] })
+      .notNull()
+      .default('nequi'),
+    referencia: text('referencia'),
+    comprobanteKey: text('comprobante_key'),
+    estado: text('estado', { enum: ['pendiente', 'aprobado', 'rechazado'] })
+      .notNull()
+      .default('pendiente'),
+    motivoRechazo: text('motivo_rechazo'),
+    vigenteDesde: date('vigente_desde'),
+    vigenteHasta: date('vigente_hasta'),
+    revisadoPor: uuid('revisado_por').references(() => usuarios.id, { onDelete: 'set null' }),
+    revisadoEn: timestamp('revisado_en', { withTimezone: true }),
+    creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_pagos_familia_persona').on(t.personaId, t.creadoEn.desc()),
+    index('idx_pagos_familia_estado').on(t.estado, t.creadoEn.desc()),
+    check('pagos_familia_plan_check', sql`${t.plan} in ('jugador', 'equipo', 'plus')`),
+    check('pagos_familia_periodo_check', sql`${t.periodo} in ('mensual', 'anual')`),
+    check('pagos_familia_monto_check', sql`${t.monto} >= 0`),
+    check('pagos_familia_medio_check', sql`${t.medio} in ('nequi', 'manual', 'wompi')`),
+    check('pagos_familia_estado_check', sql`${t.estado} in ('pendiente', 'aprobado', 'rechazado')`),
+  ],
+).enableRLS();
+
+/**
+ * Seguimiento de referidos entre familias: cada 5 familias invitadas que paguen
+ * acreditan +1 mes gratis al referidor (extendiendo su vencimiento anual o activando 1 mes Jugador).
+ */
+export const referidosFamilia = pgTable(
+  'referidos_familia',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    referidorUsuarioId: uuid('referidor_usuario_id')
+      .notNull()
+      .references(() => usuarios.id, { onDelete: 'cascade' }),
+    referidoPersonaId: uuid('referido_persona_id')
+      .notNull()
+      .unique()
+      .references(() => personas.id, { onDelete: 'cascade' }),
+    referidoUsuarioId: uuid('referido_usuario_id').references(() => usuarios.id, {
+      onDelete: 'set null',
+    }),
+    pagoAprobadoId: uuid('pago_aprobado_id').references(() => pagosFamilia.id, {
+      onDelete: 'set null',
+    }),
+    pagadoEn: timestamp('pagado_en', { withTimezone: true }),
+    acreditadoEn: timestamp('acreditado_en', { withTimezone: true }),
+    creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('idx_referidos_familia_referidor').on(t.referidorUsuarioId)],
 ).enableRLS();
 
 /**

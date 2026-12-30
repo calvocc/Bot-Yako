@@ -39,6 +39,11 @@ import { FamiliasController } from '../familias/familias.controller';
 import { FamiliasService } from '../familias/familias.service';
 import { IntentosCodigoService } from '../familias/intentos-codigo.service';
 import { JuntarEquiposService } from '../familias/juntar-equipos.service';
+import {
+  PlanesFamiliaController,
+  PlanesPublicosFamiliaController,
+} from '../familias/planes-familia.controller';
+import { PlanesFamiliaService } from '../familias/planes-familia.service';
 import { RachaController } from '../familias/racha.controller';
 import { RachaService } from '../familias/racha.service';
 import { AgenteAcademiaService } from '../ia/agente-academia.service';
@@ -176,6 +181,8 @@ import { YoController } from './yo.controller';
     FacturacionApiController,
     FamiliaController,
     FamiliasController,
+    PlanesPublicosFamiliaController,
+    PlanesFamiliaController,
     RachaController,
     FotosController,
     InsigniasController,
@@ -259,6 +266,7 @@ import { YoController } from './yo.controller';
     AccesoFamiliasService,
     AvisosFamiliasService,
     FamiliasService,
+    PlanesFamiliaService,
     RachaService,
     IntentosCodigoService,
     JuntarEquiposService,
