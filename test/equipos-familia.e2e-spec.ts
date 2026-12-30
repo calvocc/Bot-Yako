@@ -157,17 +157,30 @@ describe('Equipos de familias (e2e)', () => {
       pedir(papa, 'get', `/familias/equipos/${equipo.id}`),
     );
     const jacob = lista.ninos.find((n) => n.nombre === 'Jacob Mora')!.id;
-    // Simula plan Equipo pagado y vigente para Jacob y Samuel en el escenario base.
+    // Simula planes pagados vigentes en el escenario base: Equipo para Jacob/Samuel y Jugador para Tomás.
     const fichas = await db.db
-      .select({ personaId: jugadores.personaId })
+      .select({ id: jugadores.id, personaId: jugadores.personaId })
       .from(jugadores)
-      .where(inArray(jugadores.id, [jacob, samuel]));
-    const pids = fichas.map((f) => f.personaId).filter((id): id is string => id !== null);
-    if (pids.length > 0) {
+      .where(inArray(jugadores.id, [jacob, tomas, samuel]));
+    const pidsEquipo = fichas
+      .filter((f) => f.id === jacob || f.id === samuel)
+      .map((f) => f.personaId)
+      .filter((id): id is string => id !== null);
+    const pidsJugador = fichas
+      .filter((f) => f.id === tomas)
+      .map((f) => f.personaId)
+      .filter((id): id is string => id !== null);
+    if (pidsEquipo.length > 0) {
       await db.db
         .update(planesNino)
-        .set({ vigenteHasta: '2099-12-31' })
-        .where(inArray(planesNino.personaId, pids));
+        .set({ plan: 'equipo', vigenteHasta: '2099-12-31' })
+        .where(inArray(planesNino.personaId, pidsEquipo));
+    }
+    if (pidsJugador.length > 0) {
+      await db.db
+        .update(planesNino)
+        .set({ plan: 'jugador', vigenteHasta: '2099-12-31' })
+        .where(inArray(planesNino.personaId, pidsJugador));
     }
     return { ...equipo, jacob, tomas, samuel };
   };
@@ -889,6 +902,20 @@ describe('Equipos de familias (e2e)', () => {
         plan: 'equipo',
         traeEquipoId: otro.id,
       });
+      const fichasLucia = await db.db
+        .select({ personaId: jugadores.personaId })
+        .from(familiasEquipo)
+        .innerJoin(jugadores, eq(jugadores.id, familiasEquipo.jugadorId))
+        .where(eq(familiasEquipo.usuarioId, lucia.id));
+      const pidsLucia = fichasLucia
+        .map((f) => f.personaId)
+        .filter((id): id is string => id !== null);
+      if (pidsLucia.length > 0) {
+        await db.db
+          .update(planesNino)
+          .set({ plan: 'equipo', vigenteHasta: '2099-12-31' })
+          .where(inArray(planesNino.personaId, pidsLucia));
+      }
       return { e, otro, mateo, suJacob, nuestro, suyo, solo, solicitudId };
     };
     const foto = async (equipoId: string) => ({
