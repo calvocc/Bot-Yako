@@ -4,6 +4,7 @@ import {
   check,
   date,
   index,
+  integer,
   jsonb,
   pgTable,
   smallint,
@@ -49,6 +50,8 @@ export const insigniasLogros = pgTable(
     temporada: smallint('temporada').notNull(),
     logro: text('logro').notNull(),
     fecha: date('fecha').notNull(),
+    /** Puntos congelados al ganar la insignia: editar el catálogo después no los altera. */
+    puntosGanados: integer('puntos_ganados').notNull().default(0),
     partidoId: uuid('partido_id').references(() => partidos.id, { onDelete: 'set null' }),
     creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
   },

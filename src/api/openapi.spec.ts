@@ -277,6 +277,13 @@ describe('documentoOpenApi', () => {
       '/admin/academias/{academiaId}/precio',
       '/admin/acceso',
       '/admin/acceso/{usuarioId}',
+      '/admin/retos/semanas',
+      '/admin/retos/semanas/{semana}',
+      '/admin/retos',
+      '/admin/retos/{retoId}',
+      '/admin/insignias',
+      '/admin/insignias/simular',
+      '/admin/insignias/{clave}',
       '/openapi.json',
     ];
 
