@@ -1174,4 +1174,49 @@ describe('Equipos de familias (e2e)', () => {
         .where(and(eq(eventos.partidoId, id), isNull(eventos.eliminadoEn))),
     ).toHaveLength(1);
   });
+
+  it('sin plan pagado (Gratis): 1er partido completo abierto y desde el 2do anota gol de otro niño pero bloquea eventos pagos', async () => {
+    const equipo = await crearEquipo(lucia, 'Linces Gratis', 'Mateo', 7);
+    const samuel = await agregar(lucia, equipo.id, 'Samuel', 9);
+
+    // 1er partido: completo abierto, puede escoger a Samuel y anotar incluso eventos pagos.
+    const p1 = await crearPartido(lucia, equipo.id, 'Tigres');
+    const vista1 = await vivo(lucia, 'get', p1);
+    expect(vista1.familia?.primerPartidoAbierto).toBe(true);
+    expect(vista1.jugadores.some((j) => j.id === samuel)).toBe(true);
+    await vivo(lucia, 'post', p1, '/iniciar');
+    await pedir(lucia, 'post', `/partidos/${p1}/vivo/eventos`, {
+      id: randomUUID(),
+      tipo: 'gol',
+      equipoOrigen: 'propio',
+      jugadorId: samuel,
+    }).expect(200);
+    await pedir(lucia, 'post', `/partidos/${p1}/vivo/eventos`, {
+      id: randomUUID(),
+      tipo: 'asistencia',
+      equipoOrigen: 'propio',
+      jugadorId: samuel,
+    }).expect(200);
+    await vivo(lucia, 'post', p1, '/cerrar', { propio: 1, rival: 0 });
+
+    // 2do partido: ya en Gratis; puede anotar gol escogiendo a otro niño, pero asistencia da 403.
+    const p2 = await crearPartido(lucia, equipo.id, 'Leones');
+    const vista2 = await vivo(lucia, 'get', p2);
+    expect(vista2.familia?.nivelEfectivo).toBe('gratis');
+    expect(vista2.familia?.primerPartidoAbierto).toBe(false);
+    expect(vista2.jugadores.some((j) => j.id === samuel)).toBe(true);
+    await vivo(lucia, 'post', p2, '/iniciar');
+    await pedir(lucia, 'post', `/partidos/${p2}/vivo/eventos`, {
+      id: randomUUID(),
+      tipo: 'gol',
+      equipoOrigen: 'propio',
+      jugadorId: samuel,
+    }).expect(200);
+    await pedir(lucia, 'post', `/partidos/${p2}/vivo/eventos`, {
+      id: randomUUID(),
+      tipo: 'asistencia',
+      equipoOrigen: 'propio',
+      jugadorId: samuel,
+    }).expect(403);
+  });
 });

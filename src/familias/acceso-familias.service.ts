@@ -7,8 +7,9 @@ import {
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import type { SesionActiva } from '../api/sesiones.service';
 import { DbService } from '../db/db.service';
-import { equipos, equiposFamilia, familiasEquipo, jugadores, planesNino } from '../db/schema';
+import { equipos, equiposFamilia, familiasEquipo, jugadores } from '../db/schema';
 import { hoyLocal } from '../partidos/fechas';
+import { planVigenteDePersonas } from './plan-vigente';
 
 export type PlanFamilia = 'jugador' | 'equipo';
 
@@ -51,12 +52,10 @@ export class AccesoFamiliasService {
       this.db.db
         .select({
           jugadorId: jugadores.id,
-          plan: planesNino.plan,
-          vigenteHasta: planesNino.vigenteHasta,
+          personaId: jugadores.personaId,
         })
         .from(familiasEquipo)
         .innerJoin(jugadores, eq(jugadores.id, familiasEquipo.jugadorId))
-        .leftJoin(planesNino, eq(planesNino.personaId, jugadores.personaId))
         .where(
           and(
             eq(familiasEquipo.equipoId, equipoId),
@@ -71,10 +70,11 @@ export class AccesoFamiliasService {
     const dueno = duenoId === usuarioId;
     if (!dueno && suyos.length === 0) return null;
     const hoy = hoyLocal();
-    // Solo otorga vista de Equipo cuando hay un plan Equipo pagado y vigente (o dueño sin hijo para administrar la lista).
+    const personaIds = suyos.map((s) => s.personaId).filter((id): id is string => id !== null);
+    const vigentes = await planVigenteDePersonas(this.db.db, personaIds, hoy);
+    // Solo otorga vista de Equipo cuando hay un plan Equipo pagado y vigente hoy (fuente única).
     const verTodo =
-      suyos.length === 0 ||
-      suyos.some((s) => s.plan === 'equipo' && s.vigenteHasta !== null && s.vigenteHasta >= hoy);
+      suyos.length === 0 || personaIds.some((pid) => vigentes.get(pid)?.planActivo === 'equipo');
 
     return {
       ...datos,

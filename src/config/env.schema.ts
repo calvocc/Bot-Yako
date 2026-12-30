@@ -132,7 +132,7 @@ export const envSchema = z
      * referidos (1 mes gratis cada N familias que paguen) y datos de Nequi Fase 1.
      */
     YAKO_FAMILIA_DIAS_GRATIS: z.coerce.number().int().min(1).max(365).default(30),
-    YAKO_FAMILIA_PARTIDOS_COMPLETOS_GRATIS: z.coerce.number().int().min(0).max(20).default(1),
+    YAKO_FAMILIA_PARTIDOS_COMPLETOS_GRATIS: z.coerce.number().int().min(0).max(1).default(1),
     YAKO_JUGADOR_MES: z.coerce.number().int().min(0).default(9_900),
     YAKO_JUGADOR_ANIO: z.coerce.number().int().min(0).default(79_900),
     YAKO_EQUIPO_MES: z.coerce.number().int().min(0).default(19_900),

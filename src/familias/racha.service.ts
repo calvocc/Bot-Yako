@@ -18,7 +18,6 @@ import {
   insigniasNiveles,
   jugadores,
   personas,
-  planesNino,
   rachaConfig,
   rachaDias,
   retosCatalogo,
@@ -35,6 +34,7 @@ import {
   type RangoEdadNino,
 } from '../insignias/catalogo';
 import { hoyLocal, sumarDias } from '../partidos/fechas';
+import { planVigenteDePersonas } from './plan-vigente';
 import {
   calcularRacha,
   dentroDeVentanaRetroactiva,
@@ -123,61 +123,58 @@ export class RachaService {
       throw new NotFoundException('Niño no encontrado');
     }
 
-    const [filasFamilia, filasAcudiente, filasVinculo, [plan], filasJugadores] = await Promise.all([
-      this.db.db
-        .select({
-          jugadorId: familiasEquipo.jugadorId,
-          posicion: familiasEquipo.posicion,
-        })
-        .from(familiasEquipo)
-        .innerJoin(jugadores, eq(jugadores.id, familiasEquipo.jugadorId))
-        .where(
-          and(
-            eq(jugadores.personaId, personaId),
-            eq(jugadores.activo, true),
-            eq(familiasEquipo.usuarioId, sesion.usuarioId),
-            eq(familiasEquipo.estado, 'confirmada'),
-          ),
-        )
-        .limit(1),
-      this.db.db
-        .select({ id: acudientesContacto.id })
-        .from(acudientesContacto)
-        .where(
-          and(
-            eq(acudientesContacto.personaId, personaId),
-            eq(acudientesContacto.usuarioId, sesion.usuarioId),
-          ),
-        )
-        .limit(1),
-      this.db.db
-        .select({ jugadorId: usuariosJugadores.jugadorId })
-        .from(usuariosJugadores)
-        .innerJoin(jugadores, eq(jugadores.id, usuariosJugadores.jugadorId))
-        .where(
-          and(
-            eq(jugadores.personaId, personaId),
-            eq(usuariosJugadores.usuarioId, sesion.usuarioId),
-          ),
-        )
-        .limit(1),
-      this.db.db
-        .select({ plan: planesNino.plan, vigenteHasta: planesNino.vigenteHasta })
-        .from(planesNino)
-        .where(eq(planesNino.personaId, personaId))
-        .limit(1),
-      this.db.db
-        .select({
-          id: jugadores.id,
-          posicion: jugadores.posicion,
-          tipoAcademia: academias.tipo,
-        })
-        .from(jugadores)
-        .innerJoin(equipos, eq(equipos.id, jugadores.equipoId))
-        .innerJoin(academias, eq(academias.id, equipos.academiaId))
-        .where(and(eq(jugadores.personaId, personaId), eq(jugadores.activo, true)))
-        .orderBy(desc(jugadores.creadoEn)),
-    ]);
+    const [filasFamilia, filasAcudiente, filasVinculo, vigentes, filasJugadores] =
+      await Promise.all([
+        this.db.db
+          .select({
+            jugadorId: familiasEquipo.jugadorId,
+            posicion: familiasEquipo.posicion,
+          })
+          .from(familiasEquipo)
+          .innerJoin(jugadores, eq(jugadores.id, familiasEquipo.jugadorId))
+          .where(
+            and(
+              eq(jugadores.personaId, personaId),
+              eq(jugadores.activo, true),
+              eq(familiasEquipo.usuarioId, sesion.usuarioId),
+              eq(familiasEquipo.estado, 'confirmada'),
+            ),
+          )
+          .limit(1),
+        this.db.db
+          .select({ id: acudientesContacto.id })
+          .from(acudientesContacto)
+          .where(
+            and(
+              eq(acudientesContacto.personaId, personaId),
+              eq(acudientesContacto.usuarioId, sesion.usuarioId),
+            ),
+          )
+          .limit(1),
+        this.db.db
+          .select({ jugadorId: usuariosJugadores.jugadorId })
+          .from(usuariosJugadores)
+          .innerJoin(jugadores, eq(jugadores.id, usuariosJugadores.jugadorId))
+          .where(
+            and(
+              eq(jugadores.personaId, personaId),
+              eq(usuariosJugadores.usuarioId, sesion.usuarioId),
+            ),
+          )
+          .limit(1),
+        planVigenteDePersonas(this.db.db, [personaId], hoyLocal()),
+        this.db.db
+          .select({
+            id: jugadores.id,
+            posicion: jugadores.posicion,
+            tipoAcademia: academias.tipo,
+          })
+          .from(jugadores)
+          .innerJoin(equipos, eq(equipos.id, jugadores.equipoId))
+          .innerJoin(academias, eq(academias.id, equipos.academiaId))
+          .where(and(eq(jugadores.personaId, personaId), eq(jugadores.activo, true)))
+          .orderBy(desc(jugadores.creadoEn)),
+      ]);
 
     const enEquipoFamilia = filasFamilia.length > 0;
     const enAcademia = filasAcudiente.length > 0 || filasVinculo.length > 0;
@@ -189,10 +186,7 @@ export class RachaService {
     const jugadorPrincipal = filasJugadores[0] ?? null;
     const esEquipoFamilia =
       enEquipoFamilia || filasJugadores.some((j) => j.tipoAcademia === 'familia');
-    const hoy = hoyLocal();
-    const tienePlus = Boolean(
-      plan && plan.plan !== 'gratis' && plan.vigenteHasta !== null && plan.vigenteHasta >= hoy,
-    );
+    const tienePlus = vigentes.get(personaId)?.esPago ?? false;
 
     const posicion =
       normalizarPosicion(filasFamilia[0]?.posicion) ??

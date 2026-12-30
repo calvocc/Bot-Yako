@@ -1,4 +1,15 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Put, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Put,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import {
   CrearInsigniaAdminDto,
   CrearRetoAdminDto,
@@ -163,8 +174,12 @@ export class AdminController {
   // ---- Entrega C: Familias que pagan (Nequi, referidos y días gratis) ----
 
   @Get('familias')
-  familias() {
-    return this.planesFamilia.panelAdminFamilias();
+  familias(@Query('q') q?: string, @Query('pagina') pagina?: string) {
+    const num = pagina ? Number(pagina) : undefined;
+    return this.planesFamilia.panelAdminFamilias({
+      q,
+      pagina: num && Number.isFinite(num) ? num : undefined,
+    });
   }
 
   @Post('familias/pagos/:pagoId/aprobar')

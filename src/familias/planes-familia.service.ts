@@ -9,15 +9,16 @@ import {
 } from '@nestjs/common';
 import {
   and,
+  asc,
   count,
   desc,
   eq,
   gte,
+  ilike,
   inArray,
   isNotNull,
   isNull,
   lt,
-  lte,
   or,
   sql,
 } from 'drizzle-orm';
@@ -38,6 +39,7 @@ import {
 import { NotificadorService } from '../facturacion/notificador.service';
 import { hoyLocal, sumarDias } from '../partidos/fechas';
 import { PushService } from '../push/push.service';
+import { planVigenteDePersonas } from './plan-vigente';
 import {
   calcularNuevaVigencia,
   calcularProgresoReferidos,
@@ -150,53 +152,6 @@ export class PlanesFamiliaService {
     return persona;
   }
 
-  /**
-   * Resuelve el plan pago vigente exacto en `hoy` para una persona, respetando el plan
-   * de cada período aprobado en `pagos_familia` (así pagar otro plan después nunca altera
-   * el tiempo ya pagado del período actual).
-   */
-  private async planVigenteEnFecha(
-    personaId: string,
-    planRow:
-      | {
-          plan: 'gratis' | 'jugador' | 'equipo';
-          vigenteHasta: string | null;
-          periodo: 'mensual' | 'anual' | null;
-          primerPartidoGratisId: string | null;
-          mesesReferidosAcumulados: number;
-        }
-      | undefined,
-    hoy: string,
-  ): Promise<{ planActivo: NivelPlanNino | null; vigenteHasta: string | null }> {
-    const [pagoHoy] = await this.db.db
-      .select({ plan: pagosFamilia.plan, vigenteHasta: pagosFamilia.vigenteHasta })
-      .from(pagosFamilia)
-      .where(
-        and(
-          eq(pagosFamilia.personaId, personaId),
-          eq(pagosFamilia.estado, 'aprobado'),
-          lte(pagosFamilia.vigenteDesde, hoy),
-          gte(pagosFamilia.vigenteHasta, hoy),
-        ),
-      )
-      .orderBy(desc(pagosFamilia.revisadoEn))
-      .limit(1);
-
-    if (pagoHoy) {
-      const nivelPago: NivelPlanNino = pagoHoy.plan === 'equipo' ? 'equipo' : 'jugador';
-      return {
-        planActivo: nivelPago,
-        vigenteHasta: planRow?.vigenteHasta ?? pagoHoy.vigenteHasta,
-      };
-    }
-
-    if (planRow?.vigenteHasta && planRow.vigenteHasta >= hoy && planRow.plan !== 'gratis') {
-      return { planActivo: planRow.plan, vigenteHasta: planRow.vigenteHasta };
-    }
-
-    return { planActivo: null, vigenteHasta: null };
-  }
-
   /** Fija el primer partido completo gratis de un niño (una sola vez, de forma atómica). */
   async fijarPrimerPartidoGratis(personaId: string, partidoId: string): Promise<void> {
     await this.db.db
@@ -205,15 +160,38 @@ export class PlanesFamiliaService {
       .where(and(eq(planesNino.personaId, personaId), isNull(planesNino.primerPartidoGratisId)));
   }
 
+  /**
+   * Fija el primer partido completo gratis para todos los niños activos del equipo
+   * que aún no lo tenían fijado (al iniciar o cerrar un partido, sin depender de quién anotó).
+   */
+  async fijarPrimerPartidoEquipo(equipoId: string, partidoId: string): Promise<void> {
+    const filas = await this.db.db
+      .select({ personaId: jugadores.personaId })
+      .from(jugadores)
+      .where(and(eq(jugadores.equipoId, equipoId), eq(jugadores.activo, true)));
+    const personaIds = [
+      ...new Set(filas.map((f) => f.personaId).filter((id): id is string => id !== null)),
+    ];
+    if (personaIds.length === 0) return;
+
+    await this.db.db
+      .update(planesNino)
+      .set({ primerPartidoGratisId: partidoId })
+      .where(
+        and(inArray(planesNino.personaId, personaIds), isNull(planesNino.primerPartidoGratisId)),
+      );
+  }
+
   /** Estado efectivo del plan para un niño (usado en pantalla de plan y racha). */
   async estadoEfectivoDe(personaId: string, hoy: string = hoyLocal()) {
-    const [planRow] = await this.db.db
-      .select()
-      .from(planesNino)
-      .where(eq(planesNino.personaId, personaId))
-      .limit(1);
+    const [[planRow], vigentes] = await Promise.all([
+      this.db.db.select().from(planesNino).where(eq(planesNino.personaId, personaId)).limit(1),
+      planVigenteDePersonas(this.db.db, [personaId], hoy),
+    ]);
 
-    const { planActivo, vigenteHasta } = await this.planVigenteEnFecha(personaId, planRow, hoy);
+    const vigente = vigentes.get(personaId);
+    const planActivo = vigente?.planActivo ?? null;
+    const vigenteHasta = vigente?.vigenteHasta ?? null;
     const partidosCompletosGratis = this.config.get('YAKO_FAMILIA_PARTIDOS_COMPLETOS_GRATIS');
     const partidosUsados = planRow?.primerPartidoGratisId ? 1 : 0;
 
@@ -286,6 +264,8 @@ export class PlanesFamiliaService {
     }
 
     const partidosCompletosGratis = this.config.get('YAKO_FAMILIA_PARTIDOS_COMPLETOS_GRATIS');
+    const personaIds = hijos.map((h) => h.personaId).filter((id): id is string => id !== null);
+    const vigentes = await planVigenteDePersonas(this.db.db, personaIds, hoy);
     const nivelPorJugador: Record<string, NivelPlanNino> = {};
     const primerPartidoPorJugador: Record<string, boolean> = {};
     let mejorNivel: NivelPlanNino = 'gratis';
@@ -299,17 +279,9 @@ export class PlanesFamiliaService {
         continue;
       }
 
-      const planRow = h.plan
-        ? {
-            plan: h.plan,
-            vigenteHasta: h.vigenteHasta,
-            periodo: h.periodo,
-            primerPartidoGratisId: h.primerPartidoGratisId,
-            mesesReferidosAcumulados: h.mesesReferidosAcumulados ?? 0,
-          }
-        : undefined;
-
-      const { planActivo, vigenteHasta } = await this.planVigenteEnFecha(h.personaId, planRow, hoy);
+      const vigente = vigentes.get(h.personaId);
+      const planActivo = vigente?.planActivo ?? null;
+      const vigenteHasta = vigente?.vigenteHasta ?? null;
       const esSuPrimerPartido =
         partidosCompletosGratis >= 1 &&
         (h.primerPartidoGratisId === null || h.primerPartidoGratisId === partidoId);
@@ -349,7 +321,12 @@ export class PlanesFamiliaService {
     partidoId: string;
     jugadorId?: string | null;
     hoy?: string;
-  }): Promise<{ permitido: boolean; nivel: NivelPlanNino }> {
+  }): Promise<{
+    permitido: boolean;
+    nivel: NivelPlanNino;
+    nivelEfectivo: NivelPlanNino;
+    primerPartidoAbierto: boolean;
+  }> {
     const { usuarioId, equipoId, partidoId, jugadorId, hoy = hoyLocal() } = entrada;
     const estado = await this.estadoFamiliaEnPartido(usuarioId, equipoId, partidoId, hoy);
 
@@ -360,7 +337,12 @@ export class PlanesFamiliaService {
         : estado.nivelEfectivo;
 
     if (nivel === 'gratis') {
-      return { permitido: false, nivel };
+      return {
+        permitido: false,
+        nivel,
+        nivelEfectivo: estado.nivelEfectivo,
+        primerPartidoAbierto: estado.primerPartidoAbierto,
+      };
     }
 
     // Si usó el cupo del primer partido gratis, fijarlo en BD para este partido.
@@ -375,7 +357,12 @@ export class PlanesFamiliaService {
       }
     }
 
-    return { permitido: true, nivel };
+    return {
+      permitido: true,
+      nivel,
+      nivelEfectivo: estado.nivelEfectivo,
+      primerPartidoAbierto: estado.primerPartidoAbierto,
+    };
   }
 
   /** Pantalla de plan y pago Nequi del niño + progreso de referidos de la familia. */
@@ -510,7 +497,14 @@ export class PlanesFamiliaService {
 
     if (porVencer.length === 0) return 0;
 
+    const vigentesPorVencer = await planVigenteDePersonas(
+      this.db.db,
+      porVencer.map((f) => f.personaId),
+      hoy,
+    );
+
     for (const fila of porVencer) {
+      const planReal = vigentesPorVencer.get(fila.personaId)?.planActivo ?? fila.plan;
       await this.db.db
         .update(planesNino)
         .set({ recordatorioVencimientoPara: fila.vigenteHasta })
@@ -527,7 +521,7 @@ export class PlanesFamiliaService {
       const destinos = [...new Set(acudientes.map((a) => a.usuarioId))];
       if (destinos.length === 0) continue;
 
-      const texto = `Tu plan ${fila.plan} de Yako vence el ${fila.vigenteHasta} (en 3 días). Si quieres renovar por Nequi hazlo desde Plan y pagos; si no, pasas a Gratis sin perder ningún dato.`;
+      const texto = `Tu plan ${planReal} de Yako vence el ${fila.vigenteHasta} (en 3 días). Si quieres renovar por Nequi hazlo desde Plan y pagos; si no, pasas a Gratis sin perder ningún dato.`;
       try {
         await this.push.encolar(
           'familia',
@@ -550,10 +544,49 @@ export class PlanesFamiliaService {
 
   // ---- Entrega C: Administración `/api/v1/admin/familias` (sin nombres ni datos de niños) ----
 
-  async panelAdminFamilias(hoy: string = hoyLocal()) {
+  async panelAdminFamilias(opciones: { q?: string; pagina?: number; hoy?: string } = {}) {
+    const hoy = opciones.hoy ?? hoyLocal();
+    const busqueda = opciones.q?.trim() ?? '';
+    const pagina = Math.max(1, Math.floor(opciones.pagina ?? 1));
+    const limite = 50;
+    const offset = (pagina - 1) * limite;
+
+    let filtroPersonas: string[] | null = null;
+    if (busqueda.length > 0) {
+      const patron = `%${busqueda}%`;
+      const [porFamilia, porActualizador] = await Promise.all([
+        this.db.db
+          .select({ personaId: jugadores.personaId })
+          .from(familiasEquipo)
+          .innerJoin(jugadores, eq(jugadores.id, familiasEquipo.jugadorId))
+          .innerJoin(usuarios, eq(usuarios.id, familiasEquipo.usuarioId))
+          .where(and(eq(familiasEquipo.estado, 'confirmada'), ilike(usuarios.nombre, patron))),
+        this.db.db
+          .select({ personaId: planesNino.personaId })
+          .from(planesNino)
+          .innerJoin(usuarios, eq(usuarios.id, planesNino.actualizadoPor))
+          .where(ilike(usuarios.nombre, patron)),
+      ]);
+      filtroPersonas = [
+        ...new Set(
+          [...porFamilia, ...porActualizador]
+            .map((r) => r.personaId)
+            .filter((id): id is string => id !== null),
+        ),
+      ];
+    }
+
+    const wherePlanes =
+      filtroPersonas === null
+        ? undefined
+        : filtroPersonas.length === 0
+          ? sql`false`
+          : inArray(planesNino.personaId, filtroPersonas);
+
     const [
       pendientesDb,
       planesDb,
+      [{ totalLista }],
       [{ totalPagados }],
       [{ planesActivos }],
       [{ planesVencidos }],
@@ -575,7 +608,7 @@ export class PlanesFamiliaService {
         .leftJoin(usuarios, eq(usuarios.id, pagosFamilia.usuarioId))
         .where(eq(pagosFamilia.estado, 'pendiente'))
         .orderBy(desc(pagosFamilia.creadoEn)),
-      // Pagos activos primero, luego vencidos, luego gratis (sin esconder a quienes pagaron)
+      // Activos primero ordenados por vencimiento más cercano (ASC), luego vencidos recientes, luego gratis.
       this.db.db
         .select({
           personaId: planesNino.personaId,
@@ -588,12 +621,15 @@ export class PlanesFamiliaService {
         })
         .from(planesNino)
         .leftJoin(usuarios, eq(usuarios.id, planesNino.actualizadoPor))
+        .where(wherePlanes)
         .orderBy(
           sql`case when ${planesNino.vigenteHasta} >= ${hoy} and ${planesNino.plan} <> 'gratis' then 0 when ${planesNino.vigenteHasta} < ${hoy} then 1 else 2 end asc`,
-          desc(planesNino.vigenteHasta),
+          asc(planesNino.vigenteHasta),
           desc(planesNino.actualizadoEn),
         )
-        .limit(100),
+        .limit(limite)
+        .offset(offset),
+      this.db.db.select({ totalLista: count() }).from(planesNino).where(wherePlanes),
       this.db.db
         .select({ totalPagados: count() })
         .from(pagosFamilia)
@@ -619,35 +655,43 @@ export class PlanesFamiliaService {
     }
 
     const personaIdsPlanes = planesDb.map((p) => p.personaId);
-    const acudientesPorPersona = new Map<string, string>();
-    if (personaIdsPlanes.length > 0) {
-      const filasAcud = await this.db.db
-        .select({ personaId: jugadores.personaId, nombre: usuarios.nombre })
-        .from(familiasEquipo)
-        .innerJoin(jugadores, eq(jugadores.id, familiasEquipo.jugadorId))
-        .innerJoin(usuarios, eq(usuarios.id, familiasEquipo.usuarioId))
-        .where(
-          and(
-            inArray(jugadores.personaId, personaIdsPlanes),
-            eq(familiasEquipo.estado, 'confirmada'),
-          ),
-        );
-      for (const a of filasAcud) {
-        if (a.personaId && !acudientesPorPersona.has(a.personaId)) {
-          acudientesPorPersona.set(a.personaId, a.nombre);
+    const [acudientesPorPersona, vigentes] = await Promise.all([
+      (async () => {
+        const mapa = new Map<string, string>();
+        if (personaIdsPlanes.length === 0) return mapa;
+        const filasAcud = await this.db.db
+          .select({ personaId: jugadores.personaId, nombre: usuarios.nombre })
+          .from(familiasEquipo)
+          .innerJoin(jugadores, eq(jugadores.id, familiasEquipo.jugadorId))
+          .innerJoin(usuarios, eq(usuarios.id, familiasEquipo.usuarioId))
+          .where(
+            and(
+              inArray(jugadores.personaId, personaIdsPlanes),
+              eq(familiasEquipo.estado, 'confirmada'),
+            ),
+          );
+        for (const a of filasAcud) {
+          if (a.personaId && !mapa.has(a.personaId)) {
+            mapa.set(a.personaId, a.nombre);
+          }
         }
-      }
-    }
+        return mapa;
+      })(),
+      planVigenteDePersonas(this.db.db, personaIdsPlanes, hoy),
+    ]);
 
     const suscripciones = planesDb.map((p) => {
-      const activo = Boolean(p.vigenteHasta && p.vigenteHasta >= hoy && p.plan !== 'gratis');
-      const vencido = Boolean(p.vigenteHasta && p.vigenteHasta < hoy);
+      const vigente = vigentes.get(p.personaId);
+      const planActual = vigente?.planActivo ?? p.plan;
+      const vigenteHastaActual = vigente?.vigenteHasta ?? p.vigenteHasta;
+      const activo = Boolean(vigente?.planActivo);
+      const vencido = !activo && Boolean(p.vigenteHasta && p.vigenteHasta < hoy);
       return {
         personaId: p.personaId,
         acudienteNombre: acudientesPorPersona.get(p.personaId) ?? p.acudienteNombre ?? 'Familia',
-        plan: p.plan,
+        plan: planActual,
         periodo: p.periodo,
-        vigenteHasta: p.vigenteHasta,
+        vigenteHasta: vigenteHastaActual,
         estado: activo ? ('activo' as const) : vencido ? ('vencido' as const) : ('gratis' as const),
         mesesReferidosAcumulados: p.mesesReferidosAcumulados,
       };
@@ -660,6 +704,12 @@ export class PlanesFamiliaService {
         planesVencidos,
         totalPagosAprobados: totalPagados,
         mesesReferidosAcreditados: mesesReferidos,
+      },
+      paginacion: {
+        pagina,
+        limite,
+        total: totalLista,
+        totalPaginas: Math.max(1, Math.ceil(totalLista / limite)),
       },
       pagosPendientes: pendientesDb.map((p) => ({
         id: p.id,
@@ -954,6 +1004,23 @@ export class PlanesFamiliaService {
         })
         .where(eq(planesNino.personaId, personaId));
 
+      // Registrar periodo manual aprobado en `pagos_familia` para que `planVigenteDePersonas`
+      // aplique de inmediato el plan regalado (incluso si había un pago anterior de otro plan).
+      await tx.insert(pagosFamilia).values({
+        personaId,
+        usuarioId: planActual.actualizadoPor ?? actorId,
+        plan: destino,
+        periodo: dto.dias >= 300 ? 'anual' : 'mensual',
+        monto: 0,
+        medio: 'manual',
+        referencia: null,
+        estado: 'aprobado',
+        vigenteDesde: dto.plan ? hoy : ext.vigenteDesde,
+        vigenteHasta: ext.vigenteHasta,
+        revisadoPor: actorId,
+        revisadoEn: new Date(),
+      });
+
       return { planDestino: destino, vigenteHasta: ext.vigenteHasta };
     });
 
@@ -969,24 +1036,45 @@ export class PlanesFamiliaService {
     return { ok: true, plan: planDestino, vigenteHasta };
   }
 
-  /** Baja un plan pago a Gratis ($0) registrando plan y vigencia anteriores en la auditoría. */
-  async cancelarPlanAdmin(personaId: string, actorId: string) {
+  /** Baja un plan pago a Gratis ($0) cerrando también los periodos aprobados en la misma transacción. */
+  async cancelarPlanAdmin(personaId: string, actorId: string, hoy: string = hoyLocal()) {
     if (!UUID.test(personaId)) throw new BadRequestException('Identificador no válido');
-    const [planActual] = await this.db.db
-      .select()
-      .from(planesNino)
-      .where(eq(planesNino.personaId, personaId))
-      .limit(1);
-    if (!planActual) throw new NotFoundException('Plan de familia no encontrado');
+    const ayer = sumarDias(hoy, -1);
 
-    await this.db.db
-      .update(planesNino)
-      .set({
-        plan: 'gratis',
-        vigenteHasta: null,
-        actualizadoEn: new Date(),
-      })
-      .where(eq(planesNino.personaId, personaId));
+    const planActual = await this.db.db.transaction(async (tx) => {
+      const [actual] = await tx
+        .select()
+        .from(planesNino)
+        .where(eq(planesNino.personaId, personaId))
+        .for('update')
+        .limit(1);
+      if (!actual) throw new NotFoundException('Plan de familia no encontrado');
+
+      await tx
+        .update(planesNino)
+        .set({
+          plan: 'gratis',
+          vigenteHasta: null,
+          actualizadoEn: new Date(),
+        })
+        .where(eq(planesNino.personaId, personaId));
+
+      await tx
+        .update(pagosFamilia)
+        .set({
+          vigenteDesde: sql`least(${pagosFamilia.vigenteDesde}, ${ayer}::date)`,
+          vigenteHasta: ayer,
+        })
+        .where(
+          and(
+            eq(pagosFamilia.personaId, personaId),
+            eq(pagosFamilia.estado, 'aprobado'),
+            gte(pagosFamilia.vigenteHasta, hoy),
+          ),
+        );
+
+      return actual;
+    });
 
     await this.admin.registrarCambio({
       usuarioId: actorId,
