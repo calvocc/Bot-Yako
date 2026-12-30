@@ -83,13 +83,16 @@ describe('Traspaso de equipo de familias a academia (e2e)', () => {
 
     await db.db.insert(cuentasAcademia).values({
       academiaId: academiaDestinoId,
-      estado: 'activa',
+      estado: 'al_dia',
     });
     await db.db.insert(academiaPersonal).values({
       academiaId: academiaDestinoId,
       usuarioId: director.id,
-      rol: 'director',
+      nombre: 'Profe Andrés',
+      estado: 'activo',
+      rolBase: 'admin',
       todosLosEquipos: true,
+      permisos: ['equipos_editar', 'ninos_editar'],
     });
   });
 
@@ -405,7 +408,7 @@ describe('Traspaso de equipo de familias a academia (e2e)', () => {
     const logrosJacobAcad = await db.db
       .select()
       .from(insigniasLogros)
-      .where(eq(insigniasLogros.personaId, jacobEnAcademia.personaId!));
+      .where(eq(insigniasLogros.jugadorId, traspasoJacob.jugadorDestinoId!));
     expect(logrosJacobAcad).toHaveLength(0);
 
     // Si Raúl cambia de opinión y da permiso después, volver a recibir trae a Samuel sin duplicar.

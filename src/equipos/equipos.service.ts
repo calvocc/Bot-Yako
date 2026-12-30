@@ -62,11 +62,11 @@ export class EquiposService {
     lugar: { sedeId?: string | null; categoriaId?: string | null } = {},
     ejecutor?: EjecutorDb,
   ): Promise<Equipo> {
-    const yaExiste = await this.buscarPorNombre(academiaId, nombre);
-
-    if (yaExiste) throw new NombreDeEquipoRepetidoError(nombre);
-
     const hacer = async (tx: EjecutorDb) => {
+      if (await this.buscarPorNombre(academiaId, nombre, tx)) {
+        throw new NombreDeEquipoRepetidoError(nombre);
+      }
+
       const [fila] = await tx
         .insert(equipos)
         .values({
@@ -157,8 +157,12 @@ export class EquiposService {
   }
 
   /** También entre los archivados: conservan su nombre para cuando vuelvan. */
-  private async buscarPorNombre(academiaId: string, nombre: string): Promise<boolean> {
-    const existentes = await this.db.db
+  private async buscarPorNombre(
+    academiaId: string,
+    nombre: string,
+    ejecutor: EjecutorDb = this.db.db,
+  ): Promise<boolean> {
+    const existentes = await ejecutor
       .select({ nombre: equipos.nombre })
       .from(equipos)
       .where(eq(equipos.academiaId, academiaId));
