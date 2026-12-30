@@ -521,8 +521,7 @@ export class PlanesFamiliaService {
               .where(
                 and(inArray(partidos.equipoId, equiposBarrioIds), eq(partidos.estado, 'cerrado')),
               )
-              .orderBy(desc(partidos.fecha))
-              .limit(20),
+              .orderBy(desc(partidos.fecha)),
             this.db.db
               .select({
                 partidoId: eventos.partidoId,

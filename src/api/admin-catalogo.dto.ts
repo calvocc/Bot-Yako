@@ -76,7 +76,7 @@ export class CrearRetoAdminDto {
   @IsOptional()
   @ValidateIf((_, v: unknown) => v !== null && v !== undefined && v !== '')
   @IsUrl(
-    { protocols: ['https', 'http'], require_protocol: true },
+    { protocols: ['https'], require_protocol: true },
     { message: 'La URL del GIF/video debe empezar por https://' },
   )
   @MaxLength(500, { message: 'La URL es muy larga' })
@@ -145,7 +145,7 @@ export class EditarRetoAdminDto {
   @IsOptional()
   @ValidateIf((_, v: unknown) => v !== null && v !== undefined && v !== '')
   @IsUrl(
-    { protocols: ['https', 'http'], require_protocol: true },
+    { protocols: ['https'], require_protocol: true },
     { message: 'La URL del GIF/video debe empezar por https://' },
   )
   @MaxLength(500)
