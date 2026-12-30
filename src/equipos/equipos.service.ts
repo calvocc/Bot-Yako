@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { and, asc, eq, isNull } from 'drizzle-orm';
-import { DbService } from '../db/db.service';
+import { DbService, type EjecutorDb } from '../db/db.service';
 import { academiaPersonal, equipos, usuariosEquipos } from '../db/schema';
 import { MembresiasService } from '../identidad/membresias.service';
 import { permisosDeFicha, rolParaEquipoAsignado } from '../personal/permisos';
@@ -60,12 +60,13 @@ export class EquiposService {
     formato: FormatoPartido,
     creadorId: string,
     lugar: { sedeId?: string | null; categoriaId?: string | null } = {},
+    ejecutor?: EjecutorDb,
   ): Promise<Equipo> {
     const yaExiste = await this.buscarPorNombre(academiaId, nombre);
 
     if (yaExiste) throw new NombreDeEquipoRepetidoError(nombre);
 
-    const equipo = await this.db.db.transaction(async (tx) => {
+    const hacer = async (tx: EjecutorDb) => {
       const [fila] = await tx
         .insert(equipos)
         .values({
@@ -117,7 +118,8 @@ export class EquiposService {
       }
 
       return fila;
-    });
+    };
+    const equipo = await (ejecutor ? hacer(ejecutor) : this.db.db.transaction(hacer));
 
     return this.mapear(equipo);
   }
