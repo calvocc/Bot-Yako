@@ -308,3 +308,37 @@ export const eventosSumados = pgTable(
     index('idx_eventos_sumados_usuario').on(t.usuarioId),
   ],
 ).enableRLS();
+
+/**
+ * Parámetros editables desde `/admin/planes` para los planes de familias (una sola fila `id = 1`).
+ * Si la fila existe, sus valores mandan sobre el `.env` (que queda como respaldo inicial).
+ * Cambiarlos aplica a compras nuevas y renovaciones futuras, sin mover lo ya pagado.
+ */
+export const parametrosPlanesFamilia = pgTable(
+  'parametros_planes_familia',
+  {
+    id: smallint('id').primaryKey().default(1),
+    partidosCompletosGratis: smallint('partidos_completos_gratis').notNull().default(1),
+    jugadorMes: integer('jugador_mes').notNull().default(9_900),
+    jugadorAnio: integer('jugador_anio').notNull().default(79_900),
+    equipoMes: integer('equipo_mes').notNull().default(19_900),
+    equipoAnio: integer('equipo_anio').notNull().default(159_900),
+    referidosParaMesGratis: smallint('referidos_para_mes_gratis').notNull().default(5),
+    nequiNumero: text('nequi_numero'),
+    nequiTitular: text('nequi_titular').notNull().default('Yako'),
+    actualizadoPor: uuid('actualizado_por').references(() => usuarios.id, { onDelete: 'set null' }),
+    actualizadoEn: timestamp('actualizado_en', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check('parametros_planes_familia_una_fila', sql`${t.id} = 1`),
+    check('parametros_planes_familia_partidos_check', sql`${t.partidosCompletosGratis} in (0, 1)`),
+    check(
+      'parametros_planes_familia_precios_check',
+      sql`${t.jugadorMes} >= 0 and ${t.jugadorAnio} >= 0 and ${t.equipoMes} >= 0 and ${t.equipoAnio} >= 0`,
+    ),
+    check(
+      'parametros_planes_familia_referidos_check',
+      sql`${t.referidosParaMesGratis} between 1 and 50`,
+    ),
+  ],
+).enableRLS();

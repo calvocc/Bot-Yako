@@ -31,14 +31,18 @@ import {
   familiasEquipo,
   jugadores,
   pagosFamilia,
+  parametrosFacturacion,
+  parametrosPlanesFamilia,
   personas,
   planesNino,
   referidosFamilia,
   usuarios,
 } from '../db/schema';
+import { leerParametros } from '../facturacion/cuentas.repo';
 import { NotificadorService } from '../facturacion/notificador.service';
 import { hoyLocal, sumarDias } from '../partidos/fechas';
 import { PushService } from '../push/push.service';
+import { leerParametrosPlanesFamilia } from './parametros-planes';
 import { planVigenteDePersonas } from './plan-vigente';
 import {
   calcularNuevaVigencia,
@@ -48,6 +52,8 @@ import {
   type PeriodoPlan,
 } from './planes';
 import type {
+  ActualizarPlanesAcademiaAdminDto,
+  ActualizarPlanesFamiliaAdminDto,
   RechazarPagoFamiliaAdminDto,
   RegalarDiasFamiliaAdminDto,
   ReportarPagoFamiliaDto,
@@ -72,40 +78,34 @@ export class PlanesFamiliaService {
     private readonly push: PushService,
   ) {}
 
-  /** Precios y reglas leídos desde `.env` (nunca quemados en el panel). */
-  tarifasPublicas() {
+  /** Precios y reglas leídos desde `/admin/planes` (con respaldo en `.env`, nunca quemados en el panel). */
+  async tarifasPublicas() {
+    const params = await leerParametrosPlanesFamilia(this.db.db, this.config);
     return {
-      partidosCompletosGratis: this.config.get('YAKO_FAMILIA_PARTIDOS_COMPLETOS_GRATIS'),
-      referidosParaMesGratis: this.config.get('YAKO_REFERIDOS_PARA_MES_GRATIS'),
+      partidosCompletosGratis: params.partidosCompletosGratis,
+      referidosParaMesGratis: params.referidosParaMesGratis,
       periodoPorDefecto: 'anual' as const,
       jugador: {
-        mes: this.config.get('YAKO_JUGADOR_MES'),
-        anio: this.config.get('YAKO_JUGADOR_ANIO'),
+        mes: params.jugadorMes,
+        anio: params.jugadorAnio,
       },
       equipo: {
-        mes: this.config.get('YAKO_EQUIPO_MES'),
-        anio: this.config.get('YAKO_EQUIPO_ANIO'),
-      },
-      plus: {
-        mes: this.config.get('YAKO_PLUS_MES'),
-        anio: this.config.get('YAKO_PLUS_ANIO'),
+        mes: params.equipoMes,
+        anio: params.equipoAnio,
       },
       nequi: {
-        numero: this.config.get('YAKO_NEQUI_NUMERO') ?? null,
-        titular: this.config.get('YAKO_NEQUI_TITULAR'),
+        numero: params.nequiNumero,
+        titular: params.nequiTitular,
       },
     };
   }
 
-  private montoOficial(plan: 'jugador' | 'equipo', periodo: PeriodoPlan): number {
+  private async montoOficial(plan: 'jugador' | 'equipo', periodo: PeriodoPlan): Promise<number> {
+    const params = await leerParametrosPlanesFamilia(this.db.db, this.config);
     if (plan === 'jugador') {
-      return periodo === 'anual'
-        ? this.config.get('YAKO_JUGADOR_ANIO')
-        : this.config.get('YAKO_JUGADOR_MES');
+      return periodo === 'anual' ? params.jugadorAnio : params.jugadorMes;
     }
-    return periodo === 'anual'
-      ? this.config.get('YAKO_EQUIPO_ANIO')
-      : this.config.get('YAKO_EQUIPO_MES');
+    return periodo === 'anual' ? params.equipoAnio : params.equipoMes;
   }
 
   /** Verifica que el usuario sea familia confirmada del niño. */
@@ -184,15 +184,16 @@ export class PlanesFamiliaService {
 
   /** Estado efectivo del plan para un niño (usado en pantalla de plan y racha). */
   async estadoEfectivoDe(personaId: string, hoy: string = hoyLocal()) {
-    const [[planRow], vigentes] = await Promise.all([
+    const [[planRow], vigentes, params] = await Promise.all([
       this.db.db.select().from(planesNino).where(eq(planesNino.personaId, personaId)).limit(1),
       planVigenteDePersonas(this.db.db, [personaId], hoy),
+      leerParametrosPlanesFamilia(this.db.db, this.config),
     ]);
 
     const vigente = vigentes.get(personaId);
     const planActivo = vigente?.planActivo ?? null;
     const vigenteHasta = vigente?.vigenteHasta ?? null;
-    const partidosCompletosGratis = this.config.get('YAKO_FAMILIA_PARTIDOS_COMPLETOS_GRATIS');
+    const partidosCompletosGratis = params.partidosCompletosGratis;
     const partidosUsados = planRow?.primerPartidoGratisId ? 1 : 0;
 
     const efectivo = resolverPlanEfectivo({
@@ -263,7 +264,8 @@ export class PlanesFamiliaService {
       };
     }
 
-    const partidosCompletosGratis = this.config.get('YAKO_FAMILIA_PARTIDOS_COMPLETOS_GRATIS');
+    const params = await leerParametrosPlanesFamilia(this.db.db, this.config);
+    const partidosCompletosGratis = params.partidosCompletosGratis;
     const personaIds = hijos.map((h) => h.personaId).filter((id): id is string => id !== null);
     const vigentes = await planVigenteDePersonas(this.db.db, personaIds, hoy);
     const nivelPorJugador: Record<string, NivelPlanNino> = {};
@@ -368,7 +370,7 @@ export class PlanesFamiliaService {
   /** Pantalla de plan y pago Nequi del niño + progreso de referidos de la familia. */
   async obtenerPlanNino(sesion: SesionActiva, personaId: string, hoy: string = hoyLocal()) {
     const persona = await this.exigirFamiliaDeNino(sesion, personaId);
-    const [estado, pagos, referidosRows] = await Promise.all([
+    const [estado, pagos, referidosRows, tarifas] = await Promise.all([
       this.estadoEfectivoDe(personaId, hoy),
       this.db.db
         .select()
@@ -382,9 +384,10 @@ export class PlanesFamiliaService {
         })
         .from(referidosFamilia)
         .where(eq(referidosFamilia.referidorUsuarioId, sesion.usuarioId)),
+      this.tarifasPublicas(),
     ]);
 
-    const umbral = this.config.get('YAKO_REFERIDOS_PARA_MES_GRATIS');
+    const umbral = tarifas.referidosParaMesGratis;
     const referidos = calcularProgresoReferidos({
       registrados: referidosRows.length,
       pagados: referidosRows.filter((r) => r.pagoAprobadoId !== null).length,
@@ -394,7 +397,7 @@ export class PlanesFamiliaService {
     return {
       nino: { personaId: persona.id, nombre: persona.nombre },
       estado,
-      tarifas: this.tarifasPublicas(),
+      tarifas,
       referidos,
       pagos: pagos.map((p) => ({
         id: p.id,
@@ -419,12 +422,13 @@ export class PlanesFamiliaService {
     dto: ReportarPagoFamiliaDto,
     hoy: string = hoyLocal(),
   ) {
-    if (!this.config.get('YAKO_NEQUI_NUMERO')) {
+    const params = await leerParametrosPlanesFamilia(this.db.db, this.config);
+    if (!params.nequiNumero) {
       throw new ServiceUnavailableException('El pago por Nequi todavía no está disponible');
     }
     await this.exigirFamiliaDeNino(sesion, personaId);
     const referencia = dto.referencia.trim();
-    const monto = this.montoOficial(dto.plan, dto.periodo);
+    const monto = await this.montoOficial(dto.plan, dto.periodo);
 
     const [duplicado] = await this.db.db
       .select({ id: pagosFamilia.id })
@@ -824,7 +828,8 @@ export class PlanesFamiliaService {
           .set({ pagoAprobadoId: pagoId, pagadoEn: new Date() })
           .where(eq(referidosFamilia.id, ref.id));
 
-        const umbral = this.config.get('YAKO_REFERIDOS_PARA_MES_GRATIS');
+        const params = await leerParametrosPlanesFamilia(tx, this.config);
+        const umbral = params.referidosParaMesGratis;
         const sinAcreditar = await tx
           .select({ id: referidosFamilia.id })
           .from(referidosFamilia)
@@ -1090,5 +1095,162 @@ export class PlanesFamiliaService {
     });
 
     return { ok: true };
+  }
+
+  // ---- Configuración de planes (`/api/v1/admin/planes`) ----
+
+  async obtenerConfiguracionPlanesAdmin() {
+    const [[filaFam], [filaAcad], paramsFam, paramsAcad] = await Promise.all([
+      this.db.db
+        .select({ actualizadoEn: parametrosPlanesFamilia.actualizadoEn })
+        .from(parametrosPlanesFamilia)
+        .where(eq(parametrosPlanesFamilia.id, 1))
+        .limit(1),
+      this.db.db
+        .select({ actualizadoEn: parametrosFacturacion.actualizadoEn })
+        .from(parametrosFacturacion)
+        .where(eq(parametrosFacturacion.id, 1))
+        .limit(1),
+      leerParametrosPlanesFamilia(this.db.db, this.config),
+      leerParametros(this.db.db),
+    ]);
+
+    return {
+      familias: {
+        ...paramsFam,
+        origen: filaFam ? ('admin' as const) : ('env' as const),
+        actualizadoEn: filaFam ? filaFam.actualizadoEn.toISOString() : null,
+      },
+      academias: {
+        precioPorNino: paramsAcad.precioPorNino,
+        diasGracia: paramsAcad.diasGracia,
+        diaVencimiento: paramsAcad.diaVencimiento,
+        diaSoloLectura: paramsAcad.diaSoloLectura,
+        instruccionesPago: paramsAcad.instruccionesPago,
+        forzadoEnEnv: {
+          precioPorNino: Boolean(process.env.YAKO_PRECIO_POR_NINO?.trim()),
+          diasGracia: Boolean(process.env.YAKO_DIAS_PRUEBA?.trim()),
+        },
+        actualizadoEn: filaAcad ? filaAcad.actualizadoEn.toISOString() : null,
+      },
+    };
+  }
+
+  async actualizarPlanesFamiliaAdmin(dto: ActualizarPlanesFamiliaAdminDto, actorId: string) {
+    const antes = await leerParametrosPlanesFamilia(this.db.db, this.config);
+    const nequiNumero = dto.nequiNumero?.trim() ? dto.nequiNumero.trim() : null;
+    const nequiTitular = dto.nequiTitular.trim();
+
+    await this.db.db
+      .insert(parametrosPlanesFamilia)
+      .values({
+        id: 1,
+        partidosCompletosGratis: dto.partidosCompletosGratis,
+        jugadorMes: dto.jugadorMes,
+        jugadorAnio: dto.jugadorAnio,
+        equipoMes: dto.equipoMes,
+        equipoAnio: dto.equipoAnio,
+        referidosParaMesGratis: dto.referidosParaMesGratis,
+        nequiNumero,
+        nequiTitular,
+        actualizadoPor: actorId,
+        actualizadoEn: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: parametrosPlanesFamilia.id,
+        set: {
+          partidosCompletosGratis: dto.partidosCompletosGratis,
+          jugadorMes: dto.jugadorMes,
+          jugadorAnio: dto.jugadorAnio,
+          equipoMes: dto.equipoMes,
+          equipoAnio: dto.equipoAnio,
+          referidosParaMesGratis: dto.referidosParaMesGratis,
+          nequiNumero,
+          nequiTitular,
+          actualizadoPor: actorId,
+          actualizadoEn: new Date(),
+        },
+      });
+
+    await this.admin.registrarCambio({
+      usuarioId: actorId,
+      accion: 'planes_familia_actualizados',
+      entidad: 'parametros_planes_familia',
+      entidadId: null,
+      resumen: `Actualizó tarifas de planes de familias (Jugador $${dto.jugadorMes}/$${dto.jugadorAnio}, Equipo $${dto.equipoMes}/$${dto.equipoAnio})`,
+      detalle: {
+        antes,
+        despues: {
+          partidosCompletosGratis: dto.partidosCompletosGratis,
+          jugadorMes: dto.jugadorMes,
+          jugadorAnio: dto.jugadorAnio,
+          equipoMes: dto.equipoMes,
+          equipoAnio: dto.equipoAnio,
+          referidosParaMesGratis: dto.referidosParaMesGratis,
+          nequiNumero,
+          nequiTitular,
+        },
+      },
+    });
+
+    return this.obtenerConfiguracionPlanesAdmin();
+  }
+
+  async actualizarPlanesAcademiaAdmin(dto: ActualizarPlanesAcademiaAdminDto, actorId: string) {
+    if (dto.diaSoloLectura < dto.diaVencimiento) {
+      throw new BadRequestException(
+        'El día de solo lectura no puede ser anterior al día de vencimiento',
+      );
+    }
+
+    const antes = await leerParametros(this.db.db);
+    const instruccionesPago = dto.instruccionesPago?.trim() ? dto.instruccionesPago.trim() : null;
+
+    await this.db.db
+      .insert(parametrosFacturacion)
+      .values({
+        id: 1,
+        precioPorNino: dto.precioPorNino,
+        diasGracia: dto.diasGracia,
+        diaVencimiento: dto.diaVencimiento,
+        diaSoloLectura: dto.diaSoloLectura,
+        instruccionesPago,
+        actualizadoEn: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: parametrosFacturacion.id,
+        set: {
+          precioPorNino: dto.precioPorNino,
+          diasGracia: dto.diasGracia,
+          diaVencimiento: dto.diaVencimiento,
+          diaSoloLectura: dto.diaSoloLectura,
+          instruccionesPago,
+          actualizadoEn: new Date(),
+        },
+      });
+
+    await this.admin.registrarCambio({
+      usuarioId: actorId,
+      accion: 'planes_academia_actualizados',
+      entidad: 'parametros_facturacion',
+      entidadId: null,
+      resumen: `Actualizó tarifa base de academias ($${dto.precioPorNino}/niño, ${dto.diasGracia} días de prueba)`,
+      detalle: {
+        antes: {
+          precioPorNino: antes.precioPorNino,
+          diasGracia: antes.diasGracia,
+          diaVencimiento: antes.diaVencimiento,
+          diaSoloLectura: antes.diaSoloLectura,
+        },
+        despues: {
+          precioPorNino: dto.precioPorNino,
+          diasGracia: dto.diasGracia,
+          diaVencimiento: dto.diaVencimiento,
+          diaSoloLectura: dto.diaSoloLectura,
+        },
+      },
+    });
+
+    return this.obtenerConfiguracionPlanesAdmin();
   }
 }

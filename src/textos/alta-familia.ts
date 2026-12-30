@@ -12,7 +12,7 @@ export const textos = {
     tipo: 'equipo' | 'codigo';
     nombre: string;
     equipo: string;
-    diasGratis: number;
+    partidosCompletosGratis: number;
     dispositivo: string | null;
     usaTelegram: boolean;
   }): string =>
@@ -21,7 +21,9 @@ export const textos = {
         ? `Hola, ${plano(nombreDePila(d.nombre))}. ¿Creamos el equipo *${plano(d.equipo)}*?`
         : `Hola, ${plano(nombreDePila(d.nombre))}. ¿Entras a Yako para seguir a tu hijo en *${plano(d.equipo)}*?`,
       '',
-      `Tienes ${d.diasGratis} días gratis con todo abierto.`,
+      d.partidosCompletosGratis >= 1
+        ? 'Es gratis siempre, con tu primer partido completo abierto.'
+        : 'Es gratis siempre.',
       ...(d.usaTelegram
         ? ['', `Si ya entras a Yako con Telegram, toca «${textos.botonUsaTelegram}».`]
         : []),

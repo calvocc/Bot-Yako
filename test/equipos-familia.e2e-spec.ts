@@ -642,17 +642,17 @@ describe('Equipos de familias (e2e)', () => {
       }).expect(404);
     });
 
-    it('los días gratis son una vez por niño y salen del .env', async () => {
+    it('los planes salen de la configuración (sin 30 días gratis)', async () => {
       const e = await escenario();
       const filas = await db.db
         .select({ hasta: planesNino.gratisHasta, plan: planesNino.plan })
         .from(planesNino)
         .innerJoin(jugadores, eq(jugadores.personaId, planesNino.personaId))
         .where(eq(jugadores.id, e.tomas));
-      expect(filas).toEqual([{ hasta: sumarDias(hoy, 29), plan: 'jugador' }]);
+      expect(filas).toEqual([{ hasta: hoy, plan: 'jugador' }]);
       const planes = await sinCuenta('get', '/sitio/familias/plan').expect(200);
       expect(planes.body).toEqual({
-        diasGratis: 30,
+        partidosCompletosGratis: 1,
         jugador: { mes: 9900, anio: 79900 },
         equipo: { mes: 19900, anio: 159900 },
       });

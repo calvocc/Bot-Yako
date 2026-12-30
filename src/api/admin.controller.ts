@@ -19,6 +19,8 @@ import {
   SimularInsigniaAdminDto,
 } from './admin-catalogo.dto';
 import {
+  ActualizarPlanesAcademiaAdminDto,
+  ActualizarPlanesFamiliaAdminDto,
   RechazarPagoFamiliaAdminDto,
   RegalarDiasFamiliaAdminDto,
 } from '../familias/planes-familia.dto';
@@ -208,5 +210,28 @@ export class AdminController {
   @Post('familias/planes/:personaId/cancelar')
   cancelarPlanFamilia(@Param('personaId') personaId: string, @Sesion() sesion: SesionActiva) {
     return this.planesFamilia.cancelarPlanAdmin(personaId, sesion.usuarioId);
+  }
+
+  // ---- Configuración editable de planes (Familias y Academias) ----
+
+  @Get('planes')
+  configuracionPlanes() {
+    return this.planesFamilia.obtenerConfiguracionPlanesAdmin();
+  }
+
+  @Put('planes/familias')
+  actualizarPlanesFamilia(
+    @Body() dto: ActualizarPlanesFamiliaAdminDto,
+    @Sesion() sesion: SesionActiva,
+  ) {
+    return this.planesFamilia.actualizarPlanesFamiliaAdmin(dto, sesion.usuarioId);
+  }
+
+  @Put('planes/academias')
+  actualizarPlanesAcademia(
+    @Body() dto: ActualizarPlanesAcademiaAdminDto,
+    @Sesion() sesion: SesionActiva,
+  ) {
+    return this.planesFamilia.actualizarPlanesAcademiaAdmin(dto, sesion.usuarioId);
   }
 }
