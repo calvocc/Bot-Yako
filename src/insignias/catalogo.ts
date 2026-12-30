@@ -9,8 +9,20 @@ import { sumarDias } from '../partidos/fechas';
 export const POSICIONES_RETO = ['arquero', 'defensa', 'medio', 'delantero'] as const;
 export type PosicionReto = (typeof POSICIONES_RETO)[number];
 
-export const EDADES_RETO = ['todas', '6_11', '12_17'] as const;
+export const EDADES_RETO = ['todas', '6_8', '9_11', '12_14', '15_mas', '6_11', '12_17'] as const;
 export type EdadReto = (typeof EDADES_RETO)[number];
+
+export const RANGOS_EDAD_NINO = ['6_8', '9_11', '12_14', '15_mas'] as const;
+export type RangoEdadNino = (typeof RANGOS_EDAD_NINO)[number];
+
+export const NIVELES_IMPACTO_RETO = ['bajo', 'medio', 'alto'] as const;
+export type NivelImpactoReto = (typeof NIVELES_IMPACTO_RETO)[number];
+
+export const TIPOS_SUPERFICIE_RETO = ['cualquiera', 'pared', 'blanda'] as const;
+export type TipoSuperficieReto = (typeof TIPOS_SUPERFICIE_RETO)[number];
+
+export const NIVELES_DIFICULTAD_RETO = ['basico', 'intermedio', 'avanzado'] as const;
+export type NivelDificultadReto = (typeof NIVELES_DIFICULTAD_RETO)[number];
 
 export const UNIDADES_RETO = ['repeticiones', 'minutos', 'dias', 'una_vez'] as const;
 export type UnidadReto = (typeof UNIDADES_RETO)[number];

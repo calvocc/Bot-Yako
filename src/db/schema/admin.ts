@@ -61,8 +61,16 @@ export const retosCatalogo = pgTable(
       .array()
       .notNull()
       .default(sql`'{}'::text[]`),
-    /** `todas`, `6_11` o `12_17`. */
+    /** `todas`, `6_8`, `9_11`, `12_14`, `15_mas` (y heredados `6_11`, `12_17`). */
     edad: text('edad').notNull().default('todas'),
+    /** `bajo` (técnica), `medio` (agilidad) o `alto` (pliometría, nunca <12). */
+    nivelImpacto: text('nivel_impacto').notNull().default('bajo'),
+    /** `cualquiera`, `pared` o `blanda` (césped/superficie blanda). */
+    tipoSuperficie: text('tipo_superficie').notNull().default('cualquiera'),
+    /** `basico`, `intermedio` o `avanzado` (progresión según nivel Yako). */
+    nivelDificultad: text('nivel_dificultad').notNull().default('basico'),
+    /** Lista corta de material necesario (ej. "Balón, pared y 2 botellas"). */
+    material: text('material'),
     meta: integer('meta').notNull().default(1),
     /** `repeticiones`, `minutos`, `dias` o `una_vez`. */
     unidad: text('unidad').notNull().default('repeticiones'),
@@ -77,7 +85,19 @@ export const retosCatalogo = pgTable(
   (t) => [
     check('retos_catalogo_meta_check', sql`${t.meta} >= 1`),
     check('retos_catalogo_puntos_check', sql`${t.puntos} between 0 and 500`),
-    check('retos_catalogo_edad_check', sql`${t.edad} in ('todas', '6_11', '12_17')`),
+    check(
+      'retos_catalogo_edad_check',
+      sql`${t.edad} in ('todas', '6_8', '9_11', '12_14', '15_mas', '6_11', '12_17')`,
+    ),
+    check('retos_catalogo_impacto_check', sql`${t.nivelImpacto} in ('bajo', 'medio', 'alto')`),
+    check(
+      'retos_catalogo_superficie_check',
+      sql`${t.tipoSuperficie} in ('cualquiera', 'pared', 'blanda')`,
+    ),
+    check(
+      'retos_catalogo_dificultad_check',
+      sql`${t.nivelDificultad} in ('basico', 'intermedio', 'avanzado')`,
+    ),
     check(
       'retos_catalogo_unidad_check',
       sql`${t.unidad} in ('repeticiones', 'minutos', 'dias', 'una_vez')`,

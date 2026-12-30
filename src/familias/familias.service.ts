@@ -375,6 +375,7 @@ export class FamiliasService {
 
           return {
             id: j.id,
+            personaId: permiso.hijos.has(j.id) ? j.personaId : null,
             nombre: nombreVisible(permiso, ocultos, j),
             dorsal: j.dorsal,
             posicion: j.posicion,

@@ -1,6 +1,6 @@
 # Yako para familias: venta directa a padres y jugadores
 
-> Aprobado el 30 de diciembre de 2026. Diseño aprobado el mismo día. La entrega 1 está construida, API y panel (migración `0075`), en piloto cerrado. Sigue la entrega 2: racha y retos.
+> Aprobado el 30 de diciembre de 2026. Diseño aprobado el mismo día. La entrega 1 está construida (migración `0075`) y la entrega 2 (racha deportiva y retos con filtros de seguridad, migración `0076`) está en curso en piloto cerrado.
 > Relacionado con: [`yako-saas-producto.md`](yako-saas-producto.md), [`yako-saas-plan.md`](yako-saas-plan.md) (sección 3r) y [`yako-comunidad.md`](yako-comunidad.md).
 
 ## Contexto
@@ -75,8 +75,28 @@ Búsqueda del 30 de diciembre de 2026 en tiendas y sitios. No se instalaron las 
 
 **6. Retos, insignias y niveles**
 
-- Retos cortos cada semana (técnica, pase, hábitos) e insignias de racha de 7, 30, 100 y 365 días. Los retos salen **según la posición del niño** y los administra Yako ([`yako-administracion.md`](yako-administracion.md)).
-- Los cinco niveles, de Promesa a Leyenda, usan la fórmula actual con los entrenamientos marcados por la familia, más los puntos de retos e insignias.
+- **Concepto:** micro-retos individuales de «trabajo invisible» (10 a 15 minutos en casa o parque con balón, pared y 2 botellas). Complementan al entrenador sin reemplazarlo: Yako trabaja la técnica individual y los hábitos; el entrenador conserva la táctica colectiva y el modelo de juego.
+- **Los 3 filtros inteligentes** sobre el catálogo de retos ([`yako-administracion.md`](yako-administracion.md)):
+
+  | Campo              | Valores                                                    | Prioridad / Función                                                                        |
+  | ------------------ | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+  | `edad`             | `todas`, `6_8`, `9_11`, `12_14`, `15_mas`                  | **Prioridad 1 (Seguridad):** filtra según la edad del niño.                                |
+  | `nivel_impacto`    | `bajo` (técnica), `medio` (agilidad), `alto` (pliometría)  | **Regla de oro:** `alto` nunca se muestra a menores de 12 años ni sin edad confirmada.     |
+  | `tipo_superficie`  | `cualquiera`, `pared`, `blanda` (césped/superficie blanda) | Evita saltos o impactos fuertes en baldosa o cemento (muestra aviso claro).                |
+  | `posiciones`       | `arquero`, `defensa`, `medio`, `delantero` o todas         | **Prioridad 2 (Pertinencia):** alinea el reto con la posición del jugador.                 |
+  | `nivel_dificultad` | `basico`, `intermedio`, `avanzado`                         | **Prioridad 3 (Progresión):** ajusta exigencia según el nivel de Yako (Promesa a Leyenda). |
+
+- **Reglas de seguridad (edad y pliometría):**
+  - **6 a 8 años:** 100 % técnica básica y coordinación lúdica (`nivel_impacto = bajo`). Cero pliometría.
+  - **9 a 11 años:** control orientado, ambos perfiles, escaneo visual y saltitos suaves sin impacto fuerte (`bajo` o `medio`).
+  - **12+ años:** misiones táctico-técnicas más rápidas y pliometría de baja intensidad (`bajo`, `medio` o `alto`), siempre con aviso de superficie blanda/césped cuando aplica.
+  - **Prioridad absoluta:** la edad siempre manda sobre el nivel. Un niño de 9 años con nivel _Crack_ nunca recibirá ejercicios de impacto alto. Si el reto programado de la semana no pasa el filtro seguro para ese niño, Yako elige automáticamente un reto seguro de la biblioteca.
+- **Formato de presentación (comprensible en menos de 10 segundos):**
+  1. **Título épico:** por ejemplo, `🎯 Misión DEL: Control y disparo`.
+  2. **Visual:** fase 1 con tarjeta infográfica oscura/neón de Yako; fase 2 con loop breve sin audio para movimientos complejos.
+  3. **3 viñetas cortas:** _Material_ · _Cómo se hace_ · _Meta_ (series × repeticiones o tiempo).
+  4. **Botón de cierre:** `[ ✅ ¡Misión completada! (+1 Racha) ]` — al marcarla, registra el reto cumplido y marca automáticamente el día en la racha.
+- **Insignias de racha y niveles:** insignias de racha de **7, 30, 100 y 365 días** (siempre 0 puntos). Los cinco niveles, de Promesa a Leyenda, usan la fórmula actual más los puntos de retos e insignias (con tope del 20 %).
 - En una academia, la racha de casa da insignias pero **no suma puntos ni cambia el ranking**: allá el entrenador es quien toma lista. Los retos sí suman, con las reglas de «Tres límites», punto 2.
 
 **7. Gratis, planes y referidos** (los descuentos por referido, por validar)
@@ -205,6 +225,7 @@ La entrega 2 necesita antes las entregas A y B de la administración, que es un 
 - Con plan Jugador no se ven datos de otro niño, tampoco pidiéndolos directo a la API. Sin confirmación del dueño no se ve nada.
 - Match con dos personas, sin señal y con dos equipos creados por separado: ni goles repetidos ni perdidos.
 - Racha: descanso, comodín, lesión, marcar 7 días atrás y cambio de mes.
+- Seguridad de retos: ningún menor de 12 años (ni sin edad registrada) recibe retos de impacto alto, sin importar su nivel; menores de 9 años solo reciben impacto bajo; al completar un reto suma `+1 Racha` automáticamente.
 - Paso a la academia: repetirlo no duplica y los datos de la familia quedan idénticos.
 - Familia de academia sin Plus: ve exactamente lo mismo que hoy, y su puesto en el ranking es igual con o sin Plus.
 - Al unirse la academia baja el precio y se abona lo pagado; al salir, vuelve sin perder la racha ni la historia.

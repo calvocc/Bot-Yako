@@ -1,0 +1,696 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { and, asc, desc, eq, isNull } from 'drizzle-orm';
+import type { SesionActiva } from '../api/sesiones.service';
+import { DbService } from '../db/db.service';
+import {
+  academias,
+  acudientesContacto,
+  equipos,
+  familiasEquipo,
+  insigniasLogros,
+  insigniasNiveles,
+  jugadores,
+  personas,
+  planesNino,
+  rachaConfig,
+  rachaDias,
+  retosCatalogo,
+  retosCumplidos,
+  retosSemana,
+  usuariosJugadores,
+} from '../db/schema';
+import { temporadaActual } from '../estadisticas/estadisticas.service';
+import {
+  lunesDeSemana,
+  resolverSemana,
+  type PosicionReto,
+  type RangoEdadNino,
+} from '../insignias/catalogo';
+import { hoyLocal } from '../partidos/fechas';
+import {
+  calcularRacha,
+  dentroDeVentanaRetroactiva,
+  esRetoSeguroParaNino,
+  HITOS_INSIGNIA_RACHA,
+  MAX_COMODINES_MES,
+  normalizarDiasEntreno,
+  rangoEdadEfectivo,
+  requiereAvisoSuperficieBlanda,
+  seleccionarRetoSeguro,
+  type MarcaRacha,
+  type OrigenRacha,
+  type RetoConSeguridad,
+} from './racha';
+import type { CompletarRetoDto, ConfigurarRachaDto, MarcarDiaRachaDto } from './racha.dto';
+
+const FECHA_ISO = /^\d{4}-\d{2}-\d{2}$/;
+const DIAS_ENTRENO_DEFECTO = [1, 3, 5];
+
+const ABREV_POSICION: Record<PosicionReto, string> = {
+  arquero: 'ARQ',
+  defensa: 'DEF',
+  medio: 'MED',
+  delantero: 'DEL',
+};
+
+function normalizarPosicion(pos: string | null | undefined): PosicionReto | null {
+  if (!pos) return null;
+  if (pos === 'mediocampista') return 'medio';
+  if (pos === 'arquero' || pos === 'defensa' || pos === 'medio' || pos === 'delantero') {
+    return pos;
+  }
+  return null;
+}
+
+function tituloEpicoDe(
+  nombre: string,
+  posicion: PosicionReto | null,
+  esDeLaSemana: boolean,
+): string {
+  if (esDeLaSemana) return `Misión de la semana: ${nombre}`;
+  if (posicion) return `Misión ${ABREV_POSICION[posicion]}: ${nombre}`;
+  return `Misión: ${nombre}`;
+}
+
+interface ContextoNino {
+  personaId: string;
+  nombre: string;
+  fechaNacimiento: string | null;
+  jugadorId: string | null;
+  posicion: PosicionReto | null;
+  esEquipoFamilia: boolean;
+  tienePlus: boolean;
+}
+
+/**
+ * Servicio de racha deportiva y retos semanales con los 3 filtros inteligentes
+ * de seguridad (Entrega 2 de `docs/yako-familias.md`).
+ */
+@Injectable()
+export class RachaService {
+  constructor(private readonly db: DbService) {}
+
+  /**
+   * Verifica que la sesión actual pertenezca a una familia autorizada del niño
+   * (ya sea en un equipo de familias confirmado o como acudiente en una academia).
+   */
+  private async exigirContextoNino(sesion: SesionActiva, personaId: string): Promise<ContextoNino> {
+    if (sesion.invitadoId) {
+      throw new ForbiddenException('Las cuentas invitadas no pueden gestionar la racha');
+    }
+
+    const [persona] = await this.db.db
+      .select({
+        id: personas.id,
+        nombre: personas.nombre,
+        fechaNacimiento: personas.fechaNacimiento,
+      })
+      .from(personas)
+      .where(eq(personas.id, personaId))
+      .limit(1);
+
+    if (!persona) {
+      throw new NotFoundException('Niño no encontrado');
+    }
+
+    const [filasFamilia, filasAcudiente, filasVinculo, [plan], filasJugadores] = await Promise.all([
+      this.db.db
+        .select({
+          jugadorId: familiasEquipo.jugadorId,
+          posicion: familiasEquipo.posicion,
+        })
+        .from(familiasEquipo)
+        .innerJoin(jugadores, eq(jugadores.id, familiasEquipo.jugadorId))
+        .where(
+          and(
+            eq(jugadores.personaId, personaId),
+            eq(familiasEquipo.usuarioId, sesion.usuarioId),
+            eq(familiasEquipo.estado, 'confirmada'),
+          ),
+        )
+        .limit(1),
+      this.db.db
+        .select({ id: acudientesContacto.id })
+        .from(acudientesContacto)
+        .where(
+          and(
+            eq(acudientesContacto.personaId, personaId),
+            eq(acudientesContacto.usuarioId, sesion.usuarioId),
+          ),
+        )
+        .limit(1),
+      this.db.db
+        .select({ jugadorId: usuariosJugadores.jugadorId })
+        .from(usuariosJugadores)
+        .innerJoin(jugadores, eq(jugadores.id, usuariosJugadores.jugadorId))
+        .where(
+          and(
+            eq(jugadores.personaId, personaId),
+            eq(usuariosJugadores.usuarioId, sesion.usuarioId),
+          ),
+        )
+        .limit(1),
+      this.db.db
+        .select({ plan: planesNino.plan })
+        .from(planesNino)
+        .where(eq(planesNino.personaId, personaId))
+        .limit(1),
+      this.db.db
+        .select({
+          id: jugadores.id,
+          posicion: jugadores.posicion,
+          tipoAcademia: academias.tipo,
+        })
+        .from(jugadores)
+        .innerJoin(equipos, eq(equipos.id, jugadores.equipoId))
+        .innerJoin(academias, eq(academias.id, equipos.academiaId))
+        .where(and(eq(jugadores.personaId, personaId), eq(jugadores.activo, true)))
+        .orderBy(desc(jugadores.creadoEn)),
+    ]);
+
+    const enEquipoFamilia = filasFamilia.length > 0;
+    const enAcademia = filasAcudiente.length > 0 || filasVinculo.length > 0;
+
+    if (!enEquipoFamilia && !enAcademia) {
+      throw new NotFoundException('Niño no encontrado');
+    }
+
+    const jugadorPrincipal = filasJugadores[0] ?? null;
+    const esEquipoFamilia =
+      enEquipoFamilia || filasJugadores.some((j) => j.tipoAcademia === 'familia');
+    const tienePlus = esEquipoFamilia || plan !== undefined;
+
+    const posicion =
+      normalizarPosicion(filasFamilia[0]?.posicion) ??
+      normalizarPosicion(jugadorPrincipal?.posicion) ??
+      null;
+
+    return {
+      personaId: persona.id,
+      nombre: persona.nombre,
+      fechaNacimiento: persona.fechaNacimiento ?? null,
+      jugadorId: filasFamilia[0]?.jugadorId ?? jugadorPrincipal?.id ?? null,
+      posicion,
+      esEquipoFamilia,
+      tienePlus,
+    };
+  }
+
+  /** Nivel actual del niño (1 Promesa .. 5 Leyenda) para priorizar dificultad de retos. */
+  private async nivelActualDe(jugadorId: string | null): Promise<number> {
+    if (!jugadorId) return 1;
+    const [fila] = await this.db.db
+      .select({ nivel: insigniasNiveles.nivel })
+      .from(insigniasNiveles)
+      .where(
+        and(
+          eq(insigniasNiveles.jugadorId, jugadorId),
+          eq(insigniasNiveles.temporada, temporadaActual()),
+        ),
+      )
+      .orderBy(desc(insigniasNiveles.nivel))
+      .limit(1);
+    return fila?.nivel ?? 1;
+  }
+
+  /** Registra en `insignias_logros` (con 0 puntos) las insignias de racha alcanzadas. */
+  private async sincronizarInsigniasRacha(
+    jugadorId: string | null,
+    clavesAlcanzadas: readonly string[],
+    hoy: string,
+  ): Promise<void> {
+    if (!jugadorId || clavesAlcanzadas.length === 0) return;
+    const temporada = temporadaActual();
+    await this.db.db
+      .insert(insigniasLogros)
+      .values(
+        clavesAlcanzadas.map((logro) => ({
+          jugadorId,
+          temporada,
+          logro,
+          fecha: hoy,
+          puntosGanados: 0,
+        })),
+      )
+      .onConflictDoNothing();
+  }
+
+  /** Carga la pantalla completa de racha deportiva y retos seguros de la semana. */
+  async obtener(sesion: SesionActiva, personaId: string, hoy: string = hoyLocal()) {
+    const ctx = await this.exigirContextoNino(sesion, personaId);
+    const semana = lunesDeSemana(hoy);
+
+    const [[config], diasDb, bibliotecaDb, [programada], historialSemanas, cumplidosSemana, nivel] =
+      await Promise.all([
+        this.db.db.select().from(rachaConfig).where(eq(rachaConfig.personaId, personaId)).limit(1),
+        this.db.db
+          .select({
+            fecha: rachaDias.fecha,
+            marca: rachaDias.marca,
+            origen: rachaDias.origen,
+          })
+          .from(rachaDias)
+          .where(eq(rachaDias.personaId, personaId))
+          .orderBy(asc(rachaDias.fecha)),
+        this.db.db
+          .select()
+          .from(retosCatalogo)
+          .where(isNull(retosCatalogo.archivadoEn))
+          .orderBy(asc(retosCatalogo.nombre)),
+        this.db.db.select().from(retosSemana).where(eq(retosSemana.semana, semana)).limit(1),
+        this.db.db.select().from(retosSemana).orderBy(asc(retosSemana.semana)),
+        this.db.db
+          .select()
+          .from(retosCumplidos)
+          .where(and(eq(retosCumplidos.personaId, personaId), eq(retosCumplidos.semana, semana))),
+        this.nivelActualDe(ctx.jugadorId),
+      ]);
+
+    const diasEntreno = config?.diasEntreno ?? DIAS_ENTRENO_DEFECTO;
+    const pausadaDesde = config?.pausadaDesde ?? null;
+    const rangoEdad = rangoEdadEfectivo({
+      fechaNacimiento: ctx.fechaNacimiento,
+      rangoEdad: (config?.rangoEdad as RangoEdadNino | null) ?? null,
+      hoy,
+    });
+
+    const estadoRacha = calcularRacha({
+      diasEntreno,
+      pausadaDesde,
+      registros: diasDb.map((d) => ({
+        fecha: d.fecha,
+        marca: d.marca as MarcaRacha,
+        origen: d.origen as OrigenRacha,
+      })),
+      hoy,
+    });
+
+    // Resolver semana y filtrar con los 3 filtros inteligentes (edad/impacto → posición → dificultad).
+    const ultimoUso = new Map<string, string>();
+    for (const s of historialSemanas) {
+      if (s.semana >= semana) continue;
+      for (const id of [
+        s.retoSemanaId,
+        s.retoArqueroId,
+        s.retoDefensaId,
+        s.retoMedioId,
+        s.retoDelanteroId,
+      ]) {
+        if (id) ultimoUso.set(id, s.semana);
+      }
+    }
+
+    const biblioteca: RetoConSeguridad[] = bibliotecaDb.map((r) => ({
+      id: r.id,
+      nombre: r.nombre,
+      comoSeHace: r.comoSeHace,
+      material: r.material ?? null,
+      posiciones: r.posiciones,
+      edad: r.edad,
+      nivelImpacto: r.nivelImpacto,
+      tipoSuperficie: r.tipoSuperficie,
+      nivelDificultad: r.nivelDificultad,
+      meta: r.meta,
+      unidad: r.unidad,
+      puntos: r.puntos,
+      esDestacado: r.esDestacado,
+      archivadoEn: r.archivadoEn,
+    }));
+    const porId = new Map(biblioteca.map((r) => [r.id, r]));
+
+    const semanaResuelta = resolverSemana({
+      semana,
+      programada: programada ?? null,
+      biblioteca,
+      ultimoUso,
+    });
+
+    const cumplidosPorReto = new Map(cumplidosSemana.map((c) => [c.retoId, c]));
+    const elegidosIds = new Set<string>();
+    const misiones: {
+      id: string;
+      tituloEpico: string;
+      nombre: string;
+      material: string | null;
+      comoSeHace: string;
+      meta: number;
+      unidad: string;
+      puntos: number;
+      nivelImpacto: string;
+      tipoSuperficie: string;
+      nivelDificultad: string;
+      avisoSuperficieBlanda: boolean;
+      esDeLaSemana: boolean;
+      cuentaEnRanking: boolean;
+      completado: boolean;
+      completadoEn: string | null;
+      bloqueadoPorPlus: boolean;
+    }[] = [];
+
+    // 1. Reto de la semana (público para todos, filtrado por seguridad).
+    const retoSemanaSeguro = seleccionarRetoSeguro({
+      candidato: semanaResuelta.retoSemanaId
+        ? (porId.get(semanaResuelta.retoSemanaId) ?? null)
+        : null,
+      biblioteca,
+      posicion: null,
+      rangoEdad,
+      nivel,
+    });
+
+    if (retoSemanaSeguro) {
+      elegidosIds.add(retoSemanaSeguro.id);
+      const cumplido = cumplidosPorReto.get(retoSemanaSeguro.id);
+      misiones.push({
+        id: retoSemanaSeguro.id,
+        tituloEpico: tituloEpicoDe(retoSemanaSeguro.nombre, null, true),
+        nombre: retoSemanaSeguro.nombre,
+        material: retoSemanaSeguro.material,
+        comoSeHace: retoSemanaSeguro.comoSeHace,
+        meta: retoSemanaSeguro.meta,
+        unidad: retoSemanaSeguro.unidad,
+        puntos: retoSemanaSeguro.puntos,
+        nivelImpacto: retoSemanaSeguro.nivelImpacto,
+        tipoSuperficie: retoSemanaSeguro.tipoSuperficie,
+        nivelDificultad: retoSemanaSeguro.nivelDificultad,
+        avisoSuperficieBlanda: requiereAvisoSuperficieBlanda(retoSemanaSeguro),
+        esDeLaSemana: true,
+        cuentaEnRanking: true,
+        completado: Boolean(cumplido),
+        completadoEn: cumplido?.fecha ?? null,
+        bloqueadoPorPlus: false,
+      });
+    }
+
+    // 2. Reto de su posición (abierto en equipo de familia o Plus; con candado en academia sin Plus).
+    if (ctx.posicion) {
+      const idPorPos: Record<PosicionReto, string | null> = {
+        arquero: semanaResuelta.retoArqueroId,
+        defensa: semanaResuelta.retoDefensaId,
+        medio: semanaResuelta.retoMedioId,
+        delantero: semanaResuelta.retoDelanteroId,
+      };
+      const candidatoPos = idPorPos[ctx.posicion]
+        ? (porId.get(idPorPos[ctx.posicion]!) ?? null)
+        : null;
+      const retoPosSeguro = seleccionarRetoSeguro({
+        candidato: candidatoPos,
+        biblioteca,
+        posicion: ctx.posicion,
+        rangoEdad,
+        nivel,
+        excluirIds: elegidosIds,
+      });
+
+      if (retoPosSeguro) {
+        const cumplido = cumplidosPorReto.get(retoPosSeguro.id);
+        misiones.push({
+          id: retoPosSeguro.id,
+          tituloEpico: tituloEpicoDe(retoPosSeguro.nombre, ctx.posicion, false),
+          nombre: retoPosSeguro.nombre,
+          material: retoPosSeguro.material,
+          comoSeHace: retoPosSeguro.comoSeHace,
+          meta: retoPosSeguro.meta,
+          unidad: retoPosSeguro.unidad,
+          puntos: retoPosSeguro.puntos,
+          nivelImpacto: retoPosSeguro.nivelImpacto,
+          tipoSuperficie: retoPosSeguro.tipoSuperficie,
+          nivelDificultad: retoPosSeguro.nivelDificultad,
+          avisoSuperficieBlanda: requiereAvisoSuperficieBlanda(retoPosSeguro),
+          esDeLaSemana: false,
+          cuentaEnRanking: false,
+          completado: Boolean(cumplido),
+          completadoEn: cumplido?.fecha ?? null,
+          bloqueadoPorPlus: !ctx.tienePlus,
+        });
+      }
+    }
+
+    const ganadasSet = new Set<string>(estadoRacha.insigniasAlcanzadas);
+    const insigniasRacha = HITOS_INSIGNIA_RACHA.map((h) => ({
+      clave: h.clave,
+      nombre: h.nombre,
+      dias: h.dias,
+      ganada: ganadasSet.has(h.clave),
+    }));
+
+    return {
+      nino: {
+        personaId: ctx.personaId,
+        nombre: ctx.nombre,
+        posicion: ctx.posicion,
+        nivel,
+        esEquipoFamilia: ctx.esEquipoFamilia,
+        tienePlus: ctx.tienePlus,
+        rangoEdad,
+        edadDesdeNacimiento: ctx.fechaNacimiento !== null,
+      },
+      racha: {
+        ...estadoRacha,
+        diasEntreno,
+        pausadaDesde,
+        pausadaMotivo: config?.pausadaMotivo ?? null,
+        insignias: insigniasRacha,
+      },
+      semana,
+      misiones,
+    };
+  }
+
+  /** Configura los días de entreno (mínimo 1 de descanso), rango de edad y pausa por lesión. */
+  async configurar(
+    sesion: SesionActiva,
+    personaId: string,
+    dto: ConfigurarRachaDto,
+    hoy: string = hoyLocal(),
+  ) {
+    const ctx = await this.exigirContextoNino(sesion, personaId);
+    if (!ctx.tienePlus) {
+      throw new ForbiddenException('La racha deportiva está disponible con Yako Plus');
+    }
+
+    const [actual] = await this.db.db
+      .select()
+      .from(rachaConfig)
+      .where(eq(rachaConfig.personaId, personaId))
+      .limit(1);
+
+    let diasEntreno = actual?.diasEntreno ?? DIAS_ENTRENO_DEFECTO;
+    if (dto.diasEntreno !== undefined) {
+      try {
+        diasEntreno = normalizarDiasEntreno(dto.diasEntreno);
+      } catch (err) {
+        throw new BadRequestException(
+          err instanceof Error ? err.message : 'Deja al menos un día de descanso por semana',
+        );
+      }
+    }
+
+    const rangoEdad = dto.rangoEdad !== undefined ? dto.rangoEdad : (actual?.rangoEdad ?? null);
+
+    let pausadaDesde = actual?.pausadaDesde ?? null;
+    let pausadaMotivo = actual?.pausadaMotivo ?? null;
+    if (dto.pausada === true) {
+      pausadaDesde = actual?.pausadaDesde ?? hoy;
+      pausadaMotivo =
+        dto.pausadaMotivo !== undefined
+          ? dto.pausadaMotivo?.trim() || null
+          : (actual?.pausadaMotivo ?? 'Lesión o enfermedad');
+    } else if (dto.pausada === false) {
+      pausadaDesde = null;
+      pausadaMotivo = null;
+    }
+
+    await this.db.db
+      .insert(rachaConfig)
+      .values({
+        personaId,
+        diasEntreno,
+        rangoEdad,
+        pausadaDesde,
+        pausadaMotivo,
+        actualizadoPor: sesion.usuarioId,
+        actualizadoEn: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: rachaConfig.personaId,
+        set: {
+          diasEntreno,
+          rangoEdad,
+          pausadaDesde,
+          pausadaMotivo,
+          actualizadoPor: sesion.usuarioId,
+          actualizadoEn: new Date(),
+        },
+      });
+
+    return this.obtener(sesion, personaId, hoy);
+  }
+
+  /** Marca o limpia un día dentro de los últimos 7 días (validando máximo 2 comodines/mes). */
+  async marcarDia(
+    sesion: SesionActiva,
+    personaId: string,
+    fecha: string,
+    dto: MarcarDiaRachaDto,
+    hoy: string = hoyLocal(),
+  ) {
+    const ctx = await this.exigirContextoNino(sesion, personaId);
+    if (!ctx.tienePlus) {
+      throw new ForbiddenException('La racha deportiva está disponible con Yako Plus');
+    }
+
+    if (!FECHA_ISO.test(fecha)) {
+      throw new BadRequestException('Fecha no válida (usa YYYY-MM-DD)');
+    }
+    if (!dentroDeVentanaRetroactiva(fecha, hoy)) {
+      throw new BadRequestException('Solo puedes marcar días dentro de los últimos 7 días');
+    }
+
+    if (dto.marca === null) {
+      await this.db.db
+        .delete(rachaDias)
+        .where(and(eq(rachaDias.personaId, personaId), eq(rachaDias.fecha, fecha)));
+      return this.obtener(sesion, personaId, hoy);
+    }
+
+    if (dto.marca === 'comodin') {
+      const mesFecha = fecha.slice(0, 7);
+      const existentes = await this.db.db
+        .select({ fecha: rachaDias.fecha, marca: rachaDias.marca })
+        .from(rachaDias)
+        .where(and(eq(rachaDias.personaId, personaId), eq(rachaDias.marca, 'comodin')));
+
+      const otrosComodinesMes = existentes.filter(
+        (e) => e.fecha.slice(0, 7) === mesFecha && e.fecha !== fecha,
+      ).length;
+
+      if (otrosComodinesMes >= MAX_COMODINES_MES) {
+        throw new ConflictException(`Ya usaste los ${MAX_COMODINES_MES} comodines de este mes`);
+      }
+    }
+
+    const origen: OrigenRacha = dto.origen ?? 'familia';
+    await this.db.db
+      .insert(rachaDias)
+      .values({
+        personaId,
+        fecha,
+        marca: dto.marca,
+        origen,
+        marcadoPor: sesion.usuarioId,
+      })
+      .onConflictDoUpdate({
+        target: [rachaDias.personaId, rachaDias.fecha],
+        set: {
+          marca: dto.marca,
+          origen,
+          marcadoPor: sesion.usuarioId,
+        },
+      });
+
+    const estado = await this.obtener(sesion, personaId, hoy);
+    await this.sincronizarInsigniasRacha(ctx.jugadorId, estado.racha.insigniasAlcanzadas, hoy);
+    return estado;
+  }
+
+  /**
+   * Marca un reto de esta semana como completado:
+   * - Valida seguridad por edad/impacto (nunca permite completar un reto inseguro).
+   * - Valida permiso Plus para retos de posición en academias.
+   * - Congela `puntosGanados` y `cuentaEnRanking`.
+   * - Marca automáticamente `hoy` como `'reto'` en la racha (+1 Racha).
+   */
+  async completarReto(
+    sesion: SesionActiva,
+    personaId: string,
+    retoId: string,
+    dto: CompletarRetoDto,
+    hoy: string = hoyLocal(),
+  ) {
+    const ctx = await this.exigirContextoNino(sesion, personaId);
+    const semana = lunesDeSemana(hoy);
+
+    const [[reto], [config]] = await Promise.all([
+      this.db.db
+        .select()
+        .from(retosCatalogo)
+        .where(and(eq(retosCatalogo.id, retoId), isNull(retosCatalogo.archivadoEn)))
+        .limit(1),
+      this.db.db
+        .select({ rangoEdad: rachaConfig.rangoEdad })
+        .from(rachaConfig)
+        .where(eq(rachaConfig.personaId, personaId))
+        .limit(1),
+    ]);
+
+    if (!reto) {
+      throw new NotFoundException('Reto no encontrado');
+    }
+
+    const rangoEdad = rangoEdadEfectivo({
+      fechaNacimiento: ctx.fechaNacimiento,
+      rangoEdad: (config?.rangoEdad as RangoEdadNino | null) ?? null,
+      hoy,
+    });
+
+    if (!esRetoSeguroParaNino(reto, rangoEdad)) {
+      throw new BadRequestException('Este reto no está recomendado para la edad del jugador');
+    }
+
+    const esDeLaSemana = reto.posiciones.length === 0;
+    if (!esDeLaSemana && !ctx.tienePlus) {
+      throw new ForbiddenException('Los retos de tu posición están disponibles con Yako Plus');
+    }
+
+    const cuentaEnRanking = esDeLaSemana;
+
+    await this.db.db
+      .insert(retosCumplidos)
+      .values({
+        personaId,
+        retoId,
+        semana,
+        fecha: hoy,
+        esDeLaSemana,
+        cuentaEnRanking,
+        puntosGanados: reto.puntos,
+        marcadoPor: sesion.usuarioId,
+      })
+      .onConflictDoNothing();
+
+    // Si tiene racha activa (equipo de familia o Plus), suma automáticamente +1 Racha hoy.
+    if (ctx.tienePlus) {
+      const origen: OrigenRacha = dto.origen ?? 'familia';
+      await this.db.db
+        .insert(rachaDias)
+        .values({
+          personaId,
+          fecha: hoy,
+          marca: 'reto',
+          origen,
+          marcadoPor: sesion.usuarioId,
+        })
+        .onConflictDoUpdate({
+          target: [rachaDias.personaId, rachaDias.fecha],
+          set: {
+            marca: 'reto',
+            origen,
+            marcadoPor: sesion.usuarioId,
+          },
+        });
+    }
+
+    const estado = await this.obtener(sesion, personaId, hoy);
+    if (ctx.tienePlus) {
+      await this.sincronizarInsigniasRacha(ctx.jugadorId, estado.racha.insigniasAlcanzadas, hoy);
+    }
+    return estado;
+  }
+}
