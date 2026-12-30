@@ -35,6 +35,7 @@ export const TIPOS_PUSH = [
   'pago',
   'comunicado',
   'torneo',
+  'familia',
 ] as const;
 export type TipoPush = (typeof TIPOS_PUSH)[number];
 
@@ -55,7 +56,7 @@ export interface NovedadPush {
   quien: QuienPush;
   /** Única por persona y tipo. */
   referencia: string;
-  /** Solo en los de un torneo. */
+  /** Solo en los de un torneo y los de un equipo de familias. */
   texto?: string;
   urgente?: boolean;
 }

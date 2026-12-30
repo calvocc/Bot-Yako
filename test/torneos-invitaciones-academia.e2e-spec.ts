@@ -13,6 +13,7 @@ import { RedisModule } from '../src/core/redis/redis.module';
 import { DbModule } from '../src/db/db.module';
 import { DbService } from '../src/db/db.service';
 import {
+  academias,
   torneoCategorias,
   torneoInscripciones,
   torneoInvitaciones,
@@ -277,5 +278,22 @@ describe('Campeonatos: aviso de invitaciones de la academia (e2e)', () => {
         await get(`/academias/${halconesId}/torneos/invitaciones`, tokenHalcones).expect(200),
       ).invitaciones,
     ).toEqual([]);
+  });
+
+  it('un equipo de familias no se puede invitar', async () => {
+    const familia = await app.get(AcademiasService).crear('INVAC Tucanes');
+    await db.db.update(academias).set({ tipo: 'familia' }).where(eq(academias.id, familia.id));
+    const torneoId = cuerpo<{ id: string }>(
+      await post('/torneos', tokenHalcones, {
+        academiaId: halconesId,
+        nombre: 'INVAC Copa Cuatro',
+      }).expect(201),
+    ).id;
+    const { id: categoriaId } = cuerpo<{ id: string }>(
+      await post(`/torneos/${torneoId}/categorias`, tokenHalcones, { nombre: 'Sub-9' }).expect(201),
+    );
+    await post(`/torneos/${torneoId}/invitaciones`, tokenHalcones, {
+      equipos: [{ nombreEquipo: 'Tucanes', academiaId: familia.id, categoriaIds: [categoriaId] }],
+    }).expect(404);
   });
 });

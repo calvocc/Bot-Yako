@@ -31,7 +31,7 @@ export const MAXIMO_POR_CELULAR_Y_HORA = 5;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Quién confirma. En WhatsApp puede traer su celular. */
-type Chat = ReferenciaCanal & Pick<MensajeEntrante, 'chatId'> & { celular?: string | null };
+export type Chat = ReferenciaCanal & Pick<MensajeEntrante, 'chatId'> & { celular?: string | null };
 
 type MotivoSinCrear = 'prueba_usada' | 'usa_telegram';
 
@@ -387,7 +387,7 @@ export class AltaAcademiaService {
    * De quién es ese chat; sin `usuarioId` si es alguien nuevo. A quien ya está en Yako con
    * ese celular pero entra por otro lado no se le abre una segunda cuenta.
    */
-  private async cuentaDe(
+  async cuentaDe(
     chat: Chat,
   ): Promise<{ usuarioId: string | null } | 'usa_telegram' | 'falta_celular'> {
     const usuarioId = await this.identidad.usuarioDe(chat);

@@ -1,5 +1,6 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { and, asc, desc, eq, gt, gte, inArray, isNull, lte, ne, or } from 'drizzle-orm';
+import { soloAcademias } from '../academias/tipo';
 import { CacheRapidaService } from '../core/cache/cache-rapida.service';
 import { EventosDominio } from '../core/eventos-dominio/eventos-dominio.service';
 import { DbService, type EjecutorDb } from '../db/db.service';
@@ -576,7 +577,7 @@ export class FacturacionService {
         precioPorNino: cuentasAcademia.precioPorNino,
       })
       .from(cuentasAcademia)
-      .innerJoin(academias, eq(academias.id, cuentasAcademia.academiaId))
+      .innerJoin(academias, and(eq(academias.id, cuentasAcademia.academiaId), soloAcademias()))
       .$dynamic();
   }
 

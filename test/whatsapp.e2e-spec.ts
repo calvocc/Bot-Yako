@@ -493,6 +493,55 @@ describe('WhatsApp para las familias (e2e)', () => {
     });
   });
 
+  describe('crear un equipo de familias', () => {
+    const pedir = async () =>
+      (
+        await request(servidor())
+          .post('/api/v1/sitio/familias')
+          .send({
+            equipo: 'WA Tucanes',
+            tiempos: 2,
+            minutos: 20,
+            nino: 'Jacob Mora',
+            nombre: 'Carolina Díaz',
+            celular: '300 555 0189',
+            terminos: 'v2',
+          })
+          .expect(201)
+      ).body as Intento;
+
+    afterEach(async () => {
+      await db.db.execute(sql`delete from academias where nombre = 'WA Tucanes'`);
+      await db.db.execute(sql`delete from altas_familia where equipo = 'WA Tucanes'`);
+    });
+
+    it('nace al confirmar, con el celular oculto lo pide antes', async () => {
+      const q = persona();
+      const intento = await pedir();
+      await escribir(q, mensajeDe(intento));
+      expect(dicho()).toContain('Compártenos tu celular');
+      await compartir(q, NADIE, 'contact_request');
+      expect(dicho()).toContain('¿Creamos el equipo *WA Tucanes*?');
+      expect(await cuentaDe(q)).toBeNull();
+      await tocar(q, 'Sí, crearlo');
+      expect(dicho()).toContain('WA Tucanes ya está en Yako');
+      expect(await estadoDe(intento)).toMatchObject({ estado: 'aprobado' });
+      expect(await cuentaDe(q)).not.toBeNull();
+    });
+
+    it('quien ya usa Telegram, o no fue, no queda con otra cuenta', async () => {
+      const q = persona(NADIE);
+      await escribir(q, mensajeDe(await pedir()));
+      await tocar(q, 'Ya uso Telegram');
+      expect(dicho()).toContain('confirma con Telegram');
+      const otro = await pedir();
+      await escribir(q, mensajeDe(otro));
+      await tocar(q, 'No fui yo');
+      expect((await estadoDe(otro)).estado).toBe('rechazado');
+      expect(await cuentaDe(q)).toBeNull();
+    });
+  });
+
   describe('primera vez, por el celular que anotó la academia', () => {
     it('conecta a sus dos niños, entra, y la próxima vez solo confirma', async () => {
       await anotar(liam, 'Ana Ríos', ANA);

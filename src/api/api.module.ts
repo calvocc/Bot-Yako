@@ -31,6 +31,13 @@ import { EventosDominio } from '../core/eventos-dominio/eventos-dominio.service'
 import { EntrenamientosModule } from '../entrenamientos.module';
 import { EstadisticasModule } from '../estadisticas.module';
 import { FacturacionModule } from '../facturacion.module';
+import { AccesoFamiliasService } from '../familias/acceso-familias.service';
+import { AltaFamiliaFlujo } from '../familias/alta-familia.flujo';
+import { AltaFamiliaService } from '../familias/alta-familia.service';
+import { AvisosFamiliasService, pushDeFamilias } from '../familias/avisos-familias.service';
+import { FamiliasController } from '../familias/familias.controller';
+import { FamiliasService } from '../familias/familias.service';
+import { JuntarEquiposService } from '../familias/juntar-equipos.service';
 import { AgenteAcademiaService } from '../ia/agente-academia.service';
 import { AgenteService } from '../ia/agente.service';
 import { IaModule } from '../ia/ia.module';
@@ -161,6 +168,7 @@ import { YoController } from './yo.controller';
     CobrosApiController,
     FacturacionApiController,
     FamiliaController,
+    FamiliasController,
     FotosController,
     InsigniasController,
     IaAcademiaController,
@@ -236,6 +244,12 @@ import { YoController } from './yo.controller';
     PartidoVivoService,
     ListaService,
     SincronizarVivoService,
+    AccesoFamiliasService,
+    AvisosFamiliasService,
+    FamiliasService,
+    JuntarEquiposService,
+    AltaFamiliaService,
+    AltaFamiliaFlujo,
   ],
   exports: [
     SesionesService,
@@ -243,6 +257,7 @@ import { YoController } from './yo.controller';
     AuthService,
     ChatsService,
     AltaAcademiaService,
+    AltaFamiliaService,
     PasskeysService,
     AcudientesService,
     FamiliaService,
@@ -258,6 +273,9 @@ export class ApiModule implements OnModuleInit {
     private readonly conectarChatFlujo: ConectarChatFlujo,
     private readonly altaAcademiaFlujo: AltaAcademiaFlujo,
     private readonly altas: AltaAcademiaService,
+    private readonly altaFamiliaFlujo: AltaFamiliaFlujo,
+    private readonly altasFamilia: AltaFamiliaService,
+    private readonly avisosFamilias: AvisosFamiliasService,
     private readonly fundacion: FundarAcademiaService,
     private readonly notificador: NotificadorService,
     private readonly invitacionAcudienteFlujo: InvitacionAcudienteFlujo,
@@ -306,6 +324,12 @@ export class ApiModule implements OnModuleInit {
       this.sitio.enviarPendientes(ahora),
     );
     this.tareas.registrar('altas_sin_confirmar', () => this.altas.borrarSinConfirmar());
+    this.tareas.registrar('altas_familia_sin_confirmar', () =>
+      this.altasFamilia.borrarSinConfirmar(),
+    );
+    this.tareas.registrarCadaHora('avisos_equipos_familia', (ahora) =>
+      this.avisosFamilias.enviarPendientes(ahora),
+    );
     this.tareas.registrar('avisos_vencidos', () => this.avisos.borrarVencidos());
     this.tareas.registrar('avisos_staff_vencidos', () => this.avisosStaff.borrarVencidos());
     this.tareas.registrarCadaHora('avisos_staff', (ahora) =>
@@ -388,6 +412,15 @@ export class ApiModule implements OnModuleInit {
         ),
       ),
     );
+    this.push.registrar(['familia'], (_, pedidos) =>
+      Promise.resolve(
+        pedidos.flatMap(({ referencia, texto }) =>
+          texto
+            ? [{ referencias: [referencia], mensajes: [pushDeFamilias(referencia, texto)] }]
+            : [],
+        ),
+      ),
+    );
     this.tareas.registrar('avisos_navegador_vencidos', () => this.push.borrarVencidos());
     this.tareas.registrarCadaHora('avisos_navegador', (ahora) => this.push.enviarPendientes(ahora));
 
@@ -395,6 +428,7 @@ export class ApiModule implements OnModuleInit {
     this.registro.registrar(this.autorizarIngresoFlujo.construir());
     this.registro.registrar(this.conectarChatFlujo.construir());
     this.registro.registrar(this.altaAcademiaFlujo.construir());
+    this.registro.registrar(this.altaFamiliaFlujo.construir());
     this.fundacion.alFundar((a) =>
       this.notificador.avisarEquipoYako(`Academia nueva: ${a.nombre}`),
     );

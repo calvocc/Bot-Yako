@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
+import { soloAcademias } from '../academias/tipo';
 import type { AvisoArmado } from '../channels/whatsapp/avisos-whatsapp.service';
 import type { TipoEnvioWhatsapp } from '../channels/whatsapp/plantillas';
 import { DbService, type EjecutorDb } from '../db/db.service';
@@ -694,6 +695,7 @@ export class CobrosService {
       .leftJoin(cuentasAcademia, eq(cuentasAcademia.academiaId, configuracionCobros.academiaId))
       .where(
         and(
+          soloAcademias(),
           // Una academia en solo lectura no puede registrar pagos ni pausar
           // `/cobros`: tampoco le salen mensualidades ni avisos nuevos.
           or(isNull(cuentasAcademia.estado), ne(cuentasAcademia.estado, 'solo_lectura')),

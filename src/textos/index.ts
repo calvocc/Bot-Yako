@@ -1,4 +1,5 @@
 import { textos as altaAcademia } from './alta-academia';
+import { textos as altaFamilia } from './alta-familia';
 import { textos as auth } from './auth';
 import { textos as chats } from './chats';
 import { textos as cobros } from './cobros';
@@ -39,6 +40,7 @@ import { textos as whatsapp } from './whatsapp';
  */
 export const textos = {
   altaAcademia,
+  altaFamilia,
   auth,
   chats,
   comunes,

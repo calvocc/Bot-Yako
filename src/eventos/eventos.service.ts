@@ -744,7 +744,7 @@ export class EventosService {
   }
 
   /** Si el que contó no decía de quién fue el gol y el otro sí, se le pone. */
-  private async completarAutor(tx: EjecutorDb, id: string, otroId: string): Promise<void> {
+  async completarAutor(tx: EjecutorDb, id: string, otroId: string): Promise<void> {
     const otro = await this.detalleDe(tx, otroId);
     if (!otro?.jugadorId || !esGol(otro.tipo)) return;
     await tx
@@ -760,7 +760,12 @@ export class EventosService {
       );
   }
 
-  private async ajustarConfirmado(tx: EjecutorDb, antes: Partido): Promise<void> {
+  /** Después de copiar jugadas por fuera de este servicio. */
+  async olvidarCache(partidoId: string): Promise<void> {
+    await this.invalidarTrasMutacion(partidoId, 'cambio');
+  }
+
+  async ajustarConfirmado(tx: EjecutorDb, antes: Partido): Promise<void> {
     const despues = await this.leerPartido(tx, antes.id);
     if (!despues) return;
     const derivado = (p: Partido) => ({ propio: p.marcadorPropio, rival: p.marcadorRival });

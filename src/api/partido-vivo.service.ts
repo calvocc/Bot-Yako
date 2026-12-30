@@ -6,20 +6,40 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { type Competencia, CompetenciasService } from '../competencias/competencias.service';
 import { limpiarNombre } from '../core/limpiar-nombre';
 import { DbService, type EjecutorDb } from '../db/db.service';
-import { equipos, eventos, jugadores, partidos } from '../db/schema';
+import {
+  academias,
+  equipos,
+  eventos,
+  eventosSumados,
+  jugadores,
+  partidos,
+  usuarios,
+} from '../db/schema';
 import { EquiposService } from '../equipos/equipos.service';
 import { ColaEventosEnVivoService } from '../eventos/cola-eventos-vivo.service';
-import { type EquipoOrigen, EVENTOS, type TipoEvento } from '../eventos/evento.tipos';
+import {
+  type EquipoOrigen,
+  EVENTOS,
+  mueveElMarcador,
+  type TipoEvento,
+} from '../eventos/evento.tipos';
 import {
   type EventoCargado,
   type EventoRepetido,
   EventosService,
 } from '../eventos/eventos.service';
 import { confirmadoTras, ladoQueSuma } from '../eventos/repetidos';
+import {
+  AccesoFamiliasService,
+  exigirSinJuntar,
+  nombreVisible,
+  type PermisoFamilia,
+  type PlanFamilia,
+} from '../familias/acceso-familias.service';
 import { iniciales, nombreCortoEnEquipo } from '../insignias/nombres';
 import { type Jugador, JugadoresService } from '../jugadores/jugadores.service';
 import { AlineacionService } from '../partidos/alineacion.service';
@@ -94,6 +114,8 @@ export interface EstadoPartidoPanel {
   registraron: { nombre: string; soyYo: boolean; eventos: number }[];
   cierre: { nombre: string; soyYo: boolean; en: string } | null;
   puede: { reabrir: boolean; escoger: boolean };
+  /** Solo en un equipo de familias. Con `jugador`, todo lo de arriba ya viene recortado. */
+  familia: { plan: PlanFamilia; dueno: boolean } | null;
   /** Goles que pudieron ser el mismo. No cuentan hasta que alguien responda. */
   dudas: DudaVivo[];
   /** Lo que anotaron dos personas y contó una sola vez. */
@@ -137,6 +159,15 @@ export type ResultadoEventoVivo =
 interface Registrador {
   partido: Partido;
   academiaId: string;
+  /** Lo que puede en un equipo de familias; `null` en uno de academia. */
+  familia: PermisoFamilia | null;
+}
+
+/** Al terminar: lo que vieron varios, lo que solo vio uno, y lo que falta sumar. */
+export interface MatchVivo {
+  coinciden: EventoVivo[];
+  soloTu: EventoVivo[];
+  faltan: { evento: EventoVivo; de: string[] }[];
 }
 
 /**
@@ -165,6 +196,7 @@ export class PartidoVivoService {
     private readonly avisosStaff: AvisosStaffService,
     private readonly privacidad: PrivacidadService,
     private readonly sincronizador: SincronizarVivoService,
+    private readonly familias: AccesoFamiliasService,
   ) {}
 
   // --- Quién entra ------------------------------------------------------
@@ -196,6 +228,21 @@ export class PartidoVivoService {
     partido: Partido,
     escritura: boolean,
   ): Promise<Registrador> {
+    const [equipo] = await this.db.db
+      .select({ academiaId: equipos.academiaId, tipo: academias.tipo })
+      .from(equipos)
+      .innerJoin(academias, eq(academias.id, equipos.academiaId))
+      .where(eq(equipos.id, partido.equipoId));
+    // Va primero y para cualquier cara: un entrenador también puede ser papá aquí.
+    if (equipo.tipo === 'familia') {
+      const familia = sesion.invitadoId
+        ? null
+        : await this.familias.permisoDe(sesion.usuarioId, partido.equipoId);
+      if (!familia) throw new NotFoundException('Partido no encontrado');
+      if (escritura) exigirSinJuntar(familia);
+
+      return { partido, academiaId: equipo.academiaId, familia };
+    }
     if (sesion.cara === 'academia') {
       const { academiaId } = await this.acceso.exigirEquipoSesion(
         sesion,
@@ -204,22 +251,16 @@ export class PartidoVivoService {
         { escritura },
       );
 
-      return { partido, academiaId };
+      return { partido, academiaId, familia: null };
     }
 
-    const [suyo, [equipo]] = await Promise.all([
-      this.colaboradores.puedeRegistrar(sesion.usuarioId, partido),
-      this.db.db
-        .select({ academiaId: equipos.academiaId })
-        .from(equipos)
-        .where(eq(equipos.id, partido.equipoId)),
-    ]);
+    const suyo = await this.colaboradores.puedeRegistrar(sesion.usuarioId, partido);
     if (sesion.cara !== 'familia' || !suyo) throw new NotFoundException('Partido no encontrado');
     if (escritura) {
       await this.acceso.validarEscrituraAcademia(equipo.academiaId, 'equipo', partido.equipoId);
     }
 
-    return { partido, academiaId: equipo.academiaId };
+    return { partido, academiaId: equipo.academiaId, familia: null };
   }
 
   private async exigirAbierto(sesion: SesionActiva, partidoId: string): Promise<Registrador> {
@@ -466,11 +507,14 @@ export class PartidoVivoService {
     partidoId: string,
     jugadorIds: readonly string[],
   ): Promise<EstadoPartidoPanel> {
-    const { partido } = await this.exigirAbierto(sesion, partidoId);
+    const { partido, familia } = await this.exigirAbierto(sesion, partidoId);
     await this.exigirDelEquipo(partido.equipoId, jugadorIds);
-    const como = await this.alineacion.guardarTitularesAntesDeEmpezar(partidoId, sesion.usuarioId, [
-      ...new Set(jugadorIds),
-    ]);
+    exigirSuyos(familia, jugadorIds);
+    const como = await this.alineacion.guardarTitularesAntesDeEmpezar(
+      partidoId,
+      sesion.usuarioId,
+      await this.conLosDeOtros(familia, partidoId, jugadorIds),
+    );
     if (como === 'partido_cerrado') throw yaCerrado();
     if (como === 'ya_empezo') {
       throw new ConflictException('El partido ya empezó. Usa «Cambio» para mover jugadores.');
@@ -479,10 +523,36 @@ export class PartidoVivoService {
     return this.estado(sesion, partidoId);
   }
 
+  /** Con plan Jugador escoge solo a su hijo: los que ya puso otra familia se quedan. */
+  private async conLosDeOtros(
+    familia: PermisoFamilia | null,
+    partidoId: string,
+    jugadorIds: readonly string[],
+  ): Promise<string[]> {
+    const otros =
+      familia?.plan === 'jugador'
+        ? (await this.alineacion.titularesDe(partidoId)).filter((id) => !familia.hijos.has(id))
+        : [];
+
+    return [...new Set([...otros, ...jugadorIds])];
+  }
+
+  /** En un equipo de familias se puede empezar sin escoger a nadie: juega su hijo. */
+  private async titularesPorDefecto(
+    familia: PermisoFamilia | null,
+    partidoId: string,
+  ): Promise<string[]> {
+    return familia && !(await this.alineacion.hayTitulares(partidoId)) ? [...familia.hijos] : [];
+  }
+
   async iniciar(sesion: SesionActiva, partidoId: string): Promise<EstadoPartidoPanel> {
-    const { partido } = await this.exigirAbierto(sesion, partidoId);
+    const { partido, familia } = await this.exigirAbierto(sesion, partidoId);
     await this.exigirQueSeaElDia(partido);
-    const { tipo } = await this.tiempos.iniciarEnVivo(partidoId, sesion.usuarioId);
+    const { tipo } = await this.tiempos.iniciarEnVivo(
+      partidoId,
+      sesion.usuarioId,
+      await this.titularesPorDefecto(familia, partidoId),
+    );
     if (tipo === 'cerrado') throw yaCerrado();
     if (tipo === 'sin_titulares') throw new ConflictException('Primero escoge los titulares');
 
@@ -538,9 +608,10 @@ export class PartidoVivoService {
     partidoId: string,
     cambios: { agregar: readonly string[]; quitar: readonly string[] },
   ): Promise<EstadoPartidoPanel> {
-    const { partido } = await this.exigirAbierto(sesion, partidoId);
+    const { partido, familia } = await this.exigirAbierto(sesion, partidoId);
     if (!partido.modoCarga) throw new ConflictException('El partido no ha empezado');
     await this.exigirDelEquipo(partido.equipoId, cambios.agregar);
+    exigirSuyos(familia, [...cambios.agregar, ...cambios.quitar]);
     const como = await this.alineacion.ajustarParticipantes(partidoId, sesion.usuarioId, {
       agregar: [...new Set(cambios.agregar)],
       quitar: cambios.quitar,
@@ -565,7 +636,7 @@ export class PartidoVivoService {
   ): Promise<ResultadoEventoVivo> {
     await this.cola.drenar(partidoId);
     const suyo = await this.exigirRegistrador(sesion, partidoId, true);
-    const { partido } = suyo;
+    const { partido, familia } = suyo;
     const [previo] = await this.db.db
       .select({ partidoId: eventos.partidoId })
       .from(eventos)
@@ -580,7 +651,7 @@ export class PartidoVivoService {
     if (partido.estado === 'cerrado') throw yaCerrado();
     if (!partido.modoCarga) throw new ConflictException('El partido no ha empezado');
     const enVivo = partido.modoCarga === 'en_vivo';
-    const quienes = await this.jugadoresDelEvento(partido, dato, enVivo);
+    const quienes = await this.jugadoresDelEvento(partido, dato, enVivo, familia);
 
     const ocurridoEn = enVivo ? await this.momento(partidoId, dato.haceSegundos, ahora) : undefined;
 
@@ -598,8 +669,8 @@ export class PartidoVivoService {
       revisar: async (tx, bloqueado) => {
         const { jugadorId, jugadorEntraId } = quienes;
         if (!jugadorId) return;
-        if (!ocurridoEn) {
-          // Sin reloj, quien anotó jugó aunque no lo hayan marcado.
+        if (!ocurridoEn || familia) {
+          // Sin reloj, quien anotó jugó aunque no lo hayan marcado. En familias nadie lleva la banca.
           await this.alineacion.agregarSiHaceFalta(partidoId, jugadorId, sesion.usuarioId, tx);
         } else if (jugadorEntraId) {
           const enCancha = await this.alineacion.enCanchaDe(partidoId, tx);
@@ -642,7 +713,7 @@ export class PartidoVivoService {
   ): Promise<{ resultados: ResultadoPaso[]; estado: EstadoPartidoPanel }> {
     await this.cola.drenar(partidoId);
     const primero = new Date(ahora.getTime() - (pasos[0]?.haceMs ?? 0));
-    const { partido } = await this.exigirRegistrador(sesion, partidoId, true, primero);
+    const { partido, familia } = await this.exigirRegistrador(sesion, partidoId, true, primero);
     const resultados = await this.sincronizador.aplicar(
       partidoId,
       sesion.usuarioId,
@@ -651,10 +722,20 @@ export class PartidoVivoService {
         delEquipo: async (ids) => {
           const suyos = new Set((await this.jugadores.listar(partido.equipoId)).map((j) => j.id));
 
-          return ids.filter((id) => suyos.has(id));
+          return ids.filter((id) => suyos.has(id) && puedeAnotar(familia, id));
         },
         exigirQueSeaElDia: (p) => this.exigirQueSeaElDia(p),
-        jugadores: (p, evento, enVivo) => this.jugadoresDelEvento(p, evento, enVivo),
+        jugadores: (p, evento, enVivo) => this.jugadoresDelEvento(p, evento, enVivo, familia),
+        ...(familia
+          ? {
+              familia: {
+                titulares: (ids: readonly string[]) => this.conLosDeOtros(familia, partidoId, ids),
+                alIniciar: () => this.titularesPorDefecto(familia, partidoId),
+                exigirQueSeaSuyo: (id: string) =>
+                  this.exigirQueLoAnotara(sesion, familia, partidoId, id),
+              },
+            }
+          : {}),
       },
       ahora,
     );
@@ -671,13 +752,14 @@ export class PartidoVivoService {
     esElMismo: boolean,
   ): Promise<EstadoPartidoPanel> {
     await this.cola.drenar(partidoId);
-    await this.exigirRegistrador(sesion, partidoId, true);
+    const { familia } = await this.exigirRegistrador(sesion, partidoId, true);
+    await this.exigirQueLoAnotara(sesion, familia, partidoId, eventoId, true);
     const { cambioCerrado } = await this.eventos.decidirRepetido(
       partidoId,
       eventoId,
       sesion.usuarioId,
       esElMismo,
-      sesion.cara === 'familia',
+      !familia && sesion.cara === 'familia',
     );
     if (cambioCerrado) await this.partidos.recontarCerrado(partidoId);
     this.cola.limpiarRecientesDePartido(partidoId);
@@ -698,6 +780,7 @@ export class PartidoVivoService {
     partido: Partido,
     { tipo, equipoOrigen, jugadorId, jugadorEntraId }: NuevoEventoVivo,
     enVivo: boolean,
+    familia: PermisoFamilia | null,
   ): Promise<{ jugadorId: string | null; jugadorEntraId: string | null }> {
     if (equipoOrigen === 'rival') {
       if (!EVENTOS.find((e) => e.tipo === tipo)?.admiteRival) {
@@ -713,9 +796,11 @@ export class PartidoVivoService {
     }
     if (tipo !== 'cambio') {
       await this.exigirDelEquipo(partido.equipoId, [jugadorId]);
+      exigirSuyos(familia, [jugadorId]);
 
       return { jugadorId, jugadorEntraId: null };
     }
+    if (familia) throw new BadRequestException('En los equipos de familias no se anotan cambios');
     if (!enVivo) throw new BadRequestException('Los cambios solo se anotan en vivo');
     if (!jugadorEntraId || jugadorEntraId === jugadorId) {
       throw new BadRequestException('Escoge quién sale y quién entra');
@@ -749,7 +834,8 @@ export class PartidoVivoService {
     partidoId: string,
     eventoId: string,
   ): Promise<EstadoPartidoPanel> {
-    const { partido } = await this.exigirAbierto(sesion, partidoId);
+    const { partido, familia } = await this.exigirAbierto(sesion, partidoId);
+    await this.exigirQueLoAnotara(sesion, familia, partidoId, eventoId);
     const { tipo } = await this.eventos.borrar(
       partidoId,
       eventoId,
@@ -773,14 +859,16 @@ export class PartidoVivoService {
     eventoId: string,
     jugadorId: string,
   ): Promise<EstadoPartidoPanel> {
-    const { partido } = await this.exigirAbierto(sesion, partidoId);
+    const { partido, familia } = await this.exigirAbierto(sesion, partidoId);
     await this.exigirDelEquipo(partido.equipoId, [jugadorId]);
+    exigirSuyos(familia, [jugadorId]);
+    await this.exigirQueLoAnotara(sesion, familia, partidoId, eventoId);
     const { tipo } = await this.eventos.reasignarJugador(
       partidoId,
       eventoId,
       jugadorId,
       async (tx, antes, bloqueado) => {
-        if (partido.modoCarga === 'en_vivo') {
+        if (partido.modoCarga === 'en_vivo' && !familia) {
           await this.exigirQueJugara(bloqueado, jugadorId, antes.creadoEn, tx);
           return;
         }
@@ -838,7 +926,11 @@ export class PartidoVivoService {
     const suyo = await this.exigirRegistrador(sesion, partidoId, true);
     if (suyo.partido.estado === 'cerrado') {
       if (!(await this.puedeReabrir(sesion, suyo))) {
-        throw new ForbiddenException('Este partido lo reabre el director');
+        throw new ForbiddenException(
+          suyo.familia
+            ? 'Lo reabre quien lo cerró o una familia con plan Equipo'
+            : 'Este partido lo reabre el director',
+        );
       }
       await this.partidos.reabrir(partidoId);
       this.cola.limpiarRecientesDePartido(partidoId);
@@ -849,8 +941,15 @@ export class PartidoVivoService {
 
   private async puedeReabrir(
     sesion: SesionActiva,
-    { partido, academiaId }: Registrador,
+    { partido, academiaId, familia }: Registrador,
   ): Promise<boolean> {
+    if (familia) {
+      return (
+        partido.estado === 'cerrado' &&
+        !familia.unidoA &&
+        (familia.plan === 'equipo' || partido.cerradoPor === sesion.usuarioId)
+      );
+    }
     if (sesion.cara !== 'academia' || partido.estado !== 'cerrado') return false;
     if (
       partido.cerradoPor &&
@@ -883,7 +982,124 @@ export class PartidoVivoService {
     );
   }
 
+  // --- El match de un equipo de familias --------------------------------
+
+  /** Quién vio cada jugada: la anotó, la anotó también, o la sumó después. */
+  private async quienesVieron(sesion: SesionActiva, suyo: Registrador) {
+    const { partido, familia } = suyo;
+    if (!familia) throw new NotFoundException('Partido no encontrado');
+    const ver = recortar(familia);
+    const [cargados, repetidos, plantilla] = await Promise.all([
+      this.eventos.delPartido(partido.id),
+      this.eventos.repetidosDe(partido.id),
+      this.jugadores.listar(partido.equipoId),
+    ]);
+    const visibles = cargados.flatMap((e) => ver(e) ?? []);
+    const sumados =
+      visibles.length === 0
+        ? []
+        : await this.db.db
+            .select({
+              eventoId: eventosSumados.eventoId,
+              usuarioId: eventosSumados.usuarioId,
+              nombre: usuarios.nombre,
+            })
+            .from(eventosSumados)
+            .innerJoin(usuarios, eq(usuarios.id, eventosSumados.usuarioId))
+            .where(
+              inArray(
+                eventosSumados.eventoId,
+                visibles.map((e) => e.id),
+              ),
+            );
+    const nombrar = await this.nombresPara(sesion, suyo, plantilla, visibles);
+
+    return visibles.map((e) => {
+      const quienes = new Map([[e.reportadoPor, e.reportanteNombre ?? 'Alguien']]);
+      for (const { estado, repetidoDe, evento } of repetidos) {
+        if (estado === 'unido' && repetidoDe === e.id) {
+          quienes.set(evento.reportadoPor, evento.reportanteNombre ?? 'Alguien');
+        }
+      }
+      for (const s of sumados) {
+        if (s.eventoId === e.id && !quienes.has(s.usuarioId)) quienes.set(s.usuarioId, s.nombre);
+      }
+
+      return { evento: eventoVivo(e, sesion.usuarioId, nombrar), quienes };
+    });
+  }
+
+  /** «Coinciden 6 · Solo tú 2 · Solo Diana 3». Con plan Jugador, solo su hijo y los goles. */
+  async match(sesion: SesionActiva, partidoId: string): Promise<MatchVivo> {
+    await this.cola.drenar(partidoId);
+    const lista = await this.quienesVieron(sesion, await this.exigirRegistrador(sesion, partidoId));
+    const yo = sesion.usuarioId;
+    const mios = lista.filter((l) => l.quienes.has(yo));
+
+    return {
+      coinciden: mios.filter((l) => l.quienes.size > 1).map((l) => l.evento),
+      soloTu: mios.filter((l) => l.quienes.size === 1).map((l) => l.evento),
+      faltan: lista
+        .filter((l) => !l.quienes.has(yo))
+        .map((l) => ({ evento: l.evento, de: [...l.quienes.values()] })),
+    };
+  }
+
+  /** «Yo también lo vi». Ya contaba: el marcador no cambia. */
+  async sumar(
+    sesion: SesionActiva,
+    partidoId: string,
+    eventoIds: readonly string[],
+  ): Promise<MatchVivo> {
+    const suyo = await this.exigirRegistrador(sesion, partidoId, true);
+    const faltan = new Set(
+      (await this.quienesVieron(sesion, suyo))
+        .filter((l) => !l.quienes.has(sesion.usuarioId))
+        .map((l) => l.evento.id),
+    );
+    const nuevos = eventoIds.filter((id) => faltan.has(id));
+    if (nuevos.length > 0) {
+      await this.db.db
+        .insert(eventosSumados)
+        .values(nuevos.map((eventoId) => ({ eventoId, usuarioId: sesion.usuarioId })))
+        .onConflictDoNothing();
+    }
+
+    return this.match(sesion, partidoId);
+  }
+
   // --- Reglas y vista ---------------------------------------------------
+
+  /** Con plan Jugador corrige lo que anotó, no lo de otra familia. */
+  private async exigirQueLoAnotara(
+    sesion: SesionActiva,
+    familia: PermisoFamilia | null,
+    partidoId: string,
+    eventoId: string,
+    /** En «¿fue el mismo gol?», también vale si anotó el otro. */
+    oElOtro = false,
+  ): Promise<void> {
+    if (familia?.plan !== 'jugador') return;
+    const [[evento], repetidos] = await Promise.all([
+      this.db.db
+        .select({ partidoId: eventos.partidoId, de: eventos.reportadoPor })
+        .from(eventos)
+        .where(eq(eventos.id, eventoId)),
+      oElOtro ? this.eventos.repetidosDe(partidoId) : [],
+    ]);
+    // El que ya no está lo resuelve cada operación.
+    if (!evento || evento.partidoId !== partidoId || evento.de === sesion.usuarioId) return;
+    const otroId = repetidos.find((r) => r.evento.id === eventoId)?.repetidoDe;
+    const [otro] = otroId
+      ? await this.db.db
+          .select({ de: eventos.reportadoPor })
+          .from(eventos)
+          .where(eq(eventos.id, otroId))
+      : [];
+    if (otro?.de !== sesion.usuarioId) {
+      throw new ForbiddenException('Eso lo anotó otra familia. Con tu plan corriges lo tuyo.');
+    }
+  }
 
   private exigirEnVivo(partido: Partido): void {
     if (partido.modoCarga !== 'en_vivo') throw new ConflictException('El partido no está en vivo');
@@ -907,20 +1123,19 @@ export class PartidoVivoService {
     }
   }
 
-  private async vista(
-    sesion: SesionActiva,
-    { partido, academiaId }: Registrador,
-  ): Promise<EstadoPartidoPanel> {
+  private async vista(sesion: SesionActiva, suyo: Registrador): Promise<EstadoPartidoPanel> {
+    const { partido, familia } = suyo;
+    const ver = recortar(familia);
     const [
       equipo,
       plantilla,
       enCancha,
       participantes,
       tiempos,
-      cargados,
+      todos,
       cerro,
       reabre,
-      repetidos,
+      todosRepetidos,
     ] = await Promise.all([
       this.equipos.obtener(partido.equipoId),
       this.jugadores.listar(partido.equipoId),
@@ -929,10 +1144,16 @@ export class PartidoVivoService {
       this.tiempos.tiemposDe(partido.id),
       this.eventos.delPartido(partido.id),
       this.partidos.nombreDe(partido.cerradoPor),
-      this.puedeReabrir(sesion, { partido, academiaId }),
+      this.puedeReabrir(sesion, suyo),
       this.eventos.repetidosDe(partido.id),
     ]);
-    const nombrar = await this.nombresPara(sesion, academiaId, partido.equipoId, plantilla, [
+    const cargados = todos.flatMap((e) => ver(e) ?? []);
+    const repetidos = todosRepetidos.flatMap((r) => {
+      const evento = ver(r.evento);
+
+      return evento ? [{ ...r, evento }] : [];
+    });
+    const nombrar = await this.nombresPara(sesion, suyo, plantilla, [
       ...cargados,
       ...repetidos.map((r) => r.evento),
     ]);
@@ -971,13 +1192,15 @@ export class PartidoVivoService {
         propio: partido.marcadorPropioConfirmado ?? partido.marcadorPropio,
         rival: partido.marcadorRivalConfirmado ?? partido.marcadorRival,
       },
-      jugadores: plantilla.map((j) => ({
-        id: j.id,
-        nombre: nombrar(j.id, j.nombre),
-        dorsal: j.dorsal,
-        enCancha: enCancha.has(j.id),
-        jugo: jugaron.has(j.id),
-      })),
+      jugadores: plantilla
+        .filter((j) => puedeAnotar(familia, j.id))
+        .map((j) => ({
+          id: j.id,
+          nombre: nombrar(j.id, j.nombre),
+          dorsal: j.dorsal,
+          enCancha: enCancha.has(j.id),
+          jugo: jugaron.has(j.id),
+        })),
       eventos: vistos,
       registraron: [...registraron.values()].sort((a, b) => b.eventos - a.eventos),
       cierre: partido.cerradoEn
@@ -987,7 +1210,8 @@ export class PartidoVivoService {
             en: partido.cerradoEn.toISOString(),
           }
         : null,
-      puede: { reabrir: reabre, escoger: sesion.cara === 'academia' },
+      puede: { reabrir: reabre, escoger: !familia && sesion.cara === 'academia' },
+      familia: familia ? { plan: familia.plan, dueno: familia.dueno } : null,
       ...this.repetidosVisibles(partido, vistos, repetidos, (e) =>
         eventoVivo(e, sesion.usuarioId, nombrar),
       ),
@@ -1032,15 +1256,16 @@ export class PartidoVivoService {
 
   private async eventoVisible(
     sesion: SesionActiva,
-    { partido, academiaId }: Registrador,
+    suyo: Registrador,
     evento: EventoCargado,
   ): Promise<EventoVivo> {
-    const plantilla = await this.jugadores.listar(partido.equipoId);
+    const plantilla = await this.jugadores.listar(suyo.partido.equipoId);
+    const visible = recortar(suyo.familia)(evento) ?? evento;
 
     return eventoVivo(
-      evento,
+      visible,
       sesion.usuarioId,
-      await this.nombresPara(sesion, academiaId, partido.equipoId, plantilla, [evento]),
+      await this.nombresPara(sesion, suyo, plantilla, [visible]),
     );
   }
 
@@ -1052,11 +1277,17 @@ export class PartidoVivoService {
    */
   private async nombresPara(
     sesion: SesionActiva,
-    academiaId: string,
-    equipoId: string,
+    { partido: { equipoId }, academiaId, familia }: Registrador,
     plantilla: readonly Jugador[],
     cargados: readonly EventoCargado[],
   ): Promise<(jugadorId: string, nombre: string) => string> {
+    if (familia) {
+      const ocultos = await this.familias.sinNombre(equipoId);
+      const dorsales = new Map(plantilla.map((j) => [j.id, j.dorsal]));
+
+      return (id, nombre) =>
+        nombreVisible(familia, ocultos, { id, nombre, dorsal: dorsales.get(id) ?? null });
+    }
     if (sesion.cara === 'academia' || (await this.privacidad.aceptoTerminos(academiaId))) {
       return (_, nombre) => nombre;
     }
@@ -1087,6 +1318,30 @@ export class PartidoVivoService {
     };
   }
 }
+
+/** Con plan Equipo, todos; con plan Jugador, su hijo. */
+const puedeAnotar = (familia: PermisoFamilia | null, jugadorId: string): boolean =>
+  familia?.plan !== 'jugador' || familia.hijos.has(jugadorId);
+
+function exigirSuyos(familia: PermisoFamilia | null, ids: readonly string[]): void {
+  if (ids.some((id) => !puedeAnotar(familia, id))) {
+    throw new ForbiddenException('Con el plan Jugador anotas lo de tu hijo y el marcador');
+  }
+}
+
+/**
+ * Lo que ve quien pregunta. Con plan Jugador el gol de otro niño llega como «Gol del
+ * equipo», y lo demás de los otros no llega.
+ */
+const recortar =
+  (familia: PermisoFamilia | null) =>
+  (e: EventoCargado): EventoCargado | null => {
+    if (!e.jugadorId || puedeAnotar(familia, e.jugadorId)) return e;
+
+    return mueveElMarcador(e.tipo)
+      ? { ...e, jugadorId: null, jugadorNombre: null, jugadorDorsal: null }
+      : null;
+  };
 
 const yaCerrado = () => new ConflictException('El partido ya se cerró');
 

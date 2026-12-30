@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, or } from 'drizzle-orm';
+import { soloAcademias } from '../academias/tipo';
 import { ChannelRegistry } from '../channels/channel.registry';
 import type { Boton, Canal } from '../channels/channel.types';
 import { botonComando } from '../conversacion/comandos';
@@ -166,7 +167,8 @@ export class EncuestasService {
 
     const listaAcademias = await this.db.db
       .select({ id: academias.id, nombre: academias.nombre })
-      .from(academias);
+      .from(academias)
+      .where(soloAcademias());
 
     const excluidas =
       this.invitadasSinEncuestas && listaAcademias.length > 0

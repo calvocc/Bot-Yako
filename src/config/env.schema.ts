@@ -126,6 +126,17 @@ export const envSchema = z
     YAKO_PORCENTAJE_REPARTO: z.coerce.number().int().min(1).max(100).optional(),
     YAKO_DIAS_PRUEBA: z.coerce.number().int().min(1).max(365).optional(),
 
+    /**
+     * Los planes de los equipos de familias, aparte de lo que pagan las academias: días
+     * con todo abierto por niño y precio de cada plan al mes y al año. Un cambio vale
+     * para quien empieza después: al que ya empezó no se le mueve su fecha.
+     */
+    YAKO_FAMILIA_DIAS_GRATIS: z.coerce.number().int().min(1).max(365).default(30),
+    YAKO_JUGADOR_MES: z.coerce.number().int().min(0).default(9_900),
+    YAKO_JUGADOR_ANIO: z.coerce.number().int().min(0).default(79_900),
+    YAKO_EQUIPO_MES: z.coerce.number().int().min(0).default(19_900),
+    YAKO_EQUIPO_ANIO: z.coerce.number().int().min(0).default(159_900),
+
     /** Correo que recibe las solicitudes de las páginas públicas. */
     SOLICITUDES_CORREO: z.email().default('hola@yako.futbol'),
     /** Clave de Resend para mandar correos. Sin ella las solicitudes solo quedan guardadas. */

@@ -4,9 +4,11 @@ import { FundarAcademiaService } from './academias/fundar-academia.service';
 import { CLAVE_CODIGO_INGRESO } from './auth/autorizar-ingreso.flujo';
 import {
   codigoAltaDesdeDeepLink,
+  codigoFamiliaDesdeDeepLink,
   codigoConectarDesdeDeepLink,
   codigoIngresoDesdeDeepLink,
   FLUJO_ALTA_ACADEMIA,
+  FLUJO_ALTA_FAMILIA,
   FLUJO_AUTORIZAR_INGRESO,
   FLUJO_CONECTAR_CHAT,
 } from './auth/codigo-ingreso';
@@ -95,9 +97,10 @@ export class OrganizacionModule implements OnModuleInit {
     this.registro.registrar(this.permisos.construir());
     this.registro.registrar(this.ninos.construir());
 
-    // `/start` admite cinco deep links:
+    // `/start` admite seis deep links:
     // - `t.me/Bot?start=acu_XXX_YYY`: quien fue invitado (acudiente o personal) confirma y entra al panel.
     // - `t.me/Bot?start=aca_XXX`: confirma la academia que pidió crear en la página principal.
+    // - `t.me/Bot?start=fam_XXX`: confirma el equipo de una familia, o su entrada con código.
     // - `t.me/Bot?start=con_XXX`: suma este Telegram a la cuenta que lo pidió en el panel.
     // - `t.me/Bot?start=login_XXX`: abre confirmación con botón para el panel web.
     // - `t.me/Bot?start=inv_XXX`: canjea invitación a equipo/jugador en onboarding.
@@ -131,6 +134,16 @@ export class OrganizacionModule implements OnModuleInit {
             tipo: 'delegar' as const,
             flujoId: FLUJO_ALTA_ACADEMIA,
             datos: { codigoAlta: alta },
+          });
+        }
+
+        const familia = ctx.argumento ? codigoFamiliaDesdeDeepLink(ctx.argumento) : null;
+
+        if (familia) {
+          return Promise.resolve({
+            tipo: 'delegar' as const,
+            flujoId: FLUJO_ALTA_FAMILIA,
+            datos: { codigoAlta: familia },
           });
         }
 

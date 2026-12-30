@@ -9,6 +9,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { and, asc, count, desc, eq, inArray, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
+import { soloAcademias } from '../academias/tipo';
 import { TypedConfigService } from '../config/config.service';
 import { EventosDominio } from '../core/eventos-dominio/eventos-dominio.service';
 import { DbService, type EjecutorDb } from '../db/db.service';
@@ -802,7 +803,7 @@ export class TorneosService {
       const existentes = await this.db.db
         .select({ id: academias.id })
         .from(academias)
-        .where(inArray(academias.id, academiaIds));
+        .where(and(inArray(academias.id, academiaIds), soloAcademias()));
       if (existentes.length !== academiaIds.length) {
         throw new NotFoundException('Academia no encontrada');
       }

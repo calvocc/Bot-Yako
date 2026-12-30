@@ -15,6 +15,9 @@ import { TypedConfigService } from '../config/config.service';
 import { DbService } from '../db/db.service';
 import {
   acudientesContacto,
+  altasFamilia,
+  equiposFamilia,
+  familiasEquipo,
   intentosIngreso,
   organizadores,
   personas,
@@ -100,26 +103,28 @@ export class AuthService {
 
   /** Qué caras del panel puede usar este usuario (staff/organizador, familia o ambas). */
   async carasDisponiblesDe(usuarioId: string): Promise<Cara[]> {
-    const [academias, organizadoresUsuario, hijos] = await Promise.all([
+    const [academias, organizadoresUsuario, hijos, enFamilias] = await Promise.all([
       this.acceso.academiasDe(usuarioId),
       this.organizadoresDe(usuarioId),
       this.hijosDe(usuarioId),
+      this.entroComoFamilia(usuarioId),
     ]);
 
     const caras: Cara[] = [];
 
     if (academias.length > 0 || organizadoresUsuario.length > 0) caras.push('academia');
-    if (hijos.length > 0) caras.push('familia');
+    if (hijos.length > 0 || enFamilias) caras.push('familia');
 
     return caras;
   }
 
   /** Resumen legible de las caras del usuario para el mensaje de confirmación en Telegram. */
   async describirAccesoDe(usuarioId: string): Promise<{ caras: Cara[]; resumen: string } | null> {
-    const [academias, organizadoresUsuario, hijos] = await Promise.all([
+    const [academias, organizadoresUsuario, hijos, enFamilias] = await Promise.all([
       this.acceso.academiasDe(usuarioId),
       this.organizadoresDe(usuarioId),
       this.hijosDe(usuarioId),
+      this.entroComoFamilia(usuarioId),
     ]);
 
     const caras: Cara[] = [];
@@ -148,9 +153,37 @@ export class AuthService {
       partes.push(hijos.length === 1 ? `Familia (${hijos[0]})` : `Familia (${hijos.length} hijos)`);
     }
 
+    if (hijos.length === 0 && enFamilias) {
+      caras.push('familia');
+      partes.push('Familia');
+    }
+
     if (caras.length === 0) return null;
 
     return { caras, resumen: partes.join(' · ') };
+  }
+
+  /** Tiene un equipo de familias, está en uno, o se registró para entrar con un código. */
+  private async entroComoFamilia(usuarioId: string): Promise<boolean> {
+    const filas = await Promise.all([
+      this.db.db
+        .select({ id: altasFamilia.id })
+        .from(altasFamilia)
+        .where(eq(altasFamilia.usuarioId, usuarioId))
+        .limit(1),
+      this.db.db
+        .select({ id: equiposFamilia.equipoId })
+        .from(equiposFamilia)
+        .where(eq(equiposFamilia.duenoId, usuarioId))
+        .limit(1),
+      this.db.db
+        .select({ id: familiasEquipo.id })
+        .from(familiasEquipo)
+        .where(eq(familiasEquipo.usuarioId, usuarioId))
+        .limit(1),
+    ]);
+
+    return filas.some((f) => f.length > 0);
   }
 
   /**

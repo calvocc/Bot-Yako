@@ -512,6 +512,13 @@
       "when": 1798589887577,
       "tag": "0072_equipos_archivados",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1798642823282,
+      "tag": "0073_equipos_familia",
+      "breakpoints": true
     }
   ]
 }

@@ -101,6 +101,24 @@ export function codigoAltaDesdeDeepLink(payload: string): string | null {
   return m ? m[1].toUpperCase() : null;
 }
 
+/** Flujo del bot donde una familia confirma su equipo nuevo o su entrada con código. */
+export const FLUJO_ALTA_FAMILIA = 'alta-familia';
+
+export function enlaceFamiliaWhatsApp(codigo: string, numero: string): string {
+  return enlaceWhatsApp(numero, `Quiero seguir a mi hijo en Yako. Código: YAKO ${codigo}`);
+}
+
+/** `t.me/Bot?start=fam_XXXXXXXX`. */
+export function enlaceFamiliaTelegram(codigo: string, usuarioBot: string): string {
+  return `https://t.me/${usuarioBot}?start=fam_${codigo}`;
+}
+
+export function codigoFamiliaDesdeDeepLink(payload: string): string | null {
+  const m = /^fam_([A-Z0-9]{6,16})$/i.exec(payload.trim());
+
+  return m ? m[1].toUpperCase() : null;
+}
+
 export function enlaceWhatsApp(numero: string, texto: string): string {
   return `https://wa.me/${numero}?text=${encodeURIComponent(texto)}`;
 }

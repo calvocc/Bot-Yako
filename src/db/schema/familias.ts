@@ -1,0 +1,209 @@
+import { sql } from 'drizzle-orm';
+import {
+  boolean,
+  check,
+  date,
+  index,
+  jsonb,
+  pgTable,
+  primaryKey,
+  smallint,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
+import { intentosIngreso } from './auth';
+import { posicionJugadorEnum } from './enums';
+import { eventos } from './eventos';
+import { usuarios } from './identidad';
+import { equipos, jugadores, personas } from './organizacion';
+
+/**
+ * Un equipo que armó un papá en la página. El equipo y sus partidos son los de
+ * siempre; su academia tiene `tipo = 'familia'`.
+ *
+ * Quién entra vive solo en `familias_equipo`, nunca en las tablas de acudientes o
+ * de personal: esas abren el equipo entero en el bot y lo meten a cobros,
+ * encuestas y avisos de academia.
+ */
+export const equiposFamilia = pgTable(
+  'equipos_familia',
+  {
+    equipoId: uuid('equipo_id')
+      .primaryKey()
+      .references(() => equipos.id, { onDelete: 'cascade' }),
+    /** Quien lo creó: confirma a las familias y arregla la lista. */
+    duenoId: uuid('dueno_id')
+      .notNull()
+      .references(() => usuarios.id, { onDelete: 'cascade' }),
+    /** `TUCAN-4K8R7`: lo comparte por WhatsApp. */
+    codigo: text('codigo').notNull().unique(),
+    codigoActivo: boolean('codigo_activo').notNull().default(true),
+    /** Otro papá había creado el mismo equipo y se juntaron allá. Este queda para mirar. */
+    unidoA: uuid('unido_a').references(() => equipos.id, { onDelete: 'set null' }),
+    /** De cada niño de este al suyo en el otro: si su familia lo saca, sale de los dos. */
+    ninosUnidos: jsonb('ninos_unidos').$type<Record<string, string>>(),
+    creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_equipos_familia_dueno').on(t.duenoId),
+    index('idx_equipos_familia_unido').on(t.unidoA),
+  ],
+).enableRLS();
+
+/**
+ * Una familia en un equipo: la solicitud al entrar con el código y, cuando el dueño
+ * dice que sí es la familia de ese niño, su lugar en el equipo.
+ */
+export const familiasEquipo = pgTable(
+  'familias_equipo',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    equipoId: uuid('equipo_id')
+      .notNull()
+      .references(() => equipos.id, { onDelete: 'cascade' }),
+    usuarioId: uuid('usuario_id')
+      .notNull()
+      .references(() => usuarios.id, { onDelete: 'cascade' }),
+    /** Vacío si no lo encontró en la lista: se agrega cuando el dueño confirma. */
+    jugadorId: uuid('jugador_id').references(() => jugadores.id, { onDelete: 'cascade' }),
+    /** El que pidió. El que vale está en `planes_nino`. */
+    plan: text('plan', { enum: ['jugador', 'equipo'] }).notNull(),
+    estado: text('estado', {
+      enum: ['pendiente', 'confirmada', 'rechazada', 'cancelada', 'retirada'],
+    })
+      .notNull()
+      .default('pendiente'),
+    /** `573005550188`. El dueño solo ve cómo termina, para saber quién pide entrar. */
+    celular: text('celular'),
+    /** Como lo escribió su familia: reemplaza al nombre que anotó el dueño. */
+    ninoNombre: text('nino_nombre').notNull(),
+    dorsal: smallint('dorsal'),
+    posicion: posicionJugadorEnum('posicion'),
+    /** Sin esto las demás familias ven «El 7», no su nombre. */
+    mostrarAlEquipo: boolean('mostrar_al_equipo').notNull().default(false),
+    versionTerminos: text('version_terminos').notNull(),
+    /** Ya tenía este equipo creado aparte y ofrece juntarlos. */
+    traeEquipoId: uuid('trae_equipo_id').references(() => equipos.id, { onDelete: 'set null' }),
+    creadaEn: timestamp('creada_en', { withTimezone: true }).notNull().defaultNow(),
+    decididaPor: uuid('decidida_por').references(() => usuarios.id, { onDelete: 'set null' }),
+    decididaEn: timestamp('decidida_en', { withTimezone: true }),
+    /** Cuándo contarle: al dueño que piden entrar, o a la familia la respuesta. */
+    avisarDesde: timestamp('avisar_desde', { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex('uq_familias_equipo_nino')
+      .on(t.equipoId, t.usuarioId, t.jugadorId)
+      .where(sql`${t.estado} in ('pendiente', 'confirmada') and ${t.jugadorId} is not null`),
+    index('idx_familias_equipo_equipo').on(t.equipoId, t.estado),
+    index('idx_familias_equipo_usuario').on(t.usuarioId, t.estado),
+    index('idx_familias_equipo_jugador').on(t.jugadorId),
+    index('idx_familias_equipo_trae').on(t.traeEquipoId),
+    index('idx_familias_equipo_decidida_por').on(t.decididaPor),
+    index('idx_familias_equipo_por_avisar')
+      .on(t.avisarDesde)
+      .where(sql`${t.avisarDesde} is not null`),
+    check('familias_equipo_plan_check', sql`${t.plan} in ('jugador', 'equipo')`),
+    check(
+      'familias_equipo_estado_check',
+      sql`${t.estado} in ('pendiente', 'confirmada', 'rechazada', 'cancelada', 'retirada')`,
+    ),
+    check(
+      'familias_equipo_confirmada_check',
+      sql`${t.estado} <> 'confirmada' or ${t.jugadorId} is not null`,
+    ),
+  ],
+).enableRLS();
+
+/**
+ * El plan de cada niño, que cubre a sus dos acudientes. No tiene que ver con
+ * `facturas` ni `cuentas_academia`, que son de las academias.
+ */
+export const planesNino = pgTable(
+  'planes_nino',
+  {
+    personaId: uuid('persona_id')
+      .primaryKey()
+      .references(() => personas.id, { onDelete: 'cascade' }),
+    plan: text('plan', { enum: ['jugador', 'equipo'] }).notNull(),
+    gratisDesde: date('gratis_desde').notNull(),
+    /** El último día gratis que se le dijo: cambiar el `.env` no lo mueve. */
+    gratisHasta: date('gratis_hasta').notNull(),
+    actualizadoPor: uuid('actualizado_por').references(() => usuarios.id, {
+      onDelete: 'set null',
+    }),
+    actualizadoEn: timestamp('actualizado_en', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_planes_nino_actualizado_por').on(t.actualizadoPor),
+    check('planes_nino_plan_check', sql`${t.plan} in ('jugador', 'equipo')`),
+    check('planes_nino_gratis_check', sql`${t.gratisHasta} >= ${t.gratisDesde}`),
+  ],
+).enableRLS();
+
+/**
+ * Lo que un papá pide desde la página sin tener cuenta: crear su equipo, o entrar con
+ * un código. Como en `altas_academia`, nada nace hasta que confirma en su chat, y lo
+ * que nadie confirma se borra al día siguiente.
+ */
+export const altasFamilia = pgTable(
+  'altas_familia',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** El ingreso que espera la página. */
+    intentoId: uuid('intento_id')
+      .unique()
+      .references(() => intentosIngreso.id, { onDelete: 'set null' }),
+    tipo: text('tipo', { enum: ['equipo', 'codigo'] }).notNull(),
+    /** Con `equipo`: lo que escribió en el formulario. */
+    equipo: text('equipo'),
+    tiempos: smallint('tiempos'),
+    minutos: smallint('minutos'),
+    nino: text('nino'),
+    dorsal: smallint('dorsal'),
+    /** Con `codigo`: el equipo al que lo invitaron. */
+    codigo: text('codigo'),
+    nombre: text('nombre'),
+    /** Queda para que el dueño lo reconozca cuando pida entrar. */
+    celular: text('celular'),
+    versionTerminos: text('version_terminos').notNull(),
+    resultado: text('resultado', { enum: ['lista', 'usa_telegram'] }),
+    usuarioId: uuid('usuario_id').references(() => usuarios.id, { onDelete: 'cascade' }),
+    equipoId: uuid('equipo_id').references(() => equipos.id, { onDelete: 'set null' }),
+    creadaEn: timestamp('creada_en', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_altas_familia_creada').on(t.creadaEn),
+    index('idx_altas_familia_celular').on(t.celular, t.creadaEn),
+    index('idx_altas_familia_usuario').on(t.usuarioId),
+    index('idx_altas_familia_equipo').on(t.equipoId),
+    check(
+      'altas_familia_tipo_check',
+      sql`(${t.tipo} = 'equipo' and num_nonnulls(${t.equipo}, ${t.tiempos}, ${t.minutos}) = 3)
+        or (${t.tipo} = 'codigo' and ${t.codigo} is not null)`,
+    ),
+    check(
+      'altas_familia_resultado_check',
+      sql`${t.resultado} is null or ${t.resultado} in ('lista', 'usa_telegram')`,
+    ),
+  ],
+).enableRLS();
+
+/** «Sumar»: otra persona también vio esta jugada, aunque no la anotó. No cambia la cuenta. */
+export const eventosSumados = pgTable(
+  'eventos_sumados',
+  {
+    eventoId: uuid('evento_id')
+      .notNull()
+      .references(() => eventos.id, { onDelete: 'cascade' }),
+    usuarioId: uuid('usuario_id')
+      .notNull()
+      .references(() => usuarios.id, { onDelete: 'cascade' }),
+    creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.eventoId, t.usuarioId] }),
+    index('idx_eventos_sumados_usuario').on(t.usuarioId),
+  ],
+).enableRLS();
