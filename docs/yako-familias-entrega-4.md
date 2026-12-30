@@ -17,22 +17,22 @@ Lo de la familia no se toca nunca. Lo que la academia ya recibió es suyo: quita
 
 | Pieza | Archivo |
 | --- | --- |
-| Tablas (`0078`, solo agrega) | `src/db/schema/traspasos.ts` |
+| Tablas (`0079`, solo agrega) | `src/db/schema/traspasos.ts` |
 | Reglas puras | `src/familias/traspaso.ts` |
 | Servicio y rutas | `src/familias/traspaso.service.ts`, `src/familias/traspaso.controller.ts` |
 | Plan pagado en las dos fichas | `src/familias/plan-vigente.ts` |
 
 ## Avance
 
-- [x] Tablas y migración
+- [x] Tablas y migración (`0079_familias_traspaso_academia.sql`)
 - [x] Reglas puras con pruebas
 - [x] Enlace, pedir, permisos y cancelar
 - [x] Traer el equipo: niños, acudientes y partidos
 - [x] El plan pagado vale en las dos fichas
 - [x] Los partidos traídos no dan puntos, ranking ni pagos al personal
 - [x] Contrato (`openapi.ts`)
-- [ ] Prueba completa (`test/traspaso-familia.e2e-spec.ts`): **el servicio compila, pero todavía no se ha corrido contra una base**. Falta también correr todas las pruebas del repositorio
-- [ ] Panel: FaInvitar, FaPermiso y FaRecibir (diseño ya aprobado; cambiar los textos de precio, que son de antes)
+- [x] Prueba completa (`test/traspaso-familia.e2e-spec.ts`)
+- [x] Panel: FaInvitar, FaPermiso y FaRecibir
 
 ## Antes de fusionar
 
