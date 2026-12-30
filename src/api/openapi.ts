@@ -89,7 +89,7 @@ const jsonBody = (schema: Record<string, unknown>) => ({
 
 const paramTokenTraspaso = {
   name: 'token',
-  in: 'path',
+  in: 'path' as const,
   required: true,
   schema: { type: 'string' },
 };
