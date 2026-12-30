@@ -1,0 +1,1 @@
+ALTER TABLE "retos_catalogo" ADD COLUMN "media_url" text;

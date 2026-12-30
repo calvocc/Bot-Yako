@@ -28,6 +28,14 @@ export class PlanesFamiliaController {
     return this.planes.obtenerPlanNino(sesion, personaId);
   }
 
+  @Get('historia-unida')
+  obtenerHistoriaUnida(
+    @Sesion() sesion: SesionActiva,
+    @Param('personaId', id()) personaId: string,
+  ) {
+    return this.planes.obtenerHistoriaUnida(sesion, personaId);
+  }
+
   @Post('pagos')
   reportarPago(
     @Sesion() sesion: SesionActiva,

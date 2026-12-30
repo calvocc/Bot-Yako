@@ -87,6 +87,7 @@ export class AdminCatalogoService {
           tipoSuperficie: retosCatalogo.tipoSuperficie,
           nivelDificultad: retosCatalogo.nivelDificultad,
           material: retosCatalogo.material,
+          mediaUrl: retosCatalogo.mediaUrl,
           meta: retosCatalogo.meta,
           unidad: retosCatalogo.unidad,
           puntos: retosCatalogo.puntos,
@@ -304,6 +305,7 @@ export class AdminCatalogoService {
         tipoSuperficie: r.tipoSuperficie,
         nivelDificultad: r.nivelDificultad,
         material: r.material,
+        mediaUrl: r.mediaUrl,
         meta: r.meta,
         unidad: r.unidad,
         puntos: r.puntos,
@@ -328,6 +330,7 @@ export class AdminCatalogoService {
         tipoSuperficie: dto.tipoSuperficie ?? 'cualquiera',
         nivelDificultad: dto.nivelDificultad ?? 'basico',
         material: dto.material ? dto.material.trim() : null,
+        mediaUrl: dto.mediaUrl ? dto.mediaUrl.trim() : null,
         meta: dto.meta,
         unidad: dto.unidad,
         puntos: dto.puntos,
@@ -355,6 +358,7 @@ export class AdminCatalogoService {
       tipoSuperficie: creado.tipoSuperficie,
       nivelDificultad: creado.nivelDificultad,
       material: creado.material,
+      mediaUrl: creado.mediaUrl,
       meta: creado.meta,
       unidad: creado.unidad,
       puntos: creado.puntos,
@@ -390,6 +394,7 @@ export class AdminCatalogoService {
         tipoSuperficie: r.tipoSuperficie,
         nivelDificultad: r.nivelDificultad,
         material: r.material,
+        mediaUrl: r.mediaUrl,
         meta: r.meta,
         unidad: r.unidad,
         puntos: r.puntos,
@@ -432,6 +437,9 @@ export class AdminCatalogoService {
         ...(dto.nivelDificultad !== undefined ? { nivelDificultad: dto.nivelDificultad } : {}),
         ...(dto.material !== undefined
           ? { material: dto.material ? dto.material.trim() : null }
+          : {}),
+        ...(dto.mediaUrl !== undefined
+          ? { mediaUrl: dto.mediaUrl ? dto.mediaUrl.trim() : null }
           : {}),
         ...(dto.meta !== undefined ? { meta: dto.meta } : {}),
         ...(dto.unidad !== undefined ? { unidad: dto.unidad } : {}),

@@ -63,6 +63,7 @@ export interface RetoConSeguridad {
   nombre: string;
   comoSeHace: string;
   material: string | null;
+  mediaUrl?: string | null;
   posiciones: readonly string[];
   edad: string;
   nivelImpacto: string;

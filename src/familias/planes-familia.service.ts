@@ -28,14 +28,19 @@ import type { SesionActiva } from '../api/sesiones.service';
 import { TypedConfigService } from '../config/config.service';
 import { DbService } from '../db/db.service';
 import {
+  academias,
   acudientesContacto,
+  equipos,
+  eventos,
   familiasEquipo,
   jugadores,
   pagosFamilia,
   parametrosFacturacion,
   parametrosPlanesFamilia,
+  partidos,
   personas,
   planesNino,
+  rachaDias,
   referidosFamilia,
   usuarios,
 } from '../db/schema';
@@ -454,6 +459,182 @@ export class PlanesFamiliaService {
         vigenteHasta: p.vigenteHasta,
         creadoEn: p.creadoEn.toISOString(),
       })),
+    };
+  }
+
+  /**
+   * Historia unida (academia + equipo de barrio) y entrenos por fuera para el perfil del hijo
+   * en una academia (sección 8 de `docs/yako-familias.md`). Sin plan pago, devuelve candados
+   * sin filtrar datos de la ficha de barrio ni entrenos por fuera.
+   */
+  async obtenerHistoriaUnida(sesion: SesionActiva, personaId: string, hoy: string = hoyLocal()) {
+    await this.exigirFamiliaDeNino(sesion, personaId);
+    const [estado, mapaMismas] = await Promise.all([
+      this.estadoEfectivoDe(personaId, hoy),
+      personasDelMismoNino(this.db.db, [personaId]),
+    ]);
+    const mismas = mapaMismas.get(personaId) ?? [personaId];
+    const otras = mismas.filter((id) => id !== personaId);
+    const tieneOtraFicha = otras.length > 0;
+
+    if (!estado.esPago) {
+      return {
+        plan: {
+          nivel: estado.nivel,
+          esPago: false,
+          vigenteHasta: null,
+        },
+        entrenosPorFuera: {
+          bloqueado: true,
+          ultimos30Dias: 0,
+          recientes: [] as { fecha: string; marca: string }[],
+        },
+        historiaBarrio: {
+          tieneOtraFicha,
+          bloqueado: true,
+          equipos: [] as {
+            id: string;
+            nombre: string;
+            partidos: number;
+            goles: number;
+            asistencias: number;
+          }[],
+          ultimosPartidos: [] as {
+            id: string;
+            equipoNombre: string;
+            rival: string;
+            fecha: string;
+            marcadorPropio: number;
+            marcadorRival: number;
+            golesNino: number;
+          }[],
+        },
+      };
+    }
+
+    const hace30 = sumarDias(hoy, -29);
+    const [diasEntreno, fichasBarrio] = await Promise.all([
+      this.db.db
+        .select({ fecha: rachaDias.fecha, marca: rachaDias.marca })
+        .from(rachaDias)
+        .where(
+          and(
+            inArray(rachaDias.personaId, mismas),
+            inArray(rachaDias.marca, ['entrene', 'reto']),
+            gte(rachaDias.fecha, hace30),
+          ),
+        )
+        .orderBy(desc(rachaDias.fecha))
+        .limit(30),
+      otras.length > 0
+        ? this.db.db
+            .select({
+              jugadorId: jugadores.id,
+              equipoId: equipos.id,
+              equipoNombre: equipos.nombre,
+            })
+            .from(jugadores)
+            .innerJoin(equipos, eq(equipos.id, jugadores.equipoId))
+            .innerJoin(academias, eq(academias.id, equipos.academiaId))
+            .where(and(inArray(jugadores.personaId, otras), eq(academias.tipo, 'familia')))
+        : Promise.resolve([]),
+    ]);
+
+    const equiposBarrioIds = [...new Set(fichasBarrio.map((f) => f.equipoId))];
+    const jugadoresBarrioIds = [...new Set(fichasBarrio.map((f) => f.jugadorId))];
+
+    const [partidosBarrio, eventosNino] =
+      equiposBarrioIds.length > 0
+        ? await Promise.all([
+            this.db.db
+              .select({
+                id: partidos.id,
+                equipoId: partidos.equipoId,
+                rival: partidos.rival,
+                fecha: partidos.fecha,
+                marcadorPropio: partidos.marcadorPropio,
+                marcadorRival: partidos.marcadorRival,
+                marcadorPropioConfirmado: partidos.marcadorPropioConfirmado,
+                marcadorRivalConfirmado: partidos.marcadorRivalConfirmado,
+              })
+              .from(partidos)
+              .where(
+                and(inArray(partidos.equipoId, equiposBarrioIds), eq(partidos.estado, 'cerrado')),
+              )
+              .orderBy(desc(partidos.fecha)),
+            this.db.db
+              .select({
+                partidoId: eventos.partidoId,
+                tipo: eventos.tipo,
+              })
+              .from(eventos)
+              .where(
+                and(inArray(eventos.jugadorId, jugadoresBarrioIds), isNull(eventos.eliminadoEn)),
+              ),
+          ])
+        : [[], []];
+
+    const nombreEquipoPorId = new Map(fichasBarrio.map((f) => [f.equipoId, f.equipoNombre]));
+    const golesPorPartido = new Map<string, number>();
+    const asistPorPartido = new Map<string, number>();
+    const tiposGol = new Set(['gol', 'gol_penal', 'gol_tiro_libre']);
+    for (const ev of eventosNino) {
+      if (tiposGol.has(ev.tipo)) {
+        golesPorPartido.set(ev.partidoId, (golesPorPartido.get(ev.partidoId) ?? 0) + 1);
+      } else if (ev.tipo === 'asistencia') {
+        asistPorPartido.set(ev.partidoId, (asistPorPartido.get(ev.partidoId) ?? 0) + 1);
+      }
+    }
+
+    const resumenPorEquipo = new Map<
+      string,
+      { id: string; nombre: string; partidos: number; goles: number; asistencias: number }
+    >();
+    for (const f of fichasBarrio) {
+      if (!resumenPorEquipo.has(f.equipoId)) {
+        resumenPorEquipo.set(f.equipoId, {
+          id: f.equipoId,
+          nombre: f.equipoNombre,
+          partidos: 0,
+          goles: 0,
+          asistencias: 0,
+        });
+      }
+    }
+    for (const p of partidosBarrio) {
+      const r = resumenPorEquipo.get(p.equipoId);
+      if (r) {
+        r.partidos += 1;
+        r.goles += golesPorPartido.get(p.id) ?? 0;
+        r.asistencias += asistPorPartido.get(p.id) ?? 0;
+      }
+    }
+
+    return {
+      plan: {
+        nivel: estado.nivel,
+        esPago: true,
+        vigenteHasta: estado.vigenteHasta,
+      },
+      entrenosPorFuera: {
+        bloqueado: false,
+        ultimos30Dias: diasEntreno.length,
+        recientes: diasEntreno.slice(0, 7),
+      },
+      historiaBarrio: {
+        tieneOtraFicha,
+        bloqueado: false,
+        equipos: [...resumenPorEquipo.values()],
+        ultimosPartidos: partidosBarrio.slice(0, 8).map((p) => ({
+          id: p.id,
+          equipoNombre: nombreEquipoPorId.get(p.equipoId) ?? 'Equipo de barrio',
+          rival: p.rival,
+          fecha: p.fecha,
+          marcadorPropio: p.marcadorPropioConfirmado ?? p.marcadorPropio,
+          marcadorRival: p.marcadorRivalConfirmado ?? p.marcadorRival,
+          golesNino: golesPorPartido.get(p.id) ?? 0,
+        })),
+      },
     };
   }
 
