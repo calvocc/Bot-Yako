@@ -34,32 +34,32 @@ type Canal = 'telegram' | 'whatsapp';
 
 type MensajeEntrante = {
   canal: Canal;
-  canalUserId: string; // telegram id como texto | número E.164
+  canalUserId: string;      // telegram id como texto | número E.164
   chatId: string;
   nombre: string;
-  texto?: string; // texto libre o comando
-  seleccionId?: string; // id del botón pulsado
+  texto?: string;           // texto libre o comando
+  seleccionId?: string;     // id del botón pulsado
   mensajeOrigenId?: string;
 };
 
-type Boton = { id: string; texto: string }; // texto ≤ 20 caracteres
+type Boton = { id: string; texto: string };   // texto ≤ 20 caracteres
 
 type RespuestaBot = {
   texto: string;
-  botones?: Boton[]; // el adaptador decide cómo renderizarlos
+  botones?: Boton[];        // el adaptador decide cómo renderizarlos
   editarMensajeId?: string; // actualizar en el sitio en vez de mandar otro mensaje
 };
 ```
 
 Los flujos declaran botones sin pensar en el canal. Cada adaptador resuelve lo suyo:
 
-|                   | Telegram                                                     | WhatsApp (Cloud API)                                                         |
-| ----------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------- |
-| Botones           | inline keyboard, filas de 2–3                                | hasta 3 → _reply buttons_; **más de 3 → _interactive list_ automáticamente** |
-| `editarMensajeId` | `editMessageText`: el panel en vivo se actualiza en el sitio | no existe por API → se reenvía el panel                                      |
-| Identidad         | user id                                                      | número en E.164                                                              |
-| Comandos          | `/cargar`                                                    | sin comandos: menú y texto libre                                             |
-| Envío proactivo   | libre                                                        | fuera de la ventana de 24h, solo plantillas aprobadas                        |
+| | Telegram | WhatsApp (Cloud API) |
+|---|---|---|
+| Botones | inline keyboard, filas de 2–3 | hasta 3 → *reply buttons*; **más de 3 → *interactive list* automáticamente** |
+| `editarMensajeId` | `editMessageText`: el panel en vivo se actualiza en el sitio | no existe por API → se reenvía el panel |
+| Identidad | user id | número en E.164 |
+| Comandos | `/cargar` | sin comandos: menú y texto libre |
+| Envío proactivo | libre | fuera de la ventana de 24h, solo plantillas aprobadas |
 
 La conversión automática de botones a lista es lo que permite que el panel en vivo tenga
 8 botones sin degradar la experiencia en Telegram ni quedar inutilizable en WhatsApp.
@@ -176,17 +176,17 @@ por una caída de cache.
 
 ## 4. Comando → módulo
 
-| Comando / acción                          | Módulo                                 |
-| ----------------------------------------- | -------------------------------------- |
-| `/start`, `/nuevoequipo`                  | `equipos`                              |
-| `/unirme`, `/invitar`                     | `invitaciones`                         |
-| `/plantilla`                              | `jugadores`                            |
-| `/permisos`                               | `identidad`                            |
-| `/nuevopartido`, `/finalizar`, `/reabrir` | `partidos`                             |
-| `/cargar` (en vivo)                       | `eventos` + `partidos/tiempos.service` |
-| `/cargar` (post partido)                  | `post-partido`                         |
-| `/deshacer`                               | `eventos`                              |
-| `/stats`, `/tabla`, `/partidos`           | `estadisticas`                         |
+| Comando / acción | Módulo |
+|---|---|
+| `/start`, `/nuevoequipo` | `equipos` |
+| `/unirme`, `/invitar` | `invitaciones` |
+| `/plantilla` | `jugadores` |
+| `/permisos` | `identidad` |
+| `/nuevopartido`, `/finalizar`, `/reabrir` | `partidos` |
+| `/cargar` (en vivo) | `eventos` + `partidos/tiempos.service` |
+| `/cargar` (post partido) | `post-partido` |
+| `/deshacer` | `eventos` |
+| `/stats`, `/tabla`, `/partidos` | `estadisticas` |
 
 ---
 
