@@ -24,6 +24,7 @@ import { PrivacidadService } from '../privacidad/privacidad.service';
 import { VERSION_TERMINOS_USO } from '../privacidad/reglas-privacidad';
 import { AliadosService } from '../torneos/aliados.service';
 import { AccesoService } from './acceso.service';
+import { AdminService } from './admin.service';
 import { AutenticadoGuard, Sesion } from './autenticado.guard';
 import { cookieBorrada } from './sesion';
 import { type SesionActiva, SesionesService } from './sesiones.service';
@@ -40,6 +41,7 @@ export class YoController {
     private readonly config: TypedConfigService,
     private readonly aliados: AliadosService,
     private readonly privacidad: PrivacidadService,
+    private readonly admin: AdminService,
   ) {}
 
   @Get('yo')
@@ -77,20 +79,26 @@ export class YoController {
     }
 
     // Todo a la vez: el panel pide esto en cada pantalla.
-    const [[usuario], { academias, cuentas, aceptaron }, carasDisponibles, organizadoresLista] =
-      await Promise.all([
-        this.db.db
-          .select({ id: usuarios.id, nombre: usuarios.nombre })
-          .from(usuarios)
-          .where(eq(usuarios.id, sesion.usuarioId))
-          .limit(1),
-        // Una sesión de familia no lista las academias ni organizadores de staff.
-        sesion.cara === 'academia'
-          ? this.academiasConCuenta(sesion.usuarioId)
-          : { academias: [], cuentas: [], aceptaron: new Set<string>() },
-        this.auth.carasDisponiblesDe(sesion.usuarioId),
-        sesion.cara === 'academia' ? this.aliados.listarOrganizadoresDe(sesion.usuarioId) : [],
-      ]);
+    const [
+      [usuario],
+      { academias, cuentas, aceptaron },
+      carasDisponibles,
+      organizadoresLista,
+      esSuperadmin,
+    ] = await Promise.all([
+      this.db.db
+        .select({ id: usuarios.id, nombre: usuarios.nombre })
+        .from(usuarios)
+        .where(eq(usuarios.id, sesion.usuarioId))
+        .limit(1),
+      // Una sesión de familia no lista las academias ni organizadores de staff.
+      sesion.cara === 'academia'
+        ? this.academiasConCuenta(sesion.usuarioId)
+        : { academias: [], cuentas: [], aceptaron: new Set<string>() },
+      this.auth.carasDisponiblesDe(sesion.usuarioId),
+      sesion.cara === 'academia' ? this.aliados.listarOrganizadoresDe(sesion.usuarioId) : [],
+      this.admin.esSuperadmin(sesion.usuarioId),
+    ]);
 
     if (!usuario) throw new UnauthorizedException('El usuario de la sesión ya no existe');
 
@@ -101,6 +109,8 @@ export class YoController {
       cara: sesion.cara,
       carasDisponibles,
       venceEn: sesion.venceEn.toISOString(),
+      esSuperadmin,
+      conPasskey: Boolean(sesion.conPasskey),
       academias: academias.map(
         ({ academiaId, academiaNombre, rol, permisos, todosLosEquipos, cargo }) => ({
           id: academiaId,

@@ -269,6 +269,14 @@ describe('documentoOpenApi', () => {
       '/jugador/fotos/{fotoId}',
       '/jugador/fotos/{fotoId}/reaccion',
       '/jugador/fotos/{fotoId}/denunciar',
+      '/admin/inicio',
+      '/admin/academias',
+      '/admin/academias/{academiaId}',
+      '/admin/academias/{academiaId}/pagos',
+      '/admin/academias/{academiaId}/dias',
+      '/admin/academias/{academiaId}/precio',
+      '/admin/acceso',
+      '/admin/acceso/{usuarioId}',
       '/openapi.json',
     ];
 

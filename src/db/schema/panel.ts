@@ -133,6 +133,8 @@ export const sesiones = pgTable(
     invitadoId: uuid('invitado_id').references(() => invitadosAcceso.id, {
       onDelete: 'cascade',
     }),
+    /** True cuando la sesión se abrió verificando una passkey (huella o rostro). */
+    conPasskey: boolean('con_passkey').notNull().default(false),
     venceEn: timestamp('vence_en', { withTimezone: true }).notNull(),
     ultimoUsoEn: timestamp('ultimo_uso_en', { withTimezone: true }).notNull().defaultNow(),
     revocadaEn: timestamp('revocada_en', { withTimezone: true }),

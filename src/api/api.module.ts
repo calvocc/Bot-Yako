@@ -51,6 +51,8 @@ import { TorneosModule } from '../torneos/torneos.module';
 import { AcademiaController } from './academia.controller';
 import { AccesoService } from './acceso.service';
 import { AccesosJugadorService } from './accesos-jugador.service';
+import { AdminController } from './admin.controller';
+import { AdminService } from './admin.service';
 import { AnunciosController } from './anuncios.controller';
 import { AnunciosService } from './anuncios.service';
 import { AutenticadoGuard } from './autenticado.guard';
@@ -122,6 +124,7 @@ import { RetencionApiController } from './retencion.controller';
 import { SesionesService } from './sesiones.service';
 import { SitioController } from './sitio.controller';
 import { SitioService } from './sitio.service';
+import { SuperadminGuard } from './superadmin.guard';
 import { TorneoInvitacionController } from './torneo-invitacion.controller';
 import { TorneoPublicoController } from './torneo-publico.controller';
 import { TorneosController } from './torneos.controller';
@@ -199,11 +202,14 @@ import { YoController } from './yo.controller';
     ListaController,
     PartidosEquipoController,
     RegistrarFamiliaController,
+    AdminController,
     OpenApiController,
   ],
   providers: [
     SesionesService,
     AccesoService,
+    AdminService,
+    SuperadminGuard,
     AuthService,
     ChatsService,
     AltaAcademiaService,
