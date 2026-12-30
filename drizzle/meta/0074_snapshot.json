@@ -1,5 +1,5 @@
 {
-  "id": "7b89684e-8b01-435a-9448-285d68b37c0f",
+  "id": "d887fe08-7f0f-4f2f-acbd-64e5d9c46130",
   "prevId": "8e8dffcc-0552-4d77-a419-f572d17330d9",
   "version": "7",
   "dialect": "postgresql",
@@ -27,13 +27,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "tipo": {
-          "name": "tipo",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'academia'"
-        },
         "creado_en": {
           "name": "creado_en",
           "type": "timestamp with time zone",
@@ -47,12 +40,7 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {
-        "academias_tipo_check": {
-          "name": "academias_tipo_check",
-          "value": "\"academias\".\"tipo\" in ('academia', 'familia')"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.categorias": {
@@ -13272,6 +13260,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "puntos_ganados": {
+          "name": "puntos_ganados",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "partido_id": {
           "name": "partido_id",
           "type": "uuid",
@@ -16899,893 +16894,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.altas_familia": {
-      "name": "altas_familia",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "intento_id": {
-          "name": "intento_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "tipo": {
-          "name": "tipo",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "equipo": {
-          "name": "equipo",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "tiempos": {
-          "name": "tiempos",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "minutos": {
-          "name": "minutos",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "nino": {
-          "name": "nino",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "dorsal": {
-          "name": "dorsal",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "codigo": {
-          "name": "codigo",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "nombre": {
-          "name": "nombre",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "celular": {
-          "name": "celular",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "version_terminos": {
-          "name": "version_terminos",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "resultado": {
-          "name": "resultado",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "usuario_id": {
-          "name": "usuario_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "equipo_id": {
-          "name": "equipo_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "creada_en": {
-          "name": "creada_en",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "idx_altas_familia_creada": {
-          "name": "idx_altas_familia_creada",
-          "columns": [
-            {
-              "expression": "creada_en",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_altas_familia_celular": {
-          "name": "idx_altas_familia_celular",
-          "columns": [
-            {
-              "expression": "celular",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "creada_en",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_altas_familia_usuario": {
-          "name": "idx_altas_familia_usuario",
-          "columns": [
-            {
-              "expression": "usuario_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_altas_familia_equipo": {
-          "name": "idx_altas_familia_equipo",
-          "columns": [
-            {
-              "expression": "equipo_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "altas_familia_intento_id_intentos_ingreso_id_fk": {
-          "name": "altas_familia_intento_id_intentos_ingreso_id_fk",
-          "tableFrom": "altas_familia",
-          "tableTo": "intentos_ingreso",
-          "columnsFrom": [
-            "intento_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "altas_familia_usuario_id_usuarios_id_fk": {
-          "name": "altas_familia_usuario_id_usuarios_id_fk",
-          "tableFrom": "altas_familia",
-          "tableTo": "usuarios",
-          "columnsFrom": [
-            "usuario_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "altas_familia_equipo_id_equipos_id_fk": {
-          "name": "altas_familia_equipo_id_equipos_id_fk",
-          "tableFrom": "altas_familia",
-          "tableTo": "equipos",
-          "columnsFrom": [
-            "equipo_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "altas_familia_intento_id_unique": {
-          "name": "altas_familia_intento_id_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "intento_id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "altas_familia_tipo_check": {
-          "name": "altas_familia_tipo_check",
-          "value": "(\"altas_familia\".\"tipo\" = 'equipo' and num_nonnulls(\"altas_familia\".\"equipo\", \"altas_familia\".\"tiempos\", \"altas_familia\".\"minutos\") = 3)\n        or (\"altas_familia\".\"tipo\" = 'codigo' and \"altas_familia\".\"codigo\" is not null)"
-        },
-        "altas_familia_resultado_check": {
-          "name": "altas_familia_resultado_check",
-          "value": "\"altas_familia\".\"resultado\" is null or \"altas_familia\".\"resultado\" in ('lista', 'usa_telegram')"
-        }
-      },
-      "isRLSEnabled": true
-    },
-    "public.equipos_familia": {
-      "name": "equipos_familia",
-      "schema": "",
-      "columns": {
-        "equipo_id": {
-          "name": "equipo_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "dueno_id": {
-          "name": "dueno_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "codigo": {
-          "name": "codigo",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "codigo_activo": {
-          "name": "codigo_activo",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "unido_a": {
-          "name": "unido_a",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "ninos_unidos": {
-          "name": "ninos_unidos",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "creado_en": {
-          "name": "creado_en",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "idx_equipos_familia_dueno": {
-          "name": "idx_equipos_familia_dueno",
-          "columns": [
-            {
-              "expression": "dueno_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_equipos_familia_unido": {
-          "name": "idx_equipos_familia_unido",
-          "columns": [
-            {
-              "expression": "unido_a",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "equipos_familia_equipo_id_equipos_id_fk": {
-          "name": "equipos_familia_equipo_id_equipos_id_fk",
-          "tableFrom": "equipos_familia",
-          "tableTo": "equipos",
-          "columnsFrom": [
-            "equipo_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "equipos_familia_dueno_id_usuarios_id_fk": {
-          "name": "equipos_familia_dueno_id_usuarios_id_fk",
-          "tableFrom": "equipos_familia",
-          "tableTo": "usuarios",
-          "columnsFrom": [
-            "dueno_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "equipos_familia_unido_a_equipos_id_fk": {
-          "name": "equipos_familia_unido_a_equipos_id_fk",
-          "tableFrom": "equipos_familia",
-          "tableTo": "equipos",
-          "columnsFrom": [
-            "unido_a"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "equipos_familia_codigo_unique": {
-          "name": "equipos_familia_codigo_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "codigo"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": true
-    },
-    "public.eventos_sumados": {
-      "name": "eventos_sumados",
-      "schema": "",
-      "columns": {
-        "evento_id": {
-          "name": "evento_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "usuario_id": {
-          "name": "usuario_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "creado_en": {
-          "name": "creado_en",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "idx_eventos_sumados_usuario": {
-          "name": "idx_eventos_sumados_usuario",
-          "columns": [
-            {
-              "expression": "usuario_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "eventos_sumados_evento_id_eventos_id_fk": {
-          "name": "eventos_sumados_evento_id_eventos_id_fk",
-          "tableFrom": "eventos_sumados",
-          "tableTo": "eventos",
-          "columnsFrom": [
-            "evento_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "eventos_sumados_usuario_id_usuarios_id_fk": {
-          "name": "eventos_sumados_usuario_id_usuarios_id_fk",
-          "tableFrom": "eventos_sumados",
-          "tableTo": "usuarios",
-          "columnsFrom": [
-            "usuario_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "eventos_sumados_evento_id_usuario_id_pk": {
-          "name": "eventos_sumados_evento_id_usuario_id_pk",
-          "columns": [
-            "evento_id",
-            "usuario_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": true
-    },
-    "public.familias_equipo": {
-      "name": "familias_equipo",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "equipo_id": {
-          "name": "equipo_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "usuario_id": {
-          "name": "usuario_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "jugador_id": {
-          "name": "jugador_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "plan": {
-          "name": "plan",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "estado": {
-          "name": "estado",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'pendiente'"
-        },
-        "celular": {
-          "name": "celular",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "nino_nombre": {
-          "name": "nino_nombre",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "dorsal": {
-          "name": "dorsal",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "posicion": {
-          "name": "posicion",
-          "type": "posicion_jugador",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "mostrar_al_equipo": {
-          "name": "mostrar_al_equipo",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "version_terminos": {
-          "name": "version_terminos",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "trae_equipo_id": {
-          "name": "trae_equipo_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "creada_en": {
-          "name": "creada_en",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "decidida_por": {
-          "name": "decidida_por",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "decidida_en": {
-          "name": "decidida_en",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "avisar_desde": {
-          "name": "avisar_desde",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "uq_familias_equipo_nino": {
-          "name": "uq_familias_equipo_nino",
-          "columns": [
-            {
-              "expression": "equipo_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "usuario_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "jugador_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"familias_equipo\".\"estado\" in ('pendiente', 'confirmada') and \"familias_equipo\".\"jugador_id\" is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_familias_equipo_equipo": {
-          "name": "idx_familias_equipo_equipo",
-          "columns": [
-            {
-              "expression": "equipo_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "estado",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_familias_equipo_usuario": {
-          "name": "idx_familias_equipo_usuario",
-          "columns": [
-            {
-              "expression": "usuario_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "estado",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_familias_equipo_jugador": {
-          "name": "idx_familias_equipo_jugador",
-          "columns": [
-            {
-              "expression": "jugador_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_familias_equipo_trae": {
-          "name": "idx_familias_equipo_trae",
-          "columns": [
-            {
-              "expression": "trae_equipo_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_familias_equipo_decidida_por": {
-          "name": "idx_familias_equipo_decidida_por",
-          "columns": [
-            {
-              "expression": "decidida_por",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_familias_equipo_por_avisar": {
-          "name": "idx_familias_equipo_por_avisar",
-          "columns": [
-            {
-              "expression": "avisar_desde",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"familias_equipo\".\"avisar_desde\" is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "familias_equipo_equipo_id_equipos_id_fk": {
-          "name": "familias_equipo_equipo_id_equipos_id_fk",
-          "tableFrom": "familias_equipo",
-          "tableTo": "equipos",
-          "columnsFrom": [
-            "equipo_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "familias_equipo_usuario_id_usuarios_id_fk": {
-          "name": "familias_equipo_usuario_id_usuarios_id_fk",
-          "tableFrom": "familias_equipo",
-          "tableTo": "usuarios",
-          "columnsFrom": [
-            "usuario_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "familias_equipo_jugador_id_jugadores_id_fk": {
-          "name": "familias_equipo_jugador_id_jugadores_id_fk",
-          "tableFrom": "familias_equipo",
-          "tableTo": "jugadores",
-          "columnsFrom": [
-            "jugador_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "familias_equipo_trae_equipo_id_equipos_id_fk": {
-          "name": "familias_equipo_trae_equipo_id_equipos_id_fk",
-          "tableFrom": "familias_equipo",
-          "tableTo": "equipos",
-          "columnsFrom": [
-            "trae_equipo_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "familias_equipo_decidida_por_usuarios_id_fk": {
-          "name": "familias_equipo_decidida_por_usuarios_id_fk",
-          "tableFrom": "familias_equipo",
-          "tableTo": "usuarios",
-          "columnsFrom": [
-            "decidida_por"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "familias_equipo_plan_check": {
-          "name": "familias_equipo_plan_check",
-          "value": "\"familias_equipo\".\"plan\" in ('jugador', 'equipo')"
-        },
-        "familias_equipo_estado_check": {
-          "name": "familias_equipo_estado_check",
-          "value": "\"familias_equipo\".\"estado\" in ('pendiente', 'confirmada', 'rechazada', 'cancelada', 'retirada')"
-        },
-        "familias_equipo_confirmada_check": {
-          "name": "familias_equipo_confirmada_check",
-          "value": "\"familias_equipo\".\"estado\" <> 'confirmada' or \"familias_equipo\".\"jugador_id\" is not null"
-        }
-      },
-      "isRLSEnabled": true
-    },
-    "public.planes_nino": {
-      "name": "planes_nino",
-      "schema": "",
-      "columns": {
-        "persona_id": {
-          "name": "persona_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "plan": {
-          "name": "plan",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "gratis_desde": {
-          "name": "gratis_desde",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "gratis_hasta": {
-          "name": "gratis_hasta",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "actualizado_por": {
-          "name": "actualizado_por",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "actualizado_en": {
-          "name": "actualizado_en",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "idx_planes_nino_actualizado_por": {
-          "name": "idx_planes_nino_actualizado_por",
-          "columns": [
-            {
-              "expression": "actualizado_por",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "planes_nino_persona_id_personas_id_fk": {
-          "name": "planes_nino_persona_id_personas_id_fk",
-          "tableFrom": "planes_nino",
-          "tableTo": "personas",
-          "columnsFrom": [
-            "persona_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "planes_nino_actualizado_por_usuarios_id_fk": {
-          "name": "planes_nino_actualizado_por_usuarios_id_fk",
-          "tableFrom": "planes_nino",
-          "tableTo": "usuarios",
-          "columnsFrom": [
-            "actualizado_por"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "planes_nino_plan_check": {
-          "name": "planes_nino_plan_check",
-          "value": "\"planes_nino\".\"plan\" in ('jugador', 'equipo')"
-        },
-        "planes_nino_gratis_check": {
-          "name": "planes_nino_gratis_check",
-          "value": "\"planes_nino\".\"gratis_hasta\" >= \"planes_nino\".\"gratis_desde\""
-        }
-      },
-      "isRLSEnabled": true
-    },
     "public.admin_cambios": {
       "name": "admin_cambios",
       "schema": "",
@@ -17865,6 +16973,447 @@
           "tableTo": "usuarios",
           "columnsFrom": [
             "usuario_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "public.insignias_catalogo": {
+      "name": "insignias_catalogo",
+      "schema": "",
+      "columns": {
+        "clave": {
+          "name": "clave",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "nombre": {
+          "name": "nombre",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "icono": {
+          "name": "icono",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'balon'"
+        },
+        "categoria": {
+          "name": "categoria",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'partido'"
+        },
+        "posiciones": {
+          "name": "posiciones",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "metrica": {
+          "name": "metrica",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cantidad": {
+          "name": "cantidad",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "ventana": {
+          "name": "ventana",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'partido'"
+        },
+        "puntos": {
+          "name": "puntos",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "sorpresa": {
+          "name": "sorpresa",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "del_sistema": {
+          "name": "del_sistema",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "archivada_en": {
+          "name": "archivada_en",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "regla_desde": {
+          "name": "regla_desde",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "creado_por": {
+          "name": "creado_por",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "creado_en": {
+          "name": "creado_en",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "actualizado_en": {
+          "name": "actualizado_en",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "insignias_catalogo_creado_por_usuarios_id_fk": {
+          "name": "insignias_catalogo_creado_por_usuarios_id_fk",
+          "tableFrom": "insignias_catalogo",
+          "tableTo": "usuarios",
+          "columnsFrom": [
+            "creado_por"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "insignias_catalogo_cantidad_check": {
+          "name": "insignias_catalogo_cantidad_check",
+          "value": "\"insignias_catalogo\".\"cantidad\" >= 1"
+        },
+        "insignias_catalogo_puntos_check": {
+          "name": "insignias_catalogo_puntos_check",
+          "value": "\"insignias_catalogo\".\"puntos\" between 0 and 500"
+        },
+        "insignias_catalogo_categoria_check": {
+          "name": "insignias_catalogo_categoria_check",
+          "value": "\"insignias_catalogo\".\"categoria\" in ('partido', 'sorpresa', 'racha')"
+        },
+        "insignias_catalogo_ventana_check": {
+          "name": "insignias_catalogo_ventana_check",
+          "value": "\"insignias_catalogo\".\"ventana\" in ('partido', 'semana', 'mes', 'temporada')"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "public.retos_catalogo": {
+      "name": "retos_catalogo",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "nombre": {
+          "name": "nombre",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "como_se_hace": {
+          "name": "como_se_hace",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "posiciones": {
+          "name": "posiciones",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "edad": {
+          "name": "edad",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'todas'"
+        },
+        "meta": {
+          "name": "meta",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "unidad": {
+          "name": "unidad",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'repeticiones'"
+        },
+        "puntos": {
+          "name": "puntos",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 10
+        },
+        "es_destacado": {
+          "name": "es_destacado",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "archivado_en": {
+          "name": "archivado_en",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "creado_por": {
+          "name": "creado_por",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "creado_en": {
+          "name": "creado_en",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "actualizado_en": {
+          "name": "actualizado_en",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "retos_catalogo_creado_por_usuarios_id_fk": {
+          "name": "retos_catalogo_creado_por_usuarios_id_fk",
+          "tableFrom": "retos_catalogo",
+          "tableTo": "usuarios",
+          "columnsFrom": [
+            "creado_por"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "retos_catalogo_meta_check": {
+          "name": "retos_catalogo_meta_check",
+          "value": "\"retos_catalogo\".\"meta\" >= 1"
+        },
+        "retos_catalogo_puntos_check": {
+          "name": "retos_catalogo_puntos_check",
+          "value": "\"retos_catalogo\".\"puntos\" between 0 and 500"
+        },
+        "retos_catalogo_edad_check": {
+          "name": "retos_catalogo_edad_check",
+          "value": "\"retos_catalogo\".\"edad\" in ('todas', '6_11', '12_17')"
+        },
+        "retos_catalogo_unidad_check": {
+          "name": "retos_catalogo_unidad_check",
+          "value": "\"retos_catalogo\".\"unidad\" in ('repeticiones', 'minutos', 'dias', 'una_vez')"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "public.retos_semana": {
+      "name": "retos_semana",
+      "schema": "",
+      "columns": {
+        "semana": {
+          "name": "semana",
+          "type": "date",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "reto_semana_id": {
+          "name": "reto_semana_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reto_arquero_id": {
+          "name": "reto_arquero_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reto_defensa_id": {
+          "name": "reto_defensa_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reto_medio_id": {
+          "name": "reto_medio_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reto_delantero_id": {
+          "name": "reto_delantero_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "insignia_sorpresa_clave": {
+          "name": "insignia_sorpresa_clave",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "actualizado_por": {
+          "name": "actualizado_por",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "actualizado_en": {
+          "name": "actualizado_en",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "retos_semana_reto_semana_id_retos_catalogo_id_fk": {
+          "name": "retos_semana_reto_semana_id_retos_catalogo_id_fk",
+          "tableFrom": "retos_semana",
+          "tableTo": "retos_catalogo",
+          "columnsFrom": [
+            "reto_semana_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "retos_semana_reto_arquero_id_retos_catalogo_id_fk": {
+          "name": "retos_semana_reto_arquero_id_retos_catalogo_id_fk",
+          "tableFrom": "retos_semana",
+          "tableTo": "retos_catalogo",
+          "columnsFrom": [
+            "reto_arquero_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "retos_semana_reto_defensa_id_retos_catalogo_id_fk": {
+          "name": "retos_semana_reto_defensa_id_retos_catalogo_id_fk",
+          "tableFrom": "retos_semana",
+          "tableTo": "retos_catalogo",
+          "columnsFrom": [
+            "reto_defensa_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "retos_semana_reto_medio_id_retos_catalogo_id_fk": {
+          "name": "retos_semana_reto_medio_id_retos_catalogo_id_fk",
+          "tableFrom": "retos_semana",
+          "tableTo": "retos_catalogo",
+          "columnsFrom": [
+            "reto_medio_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "retos_semana_reto_delantero_id_retos_catalogo_id_fk": {
+          "name": "retos_semana_reto_delantero_id_retos_catalogo_id_fk",
+          "tableFrom": "retos_semana",
+          "tableTo": "retos_catalogo",
+          "columnsFrom": [
+            "reto_delantero_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "retos_semana_insignia_sorpresa_clave_insignias_catalogo_clave_fk": {
+          "name": "retos_semana_insignia_sorpresa_clave_insignias_catalogo_clave_fk",
+          "tableFrom": "retos_semana",
+          "tableTo": "insignias_catalogo",
+          "columnsFrom": [
+            "insignia_sorpresa_clave"
+          ],
+          "columnsTo": [
+            "clave"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "retos_semana_actualizado_por_usuarios_id_fk": {
+          "name": "retos_semana_actualizado_por_usuarios_id_fk",
+          "tableFrom": "retos_semana",
+          "tableTo": "usuarios",
+          "columnsFrom": [
+            "actualizado_por"
           ],
           "columnsTo": [
             "id"

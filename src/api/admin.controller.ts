@@ -1,4 +1,13 @@
-import { Body, Controller, Delete, Get, Param, Post, Put, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Put, UseGuards } from '@nestjs/common';
+import {
+  CrearInsigniaAdminDto,
+  CrearRetoAdminDto,
+  EditarInsigniaAdminDto,
+  EditarRetoAdminDto,
+  ProgramarSemanaAdminDto,
+  SimularInsigniaAdminDto,
+} from './admin-catalogo.dto';
+import { AdminCatalogoService } from './admin-catalogo.service';
 import {
   AgregarSuperadminDto,
   CambiarPrecioAdminDto,
@@ -19,7 +28,10 @@ import { SuperadminGuard } from './superadmin.guard';
 @Controller('api/v1/admin')
 @UseGuards(AutenticadoGuard, SuperadminGuard)
 export class AdminController {
-  constructor(private readonly admin: AdminService) {}
+  constructor(
+    private readonly admin: AdminService,
+    private readonly catalogo: AdminCatalogoService,
+  ) {}
 
   @Get('inicio')
   inicio() {
@@ -76,5 +88,64 @@ export class AdminController {
   @Delete('acceso/:usuarioId')
   revocarSuperadmin(@Param('usuarioId') usuarioId: string, @Sesion() sesion: SesionActiva) {
     return this.admin.revocarSuperadmin(usuarioId, sesion.usuarioId);
+  }
+
+  // ---- Entrega B: Retos e insignias ----
+
+  @Get('retos/semanas')
+  semanasRetos() {
+    return this.catalogo.semanas();
+  }
+
+  @Put('retos/semanas/:semana')
+  programarSemana(
+    @Param('semana') semana: string,
+    @Body() dto: ProgramarSemanaAdminDto,
+    @Sesion() sesion: SesionActiva,
+  ) {
+    return this.catalogo.programarSemana(semana, dto, sesion.usuarioId);
+  }
+
+  @Get('retos')
+  bibliotecaRetos() {
+    return this.catalogo.bibliotecaRetos();
+  }
+
+  @Post('retos')
+  crearReto(@Body() dto: CrearRetoAdminDto, @Sesion() sesion: SesionActiva) {
+    return this.catalogo.crearReto(dto, sesion.usuarioId);
+  }
+
+  @Patch('retos/:retoId')
+  editarReto(
+    @Param('retoId') retoId: string,
+    @Body() dto: EditarRetoAdminDto,
+    @Sesion() sesion: SesionActiva,
+  ) {
+    return this.catalogo.editarReto(retoId, dto, sesion.usuarioId);
+  }
+
+  @Get('insignias')
+  insignias() {
+    return this.catalogo.insignias();
+  }
+
+  @Post('insignias/simular')
+  simularInsignia(@Body() dto: SimularInsigniaAdminDto) {
+    return this.catalogo.simularInsignia(dto);
+  }
+
+  @Post('insignias')
+  crearInsignia(@Body() dto: CrearInsigniaAdminDto, @Sesion() sesion: SesionActiva) {
+    return this.catalogo.crearInsignia(dto, sesion.usuarioId);
+  }
+
+  @Patch('insignias/:clave')
+  editarInsignia(
+    @Param('clave') clave: string,
+    @Body() dto: EditarInsigniaAdminDto,
+    @Sesion() sesion: SesionActiva,
+  ) {
+    return this.catalogo.editarInsignia(clave, dto, sesion.usuarioId);
   }
 }

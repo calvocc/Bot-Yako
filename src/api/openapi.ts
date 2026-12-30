@@ -5737,6 +5737,174 @@ export function documentoOpenApi(): DocumentoOpenApi {
           },
         },
       },
+      '/admin/retos/semanas': {
+        get: {
+          summary: 'Programación de retos e insignia sorpresa de las próximas 4 semanas',
+          tags: ['Admin'],
+          security: SEGURIDAD_SESION,
+          responses: { '200': { description: 'Semanas, biblioteca activa e insignias sorpresa' } },
+        },
+      },
+      '/admin/retos/semanas/{semana}': {
+        put: {
+          summary: 'Programa o limpia casillas de una semana futura (lunes YYYY-MM-DD)',
+          tags: ['Admin'],
+          security: SEGURIDAD_SESION,
+          parameters: [
+            {
+              name: 'semana',
+              in: 'path',
+              required: true,
+              schema: { type: 'string', format: 'date' },
+            },
+          ],
+          requestBody: jsonBody({
+            type: 'object',
+            properties: {
+              retoSemanaId: { type: ['string', 'null'], format: 'uuid' },
+              retoArqueroId: { type: ['string', 'null'], format: 'uuid' },
+              retoDefensaId: { type: ['string', 'null'], format: 'uuid' },
+              retoMedioId: { type: ['string', 'null'], format: 'uuid' },
+              retoDelanteroId: { type: ['string', 'null'], format: 'uuid' },
+              insigniaSorpresaClave: { type: ['string', 'null'] },
+            },
+          }),
+          responses: {
+            '200': { description: 'Semana programada' },
+            '409': { description: 'La semana ya empezó y no se puede cambiar' },
+          },
+        },
+      },
+      '/admin/retos': {
+        get: {
+          summary: 'Biblioteca completa de retos (activos y archivados)',
+          tags: ['Admin'],
+          security: SEGURIDAD_SESION,
+          responses: { '200': { description: 'Lista de retos' } },
+        },
+        post: {
+          summary: 'Crea un reto en la biblioteca',
+          tags: ['Admin'],
+          security: SEGURIDAD_SESION,
+          requestBody: jsonBody({
+            type: 'object',
+            required: [
+              'nombre',
+              'comoSeHace',
+              'posiciones',
+              'edad',
+              'meta',
+              'unidad',
+              'puntos',
+              'esDestacado',
+            ],
+            properties: {
+              nombre: { type: 'string' },
+              comoSeHace: { type: 'string' },
+              posiciones: { type: 'array', items: { type: 'string' } },
+              edad: { type: 'string', enum: ['todas', '6_11', '12_17'] },
+              meta: { type: 'integer', minimum: 1 },
+              unidad: { type: 'string', enum: ['repeticiones', 'minutos', 'dias', 'una_vez'] },
+              puntos: { type: 'integer', minimum: 0, maximum: 500 },
+              esDestacado: { type: 'boolean' },
+            },
+          }),
+          responses: { '201': { description: 'Reto creado' } },
+        },
+      },
+      '/admin/retos/{retoId}': {
+        patch: {
+          summary: 'Edita o archiva/reactiva un reto de la biblioteca',
+          tags: ['Admin'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('retoId')],
+          requestBody: jsonBody({
+            type: 'object',
+            properties: {
+              nombre: { type: 'string' },
+              comoSeHace: { type: 'string' },
+              archivado: { type: 'boolean' },
+            },
+          }),
+          responses: { '200': { description: 'Reto actualizado' } },
+        },
+      },
+      '/admin/insignias': {
+        get: {
+          summary: 'Galería de insignias del catálogo con conteo agregado de ganadores',
+          tags: ['Admin'],
+          security: SEGURIDAD_SESION,
+          responses: { '200': { description: 'Catálogo de insignias' } },
+        },
+        post: {
+          summary: 'Crea una insignia nueva en el catálogo',
+          tags: ['Admin'],
+          security: SEGURIDAD_SESION,
+          requestBody: jsonBody({
+            type: 'object',
+            required: [
+              'nombre',
+              'icono',
+              'posiciones',
+              'metrica',
+              'cantidad',
+              'ventana',
+              'puntos',
+              'sorpresa',
+            ],
+            properties: {
+              nombre: { type: 'string' },
+              icono: {
+                type: 'string',
+                enum: ['balon', 'escudo', 'mano', 'arco', 'rayo', 'corona'],
+              },
+              posiciones: { type: 'array', items: { type: 'string' } },
+              metrica: { type: 'string' },
+              cantidad: { type: 'integer', minimum: 1 },
+              ventana: { type: 'string', enum: ['partido', 'semana', 'mes', 'temporada'] },
+              puntos: { type: 'integer', minimum: 0, maximum: 500 },
+              sorpresa: { type: 'boolean' },
+            },
+          }),
+          responses: { '201': { description: 'Insignia creada' } },
+        },
+      },
+      '/admin/insignias/simular': {
+        post: {
+          summary: 'Simula cuántos niños habrían ganado una insignia el mes pasado',
+          tags: ['Admin'],
+          security: SEGURIDAD_SESION,
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['metrica', 'cantidad', 'ventana', 'posiciones'],
+            properties: {
+              metrica: { type: 'string' },
+              cantidad: { type: 'integer', minimum: 1 },
+              ventana: { type: 'string', enum: ['partido', 'semana', 'mes', 'temporada'] },
+              posiciones: { type: 'array', items: { type: 'string' } },
+            },
+          }),
+          responses: { '201': { description: 'Conteo estimado de ganadores' } },
+        },
+      },
+      '/admin/insignias/{clave}': {
+        patch: {
+          summary: 'Edita o archiva una insignia sin afectar a quienes ya la ganaron',
+          tags: ['Admin'],
+          security: SEGURIDAD_SESION,
+          parameters: [{ name: 'clave', in: 'path', required: true, schema: { type: 'string' } }],
+          requestBody: jsonBody({
+            type: 'object',
+            properties: {
+              nombre: { type: 'string' },
+              cantidad: { type: 'integer', minimum: 1 },
+              puntos: { type: 'integer', minimum: 0, maximum: 500 },
+              archivada: { type: 'boolean' },
+            },
+          }),
+          responses: { '200': { description: 'Insignia actualizada' } },
+        },
+      },
       '/openapi.json': {
         get: {
           summary: 'Documento OpenAPI 3.1 de la API del panel',

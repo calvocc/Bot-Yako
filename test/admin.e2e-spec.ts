@@ -13,8 +13,11 @@ import {
   cuentasAcademia,
   equipos,
   facturas,
+  insigniasCatalogo,
   pagosYako,
   personas,
+  retosCatalogo,
+  retosSemana,
   superadmins,
   usuarios,
 } from '../src/db/schema';
@@ -27,6 +30,9 @@ describe('Administración interna de Yako (/api/v1/admin) (e2e)', () => {
   const creados = {
     usuarios: [] as string[],
     academias: [] as string[],
+    retos: [] as string[],
+    semanas: [] as string[],
+    insignias: [] as string[],
   };
 
   const http = () => request(app.getHttpServer() as Server);
@@ -55,6 +61,17 @@ describe('Administración interna de Yako (/api/v1/admin) (e2e)', () => {
         }
         await db.db.delete(facturas).where(inArray(facturas.academiaId, creados.academias));
         await db.db.delete(academias).where(inArray(academias.id, creados.academias));
+      }
+      if (creados.semanas.length > 0) {
+        await db.db.delete(retosSemana).where(inArray(retosSemana.semana, creados.semanas));
+      }
+      if (creados.retos.length > 0) {
+        await db.db.delete(retosCatalogo).where(inArray(retosCatalogo.id, creados.retos));
+      }
+      if (creados.insignias.length > 0) {
+        await db.db
+          .delete(insigniasCatalogo)
+          .where(inArray(insigniasCatalogo.clave, creados.insignias));
       }
       if (creados.usuarios.length > 0) {
         await db.db.delete(adminCambios).where(inArray(adminCambios.usuarioId, creados.usuarios));
@@ -269,5 +286,84 @@ describe('Administración interna de Yako (/api/v1/admin) (e2e)', () => {
       .expect(200);
     const bodyAcceso = resAcceso.body as { cambios: unknown[] };
     expect(bodyAcceso.cambios.length).toBeGreaterThanOrEqual(5);
+
+    // 8. Entrega B: Crear reto, programar semana futura, rechazar semana en curso
+    const resReto = await http()
+      .post('/api/v1/admin/retos')
+      .set('Authorization', `Bearer ${tokenSuper}`)
+      .send({
+        nombre: '50 toques E2E',
+        comoSeHace: 'Controla el balón con ambos pies sin dejarlo caer',
+        posiciones: [],
+        edad: 'todas',
+        meta: 50,
+        unidad: 'repeticiones',
+        puntos: 20,
+        esDestacado: true,
+      })
+      .expect(201);
+    const bodyReto = resReto.body as { id: string };
+    creados.retos.push(bodyReto.id);
+
+    const resSemanas = await http()
+      .get('/api/v1/admin/retos/semanas')
+      .set('Authorization', `Bearer ${tokenSuper}`)
+      .expect(200);
+    const bodySemanas = resSemanas.body as { semanas: { semana: string; bloqueada: boolean }[] };
+    expect(bodySemanas.semanas).toHaveLength(4);
+    const semanaActual = bodySemanas.semanas[0].semana;
+    const semanaProxima = bodySemanas.semanas[1].semana;
+    creados.semanas.push(semanaProxima);
+
+    // Semana en curso bloqueada (409)
+    await http()
+      .put(`/api/v1/admin/retos/semanas/${semanaActual}`)
+      .set('Authorization', `Bearer ${tokenSuper}`)
+      .send({ retoSemanaId: bodyReto.id })
+      .expect(409);
+
+    // Semana próxima sí se puede programar
+    await http()
+      .put(`/api/v1/admin/retos/semanas/${semanaProxima}`)
+      .set('Authorization', `Bearer ${tokenSuper}`)
+      .send({ retoSemanaId: bodyReto.id })
+      .expect(200);
+
+    // 9. Entrega B: Catálogo de insignias (12 sembradas), simular, crear y editar
+    const resInsignias = await http()
+      .get('/api/v1/admin/insignias')
+      .set('Authorization', `Bearer ${tokenSuper}`)
+      .expect(200);
+    const bodyInsignias = resInsignias.body as { insignias: { clave: string }[] };
+    expect(bodyInsignias.insignias.some((i) => i.clave === 'muro')).toBe(true);
+
+    await http()
+      .post('/api/v1/admin/insignias/simular')
+      .set('Authorization', `Bearer ${tokenSuper}`)
+      .send({ metrica: 'bloqueos', cantidad: 3, ventana: 'partido', posiciones: ['defensa'] })
+      .expect(201);
+
+    const resInsigniaNueva = await http()
+      .post('/api/v1/admin/insignias')
+      .set('Authorization', `Bearer ${tokenSuper}`)
+      .send({
+        nombre: 'Cerrojo E2E',
+        icono: 'escudo',
+        posiciones: ['defensa'],
+        metrica: 'bloqueos',
+        cantidad: 3,
+        ventana: 'partido',
+        puntos: 30,
+        sorpresa: false,
+      })
+      .expect(201);
+    const bodyInsigniaNueva = resInsigniaNueva.body as { clave: string };
+    creados.insignias.push(bodyInsigniaNueva.clave);
+
+    await http()
+      .patch(`/api/v1/admin/insignias/${bodyInsigniaNueva.clave}`)
+      .set('Authorization', `Bearer ${tokenSuper}`)
+      .send({ cantidad: 4 })
+      .expect(200);
   });
 });

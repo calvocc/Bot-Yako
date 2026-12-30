@@ -523,8 +523,15 @@
     {
       "idx": 74,
       "version": "7",
-      "when": 1798646036939,
-      "tag": "0074_equipos_familia",
+      "when": 1798645375789,
+      "tag": "0074_admin_retos_insignias",
+      "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1798646461714,
+      "tag": "0075_equipos_familia",
       "breakpoints": true
     }
   ]

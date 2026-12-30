@@ -1,6 +1,6 @@
 # Yako para familias: venta directa a padres y jugadores
 
-> Aprobado el 30 de diciembre de 2026. Diseño aprobado el mismo día. La API de la entrega 1 está construida (migración `0074`); sigue su panel.
+> Aprobado el 30 de diciembre de 2026. Diseño aprobado el mismo día. La API de la entrega 1 está construida (migración `0075`); sigue su panel.
 > Relacionado con: [`yako-saas-producto.md`](yako-saas-producto.md), [`yako-saas-plan.md`](yako-saas-plan.md) (sección 3r) y [`yako-comunidad.md`](yako-comunidad.md).
 
 ## Contexto
@@ -175,7 +175,7 @@ Se reutiliza:
 - `src/api/plantilla.service.ts` y `components/plantilla/es-el-mismo.tsx` para emparejar niños.
 - `src/auth/alta-academia.service.ts` como modelo del registro confirmado por chat, y las autorizaciones que ya existen en `src/privacidad/`.
 
-Las migraciones son **solo aditivas** (desde `0074`) y no tocan los datos actuales. Las familias de una academia conservan gratis todo lo que ven hoy.
+Las migraciones son **solo aditivas** (desde `0075`) y no tocan los datos actuales. Las familias de una academia conservan gratis todo lo que ven hoy.
 
 El plan de la familia va en su propia tabla, **por niño y no por academia**, y no toca `facturas` ni `cuentas_academia`. Un solo servicio responde qué tiene cada niño (incluido, Plus, prueba o plan) y tanto la API como las pantallas le preguntan a él.
 

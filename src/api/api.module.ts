@@ -58,6 +58,7 @@ import { TorneosModule } from '../torneos/torneos.module';
 import { AcademiaController } from './academia.controller';
 import { AccesoService } from './acceso.service';
 import { AccesosJugadorService } from './accesos-jugador.service';
+import { AdminCatalogoService } from './admin-catalogo.service';
 import { AdminController } from './admin.controller';
 import { AdminService } from './admin.service';
 import { AnunciosController } from './anuncios.controller';
@@ -217,6 +218,7 @@ import { YoController } from './yo.controller';
     SesionesService,
     AccesoService,
     AdminService,
+    AdminCatalogoService,
     SuperadminGuard,
     AuthService,
     ChatsService,
