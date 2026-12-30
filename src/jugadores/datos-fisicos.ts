@@ -78,7 +78,7 @@ export function parsearDorsal(texto: string): number | null {
   return numero >= DORSAL_MIN && numero <= DORSAL_MAX ? numero : null;
 }
 
-function edadEn(iso: string, hoy: string): number {
+export function edadEn(iso: string, hoy: string): number {
   const [anioNac, mesNac, diaNac] = iso.split('-').map(Number);
   const [anioHoy, mesHoy, diaHoy] = hoy.split('-').map(Number);
 
@@ -88,7 +88,7 @@ function edadEn(iso: string, hoy: string): number {
 }
 
 /** Descarta un 31 de febrero, que el constructor de `Date` aceptaría corriéndolo. */
-function esFechaReal(iso: string): boolean {
+export function esFechaReal(iso: string): boolean {
   const fecha = new Date(`${iso}T00:00:00Z`);
 
   return !Number.isNaN(fecha.getTime()) && fecha.toISOString().slice(0, 10) === iso;

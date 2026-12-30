@@ -71,6 +71,8 @@ export const equipos = pgTable(
     /** Opcionales: los equipos anteriores a la migración 0033 quedan sin sede ni categoría. */
     sedeId: uuid('sede_id').references(() => sedes.id, { onDelete: 'set null' }),
     categoriaId: uuid('categoria_id').references(() => categorias.id, { onDelete: 'set null' }),
+    /** Fuera de las listas, con su historia intacta. Null = en uso. */
+    archivadoEn: timestamp('archivado_en', { withTimezone: true }),
     creadoEn: timestamp('creado_en', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -142,6 +144,8 @@ export const jugadores = pgTable(
     nombre: text('nombre').notNull(),
     dorsal: smallint('dorsal'),
     activo: boolean('activo').notNull().default(true),
+    /** Salió porque archivaron el equipo: vuelve con él si lo recuperan. */
+    fueraPorArchivo: boolean('fuera_por_archivo').notNull().default(false),
     // Cargados por /editarjugador. Informativos salvo `posicion`, que pesa
     // el valor del gol en `puntaje.ts`.
     posicion: posicionJugadorEnum('posicion'),

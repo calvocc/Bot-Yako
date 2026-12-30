@@ -135,6 +135,34 @@ export class AcudientesService {
   }
 
   /**
+   * El que viene al agregar un jugador, en esa misma transacción. `null`: el
+   * niño ya lo tenía, o ya tiene los que caben, y no se anota otro.
+   */
+  async anotar(
+    tx: EjecutorDb,
+    nino: Nino,
+    entrada: AcudienteEntrada,
+    usuarioId: string,
+  ): Promise<string | null> {
+    const datos = this.limpiar(entrada);
+    await this.bloquearNino(tx, nino);
+    const anotados = await tx
+      .select({ celular: acudientesContacto.celular })
+      .from(acudientesContacto)
+      .where(eq(acudientesContacto.personaId, nino.personaId));
+
+    if (anotados.length >= MAX_ACUDIENTES || anotados.some((a) => a.celular === datos.celular)) {
+      return null;
+    }
+    const [fila] = await tx
+      .insert(acudientesContacto)
+      .values({ personaId: nino.personaId, ...datos, anotadoPor: usuarioId })
+      .returning({ id: acudientesContacto.id });
+
+    return fila.id;
+  }
+
+  /**
    * Quien ya entró conserva su cuenta aunque cambie el celular. Si todavía no
    * ha entrado y cambia el número, el enlace pudo ir a otra persona: se anula.
    */
@@ -605,7 +633,7 @@ export class AcudientesService {
     };
   }
 
-  private async lista(personaId: string): Promise<AcudientePanel[]> {
+  async lista(personaId: string): Promise<AcudientePanel[]> {
     return (await this.panel.acudientesDe([personaId])).get(personaId) ?? [];
   }
 

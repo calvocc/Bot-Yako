@@ -267,7 +267,7 @@ export class PartidosPanelService {
     equiposVisibles: readonly string[] | null,
   ): Promise<string[]> {
     const filas = await this.db.db.execute<{ id: string }>(
-      sql`select id from equipos where academia_id = ${academiaId}`,
+      sql`select id from equipos where academia_id = ${academiaId} and archivado_en is null`,
     );
     const ids = filas.map((f) => f.id);
 

@@ -471,7 +471,13 @@ export class CobrosService {
       .select({ equipoId: mensualidadesEquipo.equipoId })
       .from(mensualidadesEquipo)
       .innerJoin(equipos, eq(equipos.id, mensualidadesEquipo.equipoId))
-      .where(and(eq(equipos.academiaId, academiaId), sql`${mensualidadesEquipo.valor} > 0`))
+      .where(
+        and(
+          eq(equipos.academiaId, academiaId),
+          isNull(equipos.archivadoEn),
+          sql`${mensualidadesEquipo.valor} > 0`,
+        ),
+      )
       .limit(1);
 
     if (!config.valorMensualidad && conValorDeEquipo.length === 0) return { tipo: 'sin_valor' };
@@ -506,7 +512,7 @@ export class CobrosService {
       .select({ equipoId: equipos.id, nombre: equipos.nombre, valor: mensualidadesEquipo.valor })
       .from(equipos)
       .leftJoin(mensualidadesEquipo, eq(mensualidadesEquipo.equipoId, equipos.id))
-      .where(eq(equipos.academiaId, academiaId))
+      .where(and(eq(equipos.academiaId, academiaId), isNull(equipos.archivadoEn)))
       .orderBy(asc(equipos.nombre));
   }
 
@@ -524,7 +530,13 @@ export class CobrosService {
     const [equipo] = await this.db.db
       .select({ id: equipos.id })
       .from(equipos)
-      .where(and(eq(equipos.id, equipoId), eq(equipos.academiaId, academiaId)))
+      .where(
+        and(
+          eq(equipos.id, equipoId),
+          eq(equipos.academiaId, academiaId),
+          isNull(equipos.archivadoEn),
+        ),
+      )
       .limit(1);
 
     if (!equipo) return false;

@@ -114,6 +114,9 @@ import { SincronizarVivoService } from './sincronizar-vivo.service';
 import { PartidoVivoService } from './partido-vivo.service';
 import { PersonalController } from './personal.controller';
 import { PersonalPublicoController } from './personal-publico.controller';
+import { EquiposPanelService } from './equipos-panel.service';
+import { PlantillaController } from './plantilla.controller';
+import { PlantillaService } from './plantilla.service';
 import { PrivacidadController } from './privacidad.controller';
 import { RetencionApiController } from './retencion.controller';
 import { SesionesService } from './sesiones.service';
@@ -154,6 +157,7 @@ import { YoController } from './yo.controller';
     YoController,
     AuthController,
     AcademiaController,
+    PlantillaController,
     CobrosApiController,
     FacturacionApiController,
     FamiliaController,
@@ -208,6 +212,8 @@ import { YoController } from './yo.controller';
     AutorizarIngresoFlujo,
     ConectarChatFlujo,
     PanelService,
+    EquiposPanelService,
+    PlantillaService,
     AcudientesService,
     InvitacionAcudienteFlujo,
     PartidosPanelService,

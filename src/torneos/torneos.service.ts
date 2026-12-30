@@ -909,7 +909,13 @@ export class TorneosService {
     const [equipo] = await tx
       .select({ id: equipos.id, nombre: equipos.nombre, academiaId: equipos.academiaId })
       .from(equipos)
-      .where(and(eq(equipos.id, equipoId), eq(equipos.academiaId, academiaId)));
+      .where(
+        and(
+          eq(equipos.id, equipoId),
+          eq(equipos.academiaId, academiaId),
+          isNull(equipos.archivadoEn),
+        ),
+      );
     if (!equipo || !(await this.membresias.esAdminDeAcademia(usuarioId, academiaId))) {
       throw new NotFoundException('Equipo no encontrado');
     }
@@ -1727,7 +1733,7 @@ export class TorneosService {
       const [eq_] = await tx
         .select({ id: equipos.id, nombre: equipos.nombre, academiaId: equipos.academiaId })
         .from(equipos)
-        .where(eq(equipos.id, equipo.equipoId));
+        .where(and(eq(equipos.id, equipo.equipoId), isNull(equipos.archivadoEn)));
       if (!eq_ || !(await this.membresias.esAdminDeAcademia(usuarioId, eq_.academiaId))) {
         throw new NotFoundException('Equipo no encontrado');
       }

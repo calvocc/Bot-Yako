@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, lte, ne, notInArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, lte, ne, notInArray, sql, isNull } from 'drizzle-orm';
 import { urlFotoParaPanel } from '../almacenamiento';
 import { limpiarNombre } from '../core/limpiar-nombre';
 import { CobrosService } from '../cobros/cobros.service';
@@ -247,6 +247,7 @@ export class PanelService {
       .where(
         and(
           eq(equipos.academiaId, academiaId),
+          isNull(equipos.archivadoEn),
           visibles ? inArray(equipos.id, visibles) : undefined,
         ),
       );
@@ -292,7 +293,7 @@ export class PanelService {
       this.db.db
         .select({ id: equipos.id, nombre: equipos.nombre })
         .from(equipos)
-        .where(eq(equipos.academiaId, academiaId))
+        .where(and(eq(equipos.academiaId, academiaId), isNull(equipos.archivadoEn)))
         .orderBy(asc(equipos.creadoEn))
         .limit(1),
       this.db.db
@@ -538,7 +539,13 @@ export class PanelService {
     const [equipo] = await this.db.db
       .select({ id: equipos.id })
       .from(equipos)
-      .where(and(eq(equipos.id, equipoId), eq(equipos.academiaId, academiaId)))
+      .where(
+        and(
+          eq(equipos.id, equipoId),
+          eq(equipos.academiaId, academiaId),
+          isNull(equipos.archivadoEn),
+        ),
+      )
       .limit(1);
 
     if (!equipo) throw new NotFoundException('Equipo no encontrado');
@@ -841,7 +848,13 @@ export class PanelService {
       .innerJoin(usuarios, eq(usuarios.id, usuariosEquipos.usuarioId))
       .innerJoin(equipos, eq(equipos.id, usuariosEquipos.equipoId))
       .leftJoin(sedes, eq(sedes.id, equipos.sedeId))
-      .where(and(eq(equipos.academiaId, academiaId), eq(usuariosEquipos.rol, 'editor')))
+      .where(
+        and(
+          eq(equipos.academiaId, academiaId),
+          isNull(equipos.archivadoEn),
+          eq(usuariosEquipos.rol, 'editor'),
+        ),
+      )
       .orderBy(asc(usuarios.nombre), asc(equipos.nombre));
 
     if (filas.length === 0) return [];
@@ -890,7 +903,7 @@ export class PanelService {
     return [...porUsuario.values()];
   }
 
-  private async exigirDeAcademia(
+  async exigirDeAcademia(
     tabla: typeof sedes | typeof categorias,
     id: string,
     academiaId: string,

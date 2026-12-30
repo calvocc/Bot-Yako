@@ -1,6 +1,6 @@
 import { condicionJugadorVisible } from '../jugadores/visibilidad';
 import { Injectable, Optional } from '@nestjs/common';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { CacheRapidaService } from '../core/cache/cache-rapida.service';
 import { DbService, type EjecutorDb } from '../db/db.service';
 import {
@@ -157,7 +157,11 @@ export class MembresiasService {
    * sigue existiendo pero deja de dar acceso — no hay otro punto donde
    * revocarlo, así que el filtro tiene que vivir acá.
    */
-  async equiposDe(usuarioId: string, rolMinimo?: Rol): Promise<EquipoDelUsuario[]> {
+  async equiposDe(
+    usuarioId: string,
+    rolMinimo?: Rol,
+    { archivados = false }: { archivados?: boolean } = {},
+  ): Promise<EquipoDelUsuario[]> {
     const [directos, porHijo] = await Promise.all([
       this.db.db
         .select({
@@ -170,7 +174,12 @@ export class MembresiasService {
         .from(usuariosEquipos)
         .innerJoin(equipos, eq(equipos.id, usuariosEquipos.equipoId))
         .innerJoin(academias, eq(academias.id, equipos.academiaId))
-        .where(eq(usuariosEquipos.usuarioId, usuarioId)),
+        .where(
+          and(
+            eq(usuariosEquipos.usuarioId, usuarioId),
+            archivados ? undefined : isNull(equipos.archivadoEn),
+          ),
+        ),
 
       this.db.db
         .selectDistinct({
@@ -260,7 +269,11 @@ export class MembresiasService {
       // Una sola consulta resuelve el rol directo + la academia del equipo,
       // ahorrando el segundo SELECT sobre `equipos` en cada validación.
       const [directo] = await this.db.db
-        .select({ rol: usuariosEquipos.rol, academiaId: equipos.academiaId })
+        .select({
+          rol: usuariosEquipos.rol,
+          academiaId: equipos.academiaId,
+          archivadoEn: equipos.archivadoEn,
+        })
         .from(usuariosEquipos)
         .innerJoin(equipos, eq(equipos.id, usuariosEquipos.equipoId))
         .where(
@@ -269,7 +282,10 @@ export class MembresiasService {
         .limit(1);
 
       if (directo) {
-        permiso = { rol: directo.rol, academiaId: directo.academiaId };
+        permiso = {
+          rol: directo.archivadoEn ? null : directo.rol,
+          academiaId: directo.academiaId,
+        };
       } else {
         const rol = await this.rolEn(usuarioId, equipoId);
         const [equipo] =
@@ -358,7 +374,8 @@ export class MembresiasService {
     usuarioId: string,
   ): Promise<{ academiaId: string; nombre: string }[]> {
     const [propios, fichas] = await Promise.all([
-      this.equiposDe(usuarioId, 'admin'),
+      // Dirige la academia aunque el único equipo que tenía esté archivado.
+      this.equiposDe(usuarioId, 'admin', { archivados: true }),
       this.academiasQueDirige(usuarioId),
     ]);
     const vistas = new Map<string, string>();
@@ -503,6 +520,13 @@ export class MembresiasService {
   async hayOtroAdmin(equipoId: string, exceptoUsuarioId: string): Promise<boolean> {
     const miembros = await this.miembrosDe(equipoId);
     return miembros.some((m) => m.rol === 'admin' && m.usuarioId !== exceptoUsuarioId);
+  }
+
+  /** Después de archivar o recuperar un equipo: lo que se podía hacer en él cambió. */
+  async olvidarPermisosDe(equipoId: string): Promise<void> {
+    for (const { usuarioId } of await this.miembrosDe(equipoId)) {
+      await this.cache?.invalidar(this.clavePermiso(usuarioId, equipoId));
+    }
   }
 
   /** Quita el rol directo de un usuario en un equipo puntual e invalida su caché. */

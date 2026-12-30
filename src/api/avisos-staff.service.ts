@@ -505,7 +505,7 @@ export class AvisosStaffService implements OnModuleDestroy {
                 ((p.fecha + 1) + time '08:00') at time zone ${ZONA}, ${nada}, ${nada}, false, ${nada}
               from partidos p join equipos e on e.id = p.equipo_id
               left join torneo_partidos tp on tp.id = p.torneo_partido_id
-              where p.estado <> 'cerrado' and p.fecha >= ${desdeDia}::date
+              where p.estado <> 'cerrado' and e.archivado_en is null and p.fecha >= ${desdeDia}::date
                 and p.fecha < ${hoy}::date
                 and (p.torneo_partido_id is null or tp.fecha is not null)
                 ${de(sql`e.academia_id`)}`,

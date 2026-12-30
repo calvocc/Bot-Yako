@@ -913,7 +913,7 @@ En producción desde el 29 de diciembre de 2026, en tres partes. Es la misma pá
 
 Salió del resumen de funciones por canal del 29 de diciembre. El orden es el de prioridad.
 
-### 1. Crear la academia desde la página principal (diseño aprobado, API hecha, falta el panel)
+### 1. Crear la academia desde la página principal (API en producción, falta el panel)
 
 Hasta ahora una academia solo nacía por Telegram, y la página principal apenas recibía una solicitud que alguien de Yako atendía. Diseño en el lienzo, fila «Lo primero: crear la academia y a quien la dirige».
 
@@ -937,7 +937,7 @@ Reglas aprobadas:
 - **Contra abusos:** la confirmación desde un chat real, un campo trampa y un máximo de 5 intentos por hora con el mismo celular. No hay un tope general: un robot dejaría a todos sin poder crear la suya.
 - **Una sola cuenta.** Al confirmar por WhatsApp, a quien ya está en Yako con ese celular (acudiente o personal) se le pide entrar como siempre, y quien ya usa Telegram puede decirlo con un botón.
 
-### 2. Equipos, jugadores y acudientes (diseño aprobado, falta construirlo)
+### 2. Equipos, jugadores y acudientes (API hecha, falta el panel)
 
 Es lo que sigue después de crear la academia. Hoy los equipos y los jugadores solo se crean por Telegram, así que una academia que use solo la app no puede armar su plantilla. Diseño en el lienzo, filas «Equipos: crear, editar y archivar» y «Jugadores y acudientes desde la app».
 
@@ -953,7 +953,16 @@ Reglas aprobadas:
 - **Sacar del equipo no es retirar de la academia.** Lo primero libera el dorsal y conserva sus cifras. Lo segundo sigue como hoy: deja de cobrarse al cierre del mes.
 - **Acudiente:** nombre, celular y parentesco, con el enlace de invitación listo para enviar. Se mantiene el máximo de 2 por niño.
 - **Permisos:** crear y archivar equipos, quien edita equipos y tiene todos los de la academia. Agregar y editar jugadores, quien edita ese equipo. Anotar acudientes, quien edita niños.
-- **Migración solo aditiva:** la marca de archivado del equipo. Las listas, los avisos, los cobros y el bot dejan de ofrecer los archivados; las cifras y los partidos se conservan.
+- **Migración solo aditiva (`0072`):** la fecha de archivado del equipo y una marca en los niños que salieron por eso, para que vuelvan si se recupera. Las listas, los avisos, los cobros y el bot dejan de ofrecer los archivados; las cifras y los partidos se conservan.
+
+Cómo quedó la API:
+
+- **Equipos** (`src/api/equipos-panel.service.ts`): crear, editar, ver qué impide archivar, archivar, listar archivados y recuperar. Un equipo archivado se consulta, pero no se le escribe. Conserva su nombre: para reusarlo hay que recuperarlo.
+- **Jugadores** (`src/api/plantilla.service.ts`): agregar con su acudiente e invitación, revisar una lista pegada, guardar varios (el que falla no detiene a los demás), traer de otro equipo, sacar, devolver y editar. Quien no tiene todos los equipos a cargo solo sabe que un niño de otro equipo ya existe (`vinculable: false`, sin fecha ni equipos): lo agrega la dirección.
+- **Entrenadores del equipo:** solo se escoge a quien ya puede editar equipos. Dar ese permiso sigue siendo de quien maneja el personal.
+- **Volver a agregar a un retirado** lo reactiva y se cobra de nuevo, así que lo hace solo quien edita niños.
+- **Mensualidad propia:** si el equipo archivado tenía un valor propio, sus niños pasan a pagar el general, o el del equipo al que pasen. La pantalla debe decirlo antes de archivar.
+- **En el bot,** quien coordina y crea un equipo ya no queda como director de toda la academia.
 
 Partes: API (`Bot-Yako`) y después panel (`yako-panel`), un PR cada una.
 

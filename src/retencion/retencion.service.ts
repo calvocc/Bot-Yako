@@ -1,5 +1,5 @@
 import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
-import { and, asc, desc, eq, gte, inArray, lt, lte, notInArray } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lt, lte, notInArray, isNull } from 'drizzle-orm';
 import { CobrosService } from '../cobros/cobros.service';
 import { EventosDominio } from '../core/eventos-dominio/eventos-dominio.service';
 import { DbService } from '../db/db.service';
@@ -326,7 +326,7 @@ export class RetencionService {
             sedeId: equipos.sedeId,
           })
           .from(equipos)
-          .where(eq(equipos.academiaId, academiaId)),
+          .where(and(eq(equipos.academiaId, academiaId), isNull(equipos.archivadoEn))),
         this.cobros.cartera(academiaId, hoy),
         this.cobros.configuracion(academiaId),
         this.db.db.select().from(semaforoFamilia).where(eq(semaforoFamilia.academiaId, academiaId)),
