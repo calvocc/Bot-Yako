@@ -3988,6 +3988,23 @@ export function documentoOpenApi(): DocumentoOpenApi {
             '404': { description: 'No existe o el secreto no es el suyo' },
           },
         },
+        delete: {
+          summary: 'Anula la que falta confirmar, para corregirla o cambiar de chat',
+          tags: ['Sitio'],
+          parameters: [
+            {
+              name: 'intentoId',
+              in: 'path',
+              required: true,
+              schema: { type: 'string', format: 'uuid' },
+            },
+            { name: 'x-auth-secreto', in: 'header', required: true, schema: { type: 'string' } },
+          ],
+          responses: {
+            '200': { description: 'En qué quedó: `aprobado` si alcanzó a confirmarla' },
+            '404': { description: 'No existe o el secreto no es el suyo' },
+          },
+        },
       },
       '/academias': {
         post: {

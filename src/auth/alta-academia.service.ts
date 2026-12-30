@@ -4,6 +4,7 @@ import {
   HttpException,
   HttpStatus,
   Injectable,
+  NotFoundException,
 } from '@nestjs/common';
 import { and, count, eq, gt, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import { AcademiasService } from '../academias/academias.service';
@@ -141,6 +142,25 @@ export class AltaAcademiaService {
       resultado: alta?.resultado ?? null,
       academia: alta?.academiaId ? await this.academias.obtener(alta.academiaId) : null,
     };
+  }
+
+  /**
+   * Corrigió los datos o cambió de chat: lo que ya mandó no se puede confirmar. Dice en
+   * qué quedó, porque pudo confirmar justo antes. El celular sigue contando para el tope.
+   */
+  async anular(intentoId: string, secreto: string): Promise<{ estado: string }> {
+    const antes = await this.auth.consultarIntento(intentoId, secreto);
+    const [alta] = await this.db.db
+      .select({ canal: intentosIngreso.canal })
+      .from(altasAcademia)
+      .innerJoin(intentosIngreso, eq(intentosIngreso.id, altasAcademia.intentoId))
+      .where(eq(altasAcademia.intentoId, intentoId));
+
+    if (!alta) throw new NotFoundException('No se encontró');
+    if (antes.estado !== 'pendiente') return { estado: antes.estado };
+    await this.auth.rechazarIntento(intentoId, null, alta.canal, null);
+
+    return { estado: (await this.auth.consultarIntento(intentoId, secreto)).estado };
   }
 
   // ---- En el chat ----
