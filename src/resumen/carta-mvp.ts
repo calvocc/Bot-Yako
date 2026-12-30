@@ -215,9 +215,8 @@ export function estadisticasDestacadasMvp(mvp: NotaJugador): EstadisticaCartaMvp
 
   for (const item of respaldo) {
     if (positivas.length >= 4) break;
-    if (!positivas.some((p) => p.rotulo === item.rotulo)) {
-      positivas.push(item);
-    }
+    // Lo que sí hizo ya está arriba, a veces en singular: aquí solo entran los ceros.
+    if (item.valor === '0') positivas.push(item);
   }
 
   return positivas.slice(0, 4);
