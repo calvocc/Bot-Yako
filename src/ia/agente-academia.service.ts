@@ -1,5 +1,5 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
-import { and, asc, eq, gte, inArray, lte } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, lte, isNull } from 'drizzle-orm';
 import { CobrosService } from '../cobros/cobros.service';
 import { TypedConfigService } from '../config/config.service';
 import { DbService } from '../db/db.service';
@@ -288,7 +288,7 @@ export class AgenteAcademiaService {
         .from(equipos)
         .leftJoin(sedes, eq(sedes.id, equipos.sedeId))
         .leftJoin(categorias, eq(categorias.id, equipos.categoriaId))
-        .where(eq(equipos.academiaId, academiaId))
+        .where(and(eq(equipos.academiaId, academiaId), isNull(equipos.archivadoEn)))
         .orderBy(asc(equipos.nombre)),
       this.cobros.cartera(academiaId, hoy),
       this.cobros.configuracion(academiaId),

@@ -8,7 +8,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { and, asc, eq, inArray, isNotNull, ne, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, ne, or, sql, isNull } from 'drizzle-orm';
 import { TypedConfigService } from '../config/config.service';
 import { EventosDominio } from '../core/eventos-dominio/eventos-dominio.service';
 import { DbService, type EjecutorDb } from '../db/db.service';
@@ -1083,9 +1083,12 @@ export class CalendarioService {
       .from(equipos)
       .innerJoin(academias, eq(academias.id, equipos.academiaId))
       .where(
-        inArray(
-          equipos.academiaId,
-          academiasUsuario.map((a) => a.academiaId),
+        and(
+          isNull(equipos.archivadoEn),
+          inArray(
+            equipos.academiaId,
+            academiasUsuario.map((a) => a.academiaId),
+          ),
         ),
       )
       .orderBy(asc(academias.nombre), asc(equipos.nombre));
@@ -1226,7 +1229,7 @@ export class CalendarioService {
         ? await tx
             .select({ id: equipos.id, academiaId: equipos.academiaId })
             .from(equipos)
-            .where(inArray(equipos.id, equipoIds))
+            .where(and(inArray(equipos.id, equipoIds), isNull(equipos.archivadoEn)))
         : [];
       const academiaIds = new Set(propios.map((e) => e.academiaId));
       if (

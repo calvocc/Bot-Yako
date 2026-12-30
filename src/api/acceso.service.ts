@@ -1,4 +1,9 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { and, eq, isNull } from 'drizzle-orm';
 import { DbService } from '../db/db.service';
 import {
@@ -46,6 +51,13 @@ export interface AccesoAcademia {
   /** Rol por equipo cuando está explícitamente asignado. */
   rolPorEquipo: Record<string, Rol>;
 }
+
+/** Se sigue mirando su historia, pero no se le escribe hasta recuperarlo. */
+export const equipoArchivado = () =>
+  new ConflictException({
+    message: 'Ese equipo está archivado: recupéralo para cambiarlo',
+    codigo: 'equipo_archivado',
+  });
 
 /**
  * Quién puede qué en el panel de la academia. Combina las fichas explícitas de
@@ -97,6 +109,7 @@ export class AccesoService {
           academiaId: academias.id,
           academiaNombre: academias.nombre,
           equipoId: equipos.id,
+          archivadoEn: equipos.archivadoEn,
           rol: usuariosEquipos.rol,
         })
         .from(usuariosEquipos)
@@ -108,8 +121,10 @@ export class AccesoService {
           personalId: academiaPersonalEquipos.personalId,
           equipoId: academiaPersonalEquipos.equipoId,
           rolEquipo: academiaPersonalEquipos.rolEquipo,
+          archivadoEn: equipos.archivadoEn,
         })
         .from(academiaPersonalEquipos)
+        .innerJoin(equipos, eq(equipos.id, academiaPersonalEquipos.equipoId))
         .innerJoin(academiaPersonal, eq(academiaPersonal.id, academiaPersonalEquipos.personalId))
         .where(eq(academiaPersonal.usuarioId, usuarioId)),
     ]);
@@ -117,10 +132,10 @@ export class AccesoService {
     // Un bloqueo grave activo corta acceso en todas las academias sin alterar fichas ajenas.
     if (bloqueoGrave.length > 0) return [];
 
-    const asigPorPersonal = new Map<string, { equipoId: string; rolEquipo: Rol }[]>();
+    const asigPorPersonal = new Map<string, typeof asignaciones>();
     for (const a of asignaciones) {
       const lista = asigPorPersonal.get(a.personalId) ?? [];
-      lista.push({ equipoId: a.equipoId, rolEquipo: a.rolEquipo });
+      lista.push(a);
       asigPorPersonal.set(a.personalId, lista);
     }
 
@@ -137,7 +152,7 @@ export class AccesoService {
       const rolPorEquipo: Record<string, Rol> = {};
       const equipoIds: string[] = [];
       for (const a of asigs) {
-        equipoIds.push(a.equipoId);
+        if (!a.archivadoEn) equipoIds.push(a.equipoId);
         rolPorEquipo[a.equipoId] = a.rolEquipo;
       }
 
@@ -168,13 +183,13 @@ export class AccesoService {
           todosLosEquipos: f.rol === 'admin',
           cargo: null,
           personalId: null,
-          equipoIds: [f.equipoId],
+          equipoIds: f.archivadoEn ? [] : [f.equipoId],
           rolPorEquipo: { [f.equipoId]: f.rol },
         });
         continue;
       }
 
-      actual.equipoIds.push(f.equipoId);
+      if (!f.archivadoEn) actual.equipoIds.push(f.equipoId);
       actual.rolPorEquipo[f.equipoId] = f.rol;
       if (cumpleRol(f.rol, actual.rol)) {
         actual.rol = f.rol;
@@ -329,19 +344,23 @@ export class AccesoService {
     equipoId: string,
     minimo: Rol,
   ): Promise<{ academiaId: string }> {
-    const [[equipo], accesos] = await Promise.all([
+    const [[fila], accesos] = await Promise.all([
       this.db.db
-        .select({ academiaId: equipos.academiaId })
+        .select({ academiaId: equipos.academiaId, archivadoEn: equipos.archivadoEn })
         .from(equipos)
         .where(eq(equipos.id, equipoId))
         .limit(1),
       this.academiasDe(usuarioId),
     ]);
-    const acceso = accesos.find((a) => a.academiaId === equipo?.academiaId);
+    const acceso = accesos.find((a) => a.academiaId === fila?.academiaId);
 
-    if (!equipo || !acceso) throw new NotFoundException('Equipo no encontrado');
+    if (!fila || !acceso) throw new NotFoundException('Equipo no encontrado');
 
     const requiereEditar = minimo !== 'viewer';
+    const enUso = () => {
+      if (requiereEditar && fila.archivadoEn) throw equipoArchivado();
+      return { academiaId: fila.academiaId };
+    };
     const permisoNecesario: PermisoModulo = requiereEditar ? 'equipos_editar' : 'equipos_ver';
     if (!acceso.permisos.includes(permisoNecesario) && acceso.rol !== 'admin') {
       throw new ForbiddenException('No tienes permiso para esto');
@@ -351,7 +370,7 @@ export class AccesoService {
       if (minimo === 'admin' && acceso.rol !== 'admin') {
         throw new ForbiddenException('No tienes permiso para esto');
       }
-      return equipo;
+      return enUso();
     }
 
     const rolDirecto = acceso.rolPorEquipo[equipoId];
@@ -360,7 +379,7 @@ export class AccesoService {
       throw new ForbiddenException('No tienes permiso para esto');
     }
 
-    return equipo;
+    return enUso();
   }
 
   /**
@@ -392,7 +411,7 @@ export class AccesoService {
       const [equipo] = await this.db.db
         .select({ academiaId: equipos.academiaId })
         .from(equipos)
-        .where(eq(equipos.id, equipoId))
+        .where(and(eq(equipos.id, equipoId), isNull(equipos.archivadoEn)))
         .limit(1);
 
       if (!equipo) throw new NotFoundException('Equipo no encontrado');

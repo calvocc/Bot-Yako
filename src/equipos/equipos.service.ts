@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, eq, isNotNull, ne } from 'drizzle-orm';
+import { and, asc, eq, isNull } from 'drizzle-orm';
 import { DbService } from '../db/db.service';
-import { academiaPersonal, equipos } from '../db/schema';
+import { academiaPersonal, equipos, usuariosEquipos } from '../db/schema';
 import { MembresiasService } from '../identidad/membresias.service';
 import { permisosDeFicha, rolParaEquipoAsignado } from '../personal/permisos';
 import { textos } from '../textos/equipos';
@@ -48,7 +48,7 @@ export class EquiposService {
   ) {}
 
   /**
-   * Crea el equipo y deja como admin a quien lo crea.
+   * Crea el equipo y deja a cargo a quien lo crea y a quien ya ve todos.
    *
    * Van juntos a propósito: un equipo sin admin no se puede administrar, así
    * que crearlo sin asignar el rol dejaría un equipo inservible si algo fallara
@@ -59,6 +59,7 @@ export class EquiposService {
     nombre: string,
     formato: FormatoPartido,
     creadorId: string,
+    lugar: { sedeId?: string | null; categoriaId?: string | null } = {},
   ): Promise<Equipo> {
     const yaExiste = await this.buscarPorNombre(academiaId, nombre);
 
@@ -72,30 +73,47 @@ export class EquiposService {
           nombre,
           cantidadTiemposDefault: formato.cantidadTiempos,
           minutosPorTiempoDefault: formato.minutosPorTiempo,
+          sedeId: lugar.sedeId ?? null,
+          categoriaId: lugar.categoriaId ?? null,
         })
         .returning();
 
       // Dentro de la transacción: si esto falla, el equipo tampoco existe.
       // Fuera, quedaría un equipo sin admin y con el nombre ya ocupado, así
       // que ni siquiera se podría rehacer con el mismo nombre.
-      await this.membresias.asignarRol(creadorId, fila.id, 'admin', tx);
-      // El bot mira el rol en cada equipo: sin esto, el personal con todos los
-      // equipos vería en el panel uno que en el chat no puede abrir.
       const personal = await tx
         .select()
         .from(academiaPersonal)
-        .where(
-          and(
-            eq(academiaPersonal.academiaId, academiaId),
-            eq(academiaPersonal.estado, 'activo'),
-            eq(academiaPersonal.todosLosEquipos, true),
-            isNotNull(academiaPersonal.usuarioId),
-            ne(academiaPersonal.usuarioId, creadorId),
-          ),
-        );
+        .where(eq(academiaPersonal.academiaId, academiaId));
+      // Quien coordina también crea equipos: en el bot, ser admin de uno lo
+      // volvería director de toda la academia.
+      const suya = personal.find(
+        (p) => p.usuarioId === creadorId && p.estado === 'activo' && p.todosLosEquipos,
+      );
+      const rolCreador = suya
+        ? rolParaEquipoAsignado(suya.rolBase, permisosDeFicha(suya), null)
+        : 'admin';
+      await this.membresias.asignarRol(creadorId, fila.id, rolCreador, tx);
+      if (rolCreador !== 'admin') {
+        const directores = await tx
+          .selectDistinct({ usuarioId: usuariosEquipos.usuarioId })
+          .from(usuariosEquipos)
+          .innerJoin(equipos, eq(equipos.id, usuariosEquipos.equipoId))
+          .where(and(eq(equipos.academiaId, academiaId), eq(usuariosEquipos.rol, 'admin')));
+        const conFicha = new Set(personal.map((p) => p.usuarioId));
+        for (const { usuarioId } of directores) {
+          if (!conFicha.has(usuarioId)) {
+            await this.membresias.asignarRol(usuarioId, fila.id, 'admin', tx);
+          }
+        }
+      }
+      // El bot mira el rol en cada equipo: sin esto, el personal con todos los
+      // equipos vería en el panel uno que en el chat no puede abrir.
       for (const p of personal) {
+        if (!p.usuarioId || p.usuarioId === creadorId) continue;
+        if (p.estado !== 'activo' || !p.todosLosEquipos) continue;
         const rol = rolParaEquipoAsignado(p.rolBase, permisosDeFicha(p), null);
-        await this.membresias.asignarRol(p.usuarioId!, fila.id, rol, tx);
+        await this.membresias.asignarRol(p.usuarioId, fila.id, rol, tx);
       }
 
       return fila;
@@ -130,14 +148,18 @@ export class EquiposService {
     const filas = await this.db.db
       .select()
       .from(equipos)
-      .where(eq(equipos.academiaId, academiaId))
+      .where(and(eq(equipos.academiaId, academiaId), isNull(equipos.archivadoEn)))
       .orderBy(asc(equipos.nombre));
 
     return filas.map((f) => this.mapear(f));
   }
 
+  /** También entre los archivados: conservan su nombre para cuando vuelvan. */
   private async buscarPorNombre(academiaId: string, nombre: string): Promise<boolean> {
-    const existentes = await this.deAcademia(academiaId);
+    const existentes = await this.db.db
+      .select({ nombre: equipos.nombre })
+      .from(equipos)
+      .where(eq(equipos.academiaId, academiaId));
     const normalizado = nombre.trim().toLowerCase();
 
     return existentes.some((e) => e.nombre.trim().toLowerCase() === normalizado);

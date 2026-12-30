@@ -505,6 +505,13 @@
       "when": 1798587442385,
       "tag": "0071_alta_academia",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1798589887577,
+      "tag": "0072_equipos_archivados",
+      "breakpoints": true
     }
   ]
 }

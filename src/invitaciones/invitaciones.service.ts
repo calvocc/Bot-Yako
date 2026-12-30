@@ -226,7 +226,12 @@ export class InvitacionesService {
     if (inv.revocadaEn) return { estado: 'revocada' };
     if (inv.expiraEn.getTime() <= Date.now()) return { estado: 'expirada' };
 
-    const equipoNombre = await this.nombreEquipo(inv.equipoId, tx);
+    const [equipo] = await tx
+      .select({ nombre: equipos.nombre, archivadoEn: equipos.archivadoEn })
+      .from(equipos)
+      .where(eq(equipos.id, inv.equipoId));
+    if (equipo.archivadoEn) return { estado: 'revocada' };
+    const equipoNombre = equipo.nombre;
 
     const [yaCanjeo] = await tx
       .select({ usuarioId: invitacionesCanjes.usuarioId })
@@ -371,12 +376,8 @@ export class InvitacionesService {
     throw new Error('No se pudo generar un código de invitación libre');
   }
 
-  private async nombreEquipo(
-    equipoId: string,
-    tx?: { select: DbService['db']['select'] },
-  ): Promise<string> {
-    const consulta = tx ?? this.db.db;
-    const [fila] = await consulta
+  private async nombreEquipo(equipoId: string): Promise<string> {
+    const [fila] = await this.db.db
       .select({ nombre: equipos.nombre })
       .from(equipos)
       .where(eq(equipos.id, equipoId))

@@ -103,7 +103,13 @@ export class InvitadosService {
     const [equipo] = await this.db.db
       .select({ id: equipos.id, nombre: equipos.nombre })
       .from(equipos)
-      .where(and(eq(equipos.id, entrada.equipoId), eq(equipos.academiaId, academiaId)))
+      .where(
+        and(
+          eq(equipos.id, entrada.equipoId),
+          eq(equipos.academiaId, academiaId),
+          isNull(equipos.archivadoEn),
+        ),
+      )
       .limit(1);
 
     if (!equipo) throw new NotFoundException('Equipo no encontrado');
@@ -193,6 +199,7 @@ export class InvitadosService {
         and(
           eq(invitadosAcceso.tokenHash, hashToken(limpio)),
           isNull(invitadosAcceso.revocadoEn),
+          isNull(equipos.archivadoEn),
           gt(invitadosAcceso.expiraEn, ahora),
         ),
       )

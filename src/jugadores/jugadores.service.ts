@@ -244,6 +244,11 @@ export class JugadoresService {
       ));
 
     if (personaId) {
+      // Ya tiene equipo: el archivado del que salió no se lo lleva si vuelve.
+      await tx
+        .update(jugadores)
+        .set({ fueraPorArchivo: false })
+        .where(and(eq(jugadores.personaId, personaId), eq(jugadores.fueraPorArchivo, true)));
       const [p] = await tx
         .select({ fechaNacimiento: personas.fechaNacimiento })
         .from(personas)
@@ -321,7 +326,7 @@ export class JugadoresService {
   async reactivar(equipoId: string, jugadorId: string): Promise<boolean> {
     const filas = await this.db.db
       .update(jugadores)
-      .set({ activo: true })
+      .set({ activo: true, fueraPorArchivo: false })
       .where(and(eq(jugadores.id, jugadorId), eq(jugadores.equipoId, equipoId)))
       .returning({ id: jugadores.id });
 

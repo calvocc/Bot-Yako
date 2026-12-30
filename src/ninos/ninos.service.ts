@@ -408,28 +408,39 @@ export class NinosService {
   ): Promise<ResultadoCambio> {
     await this.aplicarCierres(hoy, academiaId);
 
-    return this.db.db.transaction(async (tx) => {
-      const persona = await this.bloquear(tx, academiaId, personaId);
+    return this.db.db.transaction((tx) =>
+      this.activarEn(tx, academiaId, personaId, usuarioId, hoy),
+    );
+  }
 
-      if (!persona) return { tipo: 'no_encontrado' };
+  /** `activar` dentro de otra transacción: los cierres vencidos se aplican antes de abrirla. */
+  async activarEn(
+    tx: EjecutorDb,
+    academiaId: string,
+    personaId: string,
+    usuarioId: string | undefined,
+    hoy: string = hoyLocal(),
+  ): Promise<ResultadoCambio> {
+    const persona = await this.bloquear(tx, academiaId, personaId);
 
-      if (persona.estado === 'activo') {
-        if (persona.inactivacionProgramadaPara) {
-          return this.cancelarEn(tx, personaId, usuarioId, hoy);
-        }
+    if (!persona) return { tipo: 'no_encontrado' };
 
-        return { tipo: 'sin_cambios', estado: 'activo', inactivacionProgramadaPara: null };
+    if (persona.estado === 'activo') {
+      if (persona.inactivacionProgramadaPara) {
+        return this.cancelarEn(tx, personaId, usuarioId, hoy);
       }
 
-      await tx
-        .update(personas)
-        .set({ estado: 'activo', inactivacionProgramadaPara: null })
-        .where(eq(personas.id, personaId));
-      await tx.insert(personasPeriodosActivos).values({ personaId, desde: hoy });
-      await this.auditar(tx, personaId, 'activar', hoy, usuarioId);
+      return { tipo: 'sin_cambios', estado: 'activo', inactivacionProgramadaPara: null };
+    }
 
-      return { tipo: 'activado' };
-    });
+    await tx
+      .update(personas)
+      .set({ estado: 'activo', inactivacionProgramadaPara: null })
+      .where(eq(personas.id, personaId));
+    await tx.insert(personasPeriodosActivos).values({ personaId, desde: hoy });
+    await this.auditar(tx, personaId, 'activar', hoy, usuarioId);
+
+    return { tipo: 'activado' };
   }
 
   /** Pide inactivarlo: sigue activo (y se cobra) hasta el último día del mes. */
@@ -784,6 +795,8 @@ export class NinosService {
     if (prin.dorsal === null && dup.dorsal !== null && (await dorsalEstaLibre(dup.dorsal))) {
       mejoras.dorsal = dup.dorsal;
     }
+
+    if (!prin.activo && dup.fueraPorArchivo) mejoras.fueraPorArchivo = true;
 
     if (Object.keys(mejoras).length > 0) {
       await tx.update(jugadores).set(mejoras).where(eq(jugadores.id, prin.id));

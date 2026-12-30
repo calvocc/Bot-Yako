@@ -199,6 +199,7 @@ export class ComunicadosService {
   async opciones(academiaId: string, equipoIds: readonly string[] | null, hoy = hoyLocal()) {
     const suyos = and(
       eq(equipos.academiaId, academiaId),
+      isNull(equipos.archivadoEn),
       equipoIds === null ? undefined : inArray(equipos.id, [...equipoIds]),
     );
     const [susSedes, proximos, inscritos] = await Promise.all([
@@ -628,7 +629,13 @@ export class ComunicadosService {
     const [equipo] = await this.db.db
       .select({ id: equipos.id, nombre: equipos.nombre })
       .from(equipos)
-      .where(and(eq(equipos.id, entrada.equipoId), eq(equipos.academiaId, academiaId)))
+      .where(
+        and(
+          eq(equipos.id, entrada.equipoId),
+          eq(equipos.academiaId, academiaId),
+          isNull(equipos.archivadoEn),
+        ),
+      )
       .limit(1);
     if (!equipo) throw new BadRequestException('Equipo no encontrado en la academia');
 

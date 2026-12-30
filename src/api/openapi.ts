@@ -12,6 +12,8 @@ import { tipoComunicadoEnum, tipoEventoEnum } from '../db/schema';
 import { AJUSTES_STAFF } from '../comunidad/avisos-staff';
 import { TOPE_MAXIMO, VALORES_YAKO } from '../insignias/valores';
 import { SECCIONES_INVITADO } from './invitado-secciones';
+import { POSICIONES } from '../jugadores/posicion';
+import { MAX_LOTE } from './plantilla.dto';
 import { PARENTESCOS_FAMILIAR } from './familiares-invitados.service';
 
 export interface OperacionOpenApi {
@@ -87,6 +89,33 @@ const jsonBody = (schema: Record<string, unknown>) => ({
 
 const idJson = { type: 'string', format: 'uuid' };
 const listaIds = { type: 'array', items: idJson };
+
+const JUGADOR_NUEVO = {
+  type: 'object',
+  required: ['nombre'],
+  properties: {
+    nombre: { type: 'string', minLength: 1, maxLength: 80 },
+    dorsal: { type: ['integer', 'null'], minimum: 0, maximum: 99 },
+    posicion: { type: ['string', 'null'], enum: [...POSICIONES, null] },
+    fechaNacimiento: { type: ['string', 'null'], format: 'date' },
+    acudiente: { oneOf: [ACUDIENTE, { type: 'null' }] },
+    personaId: {
+      type: ['string', 'null'],
+      format: 'uuid',
+      description: '«Es el mismo»: uno de los candidatos de `posible_mismo`',
+    },
+    esOtro: { type: 'boolean', description: '«Es otro niño» con el mismo nombre' },
+  },
+};
+
+const EQUIPO_DATOS = {
+  nombre: { type: 'string', minLength: 1, maxLength: 60 },
+  tiempos: { type: 'integer', minimum: 1, maximum: 6 },
+  minutos: { type: 'integer', minimum: 1, maximum: 60 },
+  categoriaId: { type: ['string', 'null'], format: 'uuid' },
+  sedeId: { type: ['string', 'null'], format: 'uuid' },
+  entrenadorIds: { ...listaIds, maxItems: 10 },
+};
 
 /** Una ruta de `/partidos/{partidoId}/vivo`: todas devuelven el partido como quedó. */
 const enVivo = (
@@ -496,6 +525,21 @@ export function documentoOpenApi(): DocumentoOpenApi {
         },
       },
       '/academias/{academiaId}/equipos': {
+        post: {
+          summary: 'Crea un equipo',
+          tags: ['Equipos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['nombre', 'tiempos', 'minutos'],
+            properties: EQUIPO_DATOS,
+          }),
+          responses: {
+            '201': { description: 'Configuración del equipo' },
+            '409': { description: '`nombre_repetido`' },
+          },
+        },
         get: {
           summary: 'Lista equipos de la academia con sede, categoría, plantilla y entrenadores',
           tags: ['Equipos'],
@@ -542,6 +586,20 @@ export function documentoOpenApi(): DocumentoOpenApi {
         },
       },
       '/equipos/{equipoId}/jugadores': {
+        post: {
+          summary: 'Agrega un jugador, y su acudiente con la invitación lista',
+          tags: ['Equipos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('equipoId')],
+          requestBody: jsonBody(JUGADOR_NUEVO),
+          responses: {
+            '201': { description: 'Jugador, acudientes e invitación' },
+            '409': {
+              description:
+                '`posible_mismo` (con `candidatos`) o `dorsal_ocupado` (con `ocupadoPor`)',
+            },
+          },
+        },
         get: {
           summary: 'Carrusel de jugadores activos del equipo con foto y stats de temporada',
           tags: ['Equipos'],
@@ -1083,6 +1141,29 @@ export function documentoOpenApi(): DocumentoOpenApi {
         },
       },
       '/academias/{academiaId}/ninos/{personaId}': {
+        patch: {
+          summary: 'Edita a un niño y su dorsal en cada equipo',
+          tags: ['Niños'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('personaId')],
+          requestBody: jsonBody({
+            type: 'object',
+            properties: {
+              nombre: JUGADOR_NUEVO.properties.nombre,
+              posicion: JUGADOR_NUEVO.properties.posicion,
+              fechaNacimiento: JUGADOR_NUEVO.properties.fechaNacimiento,
+              dorsales: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  required: ['equipoId', 'dorsal'],
+                  properties: { equipoId: idJson, dorsal: JUGADOR_NUEVO.properties.dorsal },
+                },
+              },
+            },
+          }),
+          responses: { '200': { description: 'Datos editables' } },
+        },
         get: {
           summary: 'Ficha completa de un niño',
           tags: ['Niños'],
@@ -3921,6 +4002,175 @@ export function documentoOpenApi(): DocumentoOpenApi {
             '201': { description: 'La academia, con su prueba abierta' },
             '409': { description: 'Ya dirige una, ya usó su prueba o los términos cambiaron' },
           },
+        },
+      },
+      '/academias/{academiaId}/opciones-equipo': {
+        get: {
+          summary: 'Formatos, categorías, sedes y entrenadores para un equipo',
+          tags: ['Equipos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          responses: { '200': { description: 'Opciones' } },
+        },
+      },
+      '/academias/{academiaId}/equipos/archivados': {
+        get: {
+          summary: 'Equipos archivados, con sus partidos jugados',
+          tags: ['Equipos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId')],
+          responses: { '200': { description: 'Equipos archivados' } },
+        },
+      },
+      '/academias/{academiaId}/equipos/{equipoId}/configuracion': {
+        get: {
+          summary: 'Lo que se edita de un equipo',
+          tags: ['Equipos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('equipoId')],
+          responses: { '200': { description: 'Configuración' } },
+        },
+        patch: {
+          summary: 'Edita un equipo. El formato vale para los partidos que vengan',
+          tags: ['Equipos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('equipoId')],
+          requestBody: jsonBody({ type: 'object', properties: EQUIPO_DATOS }),
+          responses: {
+            '200': { description: 'Configuración' },
+            '409': { description: '`nombre_repetido` o `equipo_archivado`' },
+          },
+        },
+      },
+      '/academias/{academiaId}/equipos/{equipoId}/archivar': {
+        get: {
+          summary: 'Qué pasa si se archiva: lo que lo impide, sus niños y a dónde pueden ir',
+          tags: ['Equipos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('equipoId')],
+          responses: { '200': { description: 'Impedimentos, niños y otros equipos' } },
+        },
+        post: {
+          summary:
+            'Archiva el equipo. Sus partidos y cifras quedan, y los niños siguen en la academia',
+          tags: ['Equipos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('equipoId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['ninos'],
+            properties: {
+              ninos: { type: 'string', enum: ['sin_equipo', 'otro_equipo'] },
+              destinoId: idJson,
+            },
+          }),
+          responses: {
+            '200': { description: 'Archivado' },
+            '409': {
+              description: '`no_se_puede_archivar`: partido en juego o torneo sin terminar',
+            },
+          },
+        },
+      },
+      '/academias/{academiaId}/equipos/{equipoId}/recuperar': {
+        post: {
+          summary: 'Recupera un equipo con los niños que quedaron sin equipo',
+          tags: ['Equipos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('equipoId')],
+          responses: { '200': { description: 'Configuración y cuántos vuelven' } },
+        },
+      },
+      '/equipos/{equipoId}/jugadores/revisar': {
+        post: {
+          summary: 'Lee una lista pegada y dice qué falta resolver. No guarda nada',
+          tags: ['Equipos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('equipoId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['texto'],
+            properties: { texto: { type: 'string', maxLength: 12000 } },
+          }),
+          responses: { '200': { description: 'Renglones leídos' } },
+        },
+      },
+      '/equipos/{equipoId}/jugadores/lote': {
+        post: {
+          summary: 'Agrega varios. Cada uno se guarda por su lado',
+          tags: ['Equipos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('equipoId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['jugadores'],
+            properties: {
+              jugadores: { type: 'array', minItems: 1, maxItems: MAX_LOTE, items: JUGADOR_NUEVO },
+            },
+          }),
+          responses: { '200': { description: 'Guardados y pendientes con su motivo' } },
+        },
+      },
+      '/equipos/{equipoId}/jugadores/disponibles': {
+        get: {
+          summary: 'Niños de la academia que se pueden traer a este equipo',
+          tags: ['Equipos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('equipoId')],
+          responses: { '200': { description: 'Niños con sus equipos' } },
+        },
+      },
+      '/equipos/{equipoId}/jugadores/traer': {
+        post: {
+          summary: 'Trae niños de la academia. Siguen en los equipos donde estaban',
+          tags: ['Equipos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('equipoId')],
+          requestBody: jsonBody({
+            type: 'object',
+            required: ['personaIds'],
+            properties: { personaIds: { ...listaIds, minItems: 1, maxItems: MAX_LOTE } },
+          }),
+          responses: { '200': { description: 'Jugadores traídos' } },
+        },
+      },
+      '/equipos/{equipoId}/jugadores/salieron': {
+        get: {
+          summary: 'Los que ya no están en el equipo',
+          tags: ['Equipos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('equipoId')],
+          responses: { '200': { description: 'Jugadores que salieron' } },
+        },
+      },
+      '/equipos/{equipoId}/jugadores/{jugadorId}': {
+        delete: {
+          summary: 'Saca al jugador del equipo. Sigue en la academia',
+          tags: ['Equipos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('equipoId'), paramUuid('jugadorId')],
+          responses: { '204': { description: 'Fuera del equipo' } },
+        },
+      },
+      '/equipos/{equipoId}/jugadores/{jugadorId}/devolver': {
+        post: {
+          summary: 'Devuelve al equipo a uno que había salido',
+          tags: ['Equipos'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('equipoId'), paramUuid('jugadorId')],
+          responses: {
+            '200': { description: 'Jugador' },
+            '409': { description: '`retirado`: ya no está en la academia' },
+          },
+        },
+      },
+      '/academias/{academiaId}/ninos/{personaId}/edicion': {
+        get: {
+          summary: 'Lo que se edita de un niño, con su dorsal en cada equipo',
+          tags: ['Niños'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('academiaId'), paramUuid('personaId')],
+          responses: { '200': { description: 'Datos editables' } },
         },
       },
       '/academias/{academiaId}/primeros-pasos': {

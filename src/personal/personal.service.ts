@@ -6,7 +6,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { and, asc, desc, eq, gt, inArray, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { TypedConfigService } from '../config/config.service';
 import { EventosDominio } from '../core/eventos-dominio/eventos-dominio.service';
 import { limpiarNombre } from '../core/limpiar-nombre';
@@ -222,7 +222,13 @@ export class PersonalService {
     const encontrados = await tx
       .select({ id: equipos.id })
       .from(equipos)
-      .where(and(eq(equipos.academiaId, academiaId), inArray(equipos.id, ids)));
+      .where(
+        and(
+          eq(equipos.academiaId, academiaId),
+          isNull(equipos.archivadoEn),
+          inArray(equipos.id, ids),
+        ),
+      );
     if (encontrados.length !== ids.length) {
       throw new BadRequestException(
         'Alguno de los equipos seleccionados no pertenece a la academia',
@@ -246,7 +252,7 @@ export class PersonalService {
         })
         .from(equipos)
         .leftJoin(sedes, eq(sedes.id, equipos.sedeId))
-        .where(eq(equipos.academiaId, academiaId))
+        .where(and(eq(equipos.academiaId, academiaId), isNull(equipos.archivadoEn)))
         .orderBy(asc(equipos.nombre)),
       this.db.db
         .select()
@@ -397,7 +403,6 @@ export class PersonalService {
     for (const f of filasLegacy) {
       if (usuariosConFicha.has(f.usuarioId)) continue;
       const eqInfo = equipoPorId.get(f.equipoId);
-      if (!eqInfo) continue;
       const actual = heredadosPorUsuario.get(f.usuarioId) ?? {
         usuarioId: f.usuarioId,
         nombre: f.nombre,
@@ -407,13 +412,16 @@ export class PersonalService {
       };
       if (cumpleRol(f.rol, actual.rolMax)) actual.rolMax = f.rol;
       if (f.creadoEn < actual.creadoEn) actual.creadoEn = f.creadoEn;
-      actual.equipos.push({
-        equipoId: f.equipoId,
-        nombre: eqInfo.nombre,
-        sede: eqInfo.sedeNombre ?? null,
-        rolEquipo: f.rol,
-        diasSemana: diasPorEquipo.get(f.equipoId) ?? [],
-      });
+      // Sin datos: está archivado. No se lista, pero la persona sigue siendo del personal.
+      if (eqInfo) {
+        actual.equipos.push({
+          equipoId: f.equipoId,
+          nombre: eqInfo.nombre,
+          sede: eqInfo.sedeNombre ?? null,
+          rolEquipo: f.rol,
+          diasSemana: diasPorEquipo.get(f.equipoId) ?? [],
+        });
+      }
       heredadosPorUsuario.set(f.usuarioId, actual);
     }
 
@@ -589,10 +597,22 @@ export class PersonalService {
       let asignacionesActuales: { equipoId: string; rolEquipo: Rol }[];
       if (entrada.equipos !== undefined) {
         const validas = await this.validarEquiposDeAcademia(academiaId, entrada.equipos, tx);
+        // Los archivados no salen en la lista que se guarda: se conservan para
+        // cuando los recuperen.
+        const archivados = await tx
+          .select({
+            equipoId: academiaPersonalEquipos.equipoId,
+            rolEquipo: academiaPersonalEquipos.rolEquipo,
+          })
+          .from(academiaPersonalEquipos)
+          .innerJoin(equipos, eq(equipos.id, academiaPersonalEquipos.equipoId))
+          .where(
+            and(eq(academiaPersonalEquipos.personalId, personalId), isNotNull(equipos.archivadoEn)),
+          );
         await tx
           .delete(academiaPersonalEquipos)
           .where(eq(academiaPersonalEquipos.personalId, personalId));
-        asignacionesActuales = validas.map((a) => ({
+        asignacionesActuales = [...validas, ...archivados].map((a) => ({
           equipoId: a.equipoId,
           rolEquipo: rolParaEquipoAsignado(nuevoRolBase, nuevosPermisos, a.rolEquipo),
         }));
@@ -826,7 +846,13 @@ export class PersonalService {
     const [equipo] = await this.db.db
       .select({ id: equipos.id })
       .from(equipos)
-      .where(and(eq(equipos.id, equipoId), eq(equipos.academiaId, academiaId)))
+      .where(
+        and(
+          eq(equipos.id, equipoId),
+          eq(equipos.academiaId, academiaId),
+          isNull(equipos.archivadoEn),
+        ),
+      )
       .limit(1);
     if (!equipo) throw new NotFoundException('Equipo no encontrado en esta academia');
 
@@ -879,10 +905,24 @@ export class PersonalService {
       }
 
       // También limpiar editores heredados de `usuarios_equipos` que no estén seleccionados
+      // (quien coordina también es editor, pero por su ficha: ese no se toca).
       const legacyEditores = await tx
         .select({ usuarioId: usuariosEquipos.usuarioId })
         .from(usuariosEquipos)
-        .where(and(eq(usuariosEquipos.equipoId, equipoId), eq(usuariosEquipos.rol, 'editor')));
+        .leftJoin(
+          academiaPersonal,
+          and(
+            eq(academiaPersonal.usuarioId, usuariosEquipos.usuarioId),
+            eq(academiaPersonal.academiaId, academiaId),
+          ),
+        )
+        .where(
+          and(
+            eq(usuariosEquipos.equipoId, equipoId),
+            eq(usuariosEquipos.rol, 'editor'),
+            isNull(academiaPersonal.id),
+          ),
+        );
 
       if (afectados.size > 0) {
         const fichas = await tx
@@ -979,7 +1019,7 @@ export class PersonalService {
         })
         .from(academiaPersonalEquipos)
         .innerJoin(equipos, eq(equipos.id, academiaPersonalEquipos.equipoId))
-        .where(eq(academiaPersonalEquipos.personalId, miembro.id))
+        .where(and(eq(academiaPersonalEquipos.personalId, miembro.id), isNull(equipos.archivadoEn)))
         .orderBy(asc(equipos.nombre)),
     ]);
 
