@@ -301,6 +301,7 @@ export class RachaService {
       nombre: r.nombre,
       comoSeHace: r.comoSeHace,
       material: r.material ?? null,
+      mediaUrl: r.mediaUrl ?? null,
       posiciones: r.posiciones,
       edad: r.edad,
       nivelImpacto: r.nivelImpacto,
@@ -354,6 +355,7 @@ export class RachaService {
       tituloEpico: string;
       nombre: string;
       material: string | null;
+      mediaUrl: string | null;
       comoSeHace: string;
       meta: number;
       unidad: string;
@@ -388,6 +390,7 @@ export class RachaService {
         tituloEpico: tituloEpicoDe(retoSemanaSeguro.nombre, null, true),
         nombre: retoSemanaSeguro.nombre,
         material: retoSemanaSeguro.material,
+        mediaUrl: retoSemanaSeguro.mediaUrl ?? null,
         comoSeHace: retoSemanaSeguro.comoSeHace,
         meta: retoSemanaSeguro.meta,
         unidad: retoSemanaSeguro.unidad,
@@ -431,6 +434,7 @@ export class RachaService {
           tituloEpico: tituloEpicoDe(retoPosSeguro.nombre, ctx.posicion, false),
           nombre: retoPosSeguro.nombre,
           material: retoPosSeguro.material,
+          mediaUrl: retoPosSeguro.mediaUrl ?? null,
           comoSeHace: retoPosSeguro.comoSeHace,
           meta: retoPosSeguro.meta,
           unidad: retoPosSeguro.unidad,

@@ -7,6 +7,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  IsUrl,
   IsUUID,
   Max,
   MaxLength,
@@ -72,6 +73,15 @@ export class CrearRetoAdminDto {
   @MaxLength(120, { message: 'El material es muy largo' })
   material?: string | null;
 
+  @IsOptional()
+  @ValidateIf((_, v: unknown) => v !== null && v !== undefined && v !== '')
+  @IsUrl(
+    { protocols: ['https', 'http'], require_protocol: true },
+    { message: 'La URL del GIF/video debe empezar por https://' },
+  )
+  @MaxLength(500, { message: 'La URL es muy larga' })
+  mediaUrl?: string | null;
+
   @Type(() => Number)
   @IsInt({ message: 'La meta debe ser un número entero' })
   @Min(1, { message: 'La meta mínima es 1' })
@@ -131,6 +141,15 @@ export class EditarRetoAdminDto {
   @IsString()
   @MaxLength(120)
   material?: string | null;
+
+  @IsOptional()
+  @ValidateIf((_, v: unknown) => v !== null && v !== undefined && v !== '')
+  @IsUrl(
+    { protocols: ['https', 'http'], require_protocol: true },
+    { message: 'La URL del GIF/video debe empezar por https://' },
+  )
+  @MaxLength(500)
+  mediaUrl?: string | null;
 
   @IsOptional()
   @Type(() => Number)

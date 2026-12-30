@@ -6157,6 +6157,21 @@ export function documentoOpenApi(): DocumentoOpenApi {
           },
         },
       },
+      '/familias/ninos/{personaId}/historia-unida': {
+        get: {
+          summary:
+            'Historia unida (equipo de barrio + entrenos por fuera) y plan del niño en academia',
+          tags: ['Familias'],
+          security: SEGURIDAD_SESION,
+          parameters: [paramUuid('personaId')],
+          responses: {
+            '200': {
+              description: 'Plan efectivo, entrenos por fuera e historia del equipo de barrio',
+            },
+            '404': { description: 'Niño no encontrado' },
+          },
+        },
+      },
       '/familias/ninos/{personaId}/pagos': {
         post: {
           summary: 'Reporta un pago por Nequi para activar plan Jugador o Equipo (anual o mensual)',

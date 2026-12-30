@@ -71,6 +71,8 @@ export const retosCatalogo = pgTable(
     nivelDificultad: text('nivel_dificultad').notNull().default('basico'),
     /** Lista corta de material necesario (ej. "Balón, pared y 2 botellas"). */
     material: text('material'),
+    /** Fase 2: URL opcional de GIF o loop corto (.mp4/.webm/.gif/.webp) sin audio. */
+    mediaUrl: text('media_url'),
     meta: integer('meta').notNull().default(1),
     /** `repeticiones`, `minutos`, `dias` o `una_vez`. */
     unidad: text('unidad').notNull().default('repeticiones'),
