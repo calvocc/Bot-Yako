@@ -993,11 +993,11 @@ Las familias preguntan por su hijo en Telegram y WhatsApp, y el personal por un 
 
 Vender también al padre que quiere llevar el avance de su hijo, sin que su academia use Yako. El detalle está en [`yako-familias.md`](yako-familias.md).
 
-- **Dos planes:** Jugador y Equipo, con 30 días gratis. Un código compartido por WhatsApp junta lo que anotan varias familias en el mismo partido.
+- **Gratis siempre, con el primer partido completo, y dos planes pagos:** Jugador y Equipo. Un código compartido por WhatsApp junta lo que anotan varias familias en el mismo partido.
 - **Racha deportiva,** en la que descansar también cuenta, con retos e insignias.
-- **Si la academia se une, pagan los dos:** la academia por sus niños y la familia un Yako Plus opcional con lo de por fuera. Las familias de una academia conservan gratis todo lo que ven hoy. Plus sube de nivel más rápido, pero no da ventaja en el ranking.
-- **Precios y días gratis en el `.env`,** aparte de los de academias.
-- **Antes de abrirlo al público:** revisión legal de los datos de niños de otras familias, y Wompi.
+- **Si la academia se une, el plan de la familia no cambia:** quien ya pagó sigue con todo hasta su fecha, sin descuentos ni abonos. Las demás familias de la academia tienen el Gratis un poco ampliado: todo lo que ven hoy, más la racha básica y el reto de la semana. Pagar no da ventaja en el ranking.
+- **Precios y reglas de referidos en el `.env`,** aparte de los de academias.
+- **Antes de abrirlo al público:** revisión legal de los datos de niños de otras familias. Se cobra primero por Nequi; Wompi va después.
 
 **Construido en la entrega 1:**
 
@@ -1005,7 +1005,7 @@ Vender también al padre que quiere llevar el avance de su hijo, sin que su acad
 - Código para invitar, que se cambia o se apaga, con límite de intentos. El dueño confirma a cada familia y ve si su celular está comprobado.
 - Partidos en vivo o después de jugados. Cada familia anota según su plan, y la pantalla de match suma lo que falte.
 - Juntar dos equipos creados por separado, sin borrar nada.
-- Los 30 días gratis se cuentan, pero todavía no bloquean nada: no hay cobro.
+- Los 30 días gratis que cuenta el código no bloquean nada y salen en la entrega 3, con el plan Gratis.
 - Estos equipos no entran en facturación, cobros, torneos, tareas diarias de academias ni en la administración.
 
 Entregas: 0 diseño (lista), 1 equipo de familias y match (lista), 2 racha y retos, 3 planes y cobro, 4 paso a la academia. Entre la 2 y la 3 hay un piloto con unas 25 familias.
