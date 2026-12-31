@@ -9,8 +9,8 @@ La definición de producto establece el SaaS: cobro por niño activo, mes vencid
 Decisiones que siguen vigentes:
 
 - Colombia y Wompi (PSE, Nequi, tarjeta).
-- Panel en Next.js que consume la API de Yako (NestJS), nunca Supabase directo. Vive en su propio repositorio: calvocc/yako-panel (sección 3g).
-- Postgres portable: nada de Supabase Auth, Storage ni PostgREST en código nuevo. Hoy el código no usa nada de Supabase.
+- Panel en Next.js que consume la API de Yako (NestJS), nunca la base directo. Vive en su propio repositorio: calvocc/yako-panel (sección 3g).
+- Postgres portable: nada de Supabase Auth, Storage ni PostgREST en código nuevo. El código no usa nada de Supabase, y desde el 31 de diciembre de 2026 la base de producción está en Dokploy (`yako-db`), con copias a R2 cada 6 horas (`docs/despliegue.md`).
 
 ## Estado al 30 de diciembre de 2026: qué está listo y qué falta
 
@@ -104,7 +104,7 @@ El diseño está publicado en un artifact (lienzo de diseño): https://claude.ai
 3. **Wompi (pagos en línea):** pago en línea de la factura de Yako (cuenta de Yako), mensualidades de familias (cuenta de cada academia) e inscripciones de torneos. Se activa cuando haya cuenta verificada.
 4. **Correo transaccional:** la subida directa de fotos de menores a Cloudflare R2 privado ya está (`Bot-Yako#115`, `yako-panel#33`).
    - **Correo (ej. Resend):** envío automático de invitaciones a torneos y personal por email (hoy se comparten por enlace / WhatsApp). Las solicitudes de la página pública ya llegan por correo con Resend.
-5. **Producción y la regla de la sección 0:** sacar un `pg_dump` completo (guardado fuera de Dokploy y Supabase, con prueba de restauración y verificación de huella) antes de aplicar las migraciones nuevas en producción (la última es `0075`).
+5. **Producción y la regla de la sección 0:** sacar una copia completa de `yako-db` a R2 y guardarla aparte, con verificación de huella, antes de aplicar las migraciones nuevas en producción (la última es `0080`).
 6. **Mejoras de IA en entrenamientos (sin dependencias externas):** la creación de partidos escribiéndolos en el bot ya está (`docs/yako-flujo-conversacion.md`, sección 3).
    - **Sugerencia de ejercicios con IA** para sesiones de entrenamiento.
 7. **Revisión legal final y valores definitivos de negocio:** todo el producto Ley 1581 ya quedó implementado (`Bot-Yako#109` y `yako-panel#27`); solo falta la validación formal con abogado de los textos de `/privacidad` (`v1`) y `/terminos` (`v2`, con la cláusula «Nombres de los jugadores»), y fijar los valores definitivos de la sección 4 (`parametros_facturacion` y `.env` de organizadores aliados).
@@ -117,7 +117,7 @@ La base de producción tiene **datos reales** del equipo con el que se probó el
 
 - **Solo migraciones aditivas**: tablas nuevas y columnas nuevas que admiten nulo o traen un valor por defecto. Nunca `DROP`, `TRUNCATE` ni `DELETE`, y nunca un `UPDATE` que cambie valores ya cargados (nombres, dorsales, marcadores, eventos, fechas, asistencia). Tampoco cambios de tipo o de restricciones que obliguen a reescribir filas.
 - **Rellenar no es modificar**: solo se permite **llenar columnas nuevas** o **crear filas nuevas** derivadas. Por ejemplo, crear la `persona` de cada jugador y llenar `jugadores.persona_id`, que hoy está vacío. Ningún dato existente cambia de valor.
-- **Respaldo antes de cada migración en producción** (`pg_dump` completo, guardado fuera de Railway y Supabase), con la prueba de que se puede restaurar.
+- **Respaldo antes de cada migración en producción** (copia completa, guardada fuera del servidor de Dokploy), con la prueba de que se puede restaurar.
 - **Ensayo en una copia**: cada migración se corre primero contra una copia restaurada de producción, comparando el conteo de filas y una muestra de valores por tabla antes y después. Si algo difiere, no se aplica.
 - **La academia del prototipo no se bloquea ni se factura**: su cuenta se crea como `exenta` (o en gracia indefinida) para que nunca pase a solo lectura ni se le cobre, y para que sirva de demo.
 - **Los cambios de comportamiento no reinterpretan el historial**: las nuevas reglas de niño activo o inactivo no ocultan partidos, eventos ni estadísticas pasadas. Todo niño del prototipo con alguna ficha activa arranca **activo**; los que ya estaban de baja en todos sus equipos arrancan **inactivos** (no se cobran), como hace la migración 0024.

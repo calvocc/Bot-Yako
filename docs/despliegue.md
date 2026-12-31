@@ -1,16 +1,17 @@
 # Despliegue
 
-Yako corre como un servicio Node en **Dokploy**, con Postgres en **Supabase** y sin Redis.
+Yako corre como un servicio Node en **Dokploy**, con su Postgres también en Dokploy y sin Redis.
 
 | Recurso       | Dónde                                                                   |
 | ------------- | ----------------------------------------------------------------------- |
 | Servicio      | Dokploy (`dokploy.togoapp.co`) · aplicación `yako-bot`                  |
 | URL pública   | `https://api.yako.futbol`                                               |
-| Base de datos | Supabase · proyecto `yako` (`hooyfaxknoetfmweazmy`, región `us-east-1`) |
+| Base de datos | Dokploy · proyecto Yako, servicio `yako-db` (Postgres 17, sin acceso externo) |
 | Redis         | Sin configurar — el bot funciona sin él (`redis: "no_configurado"`)     |
 
 ```
-Telegram ──webhook──▶ Dokploy (app yako-bot) ──▶ Supabase (Postgres)
+Telegram ──webhook──▶ Dokploy (app yako-bot) ──▶ yako-db (Postgres 17)
+                                                        └─ copia cada 6 h ──▶ Cloudflare R2
 ```
 
 Dokploy sigue la rama `main` del repo (`customGitBranch: main`, `autoDeploy` ante
@@ -35,8 +36,8 @@ Dokploy sigue la rama `main` del repo (`customGitBranch: main`, `autoDeploy` ant
 | `NODE_ENV`                     |      —      | `production`                                                                                         |
 | `PORT`                         |      —      | El contenedor escucha 3000; Dokploy publica el dominio hacia ese puerto                              |
 | `APP_VERSION`                  |      —      | Opcional: si se define, `/health` la reporta en vez de la de `package.json`                          |
-| `DATABASE_URL`                 |     ✅      | Supabase → Settings → Database → Connection string → **Transaction pooler** (puerto 6543)            |
-| `DATABASE_MIGRATION_URL`       |     ✅      | La misma pantalla → **Direct connection** (puerto 5432)                                              |
+| `DATABASE_URL`                 |     ✅      | Dokploy → `yako-db` → **Internal Connection URL**            |
+| `DATABASE_MIGRATION_URL`       |     ✅      | La misma URL. Solo la usan las migraciones                                              |
 | `TELEGRAM_BOT_TOKEN`           |     ✅      | BotFather                                                                                            |
 | `TELEGRAM_WEBHOOK_SECRET`      |     ✅      | Cadena aleatoria: `openssl rand -hex 32`                                                             |
 | `TELEGRAM_WEBHOOK_URL`         |      —      | El dominio público de Dokploy                                                                        |
@@ -69,21 +70,36 @@ y el log de arranque dice `IA apagada`. Con ella dice `IA activa: openai / gpt-4
 chicos (van como alias, `J19`), y cada respuesta queda en `consultas_ia`, también con alias, para
 comparar modelos y ver las calificaciones 👍/👎.
 
-### Por qué dos URLs, y por qué las dos van por el pooler
+### La base de datos
 
-La aplicación usa el **pooler en modo transaction** (puerto 6543), que aguanta muchas conexiones
-cortas pero no soporta prepared statements — por eso el cliente va con `prepare: false`. Las
-**migraciones** usan el **pooler en modo session** (puerto 5432), que sí mantiene una sesión larga
-para ejecutar DDL.
+Desde el 31 de diciembre de 2026 (UTC) la base vive en Dokploy: proyecto **Yako**, servicio
+`yako-db`, Postgres 17, en el mismo servidor que la aplicación. Antes estaba en Supabase. Al
+cambiar se compararon todas las tablas, filas y reglas de las dos bases, sin diferencias.
 
-> **No uses la conexión directa (`db.<ref>.supabase.co`).** En el plan gratuito de Supabase ese host
-> resuelve **solo a IPv6**, y desde Dokploy no es alcanzable: el despliegue se queda ~40 segundos
-> intentando conectar y falla por timeout. El pooler sí tiene IPv4.
->
-> Ambas URLs usan el host `aws-0-us-east-1.pooler.supabase.com` y el usuario
-> `postgres.<ref-del-proyecto>`. Si el host no es el correcto, el error es explícito:
-> `tenant/user postgres.<ref> not found`. La cadena buena está siempre en
-> Settings → Database → Connection string.
+- **Solo se llega desde la red interna de Dokploy.** No tiene puerto externo y no hay que abrirlo:
+  tiene datos de niños. Por eso no se puede usar desde un computador propio.
+- **Las dos URLs son la misma.** `DATABASE_URL` la usa la aplicación y `DATABASE_MIGRATION_URL` las
+  migraciones. Se conservan separadas por si algún día vuelve a haber un pooler; por lo mismo, el
+  cliente sigue con `prepare: false`.
+- **Es independiente de las demás bases del servidor:** otro contenedor, otro disco y otro usuario.
+  Tiene un límite de 512 MB de memoria. Si se acerca, se sube en `yako-db` → Advanced.
+- **Supabase queda de respaldo, sin uso**, con los datos hasta el momento del cambio. Las conexiones
+  anteriores están comentadas en las variables de `yako-bot`. Volver a ella pierde lo registrado
+  después, salvo que se copie de vuelta. Cuando se elimine el proyecto, se borran esas líneas.
+
+### Copias de seguridad
+
+Dokploy copia `yako-db` a Cloudflare R2 cada 6 horas (`30 */6 * * *`, hora UTC: 1:30 y 7:30, a. m. y
+p. m., en Colombia) y guarda las últimas 28, que son 7 días. Se ven en `yako-db` → **Backups**, donde
+también se puede sacar una en el momento.
+
+- El espacio de R2 debe ser **privado**: sin dominio público y con la _Public Development URL_
+  desactivada.
+- Terminan en `.sql.gz`, pero por dentro son un dump en formato _custom_: se descomprimen y se
+  restauran con `pg_restore`, no con `psql`.
+- La primera se restauró en una base temporal y salió idéntica. Conviene repetir esa prueba cada
+  tanto: una copia que nunca se ha restaurado no es un respaldo.
+- Si el servidor se daña, se puede perder lo registrado desde la última copia: hasta 6 horas.
 
 ### Redis es opcional a propósito
 
@@ -113,9 +129,10 @@ Yako escuchando en el puerto 3000
 ### Pendientes
 
 1. **Rotar las credenciales.** El token del bot y la contraseña de la base se compartieron por chat
-   durante la puesta en marcha, así que hay que darlos por comprometidos: `/revoke` en BotFather y
-   _Reset database password_ en Supabase. Después se actualizan en Dokploy → Applications →
-   `yako-bot` → Environment.
+   durante la puesta en marcha, así que hay que darlos por comprometidos: `/revoke` en BotFather.
+   Después se actualiza en Dokploy → Applications → `yako-bot` → Environment. La base ya quedó con
+   una contraseña nueva al pasar a Dokploy; la de Supabase se cambia con _Reset database password_
+   mientras el proyecto exista.
 2. **Redis** (opcional, y hoy no aporta gran cosa). Ahorra una consulta a Postgres por
    toque de botón, de las ~25-30 que hace cargar un gol; el peso real está en la latencia de región,
    no en la caché. Revisarlo si algún día hace falta pub/sub para sincronizar paneles, rate limiting,
@@ -127,17 +144,17 @@ Yako escuchando en el puerto 3000
 
 ## Puesta en marcha
 
-### 1. Supabase
+### 1. Base de datos
 
-Proyecto creado y migraciones aplicadas. Para obtener las cadenas de conexión:
-**Settings → Database → Connection string**, y copiar las dos variantes de la tabla de arriba.
-
-Al copiarlas hay que reemplazar `[YOUR-PASSWORD]` por la contraseña de la base de datos.
+`yako-db` ya está creada. Para montarla de cero: en el proyecto Yako de Dokploy, **Create Service →
+Database → PostgreSQL**, imagen `postgres:17`, base y usuario `yako`, sin puerto externo. Su
+**Internal Connection URL** va en las dos variables de la tabla de arriba, y se programan las copias a
+R2. Las tablas las crean las migraciones al arrancar, o llegan al restaurar una copia.
 
 ### 2. Upstash (Redis)
 
 1. Crear cuenta en [upstash.com](https://upstash.com) y una base **Redis** nueva.
-2. Región `us-east-1`, para que quede cerca de Dokploy y Supabase.
+2. Región `us-east-1`, para que quede cerca de Dokploy.
 3. Copiar la URL que empieza con `rediss://` (con doble `s`: es la que usa TLS).
 
 El plan gratuito da 256 MB y 500.000 comandos al mes. Yako consume muy poco: solo trabaja durante los
@@ -396,8 +413,8 @@ mismo proyecto **Yako**, como la aplicación `yako-panel`:
 - **Ingreso provisional**: se abre una sesión desde la terminal de `yako-bot` en Dokploy
   (`node dist/scripts/crear-sesion.js telegram:<id de Telegram>`) y se pega el token en `/ingresar`.
 - La migración `0033_panel_api_base` (tablas del panel) ya corrió en producción al desplegar el PR
-  #78, porque `yako-bot` migra al arrancar. Antes de la próxima migración: `pg_dump` completo, como
-  pide la regla de datos del plan.
+  #78, porque `yako-bot` migra al arrancar. Antes de la próxima migración: copia completa,
+  como pide la regla de datos del plan.
 
 ---
 
@@ -407,7 +424,7 @@ Corren **al arrancar** cada despliegue, con el `CMD` del `Dockerfile`
 (`pnpm db:migrate && node dist/main`). Si una migración falla, el contenedor no levanta y la
 versión anterior sigue sirviendo.
 
-> El esquema inicial se aplicó directamente sobre Supabase, así que las cuatro migraciones quedaron
+> El esquema inicial se aplicó directamente sobre la base (entonces en Supabase), así que las cuatro migraciones quedaron
 > registradas a mano en `drizzle.__drizzle_migrations`. Sin ese registro, el primer `db:migrate`
 > intentaría crear todo de nuevo y fallaría. De aquí en adelante el flujo es el normal: Drizzle
 > aplica solo lo pendiente.
@@ -426,23 +443,20 @@ Hay que revisar el SQL generado antes de commitearlo, sobre todo si toca datos e
 Los datos de producción son los reales del prototipo y no se pueden perder ni modificar. Toda
 migración es aditiva, y antes de fusionarla se hacen estos pasos:
 
-1. **Respaldo.** Desde un computador propio (no desde el servidor), con `pg_dump` de la misma
-   versión que Supabase (17) o una más nueva, por el _Session pooler_. La contraseña es la de
-   `DATABASE_MIGRATION_URL`:
-
-   ```bash
-   pg_dump "postgresql://postgres.hooyfaxknoetfmweazmy:CONTRASEÑA@aws-0-us-east-1.pooler.supabase.com:5432/postgres" \
-     --format=custom --no-owner --no-privileges --file yako-produccion-AAAA-MM-DD.dump
-   ```
+1. **Respaldo.** En Dokploy, `yako-db` → **Backups** → correr la copia a mano, y confirmar que
+   aparece en R2 con la fecha de hoy. Como las copias automáticas se borran a los 7 días, la de antes
+   de una migración se descarga y se guarda aparte.
 
    El archivo tiene datos de niños: va a un lugar privado y no se comparte.
 
-2. **Huella.** Se corre `scripts/huella-produccion.sql` en el _SQL Editor_ de Supabase y se
-   guarda el resultado. Solo devuelve conteos y hashes por tabla, no datos personales.
+2. **Huella.** Se corre `scripts/huella-produccion.sql` en la terminal de `yako-db` en Dokploy
+   (`psql -U yako yako`, y se pega el contenido) y se guarda el resultado. Solo devuelve conteos y
+   hashes por tabla, no datos personales.
 
 3. **Ensayo (opcional, recomendado).** Sobre una copia local del dump, en la rama a fusionar:
 
    ```bash
+   gunzip -c ARCHIVO.sql.gz > yako-produccion-AAAA-MM-DD.dump
    scripts/ensayar-migracion.sh yako-produccion-AAAA-MM-DD.dump
    ```
 

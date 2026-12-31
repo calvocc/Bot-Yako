@@ -28,8 +28,8 @@ export class DbService implements OnModuleDestroy {
       // Mantiene conexiones calientes entre jugadas de un partido sin reconectar TLS cada 20s.
       idle_timeout: config.esProduccion ? 120 : 20,
       connect_timeout: 10,
-      // Supabase sirve la app por el pooler en modo transaction, que no
-      // soporta prepared statements.
+      // Un pooler en modo transaction no soporta prepared statements. Hoy la
+      // conexion es directa, pero asi se puede volver a poner uno sin cambiar esto.
       prepare: false,
     });
 

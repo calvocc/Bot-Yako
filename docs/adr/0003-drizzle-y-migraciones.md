@@ -20,6 +20,11 @@ marcador, las vistas de estadísticas y la activación de RLS.
 Supabase sigue siendo el Postgres administrado; lo que se descarta es su cliente HTTP,
 no el servicio.
 
+> **Actualización (31 de diciembre de 2026):** la base pasó a un Postgres 17 propio en Dokploy, y la
+> app se conecta directo, sin pooler. Esta decisión no cambia: por usar solo Postgres, el traslado no
+> necesitó tocar código. Lo de abajo sobre el pooler describe cómo era en Supabase. Ver
+> [Despliegue](../despliegue.md).
+
 ## Consecuencias
 
 - Las queries se verifican en tiempo de compilación y los tipos de fila se derivan del

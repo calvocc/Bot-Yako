@@ -1,7 +1,7 @@
 -- Huella de los datos de producción: filas y md5 por tabla de `public`.
 -- Solo lee. No devuelve ningún dato personal: solo conteos y hashes.
 --
--- Se corre en el SQL Editor de Supabase antes y después de un despliegue con
+-- Se corre en la terminal de yako-db (Dokploy) antes y después de un despliegue con
 -- migración. Si las tablas de datos reales (partidos, eventos, jugadores,
 -- personas...) dan el mismo `filas` y `md5`, ninguna fila existente cambió.
 -- Tablas que se mueven solas con el uso normal (sesiones, intentos_ingreso,

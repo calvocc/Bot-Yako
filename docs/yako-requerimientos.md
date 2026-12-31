@@ -179,7 +179,7 @@ Un mismo usuario puede tener **roles distintos en equipos distintos** (ej. Edito
 | Backend del bot | NestJS (Node.js/TypeScript) | Estructura modular por dominio (partidos, eventos, equipos, auth), fácil de testear y de escalar a un panel web con el mismo backend más adelante |
 | Integración con Telegram | Webhook + `telegraf` como transporte | Evita polling, reduce latencia. Telegraf se usa solo para hablar con la Bot API; los flujos de conversación no dependen de él (ver `adr/0002`) |
 | Integración con WhatsApp (preparada) | WhatsApp Cloud API | Segundo adaptador de canal. No se implementa en el MVP, pero la arquitectura lo contempla |
-| Base de datos | PostgreSQL (Supabase) | Persistencia de todo el modelo de datos de la sección 6; fuente de verdad |
+| Base de datos | PostgreSQL 17 (Dokploy) | Persistencia de todo el modelo de datos de la sección 6; fuente de verdad |
 | Acceso a datos | Drizzle ORM sobre `postgres.js` | Esquema TypeScript como fuente de verdad, migraciones versionadas y queries verificadas en compilación (ver `adr/0003`) |
 | Caché / velocidad en vivo | Redis | Estado en tiempo real del partido y detección de duplicados sin golpear Postgres en cada evento (ver 9.1) |
 | Hosting del bot | Railway o Render | Despliegue simple de un proceso NestJS persistente con webhook |
