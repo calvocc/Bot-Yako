@@ -33,6 +33,7 @@ Búsqueda del 30 de diciembre de 2026 en tiendas y sitios. No se instalaron las 
 - **Cobro por etapas:** Fase 1 con **Nequi / transferencia + comprobante y aprobación en 1 clic desde `/admin/familias`** (cero comisión y arranque inmediato, empujando el plan anual); Fase 2 conecta **Wompi** sobre la misma tabla de suscripciones y pagos al escalar volumen.
 - **La racha es deportiva, no de uso de la app.** Descansar también cuenta, y se puede marcar toda la semana en un solo día.
 - **Si la academia se une, el plan de la familia no cambia:** quien ya pagó sigue con acceso a todo hasta que se le termine lo pagado. Sin descuentos, sin abonos y sin cambio de plan.
+- **Las familias son el producto principal de la página:** `yako.futbol` abre la de familias y la de academias queda en `yako.futbol/academias`. A la academia se le vende a partir de las familias que ya usan Yako. `/familias` sigue abriendo la misma página del inicio, para los enlaces ya compartidos.
 - **Las familias de las academias tienen el mismo plan Gratis, un poco ampliado:** todo lo que su academia ya les incluye más lo del plan Gratis. No hay un plan aparte para ellas.
 - El dueño del equipo anota a los demás niños como los conozca: dorsal y nombre, sin foto. Al entrar con el código, cada familia escoge a su hijo, completa sus datos y autoriza.
 
